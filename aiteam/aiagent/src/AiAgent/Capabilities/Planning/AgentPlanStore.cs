@@ -24,4 +24,8 @@ internal sealed class AgentPlanStore(IAgentPlanRepository repository, long agent
 
     public void ReplacePlan(string jiraKey, string requirementsHash, string plan) =>
         repository.ReplacePlan(agentId, jiraKey, requirementsHash, plan);
+
+    /// <summary>Records that the issue needed human approval or clarification (sticky).</summary>
+    public void MarkHumanGated(string jiraKey, string reason) =>
+        repository.MarkHumanGated(agentId, jiraKey, reason);
 }

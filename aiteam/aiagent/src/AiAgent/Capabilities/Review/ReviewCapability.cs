@@ -24,7 +24,8 @@ public sealed class ReviewCapability(
     HttpMessageHandler? gitHubHandler = null,
     Uri? gitHubApiUrl = null,
     Func<IJiraClient>? createJiraClient = null,
-    AiAgent.Metrics.IAgentRunRecorder? recorder = null) : IAgentCapability
+    AiAgent.Metrics.IAgentRunRecorder? recorder = null,
+    IAgentPlanRepository? plans = null) : IAgentCapability
 {
     private const string Category = "Review";
     internal const string ReadyToMergeLabel = "aiagent-ready-to-merge";
@@ -302,6 +303,32 @@ public sealed class ReviewCapability(
         }
     }
 
+    /// <summary>
+    /// DFAI-272: a pull request is only merged automatically when its issue never needed human approval or
+    /// clarification. Fails closed when the planning record is missing or cannot be read.
+    /// </summary>
+    internal static string? HumanGatedReason(IAgentPlanRepository? plans, string issueKey)
+    {
+        if (plans is null)
+        {
+            return "the planning record is not available, so the task is assumed to have needed human approval";
+        }
+
+        try
+        {
+            return plans.IsHumanGated(issueKey) switch
+            {
+                false => null,
+                true => "the task needed human approval or clarification during triage",
+                null => $"{issueKey} has no planning record, so the task is assumed to have needed human approval"
+            };
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return $"the planning record could not be read ({exception.Message})";
+        }
+    }
+
     private async Task LogIfReadyToMergeAsync(
         ReviewGitHubClient client, StoredAgentPullRequest pullRequest, int failedCount,
         CancellationToken cancellationToken)
@@ -382,6 +409,13 @@ public sealed class ReviewCapability(
             {
                 await client.UpdateBranchAsync(pullRequest, info.HeadSha, cancellationToken);
                 Log($"{prefix}: branch was {info.BehindBy} commit(s) behind '{info.BaseBranch}'; updated it. Merging after the builds are green.");
+                return;
+            }
+
+            var gatedReason = HumanGatedReason(plans, pullRequest.PullRequest.JiraKey);
+            if (gatedReason is not null)
+            {
+                Log($"{prefix}: not merged automatically: {gatedReason}.");
                 return;
             }
 

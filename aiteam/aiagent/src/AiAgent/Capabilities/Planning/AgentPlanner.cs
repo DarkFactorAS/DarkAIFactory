@@ -65,6 +65,7 @@ internal sealed class AgentPlanner(
         var hasApprovedLabel = issue.Labels.Contains(configuration.ApprovedLabel);
         var newlyHeld = false;
         var approvalRequired = false;
+        string? gatedReason = null;
         if (storedPlan is not null && IsDependencyHold(storedPlan.Plan))
         {
             var hold = ReadDependencyHold(storedPlan.Plan);
@@ -142,6 +143,7 @@ internal sealed class AgentPlanner(
             }
             else if (storedDecision == TriageDecision.NeedsApproval)
             {
+                plans.MarkHumanGated(issue.Key, "approval");
                 approvalRequired = true;
                 if (storedPlan.PostedToJira && !hasApprovedLabel)
                 {
@@ -228,6 +230,7 @@ internal sealed class AgentPlanner(
                         hasApprovalLabel = true;
                         newlyHeld = true;
                         approvalRequired = true;
+                        gatedReason = "approval";
                         break;
                     default:
                         plan = triage.Plan;
@@ -242,6 +245,7 @@ internal sealed class AgentPlanner(
                 hasApprovalLabel = true;
                 newlyHeld = true;
                 approvalRequired = true;
+                gatedReason = "approval";
             }
 
             if (!configuration.AutoApproveSmallChanges && !approvalRequired)
@@ -251,8 +255,13 @@ internal sealed class AgentPlanner(
                 hasApprovalLabel = true;
                 newlyHeld = true;
                 approvalRequired = true;
+                gatedReason = "approval";
             }
             plans.Save(projectId, issue.Key, plan, requirementsHash, issue.UpdatedAt);
+            if (gatedReason is not null)
+            {
+                plans.MarkHumanGated(issue.Key, gatedReason);
+            }
             storedPlan = new ManagerPlan(plan, false, requirementsHash, issue.UpdatedAt);
         }
         else if (storedPlan!.PostedToJira &&
@@ -348,6 +357,7 @@ internal sealed class AgentPlanner(
     {
         var text = string.Join("\n", triage.Questions.Select((question, index) => $"{index + 1}. {question}"));
         SaveTriaged(projectId, issue, TriageDecision.Clarify, text, requirementsHash);
+        plans.MarkHumanGated(issue.Key, "clarify");
         await jira.AddCommentAsync(
             issue.Key,
             "The requirements need clarification before aiAgent can plan this task:\n\n" + text +
@@ -513,6 +523,8 @@ internal sealed class AgentPlanner(
             plans.Save(projectId, key, storedSubtaskPlan,
                 ManagerPlan.Fingerprint(created.Summary, created.Description, configuration.GitHubRepositoryUrl),
                 created.UpdatedAt);
+            // The sub-task plan was approved by a human as part of the split proposal.
+            plans.MarkHumanGated(key, "split-parent");
             foreach (var comment in PlanningPrompts.BuildPlanComments(subtaskPlan))
             {
                 await jira.AddCommentAsync(key, comment, cancellationToken);
@@ -559,6 +571,7 @@ internal sealed class AgentPlanner(
             $"{SplitProposalMarker}\n{JsonSerializer.Serialize(proposal)}",
             requirementsHash,
             issue.UpdatedAt);
+        plans.MarkHumanGated(issue.Key, "split");
         await HandleSplitProposalAsync(
             projectId,
             issue,

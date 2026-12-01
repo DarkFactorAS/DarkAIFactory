@@ -325,6 +325,13 @@ public static class AgentTablesPatcher
                 ADD COLUMN IF NOT EXISTS `state` ENUM('Open', 'Merged', 'Closed') NOT NULL DEFAULT 'Open',
                 ADD COLUMN IF NOT EXISTS `state_updated` DATETIME NULL,
                 ADD INDEX IF NOT EXISTS `ix_agent_pull_requests_state` (`state`)
+            """,
+            // DFAI-272: sticky marker that the issue needed human approval or clarification. Existing rows become
+            // gated (fail closed: they are never merged automatically); aiagent inserts new rows with an explicit 0.
+            """
+            ALTER TABLE `agent_plans`
+                ADD COLUMN IF NOT EXISTS `human_gated` TINYINT(1) NOT NULL DEFAULT 1,
+                ADD COLUMN IF NOT EXISTS `human_gated_reason` VARCHAR(32) NULL
             """
         ];
 

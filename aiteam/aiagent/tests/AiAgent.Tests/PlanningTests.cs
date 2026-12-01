@@ -18,6 +18,9 @@ internal sealed class FakePlanRepository : IAgentPlanRepository
         Plans[jiraKey] = Plans[jiraKey] with { Plan = plan };
     public void RebindProject(long agentId, string jiraKey, long managerProjectId) =>
         Plans[jiraKey] = Plans[jiraKey] with { ManagerProjectId = managerProjectId };
+    public Dictionary<string, string> Gated { get; } = [];
+    public void MarkHumanGated(long agentId, string jiraKey, string reason) => Gated.TryAdd(jiraKey, reason);
+    public bool? IsHumanGated(string jiraKey) => Plans.ContainsKey(jiraKey) ? Gated.ContainsKey(jiraKey) : null;
 }
 
 internal sealed class FakePlanningJira : IPlanningJira
@@ -135,13 +138,14 @@ internal sealed class FakePlanningJira : IPlanningJira
 
 internal sealed class FakePlanningRunner(Func<JiraIssue, string> plan) : IPlanningRunner
 {
+    public Func<JiraIssue, string>? Respond { get; set; }
     public List<string> Planned { get; } = [];
     public Task<string> GeneratePlanAsync(
         AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration,
         JiraIssue issue, CancellationToken cancellationToken)
     {
         Planned.Add(issue.Key);
-        return Task.FromResult(plan(issue));
+        return Task.FromResult((Respond ?? plan)(issue));
     }
 
     public Task<string> CreateParentPullRequestAsync(
@@ -481,6 +485,73 @@ public sealed class PlanningTests
         Assert.DoesNotContain("aiagent-analyzed", f.Jira.Issues[b.Key].Labels);
         Assert.StartsWith("[triage:dependency_hold]", f.Plans.Plans[b.Key].Plan);
         Assert.Contains("aiagent/parent/DFAI-1", a.Description);
+    }
+
+    [Fact]
+    public async Task SmallWithAutoApproveIsNotHumanGated()
+    {
+        var f = new Fixture("""{"decision":"small","plan":"P"}""", true, Issue());
+        await f.RunAsync();
+        Assert.False(f.Plans.IsHumanGated("DFAI-1"));
+    }
+
+    [Fact]
+    public async Task NeedsApprovalIsHumanGatedAndStaysGatedAfterHandoffAndReplanning()
+    {
+        var f = new Fixture(
+            """{"decision":"needs_approval","plan":"Alter schema.","riskAreas":["database"]}""", true, Issue());
+        await f.RunAsync();
+        Assert.True(f.Plans.IsHumanGated("DFAI-1"));
+
+        await f.Jira.AddLabelAsync("DFAI-1", PlanningConfiguration.DefaultApprovedLabel, default);
+        await f.RunAsync();
+        Assert.DoesNotContain(PlanningConfiguration.DefaultApprovalLabel, f.Jira.Issues["DFAI-1"].Labels);
+        Assert.True(f.Plans.IsHumanGated("DFAI-1"));
+
+        f.Jira.Issues["DFAI-1"] = f.Jira.Issues["DFAI-1"] with { Description = "Changed" };
+        await f.RunAsync();
+        Assert.True(f.Plans.IsHumanGated("DFAI-1"));
+    }
+
+    [Fact]
+    public async Task HeldSmallPlanIsHumanGated()
+    {
+        var f = new Fixture("""{"decision":"small","plan":"P"}""", false, Issue());
+        await f.RunAsync();
+        Assert.True(f.Plans.IsHumanGated("DFAI-1"));
+    }
+
+    [Fact]
+    public async Task ClarifyIsHumanGatedEvenAfterRetriageToSmall()
+    {
+        var f = new Fixture("""{"decision":"clarify","questions":["Which db?"]}""", true, Issue());
+        await f.RunAsync();
+        Assert.True(f.Plans.IsHumanGated("DFAI-1"));
+
+        f.Runner.Respond = _ => """{"decision":"small","plan":"P"}""";
+        f.Jira.Issues["DFAI-1"] = f.Jira.Issues["DFAI-1"] with
+        {
+            Description = "Answered", Labels = []
+        };
+        await f.RunAsync();
+        Assert.Contains("aiagent-analyzed", f.Jira.Issues["DFAI-1"].Labels);
+        Assert.True(f.Plans.IsHumanGated("DFAI-1"));
+    }
+
+    [Fact]
+    public async Task SplitAndItsSubtasksAreHumanGated()
+    {
+        var f = new Fixture(SplitPlan, true, Issue());
+        await f.RunAsync();
+        Assert.True(f.Plans.IsHumanGated("DFAI-1"));
+
+        await f.Jira.AddLabelAsync("DFAI-1", PlanningConfiguration.DefaultApprovedLabel, default);
+        await f.RunAsync();
+        foreach (var subtask in f.Jira.Issues.Values.Where(i => i.ParentKey == "DFAI-1"))
+        {
+            Assert.True(f.Plans.IsHumanGated(subtask.Key));
+            Assert.Equal("split-parent", f.Plans.Gated[subtask.Key]);
+        }
     }
 
     [Fact]
