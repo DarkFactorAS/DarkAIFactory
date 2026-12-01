@@ -306,6 +306,16 @@ The list of tasks not yet sent to Jira (`status=New`), shown at the top of the T
 In the "Tasks solved per project" panel, the "AI vs non-AI per project" list and bar chart are collapsed by
 default. The chevron toggle next to the heading expands and collapses them; the state is not persisted.
 
+## New task collapse
+
+The New task section in the centre column has a chevron toggle next to its heading that shows or hides the create-task
+form, which frees up space. It is expanded by default. Hiding only hides the body, so a half-typed title, description or
+project choice is kept until the page is reloaded. The collapsed state is remembered per browser in localStorage
+(`aidashboard.newTaskCollapsed`) and is never sent to the server. The toggle works logged out too, where it hides the
+login hint. Manual check: click the chevron (or focus it and press Enter or Space) to hide the form and click again to
+show it with the typed input intact; `aria-expanded` changes with each click; reload the page and confirm the state is
+kept; check the light and dark themes.
+
 ## Theme
 
 The last project chosen in the New task form is remembered as a preference in the browser's localStorage (`aidashboard.projectKey`); the preference itself is not synced to the server, but the selected project key is sent to the server as part of the request body when a task is created.

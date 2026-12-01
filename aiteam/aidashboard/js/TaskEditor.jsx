@@ -19,6 +19,24 @@ function storeProjectKey(key) {
   }
 }
 
+export const NEW_TASK_COLLAPSED_STORAGE_KEY = "aidashboard.newTaskCollapsed";
+
+function readStoredNewTaskCollapsed() {
+  try {
+    return window.localStorage.getItem(NEW_TASK_COLLAPSED_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function storeNewTaskCollapsed(collapsed) {
+  try {
+    window.localStorage.setItem(NEW_TASK_COLLAPSED_STORAGE_KEY, String(collapsed));
+  } catch {
+    // storage may be blocked; the collapse state then only lasts for this page
+  }
+}
+
 const TASK_REFRESH_INTERVAL_MS = 30000;
 
 async function request(url, options) {
@@ -178,6 +196,14 @@ export function NewTaskForm({ onCreated }) {
   const [projectKeys, setProjectKeys] = useState([]);
   const [projectKey, setProjectKey] = useState(null);
   const [error, setError] = useState(null);
+  // The body is hidden rather than unmounted, so typed input survives a collapse.
+  const [collapsed, setCollapsed] = useState(readStoredNewTaskCollapsed);
+
+  function toggleCollapsed() {
+    const next = !collapsed;
+    setCollapsed(next);
+    storeNewTaskCollapsed(next);
+  }
 
   useEffect(() => {
     const loadConfig = () =>
@@ -206,27 +232,53 @@ export function NewTaskForm({ onCreated }) {
 
   return (
     <section data-testid="center-panel" className="space-y-4 rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
-      <h2 className="text-lg font-semibold">New task</h2>
-      {canEdit ? (
-        <TaskForm
-          submitLabel="Create task"
-          onSubmit={create}
-          projectKeys={projectKeys}
-          defaultProjectKey={projectKey}
-        />
-      ) : (
-        <p data-testid="task-login-hint" className="text-sm text-slate-500 dark:text-slate-400">
-          <button type="button" onClick={openLogin} className="font-semibold text-sky-700 underline dark:text-sky-400">
-            Log in
-          </button>{" "}
-          to create and edit tasks.
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="text-red-600 dark:text-red-400">
-          Unable to load task configuration: {error}
-        </p>
-      )}
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={toggleCollapsed}
+          aria-expanded={!collapsed}
+          aria-controls="new-task-body"
+          aria-label={collapsed ? "Expand New task" : "Collapse New task"}
+          data-testid="new-task-toggle"
+          className="rounded p-1 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
+        >
+          <svg
+            viewBox="0 0 20 20"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden="true"
+            className={`transition-transform ${collapsed ? "" : "rotate-180"}`}
+          >
+            <path d="M5 8l5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        <h2 className="text-lg font-semibold">New task</h2>
+      </div>
+      <div id="new-task-body" data-testid="new-task-body" hidden={collapsed} className="space-y-4">
+        {canEdit ? (
+          <TaskForm
+            submitLabel="Create task"
+            onSubmit={create}
+            projectKeys={projectKeys}
+            defaultProjectKey={projectKey}
+          />
+        ) : (
+          <p data-testid="task-login-hint" className="text-sm text-slate-500 dark:text-slate-400">
+            <button type="button" onClick={openLogin} className="font-semibold text-sky-700 underline dark:text-sky-400">
+              Log in
+            </button>{" "}
+            to create and edit tasks.
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="text-red-600 dark:text-red-400">
+            Unable to load task configuration: {error}
+          </p>
+        )}
+      </div>
     </section>
   );
 }
