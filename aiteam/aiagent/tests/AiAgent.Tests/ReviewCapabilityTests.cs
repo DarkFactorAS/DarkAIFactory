@@ -721,6 +721,55 @@ public sealed class ReviewCapabilityTests
         public IReadOnlyList<StoredAgentPullRequest> GetStoredForAgent(long agentId) =>
             All.Where(stored => stored.PullRequest.AgentId == agentId).ToList();
         public IReadOnlyList<StoredAgentPullRequest> GetAllStored() => All;
+        public List<(long Id, PullRequestState State)> Marks { get; } = [];
+        public void MarkState(long id, PullRequestState state) => Marks.Add((id, state));
+    }
+
+    [Fact]
+    public async Task TerminalRowsAreNotQueriedOnGitHub()
+    {
+        var repo = new PrRepo();
+        repo.All.Clear();
+        repo.All.Add(new StoredAgentPullRequest(5,
+            new AgentPullRequestRecord(1, "DFAI-1", "https://github.com/o/r", 7, "https://github.com/o/r/pull/7")));
+        repo.All.Add(new StoredAgentPullRequest(6,
+            new AgentPullRequestRecord(1, "DFAI-2", "https://github.com/o/r", 8, "https://github.com/o/r/pull/8"),
+            PullRequestState.Merged));
+        repo.All.Add(new StoredAgentPullRequest(7,
+            new AgentPullRequestRecord(1, "DFAI-3", "https://github.com/o/r", 9, "https://github.com/o/r/pull/9"),
+            PullRequestState.Closed));
+        var gitHub = new GraphQlStub();
+        var capability = new ReviewCapability(
+            new ReviewOptions("t", "reviewer", 3), repo, new FakeStore { Attempts = { [10] = 3, [11] = 3, [12] = 3 } },
+            new FakeGit([]), new RunnerClient(new Uri("http://runner.invalid"), new GraphQlStub()), gitHub);
+        var context = new AgentContext(
+            new AgentDefinition(1, "a", "r", "b", "Claude", null, true, false), ["DFAI"], new NoLock());
+
+        await capability.RunCycleAsync(context, CancellationToken.None);
+
+        Assert.Contains(gitHub.Requests, request => request.Contains("\"number\":7") || request.Contains("number: 7"));
+        Assert.DoesNotContain(gitHub.Requests, request => request.Contains("\"number\":8") || request.Contains("number: 8"));
+        Assert.DoesNotContain(gitHub.Requests, request => request.Contains("\"number\":9") || request.Contains("number: 9"));
+        Assert.Empty(repo.Marks);
+    }
+
+    [Theory]
+    [InlineData("MERGED", PullRequestState.Merged)]
+    [InlineData("CLOSED", PullRequestState.Closed)]
+    public async Task PullRequestGitHubReportsAsTerminalIsStoredAndNotReviewed(string githubState, PullRequestState expected)
+    {
+        var repo = new PrRepo();
+        var git = new FakeGit([]);
+        var capability = new ReviewCapability(
+            new ReviewOptions("t", "reviewer", 3), repo, new FakeStore { Attempts = { [10] = 3, [11] = 3, [12] = 3 } },
+            git, new RunnerClient(new Uri("http://runner.invalid"), new GraphQlStub()), new GraphQlStub(githubState));
+        var context = new AgentContext(
+            new AgentDefinition(1, "a", "r", "b", "Claude", null, true, false), ["DFAI"], new NoLock());
+
+        await capability.RunCycleAsync(context, CancellationToken.None);
+
+        Assert.Equal([(5L, expected)], repo.Marks);
+        Assert.Empty(git.Calls);
     }
 
     private sealed class NoLock : IAgentClaimLock

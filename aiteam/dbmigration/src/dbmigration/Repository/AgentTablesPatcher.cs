@@ -317,6 +317,14 @@ public static class AgentTablesPatcher
                 ADD COLUMN IF NOT EXISTS `last_error_capability` VARCHAR(32) NULL,
                 ADD COLUMN IF NOT EXISTS `last_error_issue_key` VARCHAR(255) NULL,
                 ADD COLUMN IF NOT EXISTS `last_error_message` VARCHAR(300) NULL
+            """,
+            // DFAI-269: lifecycle of a tracked pull request. Existing rows start as 'Open' and are corrected on their
+            // next check; terminal rows are no longer polled on GitHub. No backfill runs here.
+            """
+            ALTER TABLE `agent_pull_requests`
+                ADD COLUMN IF NOT EXISTS `state` ENUM('Open', 'Merged', 'Closed') NOT NULL DEFAULT 'Open',
+                ADD COLUMN IF NOT EXISTS `state_updated` DATETIME NULL,
+                ADD INDEX IF NOT EXISTS `ix_agent_pull_requests_state` (`state`)
             """
         ];
 

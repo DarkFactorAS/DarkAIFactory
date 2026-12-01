@@ -52,7 +52,24 @@ to the agent's projects:
 2. Pickup/status/recovery (`JiraWorkflow`, used by the Builder): `aiagent-picked`/`aiagent-failed`/
    `aiagent-ignored` labels from `workflow_labels[aiagent]`; unrecorded pull requests are recovered
    from the `aiagent-pr-tracking-pending` label.
-3. In Review → Done when all `agent_pull_requests` rows of the issue are merged.
+3. In Review → Done when all `agent_pull_requests` rows of the issue are merged. Rows already stored as `Merged` are
+   not checked on GitHub again; a row GitHub reports merged is stored as `Merged`. A `Closed` row (closed without
+   merging) still blocks Done.
+
+### Pull request state (`agent_pull_requests.state`, DFAI-269)
+
+Each tracked pull request has a `state` column: `Open` (default, also for rows that existed before the column was added),
+`Merged` or `Closed`, plus `state_updated`. Only `Open` rows are polled on GitHub. Terminal rows stay in the table
+so the issue can still be closed and merge requests still see them, but they are never fetched again:
+
+- The Review capability marks a row `Merged` or `Closed` when GitHub reports the pull request MERGED or CLOSED (the
+  state comes from the same GraphQL read it already makes, so there are no extra calls).
+- A merge confirmed by `MergeRequestHandler` marks every row of the issue `Merged`.
+- `PullRequestCloser` marks an open row `Merged` when the REST merge check says so, and treats stored `Merged` rows as
+  merged without calling GitHub.
+- `MarkState` only moves `Open` rows, so a terminal state is never overwritten. Recording a pull request
+  (`Record`, including tracking recovery) inserts it as `Open` and keeps the state of an existing row.
+- A closed pull request that is reopened on GitHub is not tracked again (not supported).
 4. To Do/Backlog → Selected for Development when all "is blocked by" issues are Done; source statuses
    via `Jira.JiraUnblockSourceStatuses` (default `To Do,Backlog`).
 
