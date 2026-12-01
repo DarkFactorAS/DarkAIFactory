@@ -146,6 +146,9 @@ export const mergeTask = (key) =>
 export const retryTask = (key) =>
   request(`/api/tasks/${encodeURIComponent(key)}/retry`, { method: "POST" });
 
+export const wontFixTask = (key) =>
+  request(`/api/tasks/${encodeURIComponent(key)}/wontfix`, { method: "POST" });
+
 // Latest Jira comments (newest first, at most 3) of an active AI task.
 export const getTaskComments = (key) => request(`/api/tasks/${encodeURIComponent(key)}/comments`);
 
