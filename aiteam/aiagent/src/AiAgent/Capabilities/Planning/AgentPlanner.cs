@@ -186,13 +186,12 @@ internal sealed class AgentPlanner(
                 throw new InvalidDataException("The agent returned an empty implementation plan.");
             }
             var latest = await jira.GetIssueAsync(issue.Key, cancellationToken);
-            if (latest.Labels.Contains(configuration.WorkerPickupLabel) ||
-                latest.Labels.Contains(configuration.FailureLabel) ||
-                !string.Equals(latest.StatusName, issue.StatusName, StringComparison.Ordinal) ||
-                ManagerPlan.Fingerprint(latest.Summary, latest.Description, configuration.GitHubRepositoryUrl) != requirementsHash)
+            var discardReason = DiscardReason(issue, latest, requirementsHash);
+            if (discardReason is not null)
             {
-                AgentLog.LogOutput(DFLogLevel.INFO, "Planner", $"Discarding plan for {issue.Key}: the issue changed or was claimed during planning.");
-                run?.Fail("The plan was discarded: the issue changed or was claimed during planning.");
+                AgentLog.LogOutput(DFLogLevel.INFO, "Planner",
+                    $"Discarding plan for {issue.Key}: the issue changed or was claimed during planning ({discardReason}).");
+                run?.Fail($"The plan was discarded: the issue changed or was claimed during planning ({discardReason}).");
                 return;
             }
 
@@ -834,5 +833,33 @@ internal sealed class AgentPlanner(
     private sealed record SplitState(string Plan, SplitSubtask[] Subtasks)
     {
         public string? PullRequestUrl { get; init; }
+    }
+
+    /// <summary>Why a freshly generated plan must be discarded, or null when the issue is unchanged.</summary>
+    private string? DiscardReason(JiraIssue issue, JiraIssue latest, string requirementsHash)
+    {
+        if (latest.Labels.Contains(configuration.WorkerPickupLabel))
+        {
+            return $"it got the \"{configuration.WorkerPickupLabel}\" label";
+        }
+
+        if (latest.Labels.Contains(configuration.FailureLabel))
+        {
+            return $"it got the \"{configuration.FailureLabel}\" label";
+        }
+
+        if (!string.Equals(latest.StatusName, issue.StatusName, StringComparison.Ordinal))
+        {
+            return $"the status changed from \"{issue.StatusName}\" to \"{latest.StatusName}\"";
+        }
+
+        if (ManagerPlan.Fingerprint(latest.Summary, latest.Description, configuration.GitHubRepositoryUrl) != requirementsHash)
+        {
+            return string.Equals(latest.Summary, issue.Summary, StringComparison.Ordinal)
+                ? "the description changed"
+                : "the summary changed";
+        }
+
+        return null;
     }
 }
