@@ -337,6 +337,13 @@ public sealed class ReviewCapability(
                 return;
             }
 
+            if (info.MergeQueueRequired)
+            {
+                await client.EnqueueAsync(pullRequest, info.NodeId, info.HeadSha, cancellationToken);
+                Log($"{prefix} was added to the merge queue automatically.");
+                return;
+            }
+
             await client.MergeAsync(pullRequest, info.HeadSha, options.MergeMethod, cancellationToken);
             Log($"{prefix} was merged automatically ({options.MergeMethod}).");
         }

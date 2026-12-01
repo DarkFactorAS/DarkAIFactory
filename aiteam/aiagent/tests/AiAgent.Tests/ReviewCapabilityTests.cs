@@ -583,6 +583,29 @@ public sealed class ReviewCapabilityTests
         Assert.Contains(stub.Requests, r => r.Contains("resolveReviewThread") && r.Contains("PRRT_1"));
     }
 
+    [Fact]
+    public async Task EnqueueSendsTheEnqueueMutationPinnedToTheHead()
+    {
+        var stub = new GraphQlStub();
+        using var client = new ReviewGitHubClient("t", "reviewer", 3, new FakeStore(), stub);
+
+        await client.EnqueueAsync(Pr(), "PR_node1", "abc123", CancellationToken.None);
+
+        Assert.Contains(stub.Requests, r =>
+            r.Contains("enqueuePullRequest") && r.Contains("pullRequestId") && r.Contains("PR_node1")
+            && r.Contains("expectedHeadOid") && r.Contains("abc123"));
+    }
+
+    [Fact]
+    public async Task ListPullRequestStatesReportsTheGitHubState()
+    {
+        using var client = new ReviewGitHubClient("t", "reviewer", 3, new FakeStore(), new GraphQlStub("MERGED"));
+
+        var states = await client.ListPullRequestStatesAsync([Pr()], CancellationToken.None);
+
+        Assert.Equal("MERGED", states[Pr().Id]);
+    }
+
     private sealed class PrRepo : IAgentPullRequestRepository
     {
         public List<StoredAgentPullRequest> All { get; } = [Pr()];
@@ -691,6 +714,21 @@ public class AutoMergePolicyTests
 
     private static string? Reason(PullRequestMergeInfo info, int total = 2, int unresolved = 0, int failed = 0) =>
         AutoMergePolicy.BlockReason(info, total, unresolved, failed, AutoMergePolicy.DefaultAgentCodePaths);
+
+    [Theory]
+    [InlineData("blocked", true, true)]
+    [InlineData("has_hooks", true, true)]
+    [InlineData("blocked", false, false)]
+    [InlineData("dirty", true, false)]
+    public void BlockedIsAcceptedOnlyWhenTheMergeQueueIsRequired(string state, bool queue, bool allowed)
+    {
+        var info = Info(state: state, files: ["src/Foo.cs"]) with { MergeQueueRequired = queue };
+        Assert.Equal(allowed, Reason(info) is null);
+    }
+
+    [Fact]
+    public void Blocks_PullRequestAlreadyInTheMergeQueue() =>
+        Assert.NotNull(Reason(Info(files: ["src/Foo.cs"]) with { MergeQueueRequired = true, InMergeQueue = true }));
 
     [Fact]
     public void Allows_CleanResolvedNonAgentPullRequest() =>

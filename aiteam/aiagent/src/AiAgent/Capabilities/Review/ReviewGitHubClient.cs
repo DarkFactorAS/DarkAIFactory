@@ -60,6 +60,28 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
           }
         }
         """;
+    private const string MergeQueueQuery =
+        """
+        query($owner: String!, $name: String!, $number: Int!) {
+          repository(owner: $owner, name: $name) {
+            pullRequest(number: $number) {
+              id
+              state
+              isMergeQueueEnabled
+              isInMergeQueue
+              mergeQueueEntry { state }
+              timelineItems(last: 10, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT]) {
+                nodes {
+                  __typename
+                  ... on RemovedFromMergeQueueEvent { reason }
+                }
+              }
+            }
+          }
+        }
+        """;
+    private const string EnqueueMutation =
+        "mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID) { enqueuePullRequest(input: {pullRequestId: $pullRequestId, expectedHeadOid: $expectedHeadOid}) { mergeQueueEntry { id } } }";
     private const string ResolveThreadMutation =
         "mutation($threadId: ID!) { resolveReviewThread(input: {threadId: $threadId}) { thread { id isResolved } } }";
     private const string ReplyToThreadMutation =
@@ -103,6 +125,72 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
 
         return open;
     }
+
+    /// <summary>GitHub state (OPEN, MERGED, CLOSED) of each given pull request, keyed by stored id.</summary>
+    public async Task<IReadOnlyDictionary<long, string>> ListPullRequestStatesAsync(
+        IEnumerable<StoredAgentPullRequest> pullRequests, CancellationToken cancellationToken)
+    {
+        var states = new Dictionary<long, string>();
+        foreach (var pullRequest in pullRequests)
+        {
+            var page = await FetchThreadsPageAsync(pullRequest, null, cancellationToken);
+            states[pullRequest.Id] = page.State;
+        }
+
+        return states;
+    }
+
+    /// <summary>
+    /// Hands the pull request to the merge queue, pinned to the expected head commit so it fails if commits were
+    /// pushed since the check. Branch protection is never bypassed.
+    /// </summary>
+    public async Task EnqueueAsync(
+        StoredAgentPullRequest pullRequest, string nodeId, string headSha, CancellationToken cancellationToken)
+    {
+        var body = new JsonObject
+        {
+            ["query"] = EnqueueMutation,
+            ["variables"] = new JsonObject { ["pullRequestId"] = nodeId, ["expectedHeadOid"] = headSha }
+        };
+        await SendGraphQlAsync(body, pullRequest.PullRequest.PullRequestUrl, cancellationToken);
+    }
+
+    private async Task<MergeQueueFacts> GetMergeQueueFactsAsync(
+        StoredAgentPullRequest pullRequest, CancellationToken cancellationToken)
+    {
+        var segments = new Uri(pullRequest.PullRequest.RepositoryUrl).AbsolutePath.Trim('/').Split('/');
+        if (segments.Length < 2)
+        {
+            throw new InvalidDataException($"Cannot read owner and repository from \"{pullRequest.PullRequest.RepositoryUrl}\".");
+        }
+
+        var name = segments[1].EndsWith(".git", StringComparison.OrdinalIgnoreCase) ? segments[1][..^4] : segments[1];
+        var body = new JsonObject
+        {
+            ["query"] = MergeQueueQuery,
+            ["variables"] = new JsonObject
+            {
+                ["owner"] = segments[0],
+                ["name"] = name,
+                ["number"] = pullRequest.PullRequest.PullRequestNumber
+            }
+        };
+        var root = await SendGraphQlAsync(body, pullRequest.PullRequest.PullRequestUrl, cancellationToken);
+        var node = root["data"]?["repository"]?["pullRequest"]
+            ?? throw new InvalidDataException($"Pull request {pullRequest.PullRequest.PullRequestUrl} not found.");
+        var events = node["timelineItems"]?["nodes"]?.AsArray() ?? [];
+        var last = events.Count > 0 ? events[^1] : null;
+        var removed = string.Equals(last?["__typename"]?.GetValue<string>(), "RemovedFromMergeQueueEvent", StringComparison.Ordinal);
+        return new MergeQueueFacts(
+            node["id"]?.GetValue<string>() ?? string.Empty,
+            node["isMergeQueueEnabled"]?.GetValue<bool>() ?? false,
+            (node["isInMergeQueue"]?.GetValue<bool>() ?? false) || node["mergeQueueEntry"] is JsonObject,
+            removed,
+            removed ? last?["reason"]?.GetValue<string>() : null);
+    }
+
+    private sealed record MergeQueueFacts(
+        string NodeId, bool Required, bool InQueue, bool Dequeued, string? DequeueReason);
 
     /// <summary>Head branch name and commit of the pull request.</summary>
     public async Task<(string Branch, string Sha)> GetHeadAsync(
@@ -342,6 +430,7 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
         var behindBy = compare?["behind_by"]?.GetValue<int>() ?? 0;
 
         var checks = await GetChecksProblemAsync(repoPath, headSha, cancellationToken);
+        var queue = await GetMergeQueueFactsAsync(pullRequest, cancellationToken);
         return new PullRequestMergeInfo(
             node["draft"]?.GetValue<bool>() ?? false,
             node["mergeable_state"]?.GetValue<string>() ?? "unknown",
@@ -353,6 +442,11 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
             BehindBy = behindBy,
             ChecksProblem = checks.Problem,
             ChecksPending = checks.Pending,
+            MergeQueueRequired = queue.Required,
+            InMergeQueue = queue.InQueue,
+            NodeId = queue.NodeId,
+            DequeuedAfterLastEnqueue = queue.Dequeued,
+            DequeueReason = queue.DequeueReason,
             ReviewerApproved = await HasReviewerApprovalAsync(path, repoPath, baseBranch, headSha, approvalPhrase, cancellationToken)
         };
     }
