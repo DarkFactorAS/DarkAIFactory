@@ -12,7 +12,7 @@ import CardLabelsEditor from "./CardLabelsEditor.jsx";
 import AiLabelsEditor from "./AiLabelsEditor.jsx";
 import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
-import { POLL_INTERVAL_MS, approveTask, getCardLabels, listAgents, mergeTask, retryTask, wontFixTask, workingIssueKeys } from "./agentApi.js";
+import { POLL_INTERVAL_MS, approveTask, closeTask, getCardLabels, listAgents, mergeTask, retryTask, wontFixTask, workingIssueKeys } from "./agentApi.js";
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
@@ -344,6 +344,20 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
       setWontFixing(null);
     }
   };
+  const [closing, setClosing] = useState(null);
+  const [closeError, setCloseError] = useState({});
+  const close = async (key) => {
+    setClosing(key);
+    setCloseError((prev) => ({ ...prev, [key]: null }));
+    try {
+      await closeTask(key);
+      state.reload();
+    } catch (err) {
+      setCloseError((prev) => ({ ...prev, [key]: err.message || "Close failed" }));
+    } finally {
+      setClosing(null);
+    }
+  };
   useEffect(() => {
     if (openKey && state.data && !state.data.some((task) => task.key === openKey)) {
       setOpenKey(null);
@@ -535,7 +549,7 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                     type="button"
                     data-testid="ai-task-retry-button"
                     aria-label={`Retry ${task.key}`}
-                    disabled={retrying === task.key || wontFixing === task.key}
+                    disabled={retrying === task.key || wontFixing === task.key || closing === task.key}
                     onClick={() => retry(task.key)}
                     className="rounded bg-red-600 px-3 py-1 text-sm text-white hover:bg-red-700 disabled:opacity-50 dark:bg-red-700 dark:hover:bg-red-600"
                   >
@@ -545,12 +559,27 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                     type="button"
                     data-testid="ai-task-wontfix-button"
                     aria-label={`Won't fix ${task.key}`}
-                    disabled={retrying === task.key || wontFixing === task.key}
+                    disabled={retrying === task.key || wontFixing === task.key || closing === task.key}
                     onClick={() => wontFix(task.key)}
                     className="ml-2 rounded bg-green-600 px-3 py-1 text-sm text-white hover:bg-green-700 disabled:opacity-50 dark:bg-green-700 dark:hover:bg-green-600"
                   >
                     {wontFixing === task.key ? "Closing..." : "Wont Fix"}
                   </button>
+                  <button
+                    type="button"
+                    data-testid="ai-task-close-button"
+                    aria-label={`Close ${task.key}`}
+                    disabled={retrying === task.key || wontFixing === task.key || closing === task.key}
+                    onClick={() => close(task.key)}
+                    className="ml-2 rounded bg-gray-600 px-3 py-1 text-sm text-white hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-700 dark:hover:bg-gray-600"
+                  >
+                    {closing === task.key ? "Closing..." : "Close"}
+                  </button>
+                  {closeError[task.key] && (
+                    <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
+                      {closeError[task.key]}
+                    </p>
+                  )}
                   {wontFixError[task.key] && (
                     <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
                       {wontFixError[task.key]}

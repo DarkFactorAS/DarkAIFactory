@@ -131,6 +131,12 @@ then adds a best-effort comment (if only the comment fails the response is still
 **Wont Fix** button next to Retry.
 Manual check: logged in, add `aiagent-failed` to an active issue; Retry and the green Wont Fix button appear; click Wont Fix: the issue gets
 `aiagent-wontfix`, moves to Done and leaves the card list. Logged out: no button. Check light and dark themes. aiagent only picks up non-Done issues.
+`POST /api/tasks/{key}/close` (login required) moves an active issue that has the `aiagent-failed` label to the configured Done status
+(`JiraDoneStatus`, default `Done`) without adding the `aiagent-wontfix` label (existing labels are kept), then adds a best-effort comment
+"Closed from the AI Dashboard." (if only the comment fails the response is still 200 with `commentAdded: false`). 400 invalid key,
+403 issue not active, 409 issue has no failure label, 502 Jira failure (generic error). The cards show a gray **Close** button next to Wont Fix.
+Manual check: logged in, add `aiagent-failed` to an active issue; Retry, Wont Fix and Close appear; click Close: the issue moves to Done
+without `aiagent-wontfix`, gets the comment and leaves the card list. Logged out: no button. Check light and dark themes.
 
 `GET /api/tasks/config` also returns `approvalLabel`, `approvedLabel`, `mergeRequestedLabel` and `readyToMergeLabel`, and returns the non-secret `projectKeys` from the `manager_projects` table and `projectKey` (the first one) used as the default by task creation.
 The New task form has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. The chosen project is shown as a badge in the pending task list (top of the Top 5 AI tasks panel) and cannot be changed when editing. `POST`/`PUT /api/agent-tasks` reject a `projectKey` that is not in `manager_projects` (400).

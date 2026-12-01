@@ -149,6 +149,8 @@ export const mergeTask = (key) =>
 export const retryTask = (key) =>
   request(`/api/tasks/${encodeURIComponent(key)}/retry`, { method: "POST" });
 
+export const closeTask = (key) =>
+  request(`/api/tasks/${encodeURIComponent(key)}/close`, { method: "POST" });
 export const wontFixTask = (key) =>
   request(`/api/tasks/${encodeURIComponent(key)}/wontfix`, { method: "POST" });
 
