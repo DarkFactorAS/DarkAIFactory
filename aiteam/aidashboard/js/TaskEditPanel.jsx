@@ -2,7 +2,9 @@ import { useRef, useState } from "react";
 import { request } from "./TaskEditor.jsx";
 
 // Edits the Jira summary and description of an AI task. The description is saved as plain text,
-// so rich Jira formatting (lists, code blocks, links, headings) is lost.
+// so rich Jira formatting (lists, code blocks, links, headings) is lost. task.description comes from the
+// active-task list, which drops empty lines, so blank paragraphs are also lost on save. Keeping them needs a
+// backend change (ActiveAiTaskService.ReadDescription); this component has no access to the original.
 export default function TaskEditPanel({ task, onClose, onSaved }) {
   const [summary, setSummary] = useState(task.summary ?? "");
   const [description, setDescription] = useState(task.description ?? "");
@@ -51,7 +53,8 @@ export default function TaskEditPanel({ task, onClose, onSaved }) {
         onChange={(e) => setDescription(e.target.value)}
       />
       <p className="text-xs text-slate-500 dark:text-slate-400">
-        The description is saved as plain text; rich formatting in Jira (lists, code blocks, links) is lost.
+        The description is saved as plain text; rich formatting in Jira (lists, code blocks, links) and blank
+        lines between paragraphs are lost.
       </p>
       {error && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">
