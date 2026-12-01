@@ -31,20 +31,6 @@ function tooltipStyle(resolvedTheme) {
 // Reloads the given query whenever refreshKey changes (skipping the initial render).
 function useReloadOn(refreshKey, reload) {
   const lastKey = useRef(refreshKey);
-  const [wontFixing, setWontFixing] = useState(null);
-  const [wontFixError, setWontFixError] = useState({});
-  const wontFix = async (key) => {
-    setWontFixing(key);
-    setWontFixError((prev) => ({ ...prev, [key]: null }));
-    try {
-      await wontFixTask(key);
-      state.reload();
-    } catch (err) {
-      setWontFixError((prev) => ({ ...prev, [key]: err.message || "Wont Fix failed" }));
-    } finally {
-      setWontFixing(null);
-    }
-  };
   useEffect(() => {
     if (lastKey.current === refreshKey) {
       return;
@@ -339,6 +325,20 @@ function ActiveAiTasksPanel({ labelsVersion, agentState }) {
       setRetryError((prev) => ({ ...prev, [key]: err.message || "Retry failed" }));
     } finally {
       setRetrying(null);
+    }
+  };
+  const [wontFixing, setWontFixing] = useState(null);
+  const [wontFixError, setWontFixError] = useState({});
+  const wontFix = async (key) => {
+    setWontFixing(key);
+    setWontFixError((prev) => ({ ...prev, [key]: null }));
+    try {
+      await wontFixTask(key);
+      state.reload();
+    } catch (err) {
+      setWontFixError((prev) => ({ ...prev, [key]: err.message || "Wont Fix failed" }));
+    } finally {
+      setWontFixing(null);
     }
   };
   useEffect(() => {
