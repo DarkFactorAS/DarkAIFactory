@@ -102,9 +102,8 @@ services:
     depends_on:
       dbmigration:
         condition: service_completed_successfully
-#    volumes:
-#      - ${AIDASHBOARD_CONFIG_PATH:-./aidashboard/Config}:/app/Config:ro
     volumes:
+      - ${AITEAM_CONFIG_PATH:-./config}:/app/Config:ro
       # Data Protection keys for the login cookie; deleting the volume logs everyone out.
       - aidashboard_dataprotection_keys:/app/keys
     ports:

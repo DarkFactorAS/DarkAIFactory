@@ -8,6 +8,12 @@
   "BuildCommand": "",
   "TestCommand": "",
   "RunnerTimeoutMinutes": 30,
+  "AccountServer": {
+    "Endpoint": "",
+    "ClientId": "",
+    "ClientSecret": "",
+    "Scope": ""
+  },
   "DatabaseConnection": {
     "Server": "localhost",
     "Port": 3306,

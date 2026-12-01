@@ -50,22 +50,13 @@ docker build . --file aiteam/aidashboard/Dockerfile --tag aidashboard \
 ```
 
 The image listens on port 8080 and runs as the non-root `app` user. Runtime
-configuration is excluded from the image; Compose mounts the separate
-`aiteam/aidashboard/runtime-config` directory read-only at `/app/Config`. To configure
-it for Compose, create the runtime file from the template and set its database
-values to match `aiteam/.env`:
-
-```sh
-mkdir -p aiteam/aidashboard/runtime-config
-cp aiteam/aidashboard/Config/appsettings.template.json \
-  aiteam/aidashboard/runtime-config/appsettings.Production.json
-```
-
-Set `DatabaseConnection.Server` to `aiteam_database` and set the database,
-username and password to `MARIADB_DATABASE`, `MARIADB_USER` and
-`MARIADB_PASSWORD`. Set `AIDASHBOARD_CONFIG_PATH` in `aiteam/.env` to override
-the default runtime-config directory. Runtime JSON files in that directory are
-ignored by Git.
+configuration is excluded from the image; Compose mounts the shared `aiteam/config`
+directory (override with `AITEAM_CONFIG_PATH`) read-only at `/app/Config`. Create
+`appsettings.<Environment>.json` there from the `.example` file as described in
+[App configuration](../config/README.md), including the `AccountServer` section
+used for login. The runtime JSON files are ignored by Git.
+`DataProtection:KeysPath` (env `DataProtection__KeysPath`) sets the Data Protection key
+folder; the Docker image uses `/app/keys`, a named Compose volume.
 See [deployment setup and Infrastructure blockers](../../README.md#deployment)
 before running the GitHub deployment workflow.
 
@@ -249,7 +240,7 @@ The dashboard is public and read-only; making changes requires a DarkFactor acco
 server and `DarkFactor.AccountClient.Lib` client as DFWeb and GameServer: the password is
 encrypted with `DFCrypt.EncryptInput` and checked with `IAccountClient.LoginAccount`. Any account
 the account server accepts may sign in. Configure the account server in the `AccountServer`
-section of the appsettings (see [Config](Config/README.md)).
+section of the appsettings (see [App configuration](../config/README.md)).
 
 - `POST /api/auth/login` (`username`, `password`, optional `rememberMe`) returns `{ username }` and sets the
   `aidashboard_auth` session cookie (HttpOnly, `SameSite=Strict`, Secure outside Development; 12 hours,
