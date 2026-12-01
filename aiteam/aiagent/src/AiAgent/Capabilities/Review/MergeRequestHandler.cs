@@ -50,11 +50,28 @@ public sealed class MergeRequestHandler(
     ReviewOptions options,
     IMergeRequestGitHub github,
     IGitRunner gitRunner,
-    IFixRunner mergeRunner)
+    IFixRunner mergeRunner,
+    IAgentPullRequestRepository? pullRequests = null)
 {
     private const string Category = "Review";
 
     public async Task<MergeRequestResult> HandleAsync(
+        string issueKey, IReadOnlyList<StoredAgentPullRequest> issuePullRequests, CancellationToken cancellationToken)
+    {
+        var result = await HandleIssueAsync(issueKey, issuePullRequests, cancellationToken);
+        if (result.Outcome == MergeRequestOutcome.Merged && pullRequests is not null)
+        {
+            // Every row of the issue is merged on GitHub now; store that so the rows are not polled again.
+            foreach (var pullRequest in issuePullRequests)
+            {
+                pullRequests.MarkState(pullRequest.Id, PullRequestState.Merged);
+            }
+        }
+
+        return result;
+    }
+
+    private async Task<MergeRequestResult> HandleIssueAsync(
         string issueKey, IReadOnlyList<StoredAgentPullRequest> issuePullRequests, CancellationToken cancellationToken)
     {
         IReadOnlyList<StoredAgentPullRequest> open;

@@ -24,21 +24,44 @@ public interface IAgentPullRequestRepository
         throw new NotSupportedException($"{GetType().Name} does not expose persisted pull request IDs.");
 
     /// <summary>
-    /// Every tracked pull request, whichever agent opened it, with its persisted ID. A reviewer agent handles pull
-    /// requests opened by the builder agent(s), so it cannot filter on its own agent ID.
+    /// Every tracked pull request, whichever agent opened it, with its persisted ID and state. A reviewer agent handles
+    /// pull requests opened by the builder agent(s), so it cannot filter on its own agent ID.
     /// </summary>
     IReadOnlyList<StoredAgentPullRequest> GetAllStored() =>
         throw new NotSupportedException($"{GetType().Name} does not expose persisted pull request IDs.");
+
+    /// <summary>Tracked pull requests whose state is <see cref="PullRequestState.Open"/>; terminal rows are not polled.</summary>
+    IReadOnlyList<StoredAgentPullRequest> GetAllOpenStored() =>
+        GetAllStored().Where(stored => stored.State == PullRequestState.Open).ToList();
+
+    /// <summary>
+    /// Moves a pull request from <see cref="PullRequestState.Open"/> to <paramref name="state"/>. A row that is already
+    /// terminal is left unchanged.
+    /// </summary>
+    void MarkState(long id, PullRequestState state) =>
+        throw new NotSupportedException($"{GetType().Name} does not persist pull request states.");
 }
 
-/// <summary>A pull request row from agent_pull_requests including its database ID.</summary>
-public sealed record StoredAgentPullRequest(long Id, AgentPullRequestRecord PullRequest);
+/// <summary>
+/// Lifecycle of a tracked pull request. Only <see cref="Open"/> rows are polled on GitHub; <see cref="Merged"/> and
+/// <see cref="Closed"/> are terminal.
+/// </summary>
+public enum PullRequestState
+{
+    Open,
+    Merged,
+    Closed
+}
+
+/// <summary>A pull request row from agent_pull_requests including its database ID and state.</summary>
+public sealed record StoredAgentPullRequest(long Id, AgentPullRequestRecord PullRequest, PullRequestState State = PullRequestState.Open);
 
 /// <summary>agent_pull_requests.</summary>
 public sealed class AgentPullRequestRepository(IDbConnectionFactory connectionFactory) : IAgentPullRequestRepository
 {
     public void Record(AgentPullRequestRecord pullRequest)
     {
+        // state defaults to 'Open'. The duplicate-key update touches only pr_number, so a terminal state survives.
         using var command = connectionFactory.CreateCommand(
             "INSERT INTO `agent_pull_requests` (`agent_id`, `jira_key`, `repository_url`, `pr_number`, `pr_url`) " +
             "VALUES (@agent_id, @jira_key, @repository_url, @pr_number, @pr_url) " +
@@ -58,7 +81,7 @@ public sealed class AgentPullRequestRepository(IDbConnectionFactory connectionFa
         GetAllStored().Select(stored => stored.PullRequest).ToList();
 
     private const string SelectColumns =
-        "SELECT `id`, `agent_id`, `jira_key`, `repository_url`, `pr_number`, `pr_url` FROM `agent_pull_requests` ";
+        "SELECT `id`, `agent_id`, `jira_key`, `repository_url`, `pr_number`, `pr_url`, `state` FROM `agent_pull_requests` ";
 
     public IReadOnlyList<StoredAgentPullRequest> GetStoredForAgent(long agentId)
     {
@@ -73,6 +96,27 @@ public sealed class AgentPullRequestRepository(IDbConnectionFactory connectionFa
         return ReadStored(command);
     }
 
+    public IReadOnlyList<StoredAgentPullRequest> GetAllOpenStored()
+    {
+        using var command = connectionFactory.CreateCommand(SelectColumns + "WHERE `state` = 'Open' ORDER BY `id`");
+        return ReadStored(command);
+    }
+
+    public void MarkState(long id, PullRequestState state)
+    {
+        if (state == PullRequestState.Open)
+        {
+            throw new ArgumentOutOfRangeException(nameof(state), "A pull request can only be marked Merged or Closed.");
+        }
+
+        using var command = connectionFactory.CreateCommand(
+            "UPDATE `agent_pull_requests` SET `state` = @state, `state_updated` = CURRENT_TIMESTAMP " +
+            "WHERE `id` = @id AND `state` = 'Open'");
+        command.AddParameter("@state", state.ToString());
+        command.AddParameter("@id", id);
+        command.ExecuteNonQuery();
+    }
+
     private static List<StoredAgentPullRequest> ReadStored(IBluDbCommand command)
     {
         using var reader = command.ExecuteReader();
@@ -82,7 +126,8 @@ public sealed class AgentPullRequestRepository(IDbConnectionFactory connectionFa
             result.Add(new StoredAgentPullRequest(
                 reader.GetInt64(0),
                 new AgentPullRequestRecord(
-                    reader.GetInt64(1), reader.GetString(2), reader.GetString(3), reader.GetInt64(4), reader.GetString(5))));
+                    reader.GetInt64(1), reader.GetString(2), reader.GetString(3), reader.GetInt64(4), reader.GetString(5)),
+                Enum.Parse<PullRequestState>(reader.GetString(6))));
         }
 
         return result;

@@ -25,8 +25,9 @@ internal sealed class PullRequestCloser(
             return [];
         }
 
-        var byKey = pullRequests.GetAll()
-            .ToLookup(record => record.JiraKey, StringComparer.OrdinalIgnoreCase);
+        // Every row of the issue counts, including merged and closed ones; only open rows are checked on GitHub.
+        var byKey = pullRequests.GetAllStored()
+            .ToLookup(stored => stored.PullRequest.JiraKey, StringComparer.OrdinalIgnoreCase);
         var closed = new List<string>();
         foreach (var issue in issues)
         {
@@ -46,13 +47,23 @@ internal sealed class PullRequestCloser(
                 }
 
                 var allMerged = true;
-                foreach (var record in records)
+                foreach (var stored in records)
                 {
-                    if (!await isMerged(record, cancellationToken))
+                    if (stored.State == PullRequestState.Merged)
+                    {
+                        continue;
+                    }
+
+                    // Closed without merging: still blocks Done, as before. Only open rows need a GitHub check.
+                    if (stored.State == PullRequestState.Closed
+                        || !await isMerged(stored.PullRequest, cancellationToken))
                     {
                         allMerged = false;
                         break;
                     }
+
+                    // Merged on GitHub: store it so the row is never checked again.
+                    pullRequests.MarkState(stored.Id, PullRequestState.Merged);
                 }
 
                 if (!allMerged)
