@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import AgentEditor from "./AgentEditor.jsx";
 import AgentMetrics, { MetricsRangeToggle } from "./AgentMetrics.jsx";
 import { useAuth } from "./auth.jsx";
-import { POLL_INTERVAL_MS, activeCapability, compareByContainer, isWorking, listAgentMetrics, statusLabel } from "./agentApi.js";
+import ErrorIcon from "./ErrorIcon.jsx";
+import { POLL_INTERVAL_MS, activeCapability, agentLastError, errorLines, compareByContainer, isWorking, listAgentMetrics, statusLabel } from "./agentApi.js";
 
 const ACTIVE_HIGHLIGHT = "bg-blue-600 text-white font-semibold ring-2 ring-blue-300";
 
@@ -19,6 +20,7 @@ function AgentCard({ agent, metrics, range, nowMs, onEdit, canEdit }) {
   const working = isWorking(agent, nowMs);
   const issueKey = agent.status?.currentIssueKey;
   const highlightKey = working && !!issueKey && label === issueKey;
+  const lastError = agentLastError(agent, nowMs);
   const chips = agent.capabilities.filter((c) => c.enabled).map((c) => c.capability);
   if (active && !chips.some((c) => c.toLowerCase() === active.toLowerCase())) chips.push(active);
 
@@ -32,7 +34,10 @@ function AgentCard({ agent, metrics, range, nowMs, onEdit, canEdit }) {
       }
     >
       <div className="flex items-start justify-between gap-2">
-        <span className="font-semibold">{agent.name}</span>
+        <span className="flex items-center gap-1 font-semibold">
+          {agent.name}
+          {lastError && <ErrorIcon label={`${agent.name} error`} lines={errorLines(lastError)} className="font-normal" />}
+        </span>
           <div className="flex flex-wrap items-center justify-end gap-1">
             {chips.map((c) =>
               active && c.toLowerCase() === active.toLowerCase() ? (

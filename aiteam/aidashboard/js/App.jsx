@@ -13,7 +13,8 @@ import CardLabelsEditor from "./CardLabelsEditor.jsx";
 import AiLabelsEditor from "./AiLabelsEditor.jsx";
 import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
-import { POLL_INTERVAL_MS, approveTask, closeTask, getCardLabels, listAgents, mergeTask, retryTask, wontFixTask, workingIssueKeys } from "./agentApi.js";
+import ErrorIcon from "./ErrorIcon.jsx";
+import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, approveTask, closeTask, errorLines, getCardLabels, listAgents, mergeTask, retryTask, wontFixTask, workingIssueKeys } from "./agentApi.js";
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
@@ -470,6 +471,16 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                 </p>
               )}
               </button>
+              {(() => {
+                const failing = agentsWithErrorForIssue(agentState.agents, task.key, agentState.nowMs);
+                return failing.length > 0 ? (
+                  <ErrorIcon
+                    className="shrink-0 pt-1"
+                    label={`${task.key} error`}
+                    lines={failing.flatMap((a) => errorLines(agentLastError(a, agentState.nowMs), a.name))}
+                  />
+                ) : null;
+              })()}
               {canEdit && (
                 <button
                   type="button"

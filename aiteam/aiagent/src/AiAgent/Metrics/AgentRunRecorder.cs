@@ -38,6 +38,7 @@ public sealed class AgentRunRecorder(IAgentRunRepository repository, Func<DateTi
         {
             Active.Value = previous;
             FinishRow(run);
+            ReportFailure(run, context, capability, issueKey);
         }
     }
 
@@ -53,6 +54,15 @@ public sealed class AgentRunRecorder(IAgentRunRepository repository, Func<DateTi
         {
             Log($"Could not record the start of a {capability} run: {exception.Message}");
             return null;
+        }
+    }
+
+    // DFAI-268: an explicit failure (not cancellation, busy runner or a missing outcome) shows the dashboard error icon.
+    private static void ReportFailure(ActiveRun run, AgentContext context, AgentCapabilityKind capability, string? issueKey)
+    {
+        if (run.FailureToReport is { } reason)
+        {
+            context.ReportError(capability, issueKey, reason);
         }
     }
 
@@ -85,6 +95,7 @@ public sealed class AgentRunRecorder(IAgentRunRepository repository, Func<DateTi
     {
         private readonly object _sync = new();
         private bool _begun;
+        private bool _explicit;
         private AgentRunOutcome? _outcome;
         private string? _reason;
         private long? _llmMs, _input, _output, _cacheRead, _cacheWrite;
@@ -93,6 +104,18 @@ public sealed class AgentRunRecorder(IAgentRunRepository repository, Func<DateTi
 
         public long? RowId { get; private set; }
         public bool Discarded { get; private set; }
+
+        /// <summary>The reason of an explicit failure that is worth showing as an error, otherwise null.</summary>
+        public string? FailureToReport
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return !Discarded && _outcome == AgentRunOutcome.Failed && _explicit ? _reason : null;
+                }
+            }
+        }
 
         public void Begin()
         {
@@ -148,6 +171,7 @@ public sealed class AgentRunRecorder(IAgentRunRepository repository, Func<DateTi
                 {
                     _outcome = AgentRunOutcome.Failed;
                     _reason = reason;
+                    _explicit = true;
                 }
             }
         }
@@ -177,6 +201,7 @@ public sealed class AgentRunRecorder(IAgentRunRepository repository, Func<DateTi
                     _reason = exception is OperationCanceledException
                         ? "Cancelled: " + exception.Message
                         : exception.Message;
+                    _explicit = exception is not OperationCanceledException;
                 }
             }
         }

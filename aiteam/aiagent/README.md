@@ -213,3 +213,14 @@ Usage is added by `RunnerClient` to the run of the current async flow, so severa
 * **Copilot**: LLM time is the process time; tokens, cache tokens, cost, tool calls and turns stay `NULL`. Copilot CLI
   1.0.112 (the version installed in the runner image) has no option that prints usage in non-interactive `--silent`
   mode (`copilot --help` lists no output-format or usage flag), so nothing is parsed. Recheck after a CLI upgrade.
+
+## Error reporting (DFAI-268)
+
+The dashboard shows an error icon for an agent, its provider and the issue involved. `agent_status` has
+`last_error_at` (UTC), `last_error_capability`, `last_error_issue_key` and `last_error_message`, separate from `state`
+because the next Idle write would overwrite it. They are written through `IAgentStatusWriter.RecordError` in two
+cases: a capability throws in `AgentLoop` (with the issue claimed by that run, if any), and a unit of work recorded by
+`AgentRunRecorder` ends with an explicit failure (`Fail` or an exception other than cancellation). Capabilities report
+through the one helper `AgentContext.ReportError`. The message goes through `ErrorMessageSanitizer`: first line only, at
+most 300 characters, URLs, tokens and file paths removed. `ClearError` runs after a capability completes a cycle without
+reporting a failure. The dashboard hides errors older than 24 hours. Requires dbmigration `AgentTables` 19.

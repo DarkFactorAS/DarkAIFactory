@@ -5,8 +5,43 @@ namespace AiDashboard.Agents;
 
 public sealed record AgentCapabilityView(string Capability, bool Enabled);
 
+/// <summary>Last failure recorded for an agent (DFAI-268). The message is already cleaned by aiagent.</summary>
+public sealed record AgentLastErrorView(DateTime At, string? Capability, string? IssueKey, string? Message)
+{
+    /// <summary>How long an error stays visible.</summary>
+    public static readonly TimeSpan MaxAge = TimeSpan.FromHours(24);
+
+    /// <summary>
+    /// Null when there is no error or it is older than <see cref="MaxAge"/>. The stored time is UTC. The message is
+    /// trimmed defensively to its first line and 300 characters, in case a row was written by something else.
+    /// </summary>
+    public static AgentLastErrorView? From(
+        DateTime? atUtc, string? capability, string? issueKey, string? message, DateTime nowUtc)
+    {
+        if (atUtc is null)
+        {
+            return null;
+        }
+
+        var at = DateTime.SpecifyKind(atUtc.Value, DateTimeKind.Utc);
+        if (nowUtc - at > MaxAge)
+        {
+            return null;
+        }
+
+        var line = message?.Split('\n', 2)[0].Trim();
+        if (line is { Length: > 300 })
+        {
+            line = line[..300];
+        }
+
+        return new AgentLastErrorView(at, capability, issueKey, string.IsNullOrEmpty(line) ? null : line);
+    }
+}
+
 public sealed record AgentStatusView(
-    string State, string? CurrentIssueKey, string? CurrentCapability, DateTime? HeartbeatAt);
+    string State, string? CurrentIssueKey, string? CurrentCapability, DateTime? HeartbeatAt,
+    AgentLastErrorView? LastError = null);
 
 public sealed record AgentView(
     long Id, string Name, string Role, string Behavior, string LlmProvider, string? LlmModel, bool Enabled,
@@ -112,9 +147,11 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
             }
         }
 
+        var nowUtc = DateTime.UtcNow;
         var statuses = new Dictionary<long, AgentStatusView>();
         using (var command = connectionFactory.CreateCommand(
-            "SELECT s.agent_id, s.state, s.current_issue_key, s.current_capability, s.heartbeat_at " +
+            "SELECT s.agent_id, s.state, s.current_issue_key, s.current_capability, s.heartbeat_at, " +
+            "s.last_error_at, s.last_error_capability, s.last_error_issue_key, s.last_error_message " +
             "FROM agent_definitions a LEFT JOIN agent_status s ON s.agent_id = a.id " +
             "WHERE a.deleted_at IS NULL AND s.agent_id IS NOT NULL AND (@id = 0 OR a.id = @id)"))
         {
@@ -126,7 +163,8 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
                     reader.GetString(1),
                     reader.IsDBNull(2) ? null : reader.GetString(2),
                     reader.IsDBNull(3) ? null : reader.GetString(3),
-                    reader.IsDBNull(4) ? null : reader.GetDateTime(4));
+                    reader.IsDBNull(4) ? null : reader.GetDateTime(4),
+                    ReadLastError(reader, nowUtc));
             }
         }
 
@@ -137,6 +175,14 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
             statuses.GetValueOrDefault(a.Id),
             a.Container)).ToList();
     }
+
+    private static AgentLastErrorView? ReadLastError(IDataReader reader, DateTime nowUtc) =>
+        AgentLastErrorView.From(
+            reader.IsDBNull(5) ? null : reader.GetDateTime(5),
+            reader.IsDBNull(6) ? null : reader.GetString(6),
+            reader.IsDBNull(7) ? null : reader.GetString(7),
+            reader.IsDBNull(8) ? null : reader.GetString(8),
+            nowUtc);
 
     private static void Add<T>(Dictionary<long, List<T>> map, long key, T value)
     {
