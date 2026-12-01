@@ -27,6 +27,9 @@ internal static class RunnerServer
         int? maxConcurrentJobs = null,
         ProcessExecutor? executor = null)
     {
+        static string SanitizeForLog(string? value) =>
+            (value ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
+
         var root = workspaceRoot ?? RunnerPolicy.WorkspaceRoot;
         var slots = new SemaphoreSlim(maxConcurrentJobs ?? RunnerPolicy.MaxConcurrentJobs());
         executor ??= RunProcessAsync;
@@ -133,7 +136,7 @@ internal static class RunnerServer
                 // Without this the client only sees "status 500" with an empty body. The message is returned so
                 // the orchestrator's Jira comment names the cause; the prompt and tokens are never part of it.
                 app.Logger.LogError(exception, "Runner job failed ({Provider}, {Mode}, model '{Model}').",
-                    request.Provider, request.Mode, request.Model);
+                    SanitizeForLog(request.Provider), SanitizeForLog(request.Mode), SanitizeForLog(request.Model));
                 return Results.Json(
                     new { error = $"{exception.GetType().Name}: {exception.Message}" },
                     statusCode: StatusCodes.Status500InternalServerError);
