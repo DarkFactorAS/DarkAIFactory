@@ -54,7 +54,11 @@ public sealed class JiraDoneIssueClient : IJiraDoneIssueClient, IDisposable
         if (lastDays is int days)
         {
             // Integer from a server-side constant, never user input.
-            baseJql += $" AND resolutiondate >= -{days.ToString(CultureInfo.InvariantCulture)}d";
+            // Match DoneIssue.CompletedAt semantics: resolutiondate, falling back to updated when it is empty.
+            // JQL gives AND precedence over OR, so the second branch needs no parentheses.
+            var since = $"-{days.ToString(CultureInfo.InvariantCulture)}d";
+            baseJql = $"({baseJql} AND resolutiondate is EMPTY AND updated >= {since}) OR " +
+                      $"{baseJql} AND resolutiondate >= {since}";
         }
 
         var jql = $"{baseJql} {NewestFirst}";
