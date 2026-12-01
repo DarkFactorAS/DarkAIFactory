@@ -1,0 +1,197 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using AiDashboard.Projects;
+using AiDashboard.Tasks;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace AiDashboard.Tests;
+
+public sealed class ManagerProjectEndpointsTests
+{
+    private sealed class FakeRepository : IManagerProjectRepository
+    {
+        public List<ManagerProjectView> Items { get; } = [new(1, "ABC", "https://example.com/a.git")];
+        public HashSet<long> Referenced { get; } = [];
+
+        public IReadOnlyList<ManagerProjectView> List() => Items.ToList();
+
+        public ProjectWriteResult Create(string key, string url)
+        {
+            if (Items.Any(p => p.JiraProjectKey == key)) return new(ProjectWriteStatus.Duplicate);
+            var project = new ManagerProjectView(Items.Max(p => p.Id) + 1, key, url);
+            Items.Add(project);
+            return new(ProjectWriteStatus.Ok, project);
+        }
+
+        public ProjectWriteResult Update(long id, string key, string url)
+        {
+            var existing = Items.FirstOrDefault(p => p.Id == id);
+            if (existing is null) return new(ProjectWriteStatus.NotFound);
+            if (Items.Any(p => p.Id != id && p.JiraProjectKey == key)) return new(ProjectWriteStatus.Duplicate);
+            if (existing.JiraProjectKey != key && Referenced.Contains(id)) return new(ProjectWriteStatus.Referenced);
+            var updated = new ManagerProjectView(id, key, url);
+            Items[Items.IndexOf(existing)] = updated;
+            return new(ProjectWriteStatus.Ok, updated);
+        }
+
+        public ProjectWriteResult Delete(long id)
+        {
+            var existing = Items.FirstOrDefault(p => p.Id == id);
+            if (existing is null) return new(ProjectWriteStatus.NotFound);
+            if (Referenced.Contains(id)) return new(ProjectWriteStatus.Referenced);
+            Items.Remove(existing);
+            return new(ProjectWriteStatus.Ok);
+        }
+    }
+
+    private static async Task<(WebApplication App, HttpClient Client, FakeRepository Repo)> StartAsync()
+    {
+        var repo = new FakeRepository();
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddAuthentication(TestAuthHandler.SchemeName)
+            .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
+        builder.Services.AddAuthorization();
+        builder.Services.AddSingleton<IManagerProjectRepository>(repo);
+        var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        ManagerProjectEndpoints.Map(app);
+        await app.StartAsync();
+        return (app, new HttpClient { BaseAddress = new Uri(app.Urls.First()) }, repo);
+    }
+
+    private static HttpRequestMessage Send(HttpMethod method, string url, bool auth, object? body = null)
+    {
+        var message = new HttpRequestMessage(method, url);
+        if (body is not null) message.Content = JsonContent.Create(body);
+        if (auth) message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TestAuthHandler.Token);
+        return message;
+    }
+
+    private static object Body(string key, string url) => new { jiraProjectKey = key, targetRepositoryUrl = url };
+
+    [Fact]
+    public async Task GetWorksWithoutLogin()
+    {
+        var (app, client, _) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var json = await client.GetFromJsonAsync<JsonElement>("/api/settings/projects");
+        Assert.Equal("ABC", json[0].GetProperty("jiraProjectKey").GetString());
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/settings/projects")]
+    [InlineData("PUT", "/api/settings/projects/1")]
+    [InlineData("DELETE", "/api/settings/projects/1")]
+    public async Task WritesWithoutSessionAreUnauthorized(string method, string url)
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(new HttpMethod(method), url, false, Body("XYZ", "https://example.com/x.git")));
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Single(repo.Items);
+    }
+
+    [Fact]
+    public async Task CreateNormalisesKeyAndUrl()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Post, "/api/settings/projects", true,
+            Body("  xyz_1 ", " https://example.com/x.git ")));
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Contains(repo.Items, p => p.JiraProjectKey == "XYZ_1" && p.TargetRepositoryUrl == "https://example.com/x.git");
+    }
+
+    [Theory]
+    [InlineData("1ABC", "https://example.com/x.git")]
+    [InlineData("", "https://example.com/x.git")]
+    [InlineData("A-B", "https://example.com/x.git")]
+    [InlineData("XYZ", "http://example.com/x.git")]
+    [InlineData("XYZ", "https://user:pw@example.com/x.git")]
+    [InlineData("XYZ", "not a url")]
+    [InlineData("XYZ", "")]
+    public async Task InvalidInputIsBadRequest(string key, string url)
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Post, "/api/settings/projects", true, Body(key, url)));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Single(repo.Items);
+        var put = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true, Body(key, url)));
+        Assert.Equal(HttpStatusCode.BadRequest, put.StatusCode);
+    }
+
+    [Fact]
+    public async Task DuplicateKeyIsConflict()
+    {
+        var (app, client, _) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Post, "/api/settings/projects", true,
+            Body("abc", "https://example.com/other.git")));
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task UpdateChangesUrl()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        repo.Referenced.Add(1);
+        var response = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true,
+            Body("ABC", "https://example.com/new.git")));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("https://example.com/new.git", repo.Items[0].TargetRepositoryUrl);
+    }
+
+    [Fact]
+    public async Task RenameOrDeleteOfReferencedProjectIsConflict()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        repo.Referenced.Add(1);
+        var rename = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true,
+            Body("NEW", "https://example.com/a.git")));
+        Assert.Equal(HttpStatusCode.Conflict, rename.StatusCode);
+        var delete = await client.SendAsync(Send(HttpMethod.Delete, "/api/settings/projects/1", true));
+        Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);
+        Assert.Equal("ABC", repo.Items[0].JiraProjectKey);
+    }
+
+    [Fact]
+    public async Task DeleteRemovesUnusedProject()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Delete, "/api/settings/projects/1", true));
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Empty(repo.Items);
+    }
+
+    [Fact]
+    public async Task UnknownIdIsNotFound()
+    {
+        var (app, client, _) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var put = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/99", true,
+            Body("ABC", "https://example.com/a.git")));
+        Assert.Equal(HttpStatusCode.NotFound, put.StatusCode);
+        var delete = await client.SendAsync(Send(HttpMethod.Delete, "/api/settings/projects/99", true));
+        Assert.Equal(HttpStatusCode.NotFound, delete.StatusCode);
+    }
+}

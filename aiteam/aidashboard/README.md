@@ -154,6 +154,17 @@ the browser tab title and the login page heading, without a reload (`js/useTeamN
 default. It is always rendered as text. Logged out the overlay shows the name read-only. Requires dbmigration
 `AgentTables` 18 (`ck_settings_scope`) to run before the new app is deployed.
 
+Projects (DFAI-252): the settings overlay has a "Projects" section (`js/ProjectsEditor.jsx`) that lists, adds, edits and
+removes `manager_projects` rows. `GET /api/settings/projects` (public) returns `[{ id, jiraProjectKey, targetRepositoryUrl }]`;
+`POST /api/settings/projects`, `PUT /api/settings/projects/{id}` and `DELETE /api/settings/projects/{id}` need a login (401
+otherwise). The key is trimmed and uppercased and must match `^[A-Z][A-Z0-9_]{0,254}$`; the URL must be an absolute
+`https://` URL without user-info, at most 2048 characters (400 otherwise). A duplicate key returns 409. Removing a project is
+refused with 409 while `agent_projects`, `manager_plans` or `agent_plans` rows reference it, and renaming the key is refused
+with 409 while `agent_projects` rows use the old key (changing only the URL is always allowed). 404 for an unknown id. No
+restart is needed: aiagent reloads the table every polling cycle and the New task selector refreshes after a change.
+Manual check: logged out the list is read-only; logged in, add a project and see it in the New task selector and the agent
+editor, edit its URL, try removing a project an agent uses (409 message in the alert), remove an unused one.
+
 Manual check (team name): logged out, the cogwheel opens the overlay with a read-only name and Log in; logged in, save
 `Alpha` and the header and tab show "DarkAIFactory - Alpha" without a reload, also after a reload; an empty name
 restores "AI Team workflow"; 101 characters shows an error; check light and dark themes.
