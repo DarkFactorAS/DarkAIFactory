@@ -1,6 +1,7 @@
 import { useState } from "react";
+import ErrorIcon from "./ErrorIcon.jsx";
 import Orb from "./Orb.jsx";
-import { POLL_INTERVAL_MS, PROVIDERS, isStale, isWorking } from "./agentApi.js";
+import { POLL_INTERVAL_MS, PROVIDERS, agentLastError, agentsWithError, errorLines, isStale, isWorking } from "./agentApi.js";
 
 // One orb per LLM provider (same look as the Claude/Codex status orbs in ThorDashboard).
 const MODELS = [
@@ -83,12 +84,24 @@ export default function ModelOrbs({ agents, nowMs }) {
         {MODELS.map((m) => {
           const { state, running } = modelState(agents, m.provider, nowMs);
           const text = `${STATE_TEXT[state]}${running > 1 ? ` (${running})` : ""}`;
+          // Agents of this provider with a recorded error (also shown while the orb itself is working or idle).
+          const failing = agentsWithError(agents, nowMs, (a) => sameProvider(a, m.provider));
+          const showError = state === "error" || failing.length > 0;
+          const errorTip = failing.flatMap((a) => errorLines(agentLastError(a, nowMs), a.name));
           const stateClass = state === "working" ? m.workingText : STATE_CLASS[state] ?? "text-slate-400";
           return (
             <div key={m.provider} data-testid="model-orb" data-state={state} className="flex flex-col items-center">
               <Orb state={state} rgb={m.rgb} intensity={running} paused={paused} label={`${m.provider}: ${text}`} />
               <div className="mt-1.5 pl-[0.42em] text-sm uppercase tracking-[0.42em] text-slate-100">{m.provider}</div>
-              <div className={`mt-0.5 font-mono text-xs ${stateClass}`}>{text}</div>
+              <div className={`mt-0.5 flex items-center gap-1 font-mono text-xs ${stateClass}`}>
+                {text}
+                {showError && (
+                  <ErrorIcon
+                    label={`${m.provider} error`}
+                    lines={errorTip.length > 0 ? errorTip : [`${m.provider} reports an error`]}
+                  />
+                )}
+              </div>
             </div>
           );
         })}

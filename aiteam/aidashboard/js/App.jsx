@@ -13,7 +13,8 @@ import CardLabelsEditor from "./CardLabelsEditor.jsx";
 import AiLabelsEditor from "./AiLabelsEditor.jsx";
 import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
-import { POLL_INTERVAL_MS, approveTask, closeTask, getCardLabels, listAgents, mergeTask, retryTask, wontFixTask, workingIssueKeys } from "./agentApi.js";
+import ErrorIcon from "./ErrorIcon.jsx";
+import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, approveTask, closeTask, errorLines, getCardLabels, listAgents, mergeTask, retryTask, wontFixTask, workingIssueKeys } from "./agentApi.js";
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
@@ -453,6 +454,15 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                       {l}
                     </span>
                   ))}
+                  {(() => {
+                    const failing = agentsWithErrorForIssue(agentState.agents, task.key, agentState.nowMs);
+                    return failing.length > 0 ? (
+                      <ErrorIcon
+                        label={`${task.key} error`}
+                        lines={failing.flatMap((a) => errorLines(agentLastError(a, agentState.nowMs), a.name))}
+                      />
+                    ) : null;
+                  })()}
                   <span className="rounded bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-xs">{task.status}</span>
                 </span>
               </div>

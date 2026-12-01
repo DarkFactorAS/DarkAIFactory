@@ -33,6 +33,89 @@ internal sealed class FakeRunRepository : IAgentRunRepository
     public AgentRunFinish Only() => Assert.Single(Finished).Value;
 }
 
+internal sealed class CapturingSink : IAgentErrorSink
+{
+    public List<(AgentCapabilityKind Capability, string? Issue, string? Message)> Reports { get; } = [];
+    public void Report(AgentCapabilityKind capability, string? issueKey, string? message) =>
+        Reports.Add((capability, issueKey, message));
+}
+
+public sealed class ErrorReportingTests
+{
+    private static AgentContext Context(CapturingSink sink) =>
+        new(new AgentDefinition(7, "a", "r", "b", "Claude", "m1", true, false), ["DFAI"], new TrackingClaimLock(), sink);
+
+    [Fact]
+    public async Task ExplicitFailureIsReportedWithIssueKey()
+    {
+        var sink = new CapturingSink();
+        await new AgentRunRecorder(new FakeRunRepository()).RecordAsync(
+            Context(sink), AgentCapabilityKind.Builder, "DFAI-1", run =>
+            {
+                run.Fail("claude exited with 1");
+                return Task.CompletedTask;
+            });
+        Assert.Equal([(AgentCapabilityKind.Builder, (string?)"DFAI-1", (string?)"claude exited with 1")], sink.Reports);
+    }
+
+    [Fact]
+    public async Task ExceptionIsReportedButCancellationAndSuccessAreNot()
+    {
+        var sink = new CapturingSink();
+        var recorder = new AgentRunRecorder(new FakeRunRepository());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => recorder.RecordAsync(
+            Context(sink), AgentCapabilityKind.Review, "DFAI-2", _ => throw new InvalidOperationException("bad")));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => recorder.RecordAsync(
+            Context(sink), AgentCapabilityKind.Review, "DFAI-2", _ => throw new OperationCanceledException()));
+        await recorder.RecordAsync(Context(sink), AgentCapabilityKind.Review, "DFAI-2", run =>
+        {
+            run.Succeed();
+            return Task.CompletedTask;
+        });
+        await recorder.RecordAsync(Context(sink), AgentCapabilityKind.Review, "DFAI-2", _ => Task.CompletedTask);
+        Assert.Equal([(AgentCapabilityKind.Review, (string?)"DFAI-2", (string?)"bad")], sink.Reports);
+    }
+
+    [Fact]
+    public void ReportErrorNeverThrows()
+    {
+        var context = new AgentContext(
+            new AgentDefinition(7, "a", "r", "b", "Claude", null, true, false), [], new TrackingClaimLock(),
+            new ThrowingSink());
+        context.ReportError(AgentCapabilityKind.Jira, null, "x");
+    }
+
+    private sealed class ThrowingSink : IAgentErrorSink
+    {
+        public void Report(AgentCapabilityKind capability, string? issueKey, string? message) =>
+            throw new InvalidOperationException();
+    }
+}
+
+public sealed class ErrorMessageSanitizerTests
+{
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("  ", null)]
+    [InlineData("plain failure", "plain failure")]
+    [InlineData("first\n   at Foo.Bar() in /src/a.cs:1", "first")]
+    [InlineData("clone https://user:pw@github.com/o/r.git failed", "clone [url] failed")]
+    [InlineData("auth failed with ghp_abcdefghijklmnop1234", "auth failed with [removed]")]
+    [InlineData("Authorization: Bearer abcdef123456789", "Authorization=[removed]")]
+    [InlineData("api_key=sk-ant-abc123456789 rejected", "api_key=[removed] rejected")]
+    [InlineData("cannot open /var/lib/work/space/file.txt", "cannot open [path]")]
+    [InlineData("cannot open C:\\work\\file.txt now", "cannot open [path] now")]
+    public void Cleans(string? input, string? expected) => Assert.Equal(expected, ErrorMessageSanitizer.Clean(input));
+
+    [Fact]
+    public void LimitsLengthAndRemovesOpaqueStrings()
+    {
+        Assert.Equal("[removed] x", ErrorMessageSanitizer.Clean(new string('a', 1000) + " x"));
+        Assert.Equal("blob [removed]", ErrorMessageSanitizer.Clean("blob " + new string('A', 40)));
+        Assert.True(ErrorMessageSanitizer.Clean(string.Join(' ', Enumerable.Repeat("word", 200)))!.Length <= 300);
+    }
+}
+
 public sealed class AgentRunTests
 {
     private static AgentContext Context(string provider = "Claude") =>

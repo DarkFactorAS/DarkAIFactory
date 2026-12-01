@@ -240,6 +240,21 @@ Manual check: cards appear above the task editor; the Edit buttons on cards and 
 in the edit form (Edit → Delete → inline Confirm/Cancel) and is not shown on cards or in the create form; status changes within one poll after updating `agent_status`; Offline after a stale
 heartbeat; setting `agent_status.state` to Running with a fresh heartbeat highlights the card border within one poll, while a stale heartbeat or disabling the agent removes it.
 
+Error icons (DFAI-268): `GET /api/agents` adds `status.lastError { at, capability, issueKey, message }` (null when there is
+none or it is older than 24 hours; the message is the cleaned first line, at most 300 characters). aiagent writes it to
+`agent_status.last_error_*` when a capability throws or a unit of work ends as failed, and clears it when the same
+capability later runs without failure. The red `ErrorIcon` (`js/ErrorIcon.jsx`, `data-testid="error-icon"`, tooltip on
+hover and keyboard focus, text only) appears (1) next to the state text on the Claude/Copilot orb when an enabled, online
+agent of that provider has a `lastError` or the orb state is error (the tooltip lists the agents), (2) in the header of
+that agent's card, and (3) on the Top 5 AI task card whose key equals `lastError.issueKey` (the tooltip names the
+agent). Disabled or offline agents show no icon. Requires dbmigration `AgentTables` 19 before aiagent and the dashboard
+are deployed.
+Manual check: set `agent_status.last_error_at = UTC_TIMESTAMP()` plus `last_error_capability`, `last_error_issue_key`
+(an active issue) and `last_error_message` for a Claude agent; within one 30-second poll the icon appears on the Claude
+orb, the agent card and the task card, with agent, time, capability, issue and message in the tooltips. Repeat with a
+Copilot agent. Set the columns to NULL, or `last_error_at` to more than 24 hours ago, and the icons disappear; disabling
+the agent hides them too. Check keyboard focus on the icon, the logged-out view and the light and dark themes.
+
 ## HTTPS
 
 Outside Development, Kestrel listens with TLS only, on port 8080 (`Https:Port` to change it), so

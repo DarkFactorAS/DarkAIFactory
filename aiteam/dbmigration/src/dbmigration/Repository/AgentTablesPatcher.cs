@@ -308,6 +308,15 @@ public static class AgentTablesPatcher
                     (`client` = 'aiagent' AND `name` IN
                         ('GitHub.GitHubRepositoryToken', 'Claude.AnthropicApiKey'))
                 )
+            """,
+            // DFAI-268: last error per agent (kept apart from `state`, which the next Idle write overwrites).
+            // All times UTC. Re-running is a no-op.
+            """
+            ALTER TABLE `agent_status`
+                ADD COLUMN IF NOT EXISTS `last_error_at` DATETIME NULL,
+                ADD COLUMN IF NOT EXISTS `last_error_capability` VARCHAR(32) NULL,
+                ADD COLUMN IF NOT EXISTS `last_error_issue_key` VARCHAR(255) NULL,
+                ADD COLUMN IF NOT EXISTS `last_error_message` VARCHAR(300) NULL
             """
         ];
 

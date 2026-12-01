@@ -23,7 +23,19 @@ internal sealed class FakeStatusWriter : IAgentStatusWriter
 {
     public List<(long Id, AgentState State, string? Issue, AgentCapabilityKind? Capability)> Sets { get; } = [];
     public int Heartbeats;
+    public List<(long Id, AgentCapabilityKind Capability, string? Issue, string? Message)> Errors { get; } = [];
+    public List<(long Id, AgentCapabilityKind Capability)> Cleared { get; } = [];
     public bool Throw { get; set; }
+    public void RecordError(long agentId, AgentCapabilityKind capability, string? issueKey, string? message)
+    {
+        if (Throw) throw new InvalidOperationException("db down");
+        lock (Errors) Errors.Add((agentId, capability, issueKey, message));
+    }
+    public void ClearError(long agentId, AgentCapabilityKind capability)
+    {
+        if (Throw) throw new InvalidOperationException("db down");
+        lock (Cleared) Cleared.Add((agentId, capability));
+    }
     public void Set(long agentId, AgentState state, string? issueKey, AgentCapabilityKind? capability)
     {
         if (Throw) throw new InvalidOperationException("db down");
@@ -211,6 +223,78 @@ public sealed class AgentLoopTests
         var last = writer.Sets[^1];
         Assert.Equal(AgentState.Idle, last.State);
         Assert.Null(last.Capability);
+    }
+
+    [Fact]
+    public async Task ThrowingCapabilityRecordsCleanedErrorWithClaimedIssue()
+    {
+        var writer = new FakeStatusWriter();
+        var repo = new FakeRepository { Capabilities = [AgentCapabilityKind.Jira] };
+        var loop = new AgentLoop(1, repo, [new ClaimThenThrowCapability()], new AlwaysLock(),
+            TimeSpan.FromMilliseconds(10), writer);
+        await loop.RunCycleAsync(default);
+        var error = Assert.Single(writer.Errors);
+        Assert.Equal(AgentCapabilityKind.Jira, error.Capability);
+        Assert.Equal("DFAI-9", error.Issue);
+        Assert.Equal("boom [path]", error.Message);
+        Assert.Empty(writer.Cleared);
+    }
+
+    [Fact]
+    public async Task SuccessfulCapabilityClearsErrorOfThatCapabilityOnly()
+    {
+        var writer = new FakeStatusWriter();
+        var repo = new FakeRepository { Capabilities = [AgentCapabilityKind.Jira] };
+        var loop = new AgentLoop(1, repo, [new FakeCapability(AgentCapabilityKind.Jira, [])], new NoLock(),
+            TimeSpan.FromMilliseconds(10), writer);
+        await loop.RunCycleAsync(default);
+        Assert.Empty(writer.Errors);
+        Assert.Equal([(1L, AgentCapabilityKind.Jira)], writer.Cleared);
+    }
+
+    [Fact]
+    public async Task ErrorReportedThroughContextIsKeptAndNotCleared()
+    {
+        var writer = new FakeStatusWriter();
+        var repo = new FakeRepository { Capabilities = [AgentCapabilityKind.Builder] };
+        var loop = new AgentLoop(1, repo, [new ReportingCapability()], new NoLock(),
+            TimeSpan.FromMilliseconds(10), writer);
+        await loop.RunCycleAsync(default);
+        var error = Assert.Single(writer.Errors);
+        Assert.Equal("DFAI-3", error.Issue);
+        Assert.Empty(writer.Cleared);
+    }
+
+    [Fact]
+    public async Task ErrorWriteFailureDoesNotBreakTheCycle()
+    {
+        var writer = new FakeStatusWriter { Throw = true };
+        var repo = new FakeRepository { Capabilities = [AgentCapabilityKind.Jira] };
+        var loop = new AgentLoop(1, repo, [new ThrowingCapability()], new NoLock(), TimeSpan.FromMilliseconds(10), writer);
+        Assert.True(await loop.RunCycleAsync(default));
+    }
+
+    private sealed class ReportingCapability : IAgentCapability
+    {
+        public AgentCapabilityKind Kind => AgentCapabilityKind.Builder;
+        public Task RunCycleAsync(AgentContext context, CancellationToken cancellationToken)
+        {
+            context.ReportError(Kind, "DFAI-3", "runner failed");
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class ClaimThenThrowCapability : IAgentCapability
+    {
+        public AgentCapabilityKind Kind => AgentCapabilityKind.Jira;
+        public Task RunCycleAsync(AgentContext context, CancellationToken cancellationToken)
+        {
+            using (context.ClaimLock.TryAcquire(context.AgentId, "DFAI-9"))
+            {
+            }
+
+            throw new InvalidOperationException("boom /home/user/x.cs");
+        }
     }
 
     private sealed class ThrowingCapability : IAgentCapability

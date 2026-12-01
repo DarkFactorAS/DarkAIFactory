@@ -420,4 +420,53 @@ public sealed class AgentEndpointsTests
         Assert.Contains("\"state\":\"Running\"", json);
         Assert.Contains("\"heartbeatAt\"", json);
     }
+
+    [Fact]
+    public async Task List_IncludesLastErrorWhenPresent()
+    {
+        var (app, client, repository) = await StartAsync();
+        await using var _ = app;
+        var at = DateTime.UtcNow.AddMinutes(-5);
+        var error = AgentLastErrorView.From(at, "Builder", "DFAI-7", "boom", DateTime.UtcNow);
+        repository.Rows.Add((new AgentView(1, "A", "R", "B", "Claude", null, true, DateTime.UtcNow, DateTime.UtcNow,
+            [], ["DFAI"], new AgentStatusView("Idle", null, null, DateTime.UtcNow, error)), false));
+        var json = await client.GetStringAsync("/api/agents");
+        Assert.Contains("\"lastError\":{", json);
+        Assert.Contains("\"capability\":\"Builder\"", json);
+        Assert.Contains("\"issueKey\":\"DFAI-7\"", json);
+        Assert.Contains("\"message\":\"boom\"", json);
+    }
+
+    [Fact]
+    public async Task List_LastErrorIsNullWhenAbsent()
+    {
+        var (app, client, repository) = await StartAsync();
+        await using var _ = app;
+        repository.Rows.Add((new AgentView(1, "A", "R", "B", "Claude", null, true, DateTime.UtcNow, DateTime.UtcNow,
+            [], ["DFAI"], new AgentStatusView("Idle", null, null, DateTime.UtcNow)), false));
+        var json = await client.GetStringAsync("/api/agents");
+        Assert.Contains("\"lastError\":null", json);
+    }
+
+    [Fact]
+    public void LastError_ExpiresAfter24Hours()
+    {
+        var now = new DateTime(2026, 1, 2, 12, 0, 0, DateTimeKind.Utc);
+        Assert.Null(AgentLastErrorView.From(null, "Builder", "DFAI-1", "x", now));
+        Assert.Null(AgentLastErrorView.From(now.AddHours(-24).AddSeconds(-1), "Builder", "DFAI-1", "x", now));
+        var kept = AgentLastErrorView.From(now.AddHours(-23), "Builder", "DFAI-1", "x", now);
+        Assert.NotNull(kept);
+        Assert.Equal(DateTimeKind.Utc, kept!.At.Kind);
+    }
+
+    [Fact]
+    public void LastError_MessageIsFirstLineAndAtMost300Characters()
+    {
+        var now = DateTime.UtcNow;
+        var error = AgentLastErrorView.From(now, "Review", null, "first line\nat Foo.Bar() in /src/x.cs:12", now);
+        Assert.Equal("first line", error!.Message);
+        var long300 = AgentLastErrorView.From(now, "Review", null, new string('a', 500), now);
+        Assert.Equal(300, long300!.Message!.Length);
+        Assert.Null(AgentLastErrorView.From(now, "Review", null, "  ", now)!.Message);
+    }
 }

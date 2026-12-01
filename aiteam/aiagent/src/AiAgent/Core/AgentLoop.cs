@@ -27,6 +27,9 @@ public sealed class AgentLoop(
     private AgentCapabilityKind? _currentCapability;
     // The capability being polled; only reported as working once it claims an issue.
     private AgentCapabilityKind? _polling;
+    // DFAI-268: the issue claimed by the running capability (kept after release) and whether it reported an error.
+    private string? _lastClaimedIssue;
+    private bool _errorReported;
 
     public long AgentId => agentId;
 
@@ -84,7 +87,7 @@ public sealed class AgentLoop(
         _lastName = agent.Name;
         using var nameScope = AgentLog.BeginScope(agent.Name);
         var enabled = repository.GetEnabledCapabilities(agentId);
-        var context = new AgentContext(agent, repository.GetProjectKeys(agentId), new StatusClaimLock(this, claimLock));
+        var context = new AgentContext(agent, repository.GetProjectKeys(agentId), new StatusClaimLock(this, claimLock), new ErrorSink(this));
         WriteStatus(AgentState.Idle, null, null);
         foreach (var capability in _capabilities.Where(capability => enabled.Contains(capability.Kind)))
         {
@@ -101,6 +104,8 @@ public sealed class AgentLoop(
             lock (_statusLock)
             {
                 _polling = capability.Kind;
+                _lastClaimedIssue = null;
+                _errorReported = false;
             }
 
             try
@@ -113,6 +118,13 @@ public sealed class AgentLoop(
                 // cancellations (e.g. HttpClient timeouts) are treated as failures; only
                 // host cancellation propagates.
                 failed = true;
+                string? issue;
+                lock (_statusLock)
+                {
+                    issue = _lastClaimedIssue;
+                }
+
+                ReportError(capability.Kind, issue, exception.Message);
                 AgentLog.LogOutput(
                     DFLogLevel.ERROR, "AgentLoop",
                     $"Agent {agentId} capability {capability.Kind} failed: {exception.Message}");
@@ -128,6 +140,16 @@ public sealed class AgentLoop(
             }
 
             WriteStatus(failed ? AgentState.Error : AgentState.Idle, null, failed ? capability.Kind : null);
+            bool reported;
+            lock (_statusLock)
+            {
+                reported = _errorReported;
+            }
+
+            if (!failed && !reported)
+            {
+                ClearError(capability.Kind);
+            }
         }
 
         return true;
@@ -183,8 +205,55 @@ public sealed class AgentLoop(
         }
     }
 
+    private void ReportError(AgentCapabilityKind capability, string? issueKey, string? message)
+    {
+        if (statusWriter is null)
+        {
+            return;
+        }
+
+        try
+        {
+            lock (_statusLock)
+            {
+                _errorReported = true;
+                statusWriter.RecordError(
+                    agentId, capability, issueKey ?? _lastClaimedIssue, ErrorMessageSanitizer.Clean(message));
+            }
+        }
+        catch (Exception exception)
+        {
+            LogStatusFailure(exception);
+        }
+    }
+
+    private void ClearError(AgentCapabilityKind capability)
+    {
+        if (statusWriter is null)
+        {
+            return;
+        }
+
+        try
+        {
+            statusWriter.ClearError(agentId, capability);
+        }
+        catch (Exception exception)
+        {
+            LogStatusFailure(exception);
+        }
+    }
+
     private void IssueClaimed(string? issueKey)
     {
+        if (issueKey is not null)
+        {
+            lock (_statusLock)
+            {
+                _lastClaimedIssue = issueKey;
+            }
+        }
+
         AgentCapabilityKind? capability;
         lock (_statusLock)
         {
@@ -211,6 +280,12 @@ public sealed class AgentLoop(
         // May run outside the cycle's scope (shutdown, disabled or deleted cycles), so fall back to the last known name.
         using var scope = AgentLog.BeginScope(AgentLog.Current ?? _lastName);
         AgentLog.LogOutput(DFLogLevel.ERROR, "AgentLoop", $"Agent {agentId} status write failed: {exception.Message}");
+    }
+
+    private sealed class ErrorSink(AgentLoop loop) : IAgentErrorSink
+    {
+        public void Report(AgentCapabilityKind capability, string? issueKey, string? message) =>
+            loop.ReportError(capability, issueKey, message);
     }
 
     /// <summary>Records the claimed issue as current_issue_key while the claim is held.</summary>

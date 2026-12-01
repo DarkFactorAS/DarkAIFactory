@@ -122,6 +122,45 @@ export function workingIssueKeys(agents, nowMs, pollMs = POLL_INTERVAL_MS) {
   return keys;
 }
 
+// ---- DFAI-268: error icons ----
+
+// The last error of an agent that is enabled and online, otherwise null. The server already drops errors older than 24 h.
+export function agentLastError(agent, nowMs, pollMs = POLL_INTERVAL_MS) {
+  const status = agent?.status;
+  if (!agent?.enabled || !status?.lastError || isStale(status.heartbeatAt, nowMs, pollMs)) return null;
+  return status.lastError;
+}
+
+// Tooltip lines (plain text) for one error: time, capability, issue and the cleaned message.
+export function errorLines(error, agentName) {
+  const time = error?.at ? new Date(error.at) : null;
+  const when = time && !Number.isNaN(time.getTime()) ? time.toLocaleString() : null;
+  return [
+    agentName ? `Agent: ${agentName}` : null,
+    when ? `Time: ${when}` : null,
+    error?.capability ? `Capability: ${error.capability}` : null,
+    error?.issueKey ? `Issue: ${error.issueKey}` : null,
+    error?.message ? `Message: ${error.message}` : null,
+  ];
+}
+
+// Agents of one provider that currently show an error.
+export function agentsWithError(agents, nowMs, matches = () => true, pollMs = POLL_INTERVAL_MS) {
+  return (agents ?? []).filter((a) => matches(a) && agentLastError(a, nowMs, pollMs));
+}
+
+// Agents whose last error belongs to the given issue key (case-insensitive).
+export function agentsWithErrorForIssue(agents, issueKey, nowMs, pollMs = POLL_INTERVAL_MS) {
+  const wanted = String(issueKey ?? "").toLowerCase();
+  if (!wanted) return [];
+  return agentsWithError(
+    agents,
+    nowMs,
+    (a) => String(a.status?.lastError?.issueKey ?? "").toLowerCase() === wanted,
+    pollMs,
+  );
+}
+
 export const getAiLabels = () => request("/api/settings/ai-labels");
 
 export const getActiveStatuses = () => request("/api/settings/active-statuses");
