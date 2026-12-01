@@ -428,13 +428,14 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                 (working ? "border-blue-600 ring-2 ring-blue-300" : "border-slate-200 dark:border-slate-700")
               }
             >
+              <div className="flex items-start justify-between gap-2">
               <button
                 type="button"
                 aria-expanded={canEdit ? openKey === task.key : undefined}
                 disabled={!canEdit}
                 title={canEdit ? undefined : "Log in to add text to this task"}
                 onClick={() => setOpenKey(openKey === task.key ? null : task.key)}
-                className="block w-full text-left disabled:cursor-default"
+                className="block min-w-0 flex-1 text-left disabled:cursor-default"
               >
               <div className="flex items-center justify-between gap-2">
                 <span className="min-w-0 break-words font-semibold">
@@ -461,19 +462,20 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                 </p>
               )}
               </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  data-testid="ai-task-edit-button"
+                  aria-label={`Edit ${task.key}`}
+                  aria-expanded={editOpenKey === task.key}
+                  onClick={() => setEditOpenKey(editOpenKey === task.key ? null : task.key)}
+                  className="shrink-0 rounded border px-2 py-0.5 text-sm"
+                >
+                  Edit
+                </button>
+              )}
+              </div>
               <div className="mt-2 flex items-center gap-2">
-                {canEdit && (
-                  <button
-                    type="button"
-                    data-testid="ai-task-edit-button"
-                    aria-label={`Edit ${task.key}`}
-                    aria-expanded={editOpenKey === task.key}
-                    onClick={() => setEditOpenKey(editOpenKey === task.key ? null : task.key)}
-                    className="rounded bg-green-600 px-3 py-1 text-sm text-white hover:bg-green-700 dark:bg-green-700 dark:hover:bg-green-600"
-                  >
-                    Edit
-                  </button>
-                )}
                 <button
                   type="button"
                   data-testid="ai-task-history-button"
