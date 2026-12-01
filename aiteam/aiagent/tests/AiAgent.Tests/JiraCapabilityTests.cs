@@ -71,9 +71,26 @@ internal static class ListExtensions
 internal sealed class FakePullRequests : IAgentPullRequestRepository
 {
     public List<AgentPullRequestRecord> Records { get; } = [];
+
+    /// <summary>State by pull request URL; rows without an entry are Open.</summary>
+    public Dictionary<string, PullRequestState> States { get; } = [];
+
+    /// <summary>Every <see cref="MarkState"/> call, by row id (the 1-based index into <see cref="Records"/>).</summary>
+    public List<(long Id, PullRequestState State)> Marks { get; } = [];
+
     public void Record(AgentPullRequestRecord pr) => Records.Add(pr);
     public IReadOnlyList<AgentPullRequestRecord> GetForAgent(long agentId) => Records.Where(r => r.AgentId == agentId).ToList();
     public IReadOnlyList<AgentPullRequestRecord> GetAll() => Records.ToList();
+
+    public IReadOnlyList<StoredAgentPullRequest> GetAllStored() =>
+        Records.Select((pr, index) => new StoredAgentPullRequest(
+            index + 1, pr, States.GetValueOrDefault(pr.PullRequestUrl, PullRequestState.Open))).ToList();
+
+    public void MarkState(long id, PullRequestState state)
+    {
+        Marks.Add((id, state));
+        States[Records[(int)id - 1].PullRequestUrl] = state;
+    }
 }
 
 internal sealed class FakeMerge(HashSet<string> merged) : IPullRequestMergeChecker
@@ -201,6 +218,91 @@ public sealed class JiraCapabilityTests
         await Capability(jira, new FakeTasks(), prs, Config(), "u1").RunCycleAsync(Context("DFAI"), default);
 
         Assert.Equal([("DFAI-1", "Done")], jira.Transitions);
+    }
+
+    private static (PullRequestCloser Closer, List<string> Checked) CloserWith(
+        FakeJira jira, FakePullRequests prs, params string[] merged)
+    {
+        var checkedUrls = new List<string>();
+        var mergedUrls = new HashSet<string>(merged);
+        var closer = new PullRequestCloser(Config(), jira, prs, (pr, _) =>
+        {
+            checkedUrls.Add(pr.PullRequestUrl);
+            return Task.FromResult(mergedUrls.Contains(pr.PullRequestUrl));
+        });
+        return (closer, checkedUrls);
+    }
+
+    [Fact]
+    public async Task StoredMergedRowsAreNotCheckedOnGitHub()
+    {
+        var jira = new FakeJira { MatchQuery = q => q.Contains("\"In Review\"") };
+        jira.Issues.Add(Issue("DFAI-1", "In Review"));
+        var prs = new FakePullRequests();
+        prs.Records.Add(new(1, "DFAI-1", "https://github.com/o/r", 1, "u1"));
+        prs.Records.Add(new(1, "DFAI-1", "https://github.com/o/r", 2, "u2"));
+        prs.States["u1"] = PullRequestState.Merged;
+        prs.States["u2"] = PullRequestState.Merged;
+        var (closer, checkedUrls) = CloserWith(jira, prs);
+
+        await closer.CloseMergedAsync("DFAI", default);
+
+        Assert.Empty(checkedUrls);
+        Assert.Equal([("DFAI-1", "Done")], jira.Transitions);
+    }
+
+    [Fact]
+    public async Task NewlyMergedPullRequestIsStoredAndNotCheckedAgain()
+    {
+        var jira = new FakeJira { MatchQuery = q => q.Contains("\"In Review\"") };
+        jira.Issues.Add(Issue("DFAI-1", "In Review"));
+        var prs = new FakePullRequests();
+        prs.Records.Add(new(1, "DFAI-1", "https://github.com/o/r", 1, "u1"));
+        var (closer, checkedUrls) = CloserWith(jira, prs, "u1");
+
+        await closer.CloseMergedAsync("DFAI", default);
+        Assert.Equal([(1L, PullRequestState.Merged)], prs.Marks);
+        Assert.Equal([("DFAI-1", "Done")], jira.Transitions);
+
+        checkedUrls.Clear();
+        await closer.CloseMergedAsync("DFAI", default);
+        Assert.Empty(checkedUrls);
+    }
+
+    [Fact]
+    public async Task IssueWithOneOpenPullRequestStaysInReviewWhileTheMergedOneIsStored()
+    {
+        var jira = new FakeJira { MatchQuery = q => q.Contains("\"In Review\"") };
+        jira.Issues.Add(Issue("DFAI-1", "In Review"));
+        var prs = new FakePullRequests();
+        prs.Records.Add(new(1, "DFAI-1", "https://github.com/o/r", 1, "u1"));
+        prs.Records.Add(new(1, "DFAI-1", "https://github.com/o/r", 2, "u2"));
+        prs.States["u1"] = PullRequestState.Merged;
+        var (closer, checkedUrls) = CloserWith(jira, prs);
+
+        await closer.CloseMergedAsync("DFAI", default);
+
+        Assert.Equal(["u2"], checkedUrls);
+        Assert.Empty(jira.Transitions);
+        Assert.Empty(prs.Marks);
+    }
+
+    [Fact]
+    public async Task ClosedWithoutMergeStillBlocksDoneWithoutAGitHubCheck()
+    {
+        var jira = new FakeJira { MatchQuery = q => q.Contains("\"In Review\"") };
+        jira.Issues.Add(Issue("DFAI-1", "In Review"));
+        var prs = new FakePullRequests();
+        prs.Records.Add(new(1, "DFAI-1", "https://github.com/o/r", 1, "u1"));
+        prs.Records.Add(new(1, "DFAI-1", "https://github.com/o/r", 2, "u2"));
+        prs.States["u1"] = PullRequestState.Closed;
+        var (closer, checkedUrls) = CloserWith(jira, prs, "u2");
+
+        await closer.CloseMergedAsync("DFAI", default);
+
+        Assert.Empty(checkedUrls);
+        Assert.Empty(jira.Transitions);
+        Assert.Empty(prs.Marks);
     }
 
     [Fact]

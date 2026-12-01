@@ -194,6 +194,41 @@ public sealed class MergeRequestHandlerTests : IDisposable
         Assert.Equal(MergeRequestOutcome.Failed, (await Run(handler)).Outcome);
     }
 
+    private sealed class MarkRecorder : IAgentPullRequestRepository
+    {
+        public List<(long Id, PullRequestState State)> Marks { get; } = [];
+        public void Record(AgentPullRequestRecord pullRequest) { }
+        public IReadOnlyList<AgentPullRequestRecord> GetForAgent(long agentId) => [];
+        public void MarkState(long id, PullRequestState state) => Marks.Add((id, state));
+    }
+
+    [Fact]
+    public async Task ConfirmedMergeStoresTheRowAsMerged()
+    {
+        var github = new FakeGitHub();
+        var repo = new MarkRecorder();
+        var options = new ReviewOptions("secret-token", "reviewer", WorkspaceRoot: _root) { MergeMethod = "squash" };
+        var handler = new MergeRequestHandler(options, github, new FakeGit(), new FakeRunner(true), repo);
+
+        Assert.Equal(MergeRequestOutcome.Merged, (await Run(handler)).Outcome);
+
+        Assert.Single(github.Merges);
+        Assert.Equal([(5L, PullRequestState.Merged)], repo.Marks);
+    }
+
+    [Fact]
+    public async Task PendingMergeLeavesTheRowOpen()
+    {
+        var github = new FakeGitHub { Info = Clean() with { InMergeQueue = true } };
+        var repo = new MarkRecorder();
+        var options = new ReviewOptions("secret-token", "reviewer", WorkspaceRoot: _root) { MergeMethod = "squash" };
+        var handler = new MergeRequestHandler(options, github, new FakeGit(), new FakeRunner(true), repo);
+
+        Assert.Equal(MergeRequestOutcome.Pending, (await Run(handler)).Outcome);
+
+        Assert.Empty(repo.Marks);
+    }
+
     [Fact]
     public async Task BlockedWithoutMergeQueueStillFails()
     {

@@ -37,24 +37,51 @@ public sealed class ReviewCapability(
         return dash > 0 ? issueKey[..dash] : issueKey;
     }
 
+    /// <summary>The stored state for a GitHub state of MERGED or CLOSED; null for OPEN or unknown values.</summary>
+    internal static PullRequestState? TerminalStateOf(string githubState) =>
+        githubState.ToUpperInvariant() switch
+        {
+            "MERGED" => PullRequestState.Merged,
+            "CLOSED" => PullRequestState.Closed,
+            _ => null
+        };
+
     public async Task RunCycleAsync(AgentContext context, CancellationToken cancellationToken)
     {
         // Every tracked pull request in the agent's projects, not only the ones this agent opened: with separate
         // agents the builder opens the pull request and the reviewer fixes its comments. The per-issue claim keeps
         // two reviewers off the same pull request.
-        var tracked = pullRequests.GetAllStored()
-            .Where(stored => context.ProjectKeys.Contains(
-                ProjectKeyOf(stored.PullRequest.JiraKey), StringComparer.OrdinalIgnoreCase))
-            .ToList();
+        // Only open rows are polled on GitHub; merged and closed rows (agent_pull_requests.state) are terminal.
+        bool InAgentProjects(StoredAgentPullRequest stored) => context.ProjectKeys.Contains(
+            ProjectKeyOf(stored.PullRequest.JiraKey), StringComparer.OrdinalIgnoreCase);
+        var tracked = pullRequests.GetAllOpenStored().Where(InAgentProjects).ToList();
+        // A merge request needs every row of its issue, including rows merged earlier, to confirm the merge.
+        var allRows = pullRequests.GetAllStored().Where(InAgentProjects).ToList();
 
         using var client = new ReviewGitHubClient(
             options.RepositoryToken, options.ReviewerLogin, options.MaxAttempts, attempts, gitHubHandler, gitHubApiUrl);
-        if (!await HandleMergeRequestsAsync(context, client, tracked, cancellationToken) || tracked.Count == 0)
+        if (!await HandleMergeRequestsAsync(context, client, allRows, cancellationToken) || tracked.Count == 0)
         {
             return;
         }
 
-        var open = await client.ListOpenPullRequestsAsync(tracked, cancellationToken);
+        // One GitHub call per open row, as before; the state it reports also marks rows that are now terminal.
+        var states = await client.ListPullRequestStatesAsync(tracked, cancellationToken);
+        var open = new List<StoredAgentPullRequest>();
+        foreach (var pullRequest in tracked)
+        {
+            var githubState = states[pullRequest.Id];
+            if (string.Equals(githubState, "OPEN", StringComparison.OrdinalIgnoreCase))
+            {
+                open.Add(pullRequest);
+            }
+            else if (TerminalStateOf(githubState) is { } terminal)
+            {
+                pullRequests.MarkState(pullRequest.Id, terminal);
+                Log($"PR #{pullRequest.PullRequest.PullRequestNumber}: {pullRequest.PullRequest.JiraKey} is {githubState.ToLowerInvariant()}; no longer polled.");
+            }
+        }
+
         foreach (var pullRequest in open)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -106,7 +133,7 @@ public sealed class ReviewCapability(
     /// busy, so the rest of the cycle is skipped like for review fixes.
     /// </summary>
     private async Task<bool> HandleMergeRequestsAsync(
-        AgentContext context, ReviewGitHubClient client, IReadOnlyList<StoredAgentPullRequest> tracked,
+        AgentContext context, ReviewGitHubClient client, IReadOnlyList<StoredAgentPullRequest> allRows,
         CancellationToken cancellationToken)
     {
         if (createJiraClient is null || string.IsNullOrWhiteSpace(options.MergeRequestedLabel))
@@ -139,10 +166,11 @@ public sealed class ReviewCapability(
 
                 try
                 {
-                    var rows = tracked.Where(stored =>
+                    var rows = allRows.Where(stored =>
                         string.Equals(stored.PullRequest.JiraKey, issue.Key, StringComparison.OrdinalIgnoreCase)).ToList();
                     var handler = new MergeRequestHandler(
-                        options, client, gitRunner, new RunnerFixRunner(runnerClient, context.Agent, options, RunnerModes.Merge));
+                        options, client, gitRunner, new RunnerFixRunner(runnerClient, context.Agent, options, RunnerModes.Merge),
+                        pullRequests);
                     MergeRequestResult? result = null;
                     await (recorder ?? AiAgent.Metrics.NullAgentRunRecorder.Instance)
                         .Bind(context, Kind)(issue.Key, async run =>
