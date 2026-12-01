@@ -186,10 +186,17 @@ internal static class RunnerServer
         string stdin,
         CancellationToken cancellationToken)
     {
+        var normalizedRoot = Path.GetFullPath(RunnerPolicy.WorkspaceRoot).TrimEnd('/');
+        var normalizedWorkingDirectory = Path.GetFullPath(workingDirectory).TrimEnd('/');
+        if (!normalizedWorkingDirectory.StartsWith(normalizedRoot + "/", StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"The working directory must be located under {normalizedRoot}.");
+        }
+
         var startInfo = new ProcessStartInfo
         {
             FileName = fileName,
-            WorkingDirectory = workingDirectory,
+            WorkingDirectory = normalizedWorkingDirectory,
             UseShellExecute = false,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
