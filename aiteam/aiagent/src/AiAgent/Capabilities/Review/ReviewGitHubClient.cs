@@ -81,7 +81,7 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
         }
         """;
     private const string EnqueueMutation =
-        "mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID) { enqueuePullRequest(input: {pullRequestId: $pullRequestId, expectedHeadOid: $expectedHeadOid}) { mergeQueueEntry { id } } }";
+        "mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) { enqueuePullRequest(input: {pullRequestId: $pullRequestId, expectedHeadOid: $expectedHeadOid}) { mergeQueueEntry { id } } }";
     private const string ResolveThreadMutation =
         "mutation($threadId: ID!) { resolveReviewThread(input: {threadId: $threadId}) { thread { id isResolved } } }";
     private const string ReplyToThreadMutation =
