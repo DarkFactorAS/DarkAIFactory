@@ -156,3 +156,36 @@ export const getTeamName = () => request("/api/settings/team-name");
 
 export const saveTeamName = (teamName) =>
   request("/api/settings/team-name", { method: "PUT", body: JSON.stringify({ teamName }) });
+
+export const PROJECTS_CHANGED_EVENT = "aidashboard:projects-changed";
+
+export const getProjects = () => request("/api/settings/projects");
+
+export const createProject = (jiraProjectKey, targetRepositoryUrl) =>
+  request("/api/settings/projects", {
+    method: "POST",
+    body: JSON.stringify({ jiraProjectKey, targetRepositoryUrl }),
+  });
+
+export const updateProject = (id, jiraProjectKey, targetRepositoryUrl) =>
+  request(`/api/settings/projects/${id}`, {
+    method: "PUT",
+    body: JSON.stringify({ jiraProjectKey, targetRepositoryUrl }),
+  });
+
+// DELETE answers 204 (no body), which the shared request() helper cannot parse.
+export async function deleteProject(id) {
+  const response = await apiFetch(`/api/settings/projects/${id}`, { method: "DELETE" });
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    try {
+      const body = await response.json();
+      if (body.error) message = body.error;
+    } catch {
+      // keep generic message
+    }
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
+  }
+}

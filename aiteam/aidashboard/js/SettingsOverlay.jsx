@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./auth.jsx";
+import ProjectsEditor from "./ProjectsEditor.jsx";
 import { saveTeamName } from "./agentApi.js";
 import { MAX_TEAM_NAME_LENGTH, useTeamName } from "./useTeamName.jsx";
 
@@ -66,7 +67,7 @@ export default function SettingsOverlay({ onClose }) {
       onClick={(e) => {
         if (e.target === ref.current) onClose();
       }}
-      className="m-auto w-full max-w-md max-h-[90vh] overflow-y-auto rounded-lg bg-white p-0 text-inherit shadow-xl backdrop:bg-black/30 dark:bg-slate-800 dark:text-slate-100"
+      className="m-auto w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-lg bg-white p-0 text-inherit shadow-xl backdrop:bg-black/30 dark:bg-slate-800 dark:text-slate-100"
     >
       <div className="p-4">
         <div className="mb-3 flex items-center justify-between gap-2">
@@ -122,6 +123,9 @@ export default function SettingsOverlay({ onClose }) {
             )}
           </div>
         </form>
+        <div className="mt-4 border-t border-slate-200 dark:border-slate-700 pt-3">
+          <ProjectsEditor canEdit={canEdit} />
+        </div>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 dark:border-slate-700 pt-3">
           {canEdit ? (
             <>

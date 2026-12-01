@@ -132,6 +132,10 @@ active tasks and comment checks. The former `Jira.JiraProjectKey` setting is no 
 `DELETE FROM settings WHERE client = 'shared' AND name = 'Jira.JiraProjectKey';`);
 The former `GitHub.TargetRepositoryUrl` setting is no longer read (remove old rows with
 `DELETE FROM settings WHERE client = 'shared' AND name = 'GitHub.TargetRepositoryUrl';`).
+`manager_projects` can be maintained from the dashboard settings overlay (cogwheel, "Projects"; login
+required to change). Keys are uppercased `[A-Z][A-Z0-9_]*`, URLs must be `https://` without credentials, and keys are
+unique. A project cannot be removed while agents (`agent_projects`) or plans reference it, and its key cannot be renamed
+while an agent uses it; the repository URL can always be changed.
 The repository always comes from `manager_projects`; there is no fallback. The agent's
 repository token must have Contents and Pull requests read/write permission
 for every mapped repository.

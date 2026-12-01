@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AiDashboard.Agents;
 using AiDashboard.Auth;
+using AiDashboard.Projects;
 using AiDashboard.Stats;
 using AiDashboard.Tasks;
 using AiTeam.Configuration;
@@ -46,6 +47,7 @@ builder.Services.AddScoped<WorkflowLabelRepository>();
 builder.Services.AddScoped<IAgentTaskRepository, AgentTaskRepository>();
 builder.Services.AddScoped<IAgentDefinitionRepository, AgentDefinitionRepository>();
 builder.Services.AddScoped<IAgentMetricsRepository, AgentMetricsRepository>();
+builder.Services.AddScoped<IManagerProjectRepository, ManagerProjectRepository>();
 builder.Services.AddHttpClient();
 builder.Services.AddScoped<IActiveAiTaskService>(services =>
 {
@@ -127,6 +129,7 @@ JiraMergeEndpoint.Map(app);
 JiraRetryEndpoint.Map(app);
 JiraWontFixEndpoint.Map(app);
 DashboardSettingsEndpoints.Map(app);
+ManagerProjectEndpoints.Map(app);
 
 // SPA fallback (public: the app shows its login page); unknown /api routes stay 404.
 app.MapFallback(context =>

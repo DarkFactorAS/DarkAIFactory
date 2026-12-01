@@ -182,13 +182,18 @@ export default function TaskEditor() {
     return () => clearInterval(timer);
   }, [load]);
   useEffect(() => {
-    request("/api/tasks/config")
-      .then((data) => {
-        const keys = Array.isArray(data.projectKeys) ? data.projectKeys : [];
-        setProjectKeys(keys);
-        setProjectKey(data.projectKey ?? keys[0] ?? null);
-      })
-      .catch((e) => setError(e.message));
+    const loadConfig = () =>
+      request("/api/tasks/config")
+        .then((data) => {
+          const keys = Array.isArray(data.projectKeys) ? data.projectKeys : [];
+          setProjectKeys(keys);
+          setProjectKey(data.projectKey ?? keys[0] ?? null);
+        })
+        .catch((e) => setError(e.message));
+    loadConfig();
+    // The settings overlay announces project changes so the project selector stays current.
+    window.addEventListener("aidashboard:projects-changed", loadConfig);
+    return () => window.removeEventListener("aidashboard:projects-changed", loadConfig);
   }, []);
 
   async function create({ projectKey, title, description }) {
