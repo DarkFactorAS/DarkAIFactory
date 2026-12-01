@@ -80,6 +80,21 @@ public sealed record PullRequestMergeInfo(
 
     /// <summary>The reviewer recommended approval after the latest non-merge commit.</summary>
     public bool ReviewerApproved { get; init; }
+
+    /// <summary>The base branch requires the merge queue: a direct merge is refused and the PR must be enqueued.</summary>
+    public bool MergeQueueRequired { get; init; }
+
+    /// <summary>The pull request is already waiting in the merge queue.</summary>
+    public bool InMergeQueue { get; init; }
+
+    /// <summary>GraphQL node id of the pull request (needed to enqueue it).</summary>
+    public string NodeId { get; init; } = string.Empty;
+
+    /// <summary>The latest merge-queue event is a removal (the queue dequeued the PR after it was added).</summary>
+    public bool DequeuedAfterLastEnqueue { get; init; }
+
+    /// <summary>Reason GitHub gave for the dequeue, when known.</summary>
+    public string? DequeueReason { get; init; }
 }
 
 /// <summary>Rules deciding whether the Review capability may merge a pull request.</summary>
@@ -95,6 +110,16 @@ public static class AutoMergePolicy
         "aiteam/", ".agents/", "AGENTS.md", "CLAUDE.md", ".github/"
     ];
 
+    /// <summary>
+    /// <c>clean</c> is always acceptable. With a required merge queue, <c>blocked</c> (the queue is the pending
+    /// requirement) and <c>has_hooks</c> are acceptable too.
+    /// </summary>
+    public static bool IsMergeableStateAcceptable(PullRequestMergeInfo info) =>
+        string.Equals(info.MergeableState, "clean", StringComparison.OrdinalIgnoreCase)
+        || (info.MergeQueueRequired
+            && (string.Equals(info.MergeableState, "blocked", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(info.MergeableState, "has_hooks", StringComparison.OrdinalIgnoreCase)));
+
     /// <summary>Returns null when the pull request may be merged, otherwise the reason it may not.</summary>
     public static string? BlockReason(
         PullRequestMergeInfo info, int totalThreads, int unresolvedThreads, int failedCount,
@@ -105,7 +130,12 @@ public static class AutoMergePolicy
             return "the pull request is a draft";
         }
 
-        if (!string.Equals(info.MergeableState, "clean", StringComparison.OrdinalIgnoreCase))
+        if (info.InMergeQueue)
+        {
+            return "the pull request is already in the merge queue";
+        }
+
+        if (!IsMergeableStateAcceptable(info))
         {
             return $"mergeable state is '{info.MergeableState}', not 'clean'";
         }

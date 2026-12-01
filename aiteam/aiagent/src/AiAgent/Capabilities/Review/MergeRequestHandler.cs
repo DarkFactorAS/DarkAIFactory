@@ -16,6 +16,14 @@ public interface IMergeRequestGitHub
 
     Task MergeAsync(
         StoredAgentPullRequest pullRequest, string headSha, string mergeMethod, CancellationToken cancellationToken);
+
+    /// <summary>Hands the pull request to the merge queue, pinned to the head commit.</summary>
+    Task EnqueueAsync(
+        StoredAgentPullRequest pullRequest, string nodeId, string headSha, CancellationToken cancellationToken);
+
+    /// <summary>GitHub state (OPEN, MERGED, CLOSED) of each pull request, keyed by stored id.</summary>
+    Task<IReadOnlyDictionary<long, string>> ListPullRequestStatesAsync(
+        IEnumerable<StoredAgentPullRequest> pullRequests, CancellationToken cancellationToken);
 }
 
 public enum MergeRequestOutcome
@@ -61,7 +69,49 @@ public sealed class MergeRequestHandler(
 
         if (open.Count == 0)
         {
+            // After the merge queue merged the PR there is no open PR left; that is success, not failure.
+            try
+            {
+                var states = await github.ListPullRequestStatesAsync(issuePullRequests, cancellationToken);
+                if (states.Count > 0 && issuePullRequests.All(pr =>
+                        states.TryGetValue(pr.Id, out var state)
+                        && string.Equals(state, "MERGED", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return new MergeRequestResult(MergeRequestOutcome.Merged);
+                }
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                return Pending($"{issueKey}: could not read the pull request states: {exception.Message}");
+            }
+
             return Failed("There is no open pull request to merge.");
+        }
+
+        // Tracked pull requests that are no longer open must all be merged; a closed one means the issue is not fully merged.
+        var openIds = open.Select(pr => pr.Id).ToHashSet();
+        var notOpen = issuePullRequests.Where(pr => !openIds.Contains(pr.Id)).ToList();
+        if (notOpen.Count > 0)
+        {
+            IReadOnlyDictionary<long, string> states;
+            try
+            {
+                states = await github.ListPullRequestStatesAsync(notOpen, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                return Pending($"{issueKey}: could not read the pull request states: {exception.Message}");
+            }
+
+            var notMerged = notOpen
+                .Where(pr => !states.TryGetValue(pr.Id, out var state)
+                             || !string.Equals(state, "MERGED", StringComparison.OrdinalIgnoreCase))
+                .Select(pr => $"#{pr.PullRequest.PullRequestNumber}")
+                .ToList();
+            if (notMerged.Count > 0)
+            {
+                return Failed($"{issueKey}: pull request(s) {string.Join(", ", notMerged)} were closed without being merged.");
+            }
         }
 
         var anyPending = false;
@@ -101,6 +151,16 @@ public sealed class MergeRequestHandler(
             return Failed($"{prefix} is a draft.");
         }
 
+        if (info.InMergeQueue)
+        {
+            return Pending($"{prefix}: waiting in the merge queue.");
+        }
+
+        if (info.MergeQueueRequired && info.DequeuedAfterLastEnqueue)
+        {
+            return Failed($"{prefix}: was removed from the merge queue ({info.DequeueReason ?? "reason unknown"}).");
+        }
+
         if (info.BehindBy > 0)
         {
             return await UpdateBranchAsync(prefix, issueKey, pullRequest, info, cancellationToken);
@@ -118,9 +178,23 @@ public sealed class MergeRequestHandler(
             return Pending($"{prefix}: GitHub is still computing the mergeable state.");
         }
 
-        if (!string.Equals(info.MergeableState, "clean", StringComparison.OrdinalIgnoreCase))
+        if (!AutoMergePolicy.IsMergeableStateAcceptable(info))
         {
             return Failed($"{prefix}: mergeable state is '{info.MergeableState}', not 'clean' (conflicts, required reviews or branch protection).");
+        }
+
+        if (info.MergeQueueRequired)
+        {
+            try
+            {
+                await github.EnqueueAsync(pullRequest, info.NodeId, info.HeadSha, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                return Failed($"{prefix}: GitHub refused to add the pull request to the merge queue: {exception.Message}");
+            }
+
+            return Pending($"{prefix}: added to the merge queue.");
         }
 
         try

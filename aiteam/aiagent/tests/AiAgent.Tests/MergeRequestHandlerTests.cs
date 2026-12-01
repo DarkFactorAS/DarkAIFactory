@@ -24,6 +24,18 @@ public sealed class MergeRequestHandlerTests : IDisposable
         public PullRequestMergeInfo Info { get; set; } = Clean();
         public Exception? MergeError { get; set; }
         public List<(string Sha, string Method)> Merges { get; } = [];
+        public List<(string NodeId, string Sha)> Enqueues { get; } = [];
+        public string State { get; set; } = "OPEN";
+
+        public Task EnqueueAsync(StoredAgentPullRequest pr, string nodeId, string headSha, CancellationToken ct)
+        {
+            Enqueues.Add((nodeId, headSha));
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyDictionary<long, string>> ListPullRequestStatesAsync(
+            IEnumerable<StoredAgentPullRequest> pullRequests, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<long, string>>(pullRequests.ToDictionary(pr => pr.Id, _ => State));
 
         public Task<IReadOnlyList<StoredAgentPullRequest>> ListOpenPullRequestsAsync(
             IEnumerable<StoredAgentPullRequest> pullRequests, CancellationToken ct) =>
@@ -126,6 +138,72 @@ public sealed class MergeRequestHandlerTests : IDisposable
         Assert.Equal(MergeRequestOutcome.Merged, result.Outcome);
         Assert.Equal([(Sha, "squash")], github.Merges);
         Assert.False(git.Pushed);
+    }
+
+    [Fact]
+    public async Task MergeQueueRequiredEnqueuesPinnedToTheHeadAndStaysPending()
+    {
+        var (handler, github, _, _) = Create();
+        github.Info = Clean() with { MergeableState = "blocked", MergeQueueRequired = true, NodeId = "PR_1" };
+
+        var result = await Run(handler);
+
+        Assert.Equal(MergeRequestOutcome.Pending, result.Outcome);
+        Assert.Equal([("PR_1", Sha)], github.Enqueues);
+        Assert.Empty(github.Merges);
+    }
+
+    [Fact]
+    public async Task PullRequestAlreadyInTheQueueIsNotEnqueuedAgain()
+    {
+        var (handler, github, _, _) = Create();
+        github.Info = Clean() with { MergeableState = "blocked", MergeQueueRequired = true, InMergeQueue = true };
+
+        var result = await Run(handler);
+
+        Assert.Equal(MergeRequestOutcome.Pending, result.Outcome);
+        Assert.Empty(github.Enqueues);
+        Assert.Empty(github.Merges);
+    }
+
+    [Fact]
+    public async Task PullRequestDequeuedAfterTheLastEnqueueFailsWithTheReason()
+    {
+        var (handler, github, _, _) = Create();
+        github.Info = Clean() with
+        {
+            MergeQueueRequired = true, DequeuedAfterLastEnqueue = true, DequeueReason = "CI_FAILURE"
+        };
+
+        var result = await Run(handler);
+
+        Assert.Equal(MergeRequestOutcome.Failed, result.Outcome);
+        Assert.Contains("CI_FAILURE", result.Reason);
+        Assert.Empty(github.Enqueues);
+    }
+
+    [Fact]
+    public async Task NoOpenPullRequestIsMergedWhenAllWereMergedAndFailedWhenClosed()
+    {
+        var (handler, github, _, _) = Create();
+        github.Open = false;
+        github.State = "MERGED";
+        Assert.Equal(MergeRequestOutcome.Merged, (await Run(handler)).Outcome);
+
+        github.State = "CLOSED";
+        Assert.Equal(MergeRequestOutcome.Failed, (await Run(handler)).Outcome);
+    }
+
+    [Fact]
+    public async Task BlockedWithoutMergeQueueStillFails()
+    {
+        var (handler, github, _, _) = Create();
+        github.Info = Clean() with { MergeableState = "blocked" };
+
+        var result = await Run(handler);
+
+        Assert.Equal(MergeRequestOutcome.Failed, result.Outcome);
+        Assert.Empty(github.Enqueues);
     }
 
     [Fact]

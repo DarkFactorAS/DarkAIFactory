@@ -161,7 +161,14 @@ comments until the next cycle.
   request is merged (`AIAGENT_MERGE_METHOD`, pinned to the checked head SHA) only when it is not a draft,
   `mergeable_state` is `clean` and every check run and status is green; pending checks are retried next cycle. This
   human-triggered merge does not need `AIAGENT_AUTO_MERGE` and ignores the parent-branch and `AIAGENT_AGENT_CODE_PATHS`
-  exclusions, but never bypasses branch protection or force-pushes. On any failure (no open pull request, unresolved
+  exclusions, but never bypasses branch protection or force-pushes.
+  **Merge queue:** when the base branch requires GitHub's merge queue (`isMergeQueueEnabled`), a direct merge is
+  refused, so the pull request is handed to the queue instead (GraphQL `enqueuePullRequest`, pinned to the checked head
+  SHA) and `blocked`/`has_hooks` count as acceptable states. The request stays pending (label kept) while the PR is
+  queued and is never enqueued twice; once GitHub reports every pull request as `MERGED` the label is removed. A PR the
+  queue removed again ends with `aiagent-failed` and the dequeue reason. `AIAGENT_MERGE_METHOD` is ignored for queued
+  pull requests (the queue settings decide). The token needs Contents and Pull requests write access. The automatic
+  merge uses the same rule (it enqueues and skips PRs already queued). On any failure (no open pull request, unresolved
   conflict, failed validation or push, red checks, GitHub merge error) the `FailureLabel` is added, the merge-requested
   label removed and one Jira comment with the reason (no secrets) is posted. On success the merge-requested label is
   removed and `PullRequestCloser` moves the issue to Done. Each request is one `agent_runs` row (Review capability).
