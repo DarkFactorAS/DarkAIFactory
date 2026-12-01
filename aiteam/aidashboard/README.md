@@ -20,7 +20,7 @@ Jira failures return 502. Tests: `dotnet test aiteam/aidashboard/tests/aidashboa
 
 The frontend sources live in `aiteam/aidashboard` (`package.json`,
 `vite.config.js`, `index.html`) with the JavaScript/JSX sources in `js/`
-(`main.jsx`, `App.jsx`, `TaskEditor.jsx`, `AddTextPanel.jsx`, `useApiData.js`) and the
+(`main.jsx`, `App.jsx`, `TaskEditor.jsx` (New task form in the centre; pending tasks listed at the top of the Top 5 AI tasks panel), `AddTextPanel.jsx`, `useApiData.js`) and the
 stylesheets in `css/` (`index.css`). The Dockerfile builds them
 (`npm install && npm run build`) and copies the output to `/app/wwwroot`, which
 ASP.NET Core serves as static files with an SPA fallback to `index.html`
@@ -124,7 +124,7 @@ Manual check: logged in, add `aiagent-failed` to an active issue; Retry and the 
 `aiagent-wontfix`, moves to Done and leaves the card list. Logged out: no button. Check light and dark themes. aiagent only picks up non-Done issues.
 
 `GET /api/tasks/config` also returns `approvalLabel`, `approvedLabel`, `mergeRequestedLabel` and `readyToMergeLabel`, and returns the non-secret `projectKeys` from the `manager_projects` table and `projectKey` (the first one) used as the default by task creation.
-The New task form has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. The chosen project is shown as a badge in the pending task list and cannot be changed when editing. `POST`/`PUT /api/agent-tasks` reject a `projectKey` that is not in `manager_projects` (400).
+The New task form has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. The chosen project is shown as a badge in the pending task list (top of the Top 5 AI tasks panel) and cannot be changed when editing. `POST`/`PUT /api/agent-tasks` reject a `projectKey` that is not in `manager_projects` (400).
 AI labels: `GET /api/settings/ai-labels` returns `{ labels }`; `PUT /api/settings/ai-labels` (`labels`, login
 required, 401 otherwise) validates (max 20 labels, 1-255 chars, no whitespace or commas; 400 otherwise), writes
 only `settings[aidashboard, Dashboard.AiLabels]` and updates the running app immediately, no restart needed. An empty
@@ -187,7 +187,7 @@ older than 90 s (3 polls), else Idle / the Jira key (or Running without a key) /
 writer must store UTC); "now" comes from the response `Date` header.
 
 Model status orbs (`js/ModelOrbs.jsx`, `js/Orb.jsx`, DFAI-246) sit in the centre column directly above the New task
-form and are visible logged in or not. They port the Claude/Codex particle orbs from ThorDashboard and show one orb
+form (pending tasks are listed at the top of the Top 5 AI tasks panel instead, DFAI-258) and are visible logged in or not. They port the Claude/Codex particle orbs from ThorDashboard and show one orb
 per LLM provider (Claude, Copilot), driven by the agents in `/api/agents` (polled every 30 s): working (faster,
 brighter; `(n)` when several agents run) when an agent with that `llmProvider` is Running, error (red) when an online
 agent reports an error/failed state, waiting (amber) for another non-idle state, idle when at least one agent is
