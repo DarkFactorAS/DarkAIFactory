@@ -1,7 +1,7 @@
 # aidashboard
 
 ASP.NET Core web project serving a React + Tailwind (Vite) dashboard shell with a
-header titled "DarkAIFactory - AI Team workflow" (the earlier
+header titled "DarkAIFactory - <team name>" (default team name "AI Team workflow", see Team name below; the earlier
 "DarkAIFactoy" typo from DFAI-30 was fixed in DFAI-49), centred. It also exposes `GET /api/health`,
 `GET /api/tasks/active-ai`, and `GET /api/stats/solved-by-project`, which
 returns `[{"project": "DFAI", "solvedCount": 3, "aiCount": 1, "nonAiCount": 2}]`
@@ -144,6 +144,20 @@ login required, 401 otherwise) validates like the AI labels (max 20, 1-255 chars
 otherwise), writes only `settings[aidashboard, Dashboard.CardLabels]` and updates the running app immediately.
 The same cogwheel editor has a "Labels to show on cards" field. An empty list means the defaults below.
 
+Team name (DFAI-251): `GET /api/settings/team-name` (public) returns `{ teamName }`; `PUT /api/settings/team-name`
+(`teamName`, login required, 401 otherwise) trims the value and accepts 0-100 characters without control
+characters (400 with a generic error otherwise), writes only `settings[aidashboard, Dashboard.TeamName]` and updates
+the running app immediately (500 with a generic error if saving fails). The cogwheel at the top right of the header
+(`data-testid="settings-button"`) opens the settings overlay (`js/SettingsOverlay.jsx`, a modal `<dialog>`; close with
+the × button, Cancel/Close, Escape or a click on the backdrop). The name replaces "AI Team workflow" in the header,
+the browser tab title and the login page heading, without a reload (`js/useTeamName.jsx`); an empty name restores the
+default. It is always rendered as text. Logged out the overlay shows the name read-only. Requires dbmigration
+`AgentTables` 18 (`ck_settings_scope`) to run before the new app is deployed.
+
+Manual check (team name): logged out, the cogwheel opens the overlay with a read-only name and Log in; logged in, save
+`Alpha` and the header and tab show "DarkAIFactory - Alpha" without a reload, also after a reload; an empty name
+restores "AI Team workflow"; 101 characters shows an error; check light and dark themes.
+
 Manual check (cogwheel): open the cogwheel, save `In Progress` and the list narrows without a reload;
 an empty value restores all non-Done statuses; saving with an expired session opens the login page; the list survives a reload.
 See the configuration guide for migrating existing credentials into the database.
@@ -234,10 +248,10 @@ authorization policy in `Providers/DashboardAuthentication.cs`, so new write end
 default.
 
 The page checks `/api/auth/me`. Without a session it shows the dashboard read-only: the header shows
-"Read-only" and a Log in button (where Log out is when logged in), and the editing controls are hidden
+the cogwheel only (the "Read-only" status and the Log in button are in the settings overlay), and the editing controls are hidden
 (the New task form, task and agent Edit buttons, Add agent, the statuses cogwheel, Edit AI labels, and
 adding text to a Top 5 task). Log in opens the sign-in form (`js/LoginPage.jsx`); Back to dashboard
-returns without logging in. Logged in, the header shows the user and a Log out button. A write that
+returns without logging in. Logged in, the settings overlay shows the user and a Log out button. A write that
 returns 401 (for example an expired session) switches to read-only and opens the sign-in form with a
 "session has expired" note (`js/auth.jsx`). The password and the account token are never stored or logged.
 The earlier shared write token (`Dashboard__WriteToken`, `dashboard_write_token` cookie) was removed.
@@ -245,10 +259,10 @@ The earlier shared write token (`Dashboard__WriteToken`, `dashboard_write_token`
 Session cookies are protected with ASP.NET Core Data Protection keys kept in the container, so a
 restart or redeploy signs everyone out, including remembered 7-day logins.
 
-Manual check: open the dashboard logged out and see all panels with data, "Read-only" and Log in in
-the header, and no editing controls; Log in opens the form, Back to dashboard returns; a wrong password
-shows the error and clears the password field; a valid account returns to the dashboard with the user
-name, Log out and the editing controls; reload keeps the session; Log out returns to read-only, and a
+Manual check: open the dashboard logged out and see all panels with data, the cogwheel in the
+header, and no editing controls; the cogwheel shows "Read-only" and Log in, and Log in opens the form, Back to dashboard returns; a wrong password
+shows the error and clears the password field; a valid account returns to the dashboard with the editing controls and the user
+name and Log out in the settings overlay; reload keeps the session; Log out returns to read-only, and a
 `POST /api/agent-tasks` then returns 401; with "Remember me for 7 days" checked the cookie expires in about 7 days, unchecked about 12 hours; check light and dark themes. With two or more `manager_projects` rows the New task form lists every project and preselects the last chosen one (kept across reloads and server restarts; the default is used when the stored key is missing or unknown); creating a task in the second shows that key as the badge and stores it as `project_key`; with one project no dropdown appears and the key is shown as text.
 
 The connection is read from the standard DarkFactor `AppSettings` configuration (`DatabaseConnection`).

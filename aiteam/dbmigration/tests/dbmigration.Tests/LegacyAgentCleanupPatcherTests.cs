@@ -57,7 +57,7 @@ public sealed class LegacyAgentCleanupPatcherTests
         Assert.Contains("DROP CONSTRAINT `ck_settings_scope`", sql);
         Assert.Contains("ADD CONSTRAINT `ck_settings_scope` CHECK", sql);
         Assert.Contains("'Dashboard.CardLabels'", sql);
-        Assert.Contains("('Dashboard.AiLabels', 'Dashboard.ActiveStatuses', 'Dashboard.CardLabels')", sql);
+        Assert.Contains("'Dashboard.TeamName'", sql);
         Assert.Contains("`client` = 'aiagent' AND `name` IN", sql);
         Assert.DoesNotContain("aimanager", sql);
         Assert.DoesNotContain("aiworker", sql);

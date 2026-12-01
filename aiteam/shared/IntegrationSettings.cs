@@ -68,4 +68,13 @@ public sealed class DashboardSettings
         get => _cardLabels;
         set => _cardLabels = value.ToArray();
     }
+
+    // Team name shown in the dashboard title ("DarkAIFactory - <team name>"). Empty means: the default title.
+    private volatile string _teamName = "";
+
+    public string TeamName
+    {
+        get => _teamName;
+        set => _teamName = value ?? "";
+    }
 }

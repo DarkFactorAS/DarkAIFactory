@@ -20,6 +20,11 @@ public sealed class DashboardSettingsEndpointsTests
         public void Save(IReadOnlyList<string> statuses) { }
     }
 
+    private sealed class NoopTeamNameStore : ITeamNameStore
+    {
+        public void Save(string teamName) { }
+    }
+
     private sealed class NoopCardLabelsStore : ICardLabelsStore
     {
         public void Save(IReadOnlyList<string> labels) { }
@@ -51,6 +56,7 @@ public sealed class DashboardSettingsEndpointsTests
         builder.Services.AddSingleton<IAiLabelsStore>(store);
         builder.Services.AddSingleton<IActiveStatusesStore>(new NoopStatusesStore());
         builder.Services.AddSingleton<ICardLabelsStore>(new NoopCardLabelsStore());
+        builder.Services.AddSingleton<ITeamNameStore>(new NoopTeamNameStore());
         builder.Services.AddSingleton(settings);
         var app = builder.Build();
         app.UseAuthentication();

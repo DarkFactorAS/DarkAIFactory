@@ -67,7 +67,8 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
             {
                 AiLabels = ParseAiLabels(ReadClientOptional("Dashboard.AiLabels")),
                 ActiveStatuses = ParseStatuses(ReadClientOptional("Dashboard.ActiveStatuses")),
-                CardLabels = ParseAiLabels(ReadClientOptional("Dashboard.CardLabels"))
+                CardLabels = ParseAiLabels(ReadClientOptional("Dashboard.CardLabels")),
+                TeamName = ReadClientOptional("Dashboard.TeamName").Trim()
             },
             Claude = new ClaudeSettings
             {
@@ -108,6 +109,10 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
     // Writes only settings[aidashboard, Dashboard.CardLabels].
     public void SaveDashboardCardLabels(IReadOnlyList<string> labels) =>
         SaveDashboardSetting("Dashboard.CardLabels", string.Join(",", NormalizeAiLabels(labels)));
+
+    // Writes only settings[aidashboard, Dashboard.TeamName].
+    public void SaveDashboardTeamName(string teamName) =>
+        SaveDashboardSetting("Dashboard.TeamName", teamName.Trim());
 
     private void SaveDashboardSetting(string name, string value)
     {

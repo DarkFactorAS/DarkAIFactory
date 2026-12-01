@@ -1,5 +1,7 @@
 using AiTeam.Configuration;
 using DFCommonLib.Logger;
+using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace AiDashboard.Tasks;
 
@@ -39,6 +41,18 @@ public sealed class CardLabelsStore(IntegrationSettingsRepository repository) : 
     public void Save(IReadOnlyList<string> labels) => repository.SaveDashboardCardLabels(labels);
 }
 
+public sealed record TeamNameRequest(string? TeamName);
+
+public interface ITeamNameStore
+{
+    void Save(string teamName);
+}
+
+public sealed class TeamNameStore(IntegrationSettingsRepository repository) : ITeamNameStore
+{
+    public void Save(string teamName) => repository.SaveDashboardTeamName(teamName);
+}
+
 // Read/write of the single setting Dashboard.AiLabels (client 'aidashboard').
 public static class DashboardSettingsEndpoints
 {
@@ -56,6 +70,62 @@ public static class DashboardSettingsEndpoints
         app.MapPut("/api/settings/active-statuses", PutStatuses).RequireAuthorization();
         app.MapGet("/api/settings/card-labels", GetCardLabels);
         app.MapPut("/api/settings/card-labels", PutCardLabels).RequireAuthorization();
+        app.MapGet("/api/settings/team-name", GetTeamName);
+        app.MapPut("/api/settings/team-name", async (HttpContext context, IntegrationSettings settings) =>
+        {
+            TeamNameRequest? request;
+            try
+            {
+                request = await context.Request.ReadFromJsonAsync<TeamNameRequest>();
+            }
+            catch (JsonException)
+            {
+                return Results.BadRequest(new { error = "teamName is required." });
+            }
+
+            var store = context.RequestServices.GetRequiredService<ITeamNameStore>();
+            return PutTeamName(settings, store, request);
+        }).RequireAuthorization();
+    }
+
+    public const int MaxTeamNameLength = 100;
+
+    public static IResult GetTeamName(IntegrationSettings settings) =>
+        Results.Ok(new { teamName = settings.Dashboard.TeamName });
+
+    public static IResult PutTeamName(IntegrationSettings settings, ITeamNameStore store, TeamNameRequest? request)
+    {
+        if (request?.TeamName is null)
+        {
+            return Results.BadRequest(new { error = "teamName is required." });
+        }
+
+        var teamName = request.TeamName.Trim();
+        if (teamName.Length > MaxTeamNameLength || teamName.Any(char.IsControl))
+        {
+            return Results.BadRequest(new
+            {
+                error = $"The team name must be at most {MaxTeamNameLength} characters and contain no control characters."
+            });
+        }
+
+        lock (SaveLock)
+        {
+            try
+            {
+                store.Save(teamName);
+            }
+            catch (Exception ex)
+            {
+                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving team name failed ({ex.GetType().Name}).");
+                return Results.Json(new { error = "Unable to save the team name." },
+                    statusCode: StatusCodes.Status500InternalServerError);
+            }
+
+            settings.Dashboard.TeamName = teamName;
+        }
+
+        return Results.Ok(new { teamName });
     }
 
     public static IResult GetCardLabels(IntegrationSettings settings) =>
