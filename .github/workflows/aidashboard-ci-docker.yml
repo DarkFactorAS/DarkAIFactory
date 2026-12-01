@@ -6,7 +6,7 @@ permissions:
 on:
   push:
     branches:
-      - main
+      - master
     paths:
       - ".github/workflows/aidashboard-ci-docker.yml"
       - "aiteam/aidashboard/**"
