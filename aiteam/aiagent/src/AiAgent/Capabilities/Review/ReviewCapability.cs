@@ -168,6 +168,7 @@ public sealed class ReviewCapability(
                 {
                     var rows = allRows.Where(stored =>
                         string.Equals(stored.PullRequest.JiraKey, issue.Key, StringComparison.OrdinalIgnoreCase)).ToList();
+                    var openRows = rows.Where(stored => stored.State == PullRequestState.Open).ToList();
                     var handler = new MergeRequestHandler(
                         options, client, gitRunner, new RunnerFixRunner(runnerClient, context.Agent, options, RunnerModes.Merge),
                         pullRequests);
@@ -175,7 +176,7 @@ public sealed class ReviewCapability(
                     await (recorder ?? AiAgent.Metrics.NullAgentRunRecorder.Instance)
                         .Bind(context, Kind)(issue.Key, async run =>
                         {
-                            result = await handler.HandleAsync(issue.Key, rows, cancellationToken);
+                            result = await MergeIssueAsync(handler, issue.Key, rows, openRows, cancellationToken);
                             switch (result.Outcome)
                             {
                                 case MergeRequestOutcome.Merged:
@@ -220,6 +221,32 @@ public sealed class ReviewCapability(
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Merges an issue's pull requests. Only the open rows are polled on GitHub; rows already stored as merged or
+    /// closed are terminal and decide the result from the persisted state.
+    /// </summary>
+    private static async Task<MergeRequestResult> MergeIssueAsync(
+        MergeRequestHandler handler, string issueKey, IReadOnlyList<StoredAgentPullRequest> rows,
+        IReadOnlyList<StoredAgentPullRequest> openRows, CancellationToken cancellationToken)
+    {
+        var closed = rows.Where(stored => stored.State == PullRequestState.Closed).ToList();
+        if (closed.Count > 0)
+        {
+            var numbers = string.Join(", ", closed.Select(stored => $"#{stored.PullRequest.PullRequestNumber}"));
+            return new MergeRequestResult(
+                MergeRequestOutcome.Failed, $"{issueKey}: pull request(s) {numbers} were closed without being merged.");
+        }
+
+        if (openRows.Count == 0)
+        {
+            return rows.Count > 0 && rows.All(stored => stored.State == PullRequestState.Merged)
+                ? new MergeRequestResult(MergeRequestOutcome.Merged)
+                : new MergeRequestResult(MergeRequestOutcome.Failed, "There is no open pull request to merge.");
+        }
+
+        return await handler.HandleAsync(issueKey, openRows, cancellationToken);
     }
 
     private async Task FailMergeRequestAsync(
