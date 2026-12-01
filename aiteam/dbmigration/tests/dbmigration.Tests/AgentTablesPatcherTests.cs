@@ -12,7 +12,7 @@ public sealed class AgentTablesPatcherTests
         Assert.True(AgentTablesPatcher.Run(patcher));
 
         Assert.Equal("AgentTables", patcher.System);
-        Assert.Equal(17, patcher.Sql.Count);
+        Assert.Equal(18, patcher.Sql.Count);
         string[] tables =
         [
             "agent_definitions", "agent_capabilities", "agent_projects",
@@ -81,8 +81,8 @@ public sealed class AgentTablesPatcherTests
         var patcher = new RecordingPatcher(0);
         Assert.True(AgentTablesPatcher.Run(patcher));
 
-        Assert.Contains("'Dashboard.ActiveStatuses'", patcher.Sql[^3]);
-        Assert.Contains("`client` = 'aidashboard' AND `name` IN ('Dashboard.AiLabels', 'Dashboard.ActiveStatuses')", patcher.Sql[^3]);
+        Assert.Contains("'Dashboard.ActiveStatuses'", patcher.Sql[^4]);
+        Assert.Contains("`client` = 'aidashboard' AND `name` IN ('Dashboard.AiLabels', 'Dashboard.ActiveStatuses')", patcher.Sql[^4]);
     }
 
     [Fact]
@@ -91,8 +91,20 @@ public sealed class AgentTablesPatcherTests
         var patcher = new RecordingPatcher(0);
         Assert.True(AgentTablesPatcher.Run(patcher));
 
-        Assert.Contains("'Dashboard.ActiveStatuses', 'Dashboard.CardLabels'))", patcher.Sql[^2]);
-        Assert.Contains("('Dashboard.AiLabels', 'Dashboard.ActiveStatuses', 'Dashboard.CardLabels')", patcher.Sql[^2]);
+        Assert.Contains("'Dashboard.ActiveStatuses', 'Dashboard.CardLabels'", patcher.Sql[^3]);
+        Assert.Contains("('Dashboard.AiLabels', 'Dashboard.ActiveStatuses', 'Dashboard.CardLabels')", patcher.Sql[^3]);
+    }
+
+    [Fact]
+    public void Patcher_AllowsDashboardTeamNameLast()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(AgentTablesPatcher.Run(patcher));
+
+        Assert.Equal(18, patcher.Numbers[^1]);
+        var sql = patcher.Sql[^1];
+        Assert.Contains("'Dashboard.CardLabels', 'Dashboard.TeamName'))", sql);
+        Assert.Contains("'Dashboard.TeamName')", sql);
     }
 
     [Fact]
@@ -101,8 +113,8 @@ public sealed class AgentTablesPatcherTests
         var patcher = new RecordingPatcher(0);
         Assert.True(AgentTablesPatcher.Run(patcher));
 
-        Assert.Equal(17, patcher.Numbers[^1]);
-        var sql = patcher.Sql[^1];
+        Assert.Equal(17, patcher.Numbers[^2]);
+        var sql = patcher.Sql[^2];
         Assert.Contains("CREATE TABLE IF NOT EXISTS `agent_runs`", sql);
         Assert.Contains("`id` BIGINT NOT NULL AUTO_INCREMENT", sql);
         Assert.Contains("`capability` ENUM('Jira', 'Planning', 'Builder', 'Review') NOT NULL", sql);
@@ -127,7 +139,7 @@ public sealed class AgentTablesPatcherTests
         Assert.True(AgentTablesPatcher.Run(patcher));
 
         Assert.Equal(11, patcher.Numbers[10]);
-        Assert.Equal(17, patcher.Numbers[^1]);
+        Assert.Equal(18, patcher.Numbers[^1]);
         var sql = patcher.Sql[10];
         Assert.Contains("CREATE TABLE IF NOT EXISTS `agent_status`", sql);
         Assert.Contains("ENUM('Idle', 'Running', 'Error', 'Disabled')", sql);
@@ -170,6 +182,7 @@ public sealed class AgentTablesPatcherTests
     [InlineData(10)]
     [InlineData(11)]
     [InlineData(17)]
+    [InlineData(18)]
     public void Patcher_StopsAtFailingPatch(int failingPatch)
     {
         var patcher = new RecordingPatcher(failingPatch);

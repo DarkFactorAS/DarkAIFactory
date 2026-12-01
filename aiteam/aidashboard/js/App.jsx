@@ -14,6 +14,8 @@ import LoginPage from "./LoginPage.jsx";
 import { POLL_INTERVAL_MS, approveTask, getCardLabels, listAgents, mergeTask, retryTask, workingIssueKeys } from "./agentApi.js";
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
+import SettingsOverlay from "./SettingsOverlay.jsx";
+import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
 
 const CHART_TEXT = { light: "#334155", dark: "#e2e8f0" };
 
@@ -512,7 +514,8 @@ function ActiveAiTasksPanel({ labelsVersion, agentState }) {
 }
 
 function Dashboard({ theme, resolvedTheme, setTheme }) {
-  const { username, canEdit, logout, openLogin } = useAuth();
+  const { title } = useTeamName();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [agentState, setAgentState] = useState(() => ({
     agents: null,
     nowMs: Date.now(),
@@ -648,41 +651,26 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           </button>
         </div>
         <h1 className="text-2xl font-bold text-white text-center">
-          DarkAIFactory - AI Team workflow
+          {title}
         </h1>
         <div className="mt-2 flex flex-wrap items-center justify-center gap-3 lg:mt-0 lg:justify-end">
           <ThemeToggle theme={theme} onChange={setTheme} />
-          {canEdit ? (
-            <>
-              {username && (
-                <span data-testid="signed-in-user" className="text-sm text-slate-300">
-                  Signed in as <span className="font-semibold text-white">{username}</span>
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={logout}
-                className="rounded border border-slate-500 px-2 py-1 text-sm text-white hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-400"
-              >
-                Log out
-              </button>
-            </>
-          ) : (
-            <>
-              <span data-testid="read-only-mode" className="text-sm text-slate-300">
-                Read-only
-              </span>
-              <button
-                type="button"
-                onClick={openLogin}
-                className="rounded border border-slate-500 px-2 py-1 text-sm text-white hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-400"
-              >
-                Log in
-              </button>
-            </>
-          )}
+          <button
+            type="button"
+            aria-label="Settings"
+            aria-haspopup="dialog"
+            data-testid="settings-button"
+            onClick={() => setSettingsOpen(true)}
+            className="rounded p-2 text-white hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-400"
+          >
+            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+          </button>
         </div>
       </header>
+      {settingsOpen && <SettingsOverlay onClose={() => setSettingsOpen(false)} />}
       <main ref={mainRef} className="grid grid-cols-1 gap-6 p-6 lg:grid-cols-[minmax(20rem,1fr)_2fr_1fr]">
         <AgentSlots
           agents={agentState.agents}
@@ -746,7 +734,9 @@ function AuthGate() {
 export default function App() {
   return (
     <AuthProvider>
-      <AuthGate />
+      <TeamNameProvider>
+        <AuthGate />
+      </TeamNameProvider>
     </AuthProvider>
   );
 }

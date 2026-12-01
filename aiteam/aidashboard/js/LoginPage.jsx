@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { useAuth } from "./auth.jsx";
+import { useTeamName } from "./useTeamName.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
 
 // Sign-in with a DarkFactor account (checked server-side by the account server, as in DFWeb).
 // Opened from the header "Log in" button, or automatically when a write fails because the session
 // expired. "Back to dashboard" returns to the read-only dashboard.
 export default function LoginPage({ theme, onThemeChange }) {
+  const { title } = useTeamName();
   const { login, closeLogin, loginReason } = useAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -30,7 +32,7 @@ export default function LoginPage({ theme, onThemeChange }) {
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <header className="flex flex-col items-center gap-2 bg-slate-900 px-6 py-4 shadow lg:flex-row lg:justify-between">
-        <h1 className="text-2xl font-bold text-white">DarkAIFactory - AI Team workflow</h1>
+        <h1 className="text-2xl font-bold text-white">{title}</h1>
         <ThemeToggle theme={theme} onChange={onThemeChange} />
       </header>
       <main className="flex flex-1 items-start justify-center px-4 py-16">
