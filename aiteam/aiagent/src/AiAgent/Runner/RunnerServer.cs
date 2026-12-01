@@ -133,12 +133,10 @@ internal static class RunnerServer
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
-                // Without this the client only sees "status 500" with an empty body. The message is returned so
-                // the orchestrator's Jira comment names the cause; the prompt and tokens are never part of it.
                 app.Logger.LogError(exception, "Runner job failed ({Provider}, {Mode}, model '{Model}').",
                     SanitizeForLog(request.Provider), SanitizeForLog(request.Mode), SanitizeForLog(request.Model));
                 return Results.Json(
-                    new { error = $"{exception.GetType().Name}: {exception.Message}" },
+                    new { error = "Runner job failed. See runner logs for details." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
             finally

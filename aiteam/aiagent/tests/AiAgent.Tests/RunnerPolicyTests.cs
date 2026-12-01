@@ -115,7 +115,7 @@ public sealed class RunnerPolicyTests
     }
 
     [Fact]
-    public async Task FailingJobReturnsTheCauseInThe500Body()
+    public async Task FailingJobReturnsARedactedErrorInThe500Body()
     {
         var root = Directory.CreateTempSubdirectory().FullName;
         var workspace = Directory.CreateDirectory(Path.Combine(root, "w")).FullName;
@@ -127,7 +127,9 @@ public sealed class RunnerPolicyTests
         var request = new RunnerRequest("copilot", "", "plan", workspace, "p");
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => client.RunAsync(request, default));
         Assert.Contains("status 500", exception.Message);
-        Assert.Contains("Win32Exception: No such file or directory", exception.Message);
+        Assert.Contains("Runner job failed. See runner logs for details.", exception.Message);
+        Assert.DoesNotContain("Win32Exception", exception.Message);
+        Assert.DoesNotContain("No such file or directory", exception.Message);
 
         // The job slot is released, so the next job is not rejected as busy.
         await Assert.ThrowsAsync<InvalidOperationException>(() => client.RunAsync(request, default));
