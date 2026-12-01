@@ -20,6 +20,16 @@ public sealed class TeamNameEndpointsTests
         public void Save(IReadOnlyList<string> labels) { }
     }
 
+    private sealed class NoopStatusesStore : IActiveStatusesStore
+    {
+        public void Save(IReadOnlyList<string> statuses) { }
+    }
+
+    private sealed class NoopCardLabelsStore : ICardLabelsStore
+    {
+        public void Save(IReadOnlyList<string> labels) { }
+    }
+
     private sealed class FakeStore : ITeamNameStore
     {
         public List<string> Saved { get; } = [];
@@ -45,6 +55,8 @@ public sealed class TeamNameEndpointsTests
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton<ITeamNameStore>(store);
         builder.Services.AddSingleton<IAiLabelsStore>(new NoopLabelsStore());
+        builder.Services.AddSingleton<IActiveStatusesStore>(new NoopStatusesStore());
+        builder.Services.AddSingleton<ICardLabelsStore>(new NoopCardLabelsStore());
         builder.Services.AddSingleton(settings);
         var app = builder.Build();
         app.UseAuthentication();
