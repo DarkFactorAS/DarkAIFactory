@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { CAPABILITIES, CONTAINERS, PROVIDERS, createAgent, deleteAgent, listProjects, updateAgent } from "./agentApi.js";
+import {
+  CAPABILITIES,
+  CONTAINERS,
+  PROVIDERS,
+  createAgent,
+  deleteAgent,
+  listModels,
+  listProjects,
+  updateAgent,
+} from "./agentApi.js";
 
 // Create/edit form for an agent definition. `agent` is null in create mode.
 export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
@@ -15,6 +24,7 @@ export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
   );
   const [projects, setProjects] = useState(() => new Set(agent?.projects ?? []));
   const [projectOptions, setProjectOptions] = useState([]);
+  const [modelOptions, setModelOptions] = useState([]);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -24,7 +34,24 @@ export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
     listProjects()
       .then(setProjectOptions)
       .catch((e) => setError(e.message));
+    listModels()
+      .then(setModelOptions)
+      .catch((e) => setError(e.message));
   }, []);
+
+  // "" is the Default option: the agent's llm_model is stored as NULL and follows the provider's default row.
+  const providerModels = modelOptions.filter(
+    (m) => String(m.llmProvider).toLowerCase() === provider.toLowerCase(),
+  );
+  const defaultModel = providerModels.find((m) => m.isDefault);
+  const otherModels = providerModels.filter((m) => !m.isDefault);
+  const selectedModel = defaultModel && model === defaultModel.model ? "" : model;
+  const unlisted = selectedModel !== "" && !otherModels.some((m) => m.model === selectedModel);
+
+  function changeProvider(value) {
+    setProvider(value);
+    setModel("");
+  }
 
   function toggle(set, setSet, value) {
     const next = new Set(set);
@@ -44,7 +71,7 @@ export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
       role,
       behavior,
       llmProvider: provider,
-      llmModel: model.trim() || null,
+      llmModel: selectedModel || null,
       container: container || null,
       enabled,
       capabilities: CAPABILITIES.map((c) => ({ capability: c, enabled: capabilities.has(c) })),
@@ -111,15 +138,23 @@ export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
       <div className="flex gap-2">
         <label className={label}>
           Provider
-          <select className={field} value={provider} onChange={(e) => setProvider(e.target.value)}>
+          <select className={field} value={provider} onChange={(e) => changeProvider(e.target.value)}>
             {PROVIDERS.map((p) => (
               <option key={p}>{p}</option>
             ))}
           </select>
         </label>
         <label className={`${label} grow`}>
-          Model (empty = default)
-          <input className={field} value={model} maxLength={255} onChange={(e) => setModel(e.target.value)} />
+          Model
+          <select className={field} value={selectedModel} onChange={(e) => setModel(e.target.value)}>
+            <option value="">{defaultModel?.name ?? "Default"}</option>
+            {otherModels.map((m) => (
+              <option key={m.model} value={m.model}>
+                {m.name}
+              </option>
+            ))}
+            {unlisted && <option value={selectedModel}>{selectedModel} (not in list)</option>}
+          </select>
         </label>
       </div>
       <label className={label}>

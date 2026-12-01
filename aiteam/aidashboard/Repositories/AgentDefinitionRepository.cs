@@ -17,8 +17,15 @@ public sealed record AgentWrite(
     string Name, string Role, string Behavior, string LlmProvider, string? LlmModel, bool Enabled,
     IReadOnlyList<AgentCapabilityView> Capabilities, IReadOnlyList<string> Projects, string? Container = null);
 
+/// <summary>
+/// One entry of the model dropdown, from <c>llm_models</c>. <see cref="Model"/> is the value passed to the CLI;
+/// an empty value means the CLI picks its own default.
+/// </summary>
+public sealed record LlmModelView(string LlmProvider, string Name, string Model, bool IsDefault);
+
 public interface IAgentDefinitionRepository
 {
+    IReadOnlyList<LlmModelView> ListModels();
     IReadOnlyList<AgentView> List();
     AgentView? Find(long id);
     bool NameExists(string name, long? excludeId);
@@ -37,6 +44,22 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
         "id, name, role, behavior, llm_provider, llm_model, enabled, created_at, updated_at, container";
 
     public IReadOnlyList<AgentView> List() => Load(null);
+
+    public IReadOnlyList<LlmModelView> ListModels()
+    {
+        var result = new List<LlmModelView>();
+        using var command = connectionFactory.CreateCommand(
+            "SELECT llm_provider, name, model, is_default FROM llm_models " +
+            "ORDER BY llm_provider, is_default DESC, sort_order, name");
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new LlmModelView(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                Convert.ToInt64(reader.GetValue(3)) != 0));
+        }
+
+        return result;
+    }
 
     // 0 is the "all agents" sentinel in Load, so nonpositive IDs must never reach it.
     public AgentView? Find(long id) => id > 0 ? Load(id).FirstOrDefault() : null;

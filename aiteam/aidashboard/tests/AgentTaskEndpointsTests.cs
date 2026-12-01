@@ -17,6 +17,7 @@ public sealed class AgentTaskEndpointsTests
     {
         public IReadOnlyList<string> ListProjectKeys() => keys;
         public IReadOnlyList<AgentView> List() => [];
+        public IReadOnlyList<LlmModelView> ListModels() => [];
         public AgentView? Find(long id) => null;
         public bool NameExists(string name, long? excludeId) => false;
         public IReadOnlyList<string> ExistingProjectKeys(IReadOnlyCollection<string> k) => [];

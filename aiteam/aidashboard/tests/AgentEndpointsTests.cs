@@ -17,6 +17,15 @@ public sealed class AgentEndpointsTests
     {
         public List<(AgentView View, bool Deleted)> Rows { get; } = [];
         public string[] Projects { get; set; } = ["DFAI", "OTHER"];
+        public List<LlmModelView> Models { get; } =
+        [
+            new("Claude", "Default (Sonnet 5.5)", "claude-sonnet-5-5", true),
+            new("Claude", "Opus 5.5", "claude-opus-5-5", false),
+            new("Copilot", "Default", "", true),
+            new("Copilot", "GPT-5", "gpt-5", false),
+        ];
+
+        public IReadOnlyList<LlmModelView> ListModels() => Models;
 
         public IReadOnlyList<AgentView> List() => Rows.Where(r => !r.Deleted).Select(r => r.View).ToList();
         public AgentView? Find(long id) => List().FirstOrDefault(a => a.Id == id);
@@ -104,6 +113,8 @@ public sealed class AgentEndpointsTests
         { Valid() with { LlmProvider = "OpenAI" }, "Claude or Copilot" },
         { Valid() with { LlmProvider = null }, "Claude or Copilot" },
         { Valid() with { LlmModel = new string('x', 256) }, "llmModel" },
+        { Valid() with { LlmModel = "gpt-5" }, "not a known Claude model" },
+        { Valid() with { LlmModel = "unknown" }, "not a known Claude model" },
         { Valid() with { Container = "aiagent-9" }, "container" },
         { Valid() with { Capabilities = [new("Deploy", true)] }, "capability must be" },
         { Valid() with { Capabilities = [new("Jira", true), new("jira", false)] }, "more than once" },
@@ -121,6 +132,43 @@ public sealed class AgentEndpointsTests
         Assert.Equal(400, Status(result));
         Assert.Contains(message, Error(result));
         Assert.Empty(repository.Rows);
+    }
+
+    [Fact]
+    public void ListModels_ReturnsModelsFromRepository()
+    {
+        var repository = new FakeRepository();
+        var result = AgentEndpoints.ListModels(repository);
+
+        Assert.Equal(200, Status(result));
+        Assert.Equal(repository.Models, Value(result));
+    }
+
+    [Fact]
+    public void Create_StoresListedModelAndDefaultAsNull()
+    {
+        var repository = new FakeRepository();
+        var opus = (AgentView)Value(AgentEndpoints.Create(repository, Valid("A") with { LlmModel = "claude-opus-5-5" }))!;
+        var byDefaultValue = (AgentView)Value(AgentEndpoints.Create(repository, Valid("B") with { LlmModel = "claude-sonnet-5-5" }))!;
+
+        Assert.Equal("claude-opus-5-5", opus.LlmModel);
+        Assert.Null(byDefaultValue.LlmModel);
+    }
+
+    [Fact]
+    public void Update_KeepsUnlistedCurrentModel()
+    {
+        var repository = new FakeRepository();
+        repository.Rows.Add((new AgentView(1, "A", "Role", "Behavior", "Copilot", "legacy-model", false,
+            DateTime.UtcNow, DateTime.UtcNow, [], ["DFAI"], null), false));
+
+        var result = AgentEndpoints.Update(repository, 1,
+            Valid("A") with { LlmProvider = "Copilot", LlmModel = "legacy-model" });
+
+        Assert.Equal(200, Status(result));
+        Assert.Equal("legacy-model", ((AgentView)Value(result)!).LlmModel);
+        Assert.Equal(400, Status(AgentEndpoints.Update(repository, 1,
+            Valid("A") with { LlmProvider = "Copilot", LlmModel = "other-model" })));
     }
 
     [Fact]
@@ -206,6 +254,7 @@ public sealed class AgentEndpointsTests
     private sealed class ThrowingRepository : IAgentDefinitionRepository
     {
         public IReadOnlyList<AgentView> List() => throw new InvalidOperationException("secret");
+        public IReadOnlyList<LlmModelView> ListModels() => throw new InvalidOperationException("secret");
         public AgentView? Find(long id) => throw new InvalidOperationException("secret");
         public bool NameExists(string name, long? excludeId) => throw new InvalidOperationException("secret");
         public IReadOnlyList<string> ExistingProjectKeys(IReadOnlyCollection<string> keys) => [];

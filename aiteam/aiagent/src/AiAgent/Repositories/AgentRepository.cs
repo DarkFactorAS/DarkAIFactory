@@ -6,8 +6,13 @@ namespace AiAgent.Repositories;
 /// <summary>Reads agent_definitions, agent_capabilities and agent_projects.</summary>
 public sealed class AgentRepository(IDbConnectionFactory connectionFactory) : IAgentRepository
 {
+    // A NULL or empty llm_model means "Default": use the provider's default row in llm_models. An empty default
+    // model stays empty, so the CLI picks its own default (no --model flag).
     private const string Columns =
-        "`id`, `name`, `role`, `behavior`, `llm_provider`, `llm_model`, `enabled`, `deleted_at`";
+        "`id`, `name`, `role`, `behavior`, `llm_provider`, " +
+        "COALESCE(NULLIF(TRIM(`llm_model`), ''), (SELECT m.`model` FROM `llm_models` m " +
+        "WHERE m.`llm_provider` = `agent_definitions`.`llm_provider` AND m.`is_default` = TRUE " +
+        "ORDER BY m.`sort_order`, m.`id` LIMIT 1)) AS `llm_model`, `enabled`, `deleted_at`";
 
     public IReadOnlyList<AgentDefinition> GetEnabledAgents()
     {
