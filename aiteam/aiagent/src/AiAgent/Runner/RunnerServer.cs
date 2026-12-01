@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 
 namespace AiAgent.Runner;
 
@@ -126,6 +127,16 @@ internal static class RunnerServer
                 }
 
                 return Results.Json(new RunnerResponse(exitCode, output, usage, null, duration));
+            }
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Without this the client only sees "status 500" with an empty body. The message is returned so
+                // the orchestrator's Jira comment names the cause; the prompt and tokens are never part of it.
+                app.Logger.LogError(exception, "Runner job failed ({Provider}, {Mode}, model '{Model}').",
+                    request.Provider, request.Mode, request.Model);
+                return Results.Json(
+                    new { error = $"{exception.GetType().Name}: {exception.Message}" },
+                    statusCode: StatusCodes.Status500InternalServerError);
             }
             finally
             {
