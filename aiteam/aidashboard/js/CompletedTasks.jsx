@@ -1,15 +1,18 @@
+import { useState } from "react";
 import useApiData from "./useApiData.js";
 import { POLL_INTERVAL_MS } from "./agentApi.js";
-import { formatCost, formatDuration } from "./AgentMetrics.jsx";
+import { MetricsRangeToggle, formatCost, formatDuration } from "./AgentMetrics.jsx";
 
 // Recently completed Jira issues that AI agents touched: key, total cost, AI time and agent names.
 // Public and read-only, so it renders for logged-out users too.
 export default function CompletedTasks() {
-  const { data, loading, error } = useApiData("/api/tasks/completed", { pollMs: POLL_INTERVAL_MS });
+  const [range, setRange] = useState("allTime");
+  const { data, loading, error } = useApiData(`/api/tasks/completed?range=${range}`, { pollMs: POLL_INTERVAL_MS });
   return (
     <section data-testid="completed-tasks" className="rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">Completed tasks</h2>
+        <MetricsRangeToggle range={range} onChange={setRange} testId="completed-tasks-range-toggle" />
       </div>
       {loading && <p role="status" className="text-slate-500 dark:text-slate-400">Loading...</p>}
       {error && (
@@ -18,7 +21,7 @@ export default function CompletedTasks() {
         </p>
       )}
       {data && data.length === 0 && (
-        <p className="text-slate-500 dark:text-slate-400">No completed AI tasks yet.</p>
+        <p className="text-slate-500 dark:text-slate-400">{range === "last7Days" ? "No completed AI tasks in the last 7 days." : "No completed AI tasks yet."}</p>
       )}
       {data && data.length > 0 && (
         <ul className="divide-y divide-slate-200 dark:divide-slate-700">
