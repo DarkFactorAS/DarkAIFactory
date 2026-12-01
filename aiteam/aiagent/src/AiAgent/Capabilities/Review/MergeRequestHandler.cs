@@ -88,6 +88,32 @@ public sealed class MergeRequestHandler(
             return Failed("There is no open pull request to merge.");
         }
 
+        // Tracked pull requests that are no longer open must all be merged; a closed one means the issue is not fully merged.
+        var openIds = open.Select(pr => pr.Id).ToHashSet();
+        var notOpen = issuePullRequests.Where(pr => !openIds.Contains(pr.Id)).ToList();
+        if (notOpen.Count > 0)
+        {
+            IReadOnlyDictionary<long, string> states;
+            try
+            {
+                states = await github.ListPullRequestStatesAsync(notOpen, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                return Pending($"{issueKey}: could not read the pull request states: {exception.Message}");
+            }
+
+            var notMerged = notOpen
+                .Where(pr => !states.TryGetValue(pr.Id, out var state)
+                             || !string.Equals(state, "MERGED", StringComparison.OrdinalIgnoreCase))
+                .Select(pr => $"#{pr.PullRequest.PullRequestNumber}")
+                .ToList();
+            if (notMerged.Count > 0)
+            {
+                return Failed($"{issueKey}: pull request(s) {string.Join(", ", notMerged)} were closed without being merged.");
+            }
+        }
+
         var anyPending = false;
         var anyPushed = false;
         foreach (var pullRequest in open)
