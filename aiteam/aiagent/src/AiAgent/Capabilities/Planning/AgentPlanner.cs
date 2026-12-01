@@ -571,7 +571,6 @@ internal sealed class AgentPlanner(
             $"{SplitProposalMarker}\n{JsonSerializer.Serialize(proposal)}",
             requirementsHash,
             issue.UpdatedAt);
-        plans.MarkHumanGated(issue.Key, "split");
         await HandleSplitProposalAsync(
             projectId,
             issue,
@@ -583,6 +582,9 @@ internal sealed class AgentPlanner(
     private async Task HandleSplitProposalAsync(
         long projectId, JiraIssue issue, ManagerPlan storedPlan, bool hasApprovedLabel, CancellationToken cancellationToken)
     {
+        // Re-assert the sticky gate on every pass so a failed update after saving the proposal cannot leave the
+        // parent ungated (and its PR eligible for automatic merge) once the split is approved.
+        plans.MarkHumanGated(issue.Key, "split");
         var proposal = ReadSplitProposal(storedPlan.Plan);
         if (!storedPlan.PostedToJira)
         {
