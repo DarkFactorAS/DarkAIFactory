@@ -19,7 +19,7 @@ public interface IManagerProjectRepository
 }
 
 // Maintains the manager_projects table. The table is referenced by agent_projects (by key, no cascade)
-// and by manager_plans / agent_plans (by id), so writes that would orphan those rows report Referenced.
+// and by agent_plans (by id), so writes that would orphan those rows report Referenced.
 public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFactory) : IManagerProjectRepository
 {
     public IReadOnlyList<ManagerProjectView> List()
@@ -120,8 +120,6 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
                 var references =
                     Count(connection, transaction,
                         "SELECT COUNT(*) FROM agent_projects WHERE project_key = @key", ("@key", key)) +
-                    Count(connection, transaction,
-                        "SELECT COUNT(*) FROM manager_plans WHERE manager_project_id = @id", ("@id", id)) +
                     Count(connection, transaction,
                         "SELECT COUNT(*) FROM agent_plans WHERE manager_project_id = @id", ("@id", id));
                 if (references > 0)
