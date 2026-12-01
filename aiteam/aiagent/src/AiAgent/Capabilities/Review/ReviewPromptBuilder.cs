@@ -29,7 +29,7 @@ public static class ReviewPromptBuilder
         prompt.AppendLine("Rules:");
         prompt.AppendLine("- Modify ONLY the files listed under 'Allowed files'. Any change to another file is discarded and fails the run.");
         prompt.AppendLine("- Make the smallest change that addresses each comment.");
-        prompt.AppendLine("- Do not run git commit, git push, or any git command that changes history or branches; the agent does that.");
+        prompt.AppendLine("- Do not run git commit, git push, or any git command that changes history or branches; the agent does that. The workspace has no usable Git metadata, so do not run any Git commands; use normal filesystem operations (rm, mv) instead of git rm or git mv, and do not report the missing commit as a failure.");
         prompt.AppendLine("- If a comment needs no code change, leave the files untouched.");
         prompt.AppendLine();
         prompt.AppendLine("Allowed files:");
