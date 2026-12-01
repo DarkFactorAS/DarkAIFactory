@@ -1,5 +1,6 @@
 using AiTeam.Configuration;
 using DFCommonLib.Logger;
+using Microsoft.AspNetCore.Mvc;
 
 namespace AiDashboard.Tasks;
 
@@ -77,7 +78,8 @@ public static class DashboardSettingsEndpoints
     public static IResult GetTeamName(IntegrationSettings settings) =>
         Results.Ok(new { teamName = settings.Dashboard.TeamName });
 
-    public static IResult PutTeamName(IntegrationSettings settings, ITeamNameStore store, TeamNameRequest? request)
+    public static IResult PutTeamName(
+        IntegrationSettings settings, [FromServices] ITeamNameStore store, [FromBody] TeamNameRequest? request)
     {
         if (request?.TeamName is null)
         {
