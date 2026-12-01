@@ -10,6 +10,7 @@
   <ItemGroup>
     <Compile Include="ActiveAiTaskServiceTests.cs" />
     <Compile Include="SolvedByProjectTests.cs" />
+    <Compile Include="CompletedTasksTests.cs" />
     <Compile Include="DashboardSettingsEndpointsTests.cs" />
     <Compile Include="TeamNameEndpointsTests.cs" />
     <Compile Include="AgentTaskEndpointsTests.cs" />

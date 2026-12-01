@@ -47,6 +47,7 @@ builder.Services.AddScoped<WorkflowLabelRepository>();
 builder.Services.AddScoped<IAgentTaskRepository, AgentTaskRepository>();
 builder.Services.AddScoped<IAgentDefinitionRepository, AgentDefinitionRepository>();
 builder.Services.AddScoped<IAgentMetricsRepository, AgentMetricsRepository>();
+builder.Services.AddScoped<ICompletedTaskRepository, CompletedTaskRepository>();
 builder.Services.AddScoped<IManagerProjectRepository, ManagerProjectRepository>();
 builder.Services.AddHttpClient();
 builder.Services.AddScoped<IActiveAiTaskService>(services =>
@@ -78,6 +79,9 @@ builder.Services.AddScoped<IJiraSolvedClient>(services =>
         services.GetRequiredService<IntegrationSettings>(),
         repository.Load);
 });
+
+builder.Services.AddScoped<IJiraDoneIssueClient>(services =>
+    new JiraDoneIssueClient(services.GetRequiredService<IntegrationSettings>()));
 
 var app = builder.Build();
 // Static files (the SPA shell and its assets) are public; they hold no data. They must run
@@ -125,6 +129,7 @@ app.MapGet("/api/tasks/active-ai", async (IActiveAiTaskService service, Cancella
 });
 
 app.MapGet("/api/stats/solved-by-project", SolvedByProjectEndpoint.HandleAsync);
+app.MapGet("/api/tasks/completed", CompletedTasksEndpoint.HandleAsync);
 AgentTaskEndpoints.Map(app);
 AgentEndpoints.Map(app);
 JiraCommentEndpoint.Map(app);

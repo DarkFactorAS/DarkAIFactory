@@ -7,6 +7,7 @@ import TaskEditPanel from "./TaskEditPanel.jsx";
 import TaskHistory from "./TaskHistory.jsx";
 import AgentSlots from "./AgentSlots.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
+import CompletedTasks from "./CompletedTasks.jsx";
 import ActiveStatusesEditor from "./ActiveStatusesEditor.jsx";
 import CardLabelsEditor from "./CardLabelsEditor.jsx";
 import AiLabelsEditor from "./AiLabelsEditor.jsx";
@@ -773,6 +774,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         <div className="space-y-6">
           <ModelOrbs agents={agentState.agents} nowMs={agentState.nowMs} />
           <NewTaskForm onCreated={pendingTasks.reload} />
+          <CompletedTasks />
         </div>
         <ActiveAiTasksPanel labelsVersion={labelsVersion} agentState={agentState} pendingTasks={pendingTasks} />
       </main>
