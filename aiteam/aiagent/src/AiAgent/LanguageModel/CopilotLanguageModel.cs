@@ -7,10 +7,13 @@ public sealed class CopilotLanguageModel(
     string? model = null,
     Func<ProcessStartInfo, CancellationToken, Task<ProcessResult>>? processRunner = null) : ILanguageModel
 {
-    public const string DefaultModel = "gpt-5-mini";
-
     public string Provider => "copilot";
-    public string Model { get; } = string.IsNullOrWhiteSpace(model) ? DefaultModel : model.Trim();
+
+    /// <summary>
+    /// The model from the agent definition. Empty means no <c>--model</c> flag is passed, so the Copilot CLI
+    /// uses its own default.
+    /// </summary>
+    public string Model { get; } = model?.Trim() ?? string.Empty;
 
     public Task<string> RunAsync(LanguageModelRequest request, CancellationToken cancellationToken) =>
         RunAsync(request, gitHubToken: null, cancellationToken);

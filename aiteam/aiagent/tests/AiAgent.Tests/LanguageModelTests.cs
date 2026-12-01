@@ -65,6 +65,13 @@ public sealed class LanguageModelTests
     }
 
     [Fact]
+    public void CopilotArguments_EmptyModel_OmitsModelFlag()
+    {
+        var args = CopilotLanguageModel.BuildArguments("p", string.Empty, allowChanges: false);
+        Assert.DoesNotContain("--model", args);
+    }
+
+    [Fact]
     public void CopilotArguments_AllowChanges_OmitsBlanketDenies()
     {
         var args = CopilotLanguageModel.BuildArguments("p", "x", allowChanges: true);
@@ -83,7 +90,7 @@ public sealed class LanguageModelTests
 
         var copilot = factory.Create(Agent("Copilot", " "));
         Assert.IsType<CopilotLanguageModel>(copilot);
-        Assert.Equal("gpt-5-mini", copilot.Model);
+        Assert.Equal(string.Empty, copilot.Model);
 
         Assert.Equal("custom", factory.Create(Agent("claude", "custom")).Model);
         Assert.Throws<InvalidOperationException>(() => factory.Create(Agent("other", null)));
