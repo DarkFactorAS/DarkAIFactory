@@ -218,6 +218,11 @@ backdrop instead of below the agent list. Close it with the × button, a backdro
 unsaved input. Save and Delete close it too, and the 30 s poll does not reset it.
 There is no frontend test runner; API tests are in `tests/AgentEndpointsTests.cs`.
 
+Review comment counter (DFAI-270): when a Top 5 AI tasks card is in the configured In Review status
+(`Jira.JiraInReviewStatus`, case-insensitive), its status badge shows `solved/total`, e.g. "In Review 2/5". The counts are read
+from the `agent_review_attempts` rows (solved = `status = 'Resolved'`) of all `agent_pull_requests` of the issue; nothing is shown
+when there are no tracked comments or the lookup fails. `/api/tasks/active-ai` returns them as `reviewResolved`/`reviewTotal`.
+
 Top 5 AI tasks cards get a highlighted blue border (same as working agent cards) while an
 enabled agent with a fresh heartbeat is Running on that issue in the Planning, Builder or Review
 capability (agents are polled every 30 seconds).

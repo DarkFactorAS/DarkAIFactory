@@ -48,6 +48,7 @@ builder.Services.AddScoped<IAgentTaskRepository, AgentTaskRepository>();
 builder.Services.AddScoped<IAgentDefinitionRepository, AgentDefinitionRepository>();
 builder.Services.AddScoped<IAgentMetricsRepository, AgentMetricsRepository>();
 builder.Services.AddScoped<ICompletedTaskRepository, CompletedTaskRepository>();
+builder.Services.AddScoped<IReviewCommentCountRepository, ReviewCommentCountRepository>();
 builder.Services.AddScoped<IManagerProjectRepository, ManagerProjectRepository>();
 builder.Services.AddHttpClient();
 builder.Services.AddScoped<IActiveAiTaskService>(services =>
@@ -112,11 +113,14 @@ AuthEndpoints.Map(app);
 // Valid projects come from the manager_projects table; projectKey is the first one (default for new tasks).
 app.MapGet("/api/tasks/config", JiraApprovalEndpoint.ConfigAsync);
 
-app.MapGet("/api/tasks/active-ai", async (IActiveAiTaskService service, CancellationToken cancellationToken) =>
+app.MapGet("/api/tasks/active-ai", async (
+    IActiveAiTaskService service, IReviewCommentCountRepository reviewCounts, IntegrationSettings settings,
+    CancellationToken cancellationToken) =>
 {
     try
     {
-        return Results.Ok(await service.GetActiveAsync(cancellationToken));
+        var tasks = await service.GetActiveAsync(cancellationToken);
+        return Results.Ok(ActiveAiTaskReviewCounts.Enrich(tasks, settings.Jira.JiraInReviewStatus, reviewCounts));
     }
     catch (Exception ex) when (
         ex is HttpRequestException or InvalidOperationException or InvalidDataException or
