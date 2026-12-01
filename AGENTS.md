@@ -39,8 +39,7 @@ contributors working in this repository.
 
 ## Project Conventions
 
-- Configuration files are in the config folder, except aidashboard, which has its own
-  `aiteam/aidashboard/Config` folder.
+- Configuration files are in the shared `aiteam/config` folder (all programs, including aidashboard).
 - Controllers, Providers, and Repositories are separated by folder.
 - Use tasks defined in tasks.json for build and run operations.
 

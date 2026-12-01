@@ -1,8 +1,5 @@
 # App configuration
 
-aidashboard no longer uses this folder; see
-`aiteam/aidashboard/Config/README.md`.
-
 The agents and dbmigration use the BotWebServer pattern: `IConfigurationHelper` registered
 as `ConfigurationHelper<AgentSettings>` for the agents and
 `ConfigurationHelper<AppSettings>` for aidashboard and dbmigration, reading
@@ -34,7 +31,15 @@ cp aiteam/config/appsettings.Development.json.example \
 Run this from the repository root, only if the destination does not already
 contain your configuration. `AppName` is shared (`DarkAIFactory` in the templates).
 Both agents use the same `PollIntervalSeconds`; aidashboard and dbmigration
-ignore this agent-only property.
+ignore this agent-only property. The `AccountServer` section (`Endpoint`, `ClientId`,
+`ClientSecret`, `Scope`) is read only by aidashboard for login (without an `Endpoint` every
+login returns 503). Do not put `AccountServer.ClientSecret` in this shared directory: Compose
+mounts it into `aiagent` and `dbmigration` as well, so every one of those containers could read
+the secret (marking the file as secret does not limit which services can read it). Leave
+`ClientSecret` empty here and give aidashboard its own, dashboard-only configuration directory
+(a copy of the shared file plus the `AccountServer` credentials), mounted read-only at
+`/app/Config` for the `aidashboard` service only (for example from a Compose override file
+or a secret store). `DataProtection:KeysPath` is also read by aidashboard from this file.
 
 When upgrading from per-client directories, move one selected configuration for
 each environment directly into `aiteam/config` and reconcile any differing
