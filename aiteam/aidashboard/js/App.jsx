@@ -453,7 +453,14 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                       {l}
                     </span>
                   ))}
-                  <span className="rounded bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-xs">{task.status}</span>
+                  <span
+                    data-testid="ai-task-status-badge"
+                    title={task.reviewTotal > 0 ? `${task.reviewResolved} of ${task.reviewTotal} review comments solved` : undefined}
+                    aria-label={task.reviewTotal > 0 ? `${task.status}, ${task.reviewResolved} of ${task.reviewTotal} review comments solved` : undefined}
+                    className="rounded bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-xs"
+                  >
+                    {task.status}{task.reviewTotal > 0 ? ` ${task.reviewResolved}/${task.reviewTotal}` : ''}
+                  </span>
                 </span>
               </div>
               <p className="mt-1 break-words text-sm">{task.summary}</p>

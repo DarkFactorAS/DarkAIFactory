@@ -4,7 +4,7 @@ using System.Text.Json;
 using AiTeam.Configuration;
 
 public sealed record ActiveAiTask(string Key, string Summary, string Status, string Description,
-    IReadOnlyList<string> Labels);
+    IReadOnlyList<string> Labels, int? ReviewResolved = null, int? ReviewTotal = null);
 
 public interface IActiveAiTaskService
 {
