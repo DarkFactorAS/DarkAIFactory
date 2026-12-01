@@ -15,6 +15,9 @@ public sealed class JiraMergeEndpointTests
 {
     private sealed class FakeClient(bool fail = false) : IJiraLabelClient
     {
+        public Task TransitionToStatusAsync(string issueKey, string statusName, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
         public List<(string Key, string Label)> Calls { get; } = [];
 
         public Task AddLabelAsync(string issueKey, string label, CancellationToken cancellationToken)

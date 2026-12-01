@@ -127,6 +127,7 @@ JiraCommentEndpoint.Map(app);
 JiraApprovalEndpoint.Map(app);
 JiraMergeEndpoint.Map(app);
 JiraRetryEndpoint.Map(app);
+JiraWontFixEndpoint.Map(app);
 DashboardSettingsEndpoints.Map(app);
 ManagerProjectEndpoints.Map(app);
 

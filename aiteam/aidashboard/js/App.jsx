@@ -11,7 +11,7 @@ import CardLabelsEditor from "./CardLabelsEditor.jsx";
 import AiLabelsEditor from "./AiLabelsEditor.jsx";
 import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
-import { POLL_INTERVAL_MS, approveTask, getCardLabels, listAgents, mergeTask, retryTask, workingIssueKeys } from "./agentApi.js";
+import { POLL_INTERVAL_MS, approveTask, getCardLabels, listAgents, mergeTask, retryTask, wontFixTask, workingIssueKeys } from "./agentApi.js";
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
@@ -327,6 +327,20 @@ function ActiveAiTasksPanel({ labelsVersion, agentState }) {
       setRetrying(null);
     }
   };
+  const [wontFixing, setWontFixing] = useState(null);
+  const [wontFixError, setWontFixError] = useState({});
+  const wontFix = async (key) => {
+    setWontFixing(key);
+    setWontFixError((prev) => ({ ...prev, [key]: null }));
+    try {
+      await wontFixTask(key);
+      state.reload();
+    } catch (err) {
+      setWontFixError((prev) => ({ ...prev, [key]: err.message || "Wont Fix failed" }));
+    } finally {
+      setWontFixing(null);
+    }
+  };
   useEffect(() => {
     if (openKey && state.data && !state.data.some((task) => task.key === openKey)) {
       setOpenKey(null);
@@ -490,12 +504,27 @@ function ActiveAiTasksPanel({ labelsVersion, agentState }) {
                     type="button"
                     data-testid="ai-task-retry-button"
                     aria-label={`Retry ${task.key}`}
-                    disabled={retrying === task.key}
+                    disabled={retrying === task.key || wontFixing === task.key}
                     onClick={() => retry(task.key)}
                     className="rounded bg-red-600 px-3 py-1 text-sm text-white hover:bg-red-700 disabled:opacity-50 dark:bg-red-700 dark:hover:bg-red-600"
                   >
                     {retrying === task.key ? "Retrying..." : "Retry"}
                   </button>
+                  <button
+                    type="button"
+                    data-testid="ai-task-wontfix-button"
+                    aria-label={`Won't fix ${task.key}`}
+                    disabled={retrying === task.key || wontFixing === task.key}
+                    onClick={() => wontFix(task.key)}
+                    className="ml-2 rounded bg-green-600 px-3 py-1 text-sm text-white hover:bg-green-700 disabled:opacity-50 dark:bg-green-700 dark:hover:bg-green-600"
+                  >
+                    {wontFixing === task.key ? "Closing..." : "Wont Fix"}
+                  </button>
+                  {wontFixError[task.key] && (
+                    <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
+                      {wontFixError[task.key]}
+                    </p>
+                  )}
                   {retryError[task.key] && (
                     <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
                       {retryError[task.key]}
