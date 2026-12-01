@@ -149,8 +149,12 @@ public sealed class AgentPlanRepository(IDbConnectionFactory connectionFactory) 
 
     public bool? IsHumanGated(string jiraKey)
     {
+        // Driven from agent_definitions so each agent_plans probe hits uq_agent_plans_agent_jira_key
+        // (agent_id, jira_key) instead of scanning every plan row. The agent_id FK guarantees no plan row is skipped.
         using var command = connectionFactory.CreateCommand(
-            "SELECT COUNT(*), COALESCE(MAX(`human_gated`), 1) FROM `agent_plans` WHERE `jira_key` = @jira_key");
+            "SELECT COUNT(`p`.`id`), COALESCE(MAX(`p`.`human_gated`), 1) " +
+            "FROM `agent_definitions` `d` " +
+            "STRAIGHT_JOIN `agent_plans` `p` ON `p`.`agent_id` = `d`.`id` AND `p`.`jira_key` = @jira_key");
         command.AddParameter("@jira_key", jiraKey);
         using var reader = command.ExecuteReader();
         if (!reader.Read() || Convert.ToInt64(reader.GetValue(0)) == 0)
