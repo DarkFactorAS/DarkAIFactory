@@ -16,6 +16,7 @@ on:
       - ".github/workflows/aidashboard-ci-docker.yml"
       - "aiteam/aidashboard/**"
       - "aiteam/shared/**"
+  merge_group:
 
 jobs:
   build:

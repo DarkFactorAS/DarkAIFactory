@@ -16,6 +16,7 @@ on:
       - ".github/workflows/aiagent-ci-docker.yml"
       - "aiteam/aiagent/**"
       - "aiteam/shared/**"
+  merge_group:
 
 jobs:
   build:
