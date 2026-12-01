@@ -13,6 +13,8 @@ public interface IJiraLabelClient
     Task AddLabelAsync(string issueKey, string label, CancellationToken cancellationToken);
 
     Task ClearLabelsAsync(string issueKey, CancellationToken cancellationToken);
+
+    Task TransitionToStatusAsync(string issueKey, string statusName, CancellationToken cancellationToken);
 }
 
 // Adds one label to a Jira issue (PUT update.labels.add); no other field is changed.
@@ -48,6 +50,60 @@ public sealed class JiraLabelClient : IJiraLabelClient
             $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}", content, cancellationToken);
         response.EnsureSuccessStatusCode();
     }
+
+    // Moves the issue to statusName: prefers a transition whose target status matches, then the transition name.
+    public async Task TransitionToStatusAsync(string issueKey, string statusName, CancellationToken cancellationToken)
+    {
+        var path = $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}/transitions";
+        string json;
+        using (var response = await _httpClient.GetAsync(path, cancellationToken))
+        {
+            response.EnsureSuccessStatusCode();
+            json = await response.Content.ReadAsStringAsync(cancellationToken);
+        }
+
+        var transitionId = FindTransitionId(json, statusName)
+            ?? throw new InvalidOperationException($"No Jira transition to '{statusName}' is available for {issueKey}.");
+        using var content = new StringContent(
+            JsonSerializer.Serialize(new { transition = new { id = transitionId } }), Encoding.UTF8, "application/json");
+        using var post = await _httpClient.PostAsync(path, content, cancellationToken);
+        post.EnsureSuccessStatusCode();
+    }
+
+    public static string? FindTransitionId(string transitionsJson, string statusName)
+    {
+        using var document = JsonDocument.Parse(transitionsJson);
+        if (!document.RootElement.TryGetProperty("transitions", out var transitions))
+        {
+            return null;
+        }
+
+        string? byTarget = null;
+        string? byName = null;
+        foreach (var transition in transitions.EnumerateArray())
+        {
+            var id = ReadString(transition, "id");
+            var name = ReadString(transition, "name");
+            var target = transition.TryGetProperty("to", out var to) ? ReadString(to, "name") : string.Empty;
+            if (byTarget is null && string.Equals(target, statusName, StringComparison.OrdinalIgnoreCase))
+            {
+                byTarget = id;
+            }
+
+            if (byName is null && string.Equals(name, statusName, StringComparison.OrdinalIgnoreCase))
+            {
+                byName = id;
+            }
+        }
+
+        var result = byTarget ?? byName;
+        return string.IsNullOrEmpty(result) ? null : result;
+    }
+
+    private static string ReadString(JsonElement element, string property) =>
+        element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? string.Empty
+            : string.Empty;
 
     public async Task AddLabelAsync(string issueKey, string label, CancellationToken cancellationToken)
     {

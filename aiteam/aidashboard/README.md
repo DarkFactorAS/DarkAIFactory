@@ -124,6 +124,13 @@ with `commentAdded: false`. 400 invalid key, 403 issue not active, 409 issue has
 failure (generic error). The "Active AI tasks" cards show a red **Retry** button for logged-in users when the issue has the failure label.
 Manual check: logged in, add `aiagent-failed` to an active issue; the red Retry button appears; click it: all labels are removed
 in Jira, the issue has a new comment saying the next attempt starts on a fresh branch from the parent branch, and the card refreshes without the button. Logged out: no button. Check light and dark themes.
+`POST /api/tasks/{key}/wontfix` (login required) closes an active issue that has the `aiagent-failed` label: it adds the Jira label
+`aiagent-wontfix` (existing labels are kept), then transitions the issue to the configured Done status (`JiraDoneStatus`, default `Done`),
+then adds a best-effort comment (if only the comment fails the response is still 200 with `commentAdded: false`). 400 invalid key,
+403 issue not active, 409 issue has no failure label, 502 Jira failure (generic error; the call can be repeated). The cards show a green
+**Wont Fix** button next to Retry.
+Manual check: logged in, add `aiagent-failed` to an active issue; Retry and the green Wont Fix button appear; click Wont Fix: the issue gets
+`aiagent-wontfix`, moves to Done and leaves the card list. Logged out: no button. Check light and dark themes. aiagent only picks up non-Done issues.
 
 `GET /api/tasks/config` also returns `approvalLabel`, `approvedLabel`, `mergeRequestedLabel` and `readyToMergeLabel`, and returns the non-secret `projectKeys` from the `manager_projects` table and `projectKey` (the first one) used as the default by task creation.
 The New task form has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. The chosen project is shown as a badge in the pending task list and cannot be changed when editing. `POST`/`PUT /api/agent-tasks` reject a `projectKey` that is not in `manager_projects` (400).
