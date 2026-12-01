@@ -1,0 +1,52 @@
+import useApiData from "./useApiData.js";
+import { POLL_INTERVAL_MS } from "./agentApi.js";
+import { formatCost, formatDuration } from "./AgentMetrics.jsx";
+
+// Recently completed Jira issues that AI agents touched: key, total cost, AI time and agent names.
+// Public and read-only, so it renders for logged-out users too.
+export default function CompletedTasks() {
+  const { data, loading, error } = useApiData("/api/tasks/completed", { pollMs: POLL_INTERVAL_MS });
+  return (
+    <section data-testid="completed-tasks" className="rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">Completed tasks</h2>
+      </div>
+      {loading && <p role="status" className="text-slate-500 dark:text-slate-400">Loading...</p>}
+      {error && (
+        <p role="alert" className="text-red-600 dark:text-red-400">
+          Unable to load data: {error}
+        </p>
+      )}
+      {data && data.length === 0 && (
+        <p className="text-slate-500 dark:text-slate-400">No completed AI tasks yet.</p>
+      )}
+      {data && data.length > 0 && (
+        <ul className="divide-y divide-slate-200 dark:divide-slate-700">
+          {data.map((task) => (
+            <li
+              key={task.key}
+              data-testid="completed-task-row"
+              className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2 text-sm"
+            >
+              <div className="min-w-0">
+                <span className="font-semibold" title={task.summary}>
+                  {task.key}
+                </span>
+                <div className="truncate text-xs text-slate-600 dark:text-slate-300">
+                  {task.agents.join(", ")}
+                </div>
+              </div>
+              <div
+                className="whitespace-nowrap text-right text-xs text-slate-600 dark:text-slate-300"
+                title={`Wall-clock time: ${formatDuration(task.wallClockMs)}`}
+              >
+                <div>Cost: {formatCost(task.costUsd)}</div>
+                <div>AI time: {formatDuration(task.aiDurationMs)}</div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

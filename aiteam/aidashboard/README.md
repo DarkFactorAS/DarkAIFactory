@@ -344,3 +344,38 @@ sits in the Agents header next to the Edit button and applies to every agent car
 (including anonymous ones), defaults to All, is not persisted and resets on reload. An info icon after the ok text shows, on hover or focus, the tokens
 (input/output/total), tool calls, averages and LLM vs wall-clock time. Metrics refresh on the 30 s agent poll.
 The JS bundle is built with `npm install && npm run build` in `aiteam/aidashboard` (output `dist`, git-ignored).
+
+## Completed tasks
+
+`GET /api/tasks/completed` (public read, no login) returns the most recently completed Jira issues that AI agents
+touched: `[{"key", "summary", "completedAt", "costUsd", "aiDurationMs", "wallClockMs", "agents": [...]}]`.
+The "Completed tasks" section sits directly below the New task form and refreshes on the 30 s poll.
+
+Selection and field semantics:
+
+- A completed issue is one in the Done status category (`statusCategory = Done`) of the builder projects (the same
+  project set as "Tasks solved per project"). Only issues with at least one `agent_runs` row are listed, so
+  human-only tasks are left out.
+- Jira is queried for the 50 newest Done issues (`ORDER BY resolutiondate DESC, updated DESC`); the first 10 of them
+  that have runs are returned, newest first. `completedAt` is the resolution date (updated date when missing).
+- `costUsd` is the sum of `agent_runs.cost_usd` over every run of the issue, across all capabilities. A value no run
+  reported is `null` (shown as "N/A", never $0); when only some runs reported a cost the partial sum is returned.
+- `aiDurationMs` is the sum of `agent_runs.llm_duration_ms` (shown as h/m/s, "N/A" when null). `wallClockMs` is the
+  sum of `finished_at - started_at` over finished runs; it is shown only in the row's tooltip.
+- `agents` are the distinct `agent_definitions.name` values of the runs, sorted ordinally. Soft-deleted agents are
+  included because they still touched the task.
+- Jira failures return 502 and database failures 500, both with a generic message; credentials and exception
+  messages are never returned or logged.
+- No schema change: it is a read-only query on `agent_runs`, which has no index on `issue_key`. That is acceptable for
+  the small set of keys queried; an index would need its own dbmigration task.
+
+Code: `Controllers/CompletedTasks.cs` (Jira client and endpoint), `Repositories/CompletedTaskRepository.cs`,
+`js/CompletedTasks.jsx`. Tests: `tests/CompletedTasksTests.cs`.
+
+Manual check (after `npm install && npm run build` and starting the dashboard):
+
+1. Complete an issue that an agent worked on: it appears at the top of "Completed tasks" within 30 s with its cost,
+   AI time and agent names; hovering the key shows the summary, hovering the cost/time block shows the wall-clock time.
+2. A Done issue worked on only by a Copilot agent (no cost reported) shows "Cost: N/A".
+3. Check the section in the light and dark themes (Theme selector in the header): text, dividers and card background
+   remain readable in both.
