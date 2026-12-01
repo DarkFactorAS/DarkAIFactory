@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json.Nodes;
 using AiAgent.Capabilities.Jira;
 using AiAgent.Capabilities.Review;
 using AiAgent.Core;
@@ -543,6 +544,79 @@ public sealed class ReviewCapabilityTests
         }
     }
 
+    private sealed class MergeQueueStub(string scenario) : HttpMessageHandler
+    {
+        public int EnqueueRequests { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            string json;
+            if (path == "/graphql")
+            {
+                var body = await request.Content!.ReadAsStringAsync(ct);
+                if (body.Contains("isMergeQueueEnabled", StringComparison.Ordinal))
+                {
+                    var inQueue = scenario == "queued";
+                    var hasQueueEntry = scenario == "entry";
+                    var timeline = scenario == "removed"
+                        ? new JsonArray(new JsonObject
+                        {
+                            ["__typename"] = "RemovedFromMergeQueueEvent",
+                            ["reason"] = "CI_FAILURE"
+                        })
+                        : new JsonArray();
+                    json = new JsonObject
+                    {
+                        ["data"] = new JsonObject
+                        {
+                            ["repository"] = new JsonObject
+                            {
+                                ["pullRequest"] = new JsonObject
+                                {
+                                    ["id"] = "PR_node1",
+                                    ["state"] = "OPEN",
+                                    ["isMergeQueueEnabled"] = true,
+                                    ["isInMergeQueue"] = inQueue,
+                                    ["mergeQueueEntry"] = hasQueueEntry ? new JsonObject { ["state"] = "QUEUED" } : null,
+                                    ["timelineItems"] = new JsonObject { ["nodes"] = timeline }
+                                }
+                            }
+                        }
+                    }.ToJsonString();
+                }
+                else if (body.Contains("enqueuePullRequest", StringComparison.Ordinal))
+                {
+                    EnqueueRequests++;
+                    json = """{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"id":"MQE_1"}}}}""";
+                }
+                else
+                {
+                    json = """
+                        {"data":{"repository":{"pullRequest":{"state":"OPEN","headRefName":"aiagent/x",
+                        "headRefOid":"SHA","reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}}
+                        """.Replace("SHA", Sha);
+                }
+            }
+            else
+            {
+                json = path switch
+                {
+                    "/repos/o/r/pulls/7" =>
+                        """{"draft":false,"mergeable_state":"blocked","changed_files":1,"head":{"sha":"SHA","ref":"aiagent/DFAI-1"},"base":{"ref":"main"}}""".Replace("SHA", Sha),
+                    "/repos/o/r/pulls/7/files" => "[]",
+                    _ when path.Contains("/compare/", StringComparison.Ordinal) => """{"behind_by":0}""",
+                    _ when path.EndsWith("/check-runs", StringComparison.Ordinal) => """{"total_count":0,"check_runs":[]}""",
+                    _ when path.EndsWith("/status", StringComparison.Ordinal) => """{"state":"success","total_count":0}""",
+                    _ => throw new InvalidOperationException($"Unexpected request path: {path}")
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        }
+    }
+
     [Fact]
     public async Task ScanSeparatesHandledFailedAndActionableCommentsAndKeepsThreadIds()
     {
@@ -594,6 +668,38 @@ public sealed class ReviewCapabilityTests
         Assert.Contains(stub.Requests, r =>
             r.Contains("enqueuePullRequest") && r.Contains("pullRequestId") && r.Contains("PR_node1")
             && r.Contains("expectedHeadOid") && r.Contains("abc123"));
+    }
+
+    [Theory]
+    [InlineData("enabled", false, false, null, MergeRequestOutcome.Pending, 1)]
+    [InlineData("queued", true, false, null, MergeRequestOutcome.Pending, 0)]
+    [InlineData("entry", true, false, null, MergeRequestOutcome.Pending, 0)]
+    [InlineData("removed", false, true, "CI_FAILURE", MergeRequestOutcome.Failed, 0)]
+    public async Task MergeQueueResponsesMapToFlagsAndHandlerBehavior(
+        string scenario, bool inQueue, bool dequeued, string? dequeueReason,
+        MergeRequestOutcome expectedOutcome, int expectedEnqueues)
+    {
+        var stub = new MergeQueueStub(scenario);
+        using var client = new ReviewGitHubClient("t", "reviewer", 3, new FakeStore(), stub);
+        var pullRequest = Pr();
+
+        var info = await client.GetMergeInfoAsync(pullRequest, "", CancellationToken.None);
+
+        Assert.True(info.MergeQueueRequired);
+        Assert.Equal(inQueue, info.InMergeQueue);
+        Assert.Equal(dequeued, info.DequeuedAfterLastEnqueue);
+        Assert.Equal(dequeueReason, info.DequeueReason);
+        Assert.Equal("PR_node1", info.NodeId);
+
+        var handler = new MergeRequestHandler(
+            new ReviewOptions("t", "reviewer", 3) { ApprovalPhrase = "" },
+            client,
+            new FakeGit([]),
+            new FakeRunner());
+        var result = await handler.HandleAsync("DFAI-1", [pullRequest], CancellationToken.None);
+
+        Assert.Equal(expectedOutcome, result.Outcome);
+        Assert.Equal(expectedEnqueues, stub.EnqueueRequests);
     }
 
     [Fact]
