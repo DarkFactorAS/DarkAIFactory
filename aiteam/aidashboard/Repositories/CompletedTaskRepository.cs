@@ -17,8 +17,10 @@ public interface ICompletedTaskRepository
 
 public sealed class CompletedTaskRepository(IDbConnectionFactory connectionFactory) : ICompletedTaskRepository
 {
-    // Separates the agent names in GROUP_CONCAT; a newline cannot appear in an agent name.
-    private const char NameSeparator = '\n';
+    // Agent names are base64-encoded before GROUP_CONCAT, so the base64 alphabet (no ',') keeps
+    // user-controlled names (which may contain any character, including newlines) from colliding
+    // with the separator.
+    private const char NameSeparator = ',';
 
     private const string WallClockMs =
         "GREATEST(0, TIMESTAMPDIFF(MICROSECOND, r.started_at, r.finished_at)) / 1000.0";
@@ -36,7 +38,7 @@ public sealed class CompletedTaskRepository(IDbConnectionFactory connectionFacto
         var sql =
             "SELECT r.issue_key, SUM(r.cost_usd), SUM(r.llm_duration_ms), " +
             $"SUM(CASE WHEN r.finished_at IS NOT NULL THEN {WallClockMs} END), " +
-            $"GROUP_CONCAT(DISTINCT a.name ORDER BY a.name SEPARATOR '{NameSeparator}') " +
+            $"GROUP_CONCAT(DISTINCT TO_BASE64(a.name) ORDER BY TO_BASE64(a.name) SEPARATOR '{NameSeparator}') " +
             "FROM agent_runs r JOIN agent_definitions a ON a.id = r.agent_id " +
             $"WHERE r.issue_key IN ({placeholders}) GROUP BY r.issue_key";
 
@@ -74,6 +76,7 @@ public sealed class CompletedTaskRepository(IDbConnectionFactory connectionFacto
         reader.IsDBNull(index)
             ? []
             : reader.GetString(index).Split(NameSeparator, StringSplitOptions.RemoveEmptyEntries)
+                .Select(encoded => System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(encoded)))
                 .Order(StringComparer.Ordinal)
                 .ToList();
 }
