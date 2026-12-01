@@ -133,18 +133,11 @@ function TaskForm({ initial, submitLabel, onSubmit, onCancel, projectKeys = [], 
   );
 }
 
-// Center panel: create tasks and edit those not yet sent to Jira (status New).
-// Without a login the pending tasks are listed read-only and the create/edit forms are hidden.
-export default function TaskEditor() {
-  const { canEdit, openLogin } = useAuth();
+// Loads and polls the pending tasks (status New, not yet sent to Jira). Call once and share the result.
+export function usePendingTasks() {
   const [tasks, setTasks] = useState([]);
   const [error, setError] = useState(null);
   const [loaded, setLoaded] = useState(false);
-  const [editingIdState, setEditingId] = useState(null);
-  const editingId = canEdit ? editingIdState : null;
-  const [projectKeys, setProjectKeys] = useState([]);
-  const [projectKey, setProjectKey] = useState(null);
-
   const latestRequest = useRef(0);
   const mounted = useRef(true);
 
@@ -155,7 +148,7 @@ export default function TaskEditor() {
     };
   }, []);
 
-  const load = useCallback(() => {
+  const reload = useCallback(() => {
     const requestId = ++latestRequest.current;
     request("/api/agent-tasks?status=New")
       .then((data) => {
@@ -163,10 +156,6 @@ export default function TaskEditor() {
         setTasks(data);
         setLoaded(true);
         setError(null);
-        // Close the edit form if the edited task has left the list (sent to Jira).
-        setEditingId((current) =>
-          current !== null && !data.some((t) => t.id === current) ? null : current
-        );
       })
       .catch((e) => {
         if (!mounted.current || requestId !== latestRequest.current) return;
@@ -175,12 +164,21 @@ export default function TaskEditor() {
   }, []);
 
   useEffect(() => {
-    load();
-  }, [load]);
-  useEffect(() => {
-    const timer = setInterval(load, TASK_REFRESH_INTERVAL_MS);
+    reload();
+    const timer = setInterval(reload, TASK_REFRESH_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [load]);
+  }, [reload]);
+
+  return { tasks, error, loaded, reload };
+}
+
+// Center panel: create tasks (logged-in users). Without a login only a login hint is shown.
+export function NewTaskForm({ onCreated }) {
+  const { canEdit, openLogin } = useAuth();
+  const [projectKeys, setProjectKeys] = useState([]);
+  const [projectKey, setProjectKey] = useState(null);
+  const [error, setError] = useState(null);
+
   useEffect(() => {
     const loadConfig = () =>
       request("/api/tasks/config")
@@ -188,6 +186,7 @@ export default function TaskEditor() {
           const keys = Array.isArray(data.projectKeys) ? data.projectKeys : [];
           setProjectKeys(keys);
           setProjectKey(data.projectKey ?? keys[0] ?? null);
+          setError(null);
         })
         .catch((e) => setError(e.message));
     loadConfig();
@@ -202,16 +201,7 @@ export default function TaskEditor() {
       method: "POST",
       body: JSON.stringify({ projectKey, title, description }),
     });
-    load();
-  }
-
-  async function update(task, { title, description }) {
-    await request(`/api/agent-tasks/${task.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ title, description }),
-    });
-    setEditingId(null);
-    load();
+    onCreated?.();
   }
 
   return (
@@ -234,17 +224,45 @@ export default function TaskEditor() {
       )}
       {error && (
         <p role="alert" className="text-red-600 dark:text-red-400">
+          Unable to load task configuration: {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+// Pending tasks, shown at the top of the "Top 5 AI tasks" panel. Renders nothing when there are none.
+// Without a login the tasks are read-only.
+export function PendingTasksList({ tasks, error, reload }) {
+  const { canEdit } = useAuth();
+  const [editingIdState, setEditingId] = useState(null);
+  // Close the edit form if the edited task has left the list (sent to Jira).
+  const editingId = canEdit && tasks.some((t) => t.id === editingIdState) ? editingIdState : null;
+
+  async function update(task, { title, description }) {
+    await request(`/api/agent-tasks/${task.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title, description }),
+    });
+    setEditingId(null);
+    reload();
+  }
+
+  if (!error && tasks.length === 0) return null;
+  return (
+    <div data-testid="pending-tasks" className="mb-3 space-y-2">
+      <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Pending</h3>
+      {error && (
+        <p role="alert" className="text-red-600 dark:text-red-400">
           Unable to load tasks: {error}
         </p>
       )}
-      {loaded && !error && tasks.length === 0 && (
-        <p data-testid="task-empty" className="text-sm text-slate-500 dark:text-slate-400">
-          No pending tasks.
-        </p>
-      )}
-      <ul className="space-y-3">
+      <ul data-testid="pending-task-list" className="space-y-3">
         {tasks.map((task) => (
-          <li key={task.id} className="rounded border border-slate-200 dark:border-slate-700 p-3">
+          <li
+            key={task.id}
+            className="rounded border border-dashed border-slate-300 dark:border-slate-600 p-3"
+          >
             {editingId === task.id ? (
               <TaskForm
                 initial={task}
@@ -280,7 +298,7 @@ export default function TaskEditor() {
           </li>
         ))}
       </ul>
-    </section>
+    </div>
   );
 }
 

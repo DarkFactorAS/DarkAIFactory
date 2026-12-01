@@ -1,7 +1,7 @@
 import { Bar, BarChart, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import useApiData from "./useApiData.js";
-import TaskEditor, { request } from "./TaskEditor.jsx";
+import { NewTaskForm, PendingTasksList, usePendingTasks, request } from "./TaskEditor.jsx";
 import AddTextPanel from "./AddTextPanel.jsx";
 import TaskEditPanel from "./TaskEditPanel.jsx";
 import TaskHistory from "./TaskHistory.jsx";
@@ -41,7 +41,7 @@ function useReloadOn(refreshKey, reload) {
   }, [refreshKey, reload]);
 }
 
-function Panel({ title, state, emptyText, children, actions, extra }) {
+function Panel({ title, state, emptyText, children, actions, extra, before }) {
   const { data, loading, error } = state;
   return (
     <section className="rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
@@ -50,6 +50,7 @@ function Panel({ title, state, emptyText, children, actions, extra }) {
         {actions}
       </div>
       {extra}
+      {before}
       {loading && <p role="status" className="text-slate-500 dark:text-slate-400">Loading...</p>}
       {error && (
         <p role="alert" className="text-red-600 dark:text-red-400">
@@ -246,7 +247,7 @@ function hasLabelIgnoreCase(labels, label) {
 
 export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarification", "aiagent-ready-to-merge"];
 
-function ActiveAiTasksPanel({ labelsVersion, agentState }) {
+function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
   const { canEdit } = useAuth();
   const [openKey, setOpenKey] = useState(null);
   const [editingState, setEditing] = useState(false);
@@ -360,6 +361,7 @@ function ActiveAiTasksPanel({ labelsVersion, agentState }) {
       title="Top 5 AI tasks"
       state={state}
       emptyText="No active AI tasks."
+      before={<PendingTasksList {...pendingTasks} />}
       extra={
         editing && (
           <>
@@ -572,6 +574,7 @@ function ActiveAiTasksPanel({ labelsVersion, agentState }) {
 }
 
 function Dashboard({ theme, resolvedTheme, setTheme }) {
+  const pendingTasks = usePendingTasks();
   const { title } = useTeamName();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [agentState, setAgentState] = useState(() => ({
@@ -738,9 +741,9 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         />
         <div className="space-y-6">
           <ModelOrbs agents={agentState.agents} nowMs={agentState.nowMs} />
-          <TaskEditor />
+          <NewTaskForm onCreated={pendingTasks.reload} />
         </div>
-        <ActiveAiTasksPanel labelsVersion={labelsVersion} agentState={agentState} />
+        <ActiveAiTasksPanel labelsVersion={labelsVersion} agentState={agentState} pendingTasks={pendingTasks} />
       </main>
       {solvedOpen && (
         <div className="fixed inset-0 z-30 bg-black/30" aria-hidden="true" onClick={() => setSolvedOpen(false)} />
