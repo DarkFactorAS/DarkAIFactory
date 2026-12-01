@@ -38,6 +38,9 @@ export async function listAgentMetrics() {
 }
 export const listProjects = () => request("/api/agents/projects");
 
+// Models for the model dropdown, from llm_models: [{ llmProvider, name, model, isDefault }].
+export const listModels = () => request("/api/agents/models");
+
 export const createAgent = (agent) =>
   request("/api/agents", { method: "POST", body: JSON.stringify(agent) });
 

@@ -259,7 +259,7 @@ public interface IAgentCapability
 
 | Table | Key columns |
 |---|---|
-| `agent_definitions` | `id`, `name`, `role`, `behavior` TEXT, `llm_provider` ENUM('Claude','Copilot'), `llm_model` NULL, `enabled`, `created_at`, `updated_at`, `deleted_at` NULL |
+| `agent_definitions` | `id`, `name`, `role`, `behavior` TEXT, `llm_provider` ENUM('Claude','Copilot'), `llm_model` NULL (NULL = the provider's default in `llm_models`), `enabled`, `created_at`, `updated_at`, `deleted_at` NULL |
 | `agent_capabilities` | `agent_id`, `capability` ENUM('Jira','Planning','Builder','Review'), `enabled`. PK (`agent_id`, `capability`) |
 | `agent_projects` | `agent_id`, `project_key` (must exist in `manager_projects`). PK (`agent_id`, `project_key`) |
 | `agent_plans` | Same as `manager_plans`, plus `agent_id`. aiAgent's plans are kept apart from TechLead's |
@@ -304,8 +304,8 @@ NULL means "not available" (Copilot), which the dashboard shows as N/A.
 ### 4.2 Language models
 
 - `ILanguageModel` builds the CLI arguments and parses the output for one provider.
-- **Claude:** `claude -p`. The model comes from the agent row, otherwise the default `claude-sonnet-5-5`. The permission flags are copied from `ClaudeRunner.cs`.
-- **Copilot:** `copilot -p`. The model comes from the agent row, otherwise the default `gpt-5-mini`. The permission flags are copied from `CopilotRunner.cs`.
+- **Claude:** `claude -p`. The model comes from the agent row; when it is NULL, the provider's default row in `llm_models` is used, and an empty model means no `--model` flag (the Claude Code CLI uses its own default). The permission flags are copied from `ClaudeRunner.cs`.
+- **Copilot:** `copilot -p`. The model comes from the agent row; when it is NULL, the provider's default row in `llm_models` is used, and an empty model means no `--model` flag (the Copilot CLI uses its own default). The permission flags are copied from `CopilotRunner.cs`.
 - The provider is chosen per agent from `agent_definitions.llm_provider`.
 
 ### 4.3 Coexistence with the old agents

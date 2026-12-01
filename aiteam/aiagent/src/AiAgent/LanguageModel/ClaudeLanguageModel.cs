@@ -9,15 +9,18 @@ public sealed class ClaudeLanguageModel(
     string? model = null,
     Func<ProcessStartInfo, CancellationToken, Task<ProcessResult>>? processRunner = null) : ILanguageModel
 {
-    public const string DefaultModel = "claude-sonnet-5-5";
-
     // Permission sets are intentionally hard-coded (copied from ClaudeRunner.cs).
     private static readonly string[] ReadOnlyTools = ["Read", "Glob", "Grep"];
     private static readonly string[] MutatingTools = ["Bash", "Edit", "MultiEdit", "Write", "NotebookEdit"];
     private static readonly string[] AlwaysDeniedTools = ["Bash(git push:*)", "Bash(gh:*)"];
 
     public string Provider => "claude";
-    public string Model { get; } = string.IsNullOrWhiteSpace(model) ? DefaultModel : model.Trim();
+
+    /// <summary>
+    /// The model from the agent definition. Empty means no <c>--model</c> flag is passed, so the Claude Code CLI
+    /// uses its own default.
+    /// </summary>
+    public string Model { get; } = model?.Trim() ?? string.Empty;
 
     public async Task<string> RunAsync(LanguageModelRequest request, CancellationToken cancellationToken)
     {

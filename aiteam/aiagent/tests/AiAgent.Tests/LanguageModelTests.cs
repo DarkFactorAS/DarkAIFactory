@@ -65,6 +65,13 @@ public sealed class LanguageModelTests
     }
 
     [Fact]
+    public void CopilotArguments_EmptyModel_OmitsModelFlag()
+    {
+        var args = CopilotLanguageModel.BuildArguments("p", string.Empty, allowChanges: false);
+        Assert.DoesNotContain("--model", args);
+    }
+
+    [Fact]
     public void CopilotArguments_AllowChanges_OmitsBlanketDenies()
     {
         var args = CopilotLanguageModel.BuildArguments("p", "x", allowChanges: true);
@@ -74,16 +81,16 @@ public sealed class LanguageModelTests
     }
 
     [Fact]
-    public void Factory_UsesDefaultsAndSwitchesProviderPerCall()
+    public void Factory_LeavesModelEmptyAndSwitchesProviderPerCall()
     {
         var factory = new LanguageModelFactory();
         var claude = factory.Create(Agent("claude", null));
         Assert.IsType<ClaudeLanguageModel>(claude);
-        Assert.Equal("claude-sonnet-5-5", claude.Model);
+        Assert.Equal(string.Empty, claude.Model);
 
         var copilot = factory.Create(Agent("Copilot", " "));
         Assert.IsType<CopilotLanguageModel>(copilot);
-        Assert.Equal("gpt-5-mini", copilot.Model);
+        Assert.Equal(string.Empty, copilot.Model);
 
         Assert.Equal("custom", factory.Create(Agent("claude", "custom")).Model);
         Assert.Throws<InvalidOperationException>(() => factory.Create(Agent("other", null)));
@@ -107,7 +114,7 @@ public sealed class LanguageModelTests
 
         Assert.Equal("claude", files[0].File);
         Assert.Equal("do it", files[0].Args[^1]);
-        Assert.Contains("claude-sonnet-5-5", files[0].Args);
+        Assert.DoesNotContain("--model", files[0].Args);
         Assert.Equal("copilot", files[1].File);
         Assert.Contains("m2", files[1].Args);
     }

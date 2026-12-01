@@ -190,7 +190,10 @@ and returns 409 if the task has progressed.
 
 Agent slots UI (`js/AgentSlots.jsx`, `js/AgentEditor.jsx`, `js/agentApi.js`) sits in the left column (stacked vertically, one agent per row) and
 uses `/api/agents` plus the read-only
-`GET /api/agents/projects` (sorted `jira_project_key` values). It polls every 30 s (the aiAgent default poll
+`GET /api/agents/projects` (sorted `jira_project_key` values) and `GET /api/agents/models` (the `llm_models`
+rows: `llmProvider`, `name`, `model`, `isDefault`). The editor's Model dropdown lists the models of the selected
+provider; the default row is selected for agents without a model and is saved as `llmModel: null`. Create and
+update reject a model not listed for the provider, except the agent's current model. It polls every 30 s (the aiAgent default poll
 interval). A card shows Disabled when not enabled (the card has no Enabled checkbox; enable or disable an agent via Edit -> Enabled -> Save), otherwise Offline when there is no status or the heartbeat is
 older than 90 s (3 polls), else Idle / the Jira key (or Running without a key) / Error. Idle shows no badge. The capability chips sit in the header row next to the agent name, before the badge. The Disabled badge is yellow and the Offline badge is red; the other statuses keep the neutral badge. While Running (and not Offline) — i.e. only while the capability holds an issue claim and is working on it, not merely triggered or polling — the capability chip matching `status.currentCapability` is highlighted (added if not enabled), the Jira key badge of that working card gets the same blue highlight, and the whole card gets a highlighted blue border (`data-working="true"`); Disabled, Offline, Idle and Error cards keep the normal border. `heartbeatAt` is treated as UTC (the heartbeat
 writer must store UTC); "now" comes from the response `Date` header.

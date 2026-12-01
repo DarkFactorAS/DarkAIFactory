@@ -123,7 +123,8 @@ public sealed class IntegrationSettingsPatcherTests
             ("AgentTables", 13), ("AgentTables", 14), ("AgentTables", 15), ("AgentTables", 16), ("AgentTables", 17), ("AgentTables", 18),
             ("LegacyAgentCleanup", 1), ("LegacyAgentCleanup", 2), ("LegacyAgentCleanup", 3),
             ("LegacyAgentCleanup", 4), ("LegacyAgentCleanup", 5), ("LegacyAgentCleanup", 6),
-            ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8)]);
+            ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8),
+            ("LlmModels", 1), ("LlmModels", 2)]);
 
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
         Assert.Empty(patcher.Executed);
@@ -255,7 +256,8 @@ public sealed class IntegrationSettingsPatcherTests
             ("AgentTables", 13), ("AgentTables", 14), ("AgentTables", 15), ("AgentTables", 16), ("AgentTables", 17), ("AgentTables", 18),
             ("LegacyAgentCleanup", 1), ("LegacyAgentCleanup", 2), ("LegacyAgentCleanup", 3),
             ("LegacyAgentCleanup", 4), ("LegacyAgentCleanup", 5), ("LegacyAgentCleanup", 6),
-            ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8)], patcher.Executed);
+            ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8),
+            ("LlmModels", 1), ("LlmModels", 2)], patcher.Executed);
 
         patcher.Executed.Clear();
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
@@ -298,7 +300,8 @@ public sealed class IntegrationSettingsPatcherTests
             ("AgentTables", 13), ("AgentTables", 14), ("AgentTables", 15), ("AgentTables", 16), ("AgentTables", 17), ("AgentTables", 18),
             ("LegacyAgentCleanup", 1), ("LegacyAgentCleanup", 2), ("LegacyAgentCleanup", 3),
             ("LegacyAgentCleanup", 4), ("LegacyAgentCleanup", 5), ("LegacyAgentCleanup", 6),
-            ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8)], patcher.Executed);
+            ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8),
+            ("LlmModels", 1), ("LlmModels", 2)], patcher.Executed);
         patcher.Executed.Clear();
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
         Assert.Empty(patcher.Executed);

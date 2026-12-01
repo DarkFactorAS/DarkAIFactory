@@ -26,6 +26,7 @@ public static class AgentEndpoints
     {
         app.MapGet("/api/agents", List);
         app.MapGet("/api/agents/projects", ListProjects);
+        app.MapGet("/api/agents/models", ListModels);
         app.MapGet("/api/agents/metrics", Metrics);
         app.MapGet("/api/agents/{id:long}", Get);
         app.MapPost("/api/agents", Create).RequireAuthorization();
@@ -39,6 +40,9 @@ public static class AgentEndpoints
 
     public static IResult ListProjects(IAgentDefinitionRepository repository) =>
         Guard(() => Results.Ok(repository.ListProjectKeys().Order(StringComparer.Ordinal).ToList()));
+
+    public static IResult ListModels(IAgentDefinitionRepository repository) =>
+        Guard(() => Results.Ok(repository.ListModels()));
 
     public static IResult Metrics(IAgentMetricsRepository repository) =>
         Guard(() => Results.Ok(repository.List()));
@@ -134,6 +138,31 @@ public static class AgentEndpoints
         if (model is { Length: > MaxModelLength })
         {
             return (null, $"llmModel must be at most {MaxModelLength} characters.");
+        }
+
+        // An empty model, or the provider's default model, is stored as NULL ("Default"), so the agent follows
+        // the default row in llm_models. Otherwise the model must be listed for the provider; the agent's current
+        // model is also accepted so an agent with an unlisted model can still be edited.
+        if (!string.IsNullOrEmpty(model))
+        {
+            var models = repository.ListModels()
+                .Where(m => string.Equals(m.LlmProvider, provider, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var listed = models.FirstOrDefault(m => string.Equals(m.Model, model, StringComparison.Ordinal));
+            if (listed is { IsDefault: true })
+            {
+                model = null;
+            }
+            else if (listed is null)
+            {
+                var current = excludeId is { } id ? repository.Find(id) : null;
+                if (current is null ||
+                    !string.Equals(current.LlmProvider, provider, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(current.LlmModel?.Trim(), model, StringComparison.Ordinal))
+                {
+                    return (null, $"llmModel '{model}' is not a known {provider} model.");
+                }
+            }
         }
 
         string? container = null;
