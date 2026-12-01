@@ -6,4 +6,5 @@
 **/node_modules
 **/dist
 **/UserSettings
+**/runtime-config
 **/config/**/appsettings.*.json
