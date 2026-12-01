@@ -62,6 +62,10 @@ builder.Services.AddScoped<IJiraCommentClient>(services => new JiraCommentClient
     services.GetRequiredService<IntegrationSettings>(),
     services.GetRequiredService<IHttpClientFactory>().CreateClient()));
 
+builder.Services.AddScoped<IJiraIssueEditClient>(services => new JiraIssueEditClient(
+    services.GetRequiredService<IntegrationSettings>(),
+    services.GetRequiredService<IHttpClientFactory>().CreateClient()));
+
 builder.Services.AddScoped<IJiraLabelClient>(services => new JiraLabelClient(
     services.GetRequiredService<IntegrationSettings>(),
     services.GetRequiredService<IHttpClientFactory>().CreateClient()));
@@ -124,6 +128,7 @@ app.MapGet("/api/stats/solved-by-project", SolvedByProjectEndpoint.HandleAsync);
 AgentTaskEndpoints.Map(app);
 AgentEndpoints.Map(app);
 JiraCommentEndpoint.Map(app);
+JiraEditEndpoint.Map(app);
 JiraApprovalEndpoint.Map(app);
 JiraMergeEndpoint.Map(app);
 JiraRetryEndpoint.Map(app);

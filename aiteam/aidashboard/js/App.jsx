@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import useApiData from "./useApiData.js";
 import TaskEditor, { request } from "./TaskEditor.jsx";
 import AddTextPanel from "./AddTextPanel.jsx";
+import TaskEditPanel from "./TaskEditPanel.jsx";
 import TaskHistory from "./TaskHistory.jsx";
 import AgentSlots from "./AgentSlots.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
@@ -283,6 +284,7 @@ function ActiveAiTasksPanel({ labelsVersion, agentState }) {
       .catch(() => {});
   }, []);
   const [historyOpen, setHistoryOpen] = useState({});
+  const [editOpenKey, setEditOpenKey] = useState(null);
   const [approving, setApproving] = useState(null);
   const [approveError, setApproveError] = useState({});
   const approve = async (key) => {
@@ -346,6 +348,11 @@ function ActiveAiTasksPanel({ labelsVersion, agentState }) {
       setOpenKey(null);
     }
   }, [state.data, openKey]);
+  useEffect(() => {
+    if (editOpenKey && state.data && !state.data.some((task) => task.key === editOpenKey)) {
+      setEditOpenKey(null);
+    }
+  }, [state.data, editOpenKey]);
   useReloadOn(labelsVersion, state.reload);
   const workingKeys = workingIssueKeys(agentState.agents, agentState.nowMs);
   return (
@@ -438,7 +445,19 @@ function ActiveAiTasksPanel({ labelsVersion, agentState }) {
                 </p>
               )}
               </button>
-              <div className="mt-2">
+              <div className="mt-2 flex items-center gap-2">
+                {canEdit && (
+                  <button
+                    type="button"
+                    data-testid="ai-task-edit-button"
+                    aria-label={`Edit ${task.key}`}
+                    aria-expanded={editOpenKey === task.key}
+                    onClick={() => setEditOpenKey(editOpenKey === task.key ? null : task.key)}
+                    className="rounded bg-green-600 px-3 py-1 text-sm text-white hover:bg-green-700 dark:bg-green-700 dark:hover:bg-green-600"
+                  >
+                    Edit
+                  </button>
+                )}
                 <button
                   type="button"
                   data-testid="ai-task-history-button"
@@ -450,6 +469,16 @@ function ActiveAiTasksPanel({ labelsVersion, agentState }) {
                   Comments
                 </button>
               </div>
+              {canEdit && editOpenKey === task.key && (
+                <TaskEditPanel
+                  task={task}
+                  onClose={() => setEditOpenKey(null)}
+                  onSaved={() => {
+                    setEditOpenKey(null);
+                    state.reload();
+                  }}
+                />
+              )}
               {historyOpen[task.key] && <TaskHistory taskKey={task.key} />}
               {canEdit &&
                 (task.labels ?? []).includes(approvalLabels.approvalLabel) &&
