@@ -186,10 +186,12 @@ internal static class RunnerServer
         string stdin,
         CancellationToken cancellationToken)
     {
+        var normalizedWorkingDirectory = RunnerPolicy.ResolveWorkspace(workingDirectory, RunnerPolicy.WorkspaceRoot);
+
         var startInfo = new ProcessStartInfo
         {
             FileName = fileName,
-            WorkingDirectory = workingDirectory,
+            WorkingDirectory = normalizedWorkingDirectory,
             UseShellExecute = false,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
