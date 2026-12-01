@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 
 namespace AiAgent.Runner;
 
@@ -26,6 +27,9 @@ internal static class RunnerServer
         int? maxConcurrentJobs = null,
         ProcessExecutor? executor = null)
     {
+        static string SanitizeForLog(string? value) =>
+            (value ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
+
         var root = workspaceRoot ?? RunnerPolicy.WorkspaceRoot;
         var slots = new SemaphoreSlim(maxConcurrentJobs ?? RunnerPolicy.MaxConcurrentJobs());
         executor ??= RunProcessAsync;
@@ -126,6 +130,14 @@ internal static class RunnerServer
                 }
 
                 return Results.Json(new RunnerResponse(exitCode, output, usage, null, duration));
+            }
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                app.Logger.LogError(exception, "Runner job failed ({Provider}, {Mode}, model '{Model}').",
+                    SanitizeForLog(request.Provider), SanitizeForLog(request.Mode), SanitizeForLog(request.Model));
+                return Results.Json(
+                    new { error = "Runner job failed. See runner logs for details." },
+                    statusCode: StatusCodes.Status500InternalServerError);
             }
             finally
             {

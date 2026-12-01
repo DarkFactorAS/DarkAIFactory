@@ -296,6 +296,24 @@ public sealed class PlanningTests
     }
 
     [Fact]
+    public async Task PlanIsDiscardedWhenStatusChangesDuringPlanning()
+    {
+        var f = new Fixture("unused", true, Issue());
+        var capability = new PlanningCapability(
+            () => Settings(), Labels, () => [new ManagerProject(5, "DFAI", Repo)], f.Plans, _ => f.Jira,
+            new FakePlanningRunner(issue =>
+            {
+                f.Jira.Issues[issue.Key] = f.Jira.Issues[issue.Key] with { StatusName = "In Progress" };
+                return """{"decision":"small","plan":"P"}""";
+            }));
+
+        await capability.RunCycleAsync(f.Context, default);
+
+        Assert.False(f.Plans.Plans.ContainsKey("DFAI-1"));
+        Assert.DoesNotContain("aiagent-analyzed", f.Jira.Issues["DFAI-1"].Labels);
+    }
+
+    [Fact]
     public async Task ClarifyPostsQuestionsAndLabelsWithoutHandoff()
     {
         var f = new Fixture("""{"decision":"clarify","questions":["Which db?"]}""", true, Issue());
