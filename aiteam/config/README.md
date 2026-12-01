@@ -1,8 +1,5 @@
 # App configuration
 
-aidashboard no longer uses this folder; see
-`aiteam/aidashboard/Config/README.md`.
-
 The agents and dbmigration use the BotWebServer pattern: `IConfigurationHelper` registered
 as `ConfigurationHelper<AgentSettings>` for the agents and
 `ConfigurationHelper<AppSettings>` for aidashboard and dbmigration, reading
@@ -34,7 +31,10 @@ cp aiteam/config/appsettings.Development.json.example \
 Run this from the repository root, only if the destination does not already
 contain your configuration. `AppName` is shared (`DarkAIFactory` in the templates).
 Both agents use the same `PollIntervalSeconds`; aidashboard and dbmigration
-ignore this agent-only property.
+ignore this agent-only property. The `AccountServer` section (`Endpoint`, `ClientId`,
+`ClientSecret`, `Scope`) is read only by aidashboard for login (without an `Endpoint` every
+login returns 503); the other programs ignore it, but they mount the same file, so treat the
+file as secret. `DataProtection:KeysPath` is also read by aidashboard from this file.
 
 When upgrading from per-client directories, move one selected configuration for
 each environment directly into `aiteam/config` and reconcile any differing
