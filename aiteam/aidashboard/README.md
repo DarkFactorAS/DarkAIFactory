@@ -76,8 +76,8 @@ On startup, the app loads all shared Jira/GitHub values and its own
 Missing rows fail startup.
 Settings are available server-side via DI, never returned by the blank page.
 The app makes read-only Jira calls for `/api/tasks/active-ai` and
-`/api/stats/solved-by-project`, plus two writes: `POST /api/tasks/{key}/approve` (see below) and `POST /api/tasks/{key}/comments` (`text`) appends the text
-as a new Jira comment on that issue (the description is never changed; 400 on invalid input,
+`/api/stats/solved-by-project`, plus writes: `POST /api/tasks/{key}/approve` (see below), `PUT /api/tasks/{key}` (see below) and `POST /api/tasks/{key}/comments` (`text`) appends the text
+as a new Jira comment on that issue (the comment endpoint never changes the description; 400 on invalid input,
 502 if Jira fails or times out); its GitHub token can remain empty.
 Like every write endpoint, comment submissions require a logged-in session (see [Login](#login)).
 Only issues currently returned by the active AI task list in the configured
@@ -86,6 +86,15 @@ Jira projects are authorized (403 otherwise).
 active issue as `[{ author, created, body }]`, newest first, with the body converted to plain text (400 invalid key,
 403 not active, 502 on Jira failure). Each "Top 5 AI tasks" card has a **Comments** button
 (`ai-task-history-button`) that loads and toggles these comments (`ai-task-history`); "No comments" is shown when empty.
+`PUT /api/tasks/{key}` (login required, body `{ summary, description }`) overwrites the Jira summary and description of an
+active issue (the same authorization as comments) and returns `200 { key }`; it changes nothing else (no comment, labels or
+status). 400 for an invalid key or input (summary required, trimmed, one line, at most 255 characters; description optional, at most
+32767 characters), 403 when the issue is not active, 502 with a generic message when Jira fails or times out. The description is sent
+as plain text (one ADF paragraph per line), so rich Jira formatting (lists, code blocks, links, headings) is lost on save; the
+form says so. Each card has a green **Edit** button (`ai-task-edit-button`) left of Comments, shown only when logged in; it opens a
+form (`ai-task-edit-form`) with the title and description, and Save closes it and reloads the list.
+Manual check (edit): log in, click Edit on an active task, change the title and description, save, confirm in Jira and
+that the card refreshes; check the validation errors (empty or too long title), logged out (no button), and the light and dark themes.
 Manual check: add comments to an active issue, click Comments and see the latest 3 newest first; an issue
 without comments shows "No comments"; it works logged out; check the light and dark themes.
 `POST /api/tasks/{key}/approve` (login required) adds the approved label (`workflow_labels[aiagent, ApprovedLabel]`,
@@ -258,7 +267,7 @@ default.
 
 The page checks `/api/auth/me`. Without a session it shows the dashboard read-only: the header shows
 the cogwheel only (the "Read-only" status and the Log in button are in the settings overlay), and the editing controls are hidden
-(the New task form, task and agent Edit buttons, Add agent, the statuses cogwheel, Edit AI labels, and
+(the New task form, task and agent Edit buttons, the Top 5 task Edit button, Add agent, the statuses cogwheel, Edit AI labels, and
 adding text to a Top 5 task). Log in opens the sign-in form (`js/LoginPage.jsx`); Back to dashboard
 returns without logging in. Logged in, the settings overlay shows the user and a Log out button. A write that
 returns 401 (for example an expired session) switches to read-only and opens the sign-in form with a

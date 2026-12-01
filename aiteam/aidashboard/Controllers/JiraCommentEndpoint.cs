@@ -39,16 +39,17 @@ public sealed class JiraCommentClient : IJiraCommentClient
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("DarkFactor-AiDashboard/1.0");
     }
 
-    public static string BuildBody(string text)
+    public static string BuildBody(string text) => JsonSerializer.Serialize(new { body = BuildAdf(text) });
+
+    // Plain text to an ADF document with one paragraph per line.
+    public static object BuildAdf(string text)
     {
         var paragraphs = text.Replace("\r\n", "\n").Split('\n')
             .Select(line => line.Length == 0
                 ? new { type = "paragraph", content = Array.Empty<object>() }
-                : new { type = "paragraph", content = new object[] { new { type = "text", text = line } } });
-        return JsonSerializer.Serialize(new
-        {
-            body = new { type = "doc", version = 1, content = paragraphs }
-        });
+                : new { type = "paragraph", content = new object[] { new { type = "text", text = line } } })
+            .ToArray();
+        return new { type = "doc", version = 1, content = paragraphs };
     }
 
     // Converts an Atlassian Document Format node to plain text; tolerates missing or unknown nodes.
