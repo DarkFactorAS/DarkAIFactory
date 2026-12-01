@@ -304,7 +304,7 @@ NULL means "not available" (Copilot), which the dashboard shows as N/A.
 ### 4.2 Language models
 
 - `ILanguageModel` builds the CLI arguments and parses the output for one provider.
-- **Claude:** `claude -p`. The model comes from the agent row, otherwise the default `claude-sonnet-5-5`. The permission flags are copied from `ClaudeRunner.cs`.
+- **Claude:** `claude -p`. The model comes from the agent row; when it is empty, no `--model` flag is passed and the Claude Code CLI uses its own default. The permission flags are copied from `ClaudeRunner.cs`.
 - **Copilot:** `copilot -p`. The model comes from the agent row; when it is empty, no `--model` flag is passed and the Copilot CLI uses its own default. The permission flags are copied from `CopilotRunner.cs`.
 - The provider is chosen per agent from `agent_definitions.llm_provider`.
 
