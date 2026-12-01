@@ -24,6 +24,7 @@ public sealed class MergeConflictPromptBuilderTests
         Assert.Contains("intent of both sides", prompt);
         Assert.Contains("Edit ONLY the conflicted files", prompt);
         Assert.Contains("conflict marker", prompt);
+        Assert.Contains("no usable Git metadata", prompt);
     }
 
     [Fact]

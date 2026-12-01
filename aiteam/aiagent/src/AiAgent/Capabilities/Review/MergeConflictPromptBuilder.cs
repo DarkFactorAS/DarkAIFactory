@@ -35,7 +35,7 @@ public static class MergeConflictPromptBuilder
         prompt.AppendLine("- Keep the intent of both sides: combine the base branch changes and the head branch changes so that neither is lost.");
         prompt.AppendLine("- Edit ONLY the conflicted files. Do not create, delete or modify any other file.");
         prompt.AppendLine("- The result must compile and keep existing tests passing.");
-        prompt.AppendLine("- Do not run git commit, git push, git merge, git rebase or any git command that changes history or branches; the agent does that.");
+        prompt.AppendLine("- Do not run git commit, git push, git merge, git rebase or any git command that changes history or branches; the agent does that. The workspace has no usable Git metadata, so do not run any Git commands; use normal filesystem operations (rm, mv) instead of git rm or git mv, and do not report the missing commit as a failure.");
         prompt.AppendLine();
         prompt.AppendLine("Conflicted files:");
         foreach (var file in files)

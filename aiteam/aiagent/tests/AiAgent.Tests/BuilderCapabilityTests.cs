@@ -135,6 +135,7 @@ public sealed class BuilderCapabilityTests : IDisposable
         var request = Assert.Single(runner.Requests);
         Assert.Equal(RunnerModes.Implement, request.Mode);
         Assert.Contains("the plan", request.Prompt);
+        Assert.Contains("no usable Git metadata", request.Prompt);
         var record = Assert.Single(prs.Items);
         Assert.Equal("https://github.com/o/r/pull/9", record.PullRequestUrl);
         Assert.Contains("label+:aiagent-picked", jira.Calls);
