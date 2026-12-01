@@ -454,15 +454,6 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                       {l}
                     </span>
                   ))}
-                  {(() => {
-                    const failing = agentsWithErrorForIssue(agentState.agents, task.key, agentState.nowMs);
-                    return failing.length > 0 ? (
-                      <ErrorIcon
-                        label={`${task.key} error`}
-                        lines={failing.flatMap((a) => errorLines(agentLastError(a, agentState.nowMs), a.name))}
-                      />
-                    ) : null;
-                  })()}
                   <span className="rounded bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-xs">{task.status}</span>
                 </span>
               </div>
@@ -473,6 +464,16 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                 </p>
               )}
               </button>
+              {(() => {
+                const failing = agentsWithErrorForIssue(agentState.agents, task.key, agentState.nowMs);
+                return failing.length > 0 ? (
+                  <ErrorIcon
+                    className="shrink-0 pt-1"
+                    label={`${task.key} error`}
+                    lines={failing.flatMap((a) => errorLines(agentLastError(a, agentState.nowMs), a.name))}
+                  />
+                ) : null;
+              })()}
               {canEdit && (
                 <button
                   type="button"
