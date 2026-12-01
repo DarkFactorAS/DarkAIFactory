@@ -19,14 +19,14 @@ public sealed class CompletedTasksTests
     {
         public int Calls { get; private set; }
         public int LastMaxResults { get; private set; }
-        public int? LastLastDays { get; private set; }
+        public int? LastDays { get; private set; }
 
         public Task<IReadOnlyList<DoneIssue>> GetRecentDoneIssuesAsync(
             IReadOnlyCollection<string> projectKeys, int maxResults, CancellationToken cancellationToken,
             int? lastDays = null)
         {
             Calls++;
-            LastLastDays = lastDays;
+            LastDays = lastDays;
             LastMaxResults = maxResults;
             return error is null ? Task.FromResult(issues ?? []) : Task.FromException<IReadOnlyList<DoneIssue>>(error);
         }
@@ -92,7 +92,7 @@ public sealed class CompletedTasksTests
 
         var result = await Handle(jira, new FakeAgents("DFAI"), tasks, range);
 
-        Assert.Null(jira.LastLastDays);
+        Assert.Null(jira.LastDays);
         var list = Assert.IsAssignableFrom<IValueHttpResult>(result).Value as List<CompletedTask>;
         Assert.Equal(CompletedTasksEndpoint.MaxTasks, list!.Count);
     }
@@ -108,7 +108,7 @@ public sealed class CompletedTasksTests
 
         var result = await Handle(jira, new FakeAgents("DFAI"), tasks, "last7Days");
 
-        Assert.Equal(CompletedTasksEndpoint.RecentDays, jira.LastLastDays);
+        Assert.Equal(CompletedTasksEndpoint.RecentDays, jira.LastDays);
         var list = Assert.IsAssignableFrom<IValueHttpResult>(result).Value as List<CompletedTask>;
         Assert.Equal(12, list!.Count);
         Assert.DoesNotContain(list, t => t.Key == "DFAI-OLD");
