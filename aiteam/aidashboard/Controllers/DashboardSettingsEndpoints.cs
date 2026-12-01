@@ -1,6 +1,7 @@
 using AiTeam.Configuration;
 using DFCommonLib.Logger;
-using Microsoft.AspNetCore.Mvc;
+using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace AiDashboard.Tasks;
 
@@ -70,7 +71,21 @@ public static class DashboardSettingsEndpoints
         app.MapGet("/api/settings/card-labels", GetCardLabels);
         app.MapPut("/api/settings/card-labels", PutCardLabels).RequireAuthorization();
         app.MapGet("/api/settings/team-name", GetTeamName);
-        app.MapPut("/api/settings/team-name", PutTeamName).RequireAuthorization();
+        app.MapPut("/api/settings/team-name", async (HttpContext context, IntegrationSettings settings) =>
+        {
+            TeamNameRequest? request;
+            try
+            {
+                request = await context.Request.ReadFromJsonAsync<TeamNameRequest>();
+            }
+            catch (JsonException)
+            {
+                return Results.BadRequest(new { error = "teamName is required." });
+            }
+
+            var store = context.RequestServices.GetRequiredService<ITeamNameStore>();
+            return PutTeamName(settings, store, request);
+        }).RequireAuthorization();
     }
 
     public const int MaxTeamNameLength = 100;
@@ -78,8 +93,7 @@ public static class DashboardSettingsEndpoints
     public static IResult GetTeamName(IntegrationSettings settings) =>
         Results.Ok(new { teamName = settings.Dashboard.TeamName });
 
-    public static IResult PutTeamName(
-        IntegrationSettings settings, [FromServices] ITeamNameStore store, [FromBody] TeamNameRequest? request)
+    public static IResult PutTeamName(IntegrationSettings settings, ITeamNameStore store, TeamNameRequest? request)
     {
         if (request?.TeamName is null)
         {
