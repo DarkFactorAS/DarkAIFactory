@@ -14,6 +14,15 @@ export default function SettingsOverlay({ onClose }) {
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
   const titleId = "settings-title";
+  const syncedTeamName = useRef(teamName);
+
+  // The team name may load after the overlay mounts. Keep the draft in sync with the loaded name
+  // unless the user has already edited it, so Save never overwrites the name with a stale draft.
+  useEffect(() => {
+    const previous = syncedTeamName.current;
+    syncedTeamName.current = teamName;
+    setValue((current) => (current === previous ? teamName : current));
+  }, [teamName]);
 
   useEffect(() => {
     const dialog = ref.current;
