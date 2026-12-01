@@ -194,6 +194,8 @@ The dashboard editor instead uses `PATCH /api/agent-tasks/{id}` (`title`, `descr
 which atomically edits only tasks still in `New` status, preserves workflow fields,
 and returns 409 if the task has progressed.
 
+Dashboard columns (DFAI-263): on `lg` screens the grid is `minmax(20rem,1fr) 2fr minmax(20rem,1fr)`, so the agents column and the Top 5 AI tasks column both autosize (at least 20rem, no fixed width).
+
 Agent slots UI (`js/AgentSlots.jsx`, `js/AgentEditor.jsx`, `js/agentApi.js`) sits in the left column (stacked vertically, one agent per row) and
 uses `/api/agents` plus the read-only
 `GET /api/agents/projects` (sorted `jira_project_key` values) and `GET /api/agents/models` (the `llm_models`

@@ -437,7 +437,7 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                 className="block w-full text-left disabled:cursor-default"
               >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold">
+                <span className="min-w-0 break-words font-semibold">
                   {task.key}
                   {working && <span className="sr-only"> (being worked on)</span>}
                 </span>
@@ -454,7 +454,7 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                   <span className="rounded bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-xs">{task.status}</span>
                 </span>
               </div>
-              <p className="mt-1 text-sm">{task.summary}</p>
+              <p className="mt-1 break-words text-sm">{task.summary}</p>
               {task.description && (
                 <p className="mt-1 line-clamp-3 whitespace-pre-line text-xs text-slate-500 dark:text-slate-400">
                   {task.description}
@@ -761,7 +761,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         </div>
       </header>
       {settingsOpen && <SettingsOverlay onClose={() => setSettingsOpen(false)} />}
-      <main ref={mainRef} className="grid grid-cols-1 gap-6 p-6 lg:grid-cols-[minmax(20rem,1fr)_2fr_1fr]">
+      <main ref={mainRef} className="grid grid-cols-1 gap-6 p-6 lg:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">
         <AgentSlots
           agents={agentState.agents}
           nowMs={agentState.nowMs}
