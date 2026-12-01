@@ -43,6 +43,7 @@ public sealed class JiraApprovalEndpointTests
 
     private sealed class Projects : IAgentDefinitionRepository
     {
+        public IReadOnlyList<LlmModelView> ListModels() => [];
         public IReadOnlyList<string> ListProjectKeys() => ["DFAI"];
         public IReadOnlyList<AgentView> List() => [];
         public AgentView? Find(long id) => null;

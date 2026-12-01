@@ -155,8 +155,10 @@ public static class AgentEndpoints
             }
             else if (listed is null)
             {
-                var current = excludeId is { } id ? repository.Find(id)?.LlmModel?.Trim() : null;
-                if (!string.Equals(current, model, StringComparison.Ordinal))
+                var current = excludeId is { } id ? repository.Find(id) : null;
+                if (current is null ||
+                    !string.Equals(current.LlmProvider, provider, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(current.LlmModel?.Trim(), model, StringComparison.Ordinal))
                 {
                     return (null, $"llmModel '{model}' is not a known {provider} model.");
                 }

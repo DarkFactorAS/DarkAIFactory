@@ -125,6 +125,7 @@ public sealed class AgentMetricsTests
 
     private sealed class NoAgents : IAgentDefinitionRepository
     {
+        public IReadOnlyList<LlmModelView> ListModels() => [];
         public IReadOnlyList<AgentView> List() => [];
         public AgentView? Find(long id) => null;
         public bool NameExists(string name, long? excludeId) => false;

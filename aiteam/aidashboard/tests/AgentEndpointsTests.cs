@@ -172,6 +172,20 @@ public sealed class AgentEndpointsTests
     }
 
     [Fact]
+    public void Update_RejectsUnlistedCurrentModelWhenProviderChanges()
+    {
+        var repository = new FakeRepository();
+        repository.Rows.Add((new AgentView(1, "A", "Role", "Behavior", "Claude", "legacy-model", false,
+            DateTime.UtcNow, DateTime.UtcNow, [], ["DFAI"], null), false));
+
+        var result = AgentEndpoints.Update(repository, 1,
+            Valid("A") with { LlmProvider = "Copilot", LlmModel = "legacy-model" });
+
+        Assert.Equal(400, Status(result));
+        Assert.Contains("not a known Copilot model", Error(result));
+    }
+
+    [Fact]
     public void Create_AcceptsBehaviorOfExactlyMaxLength()
     {
         var result = AgentEndpoints.Create(new FakeRepository(), Valid() with { Behavior = new string('x', 8000) });
