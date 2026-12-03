@@ -8,6 +8,14 @@ const COMPLETED_RANGES = [
   ["last7Days", "7d", "Last 7 days"],
 ];
 
+export const MAX_TITLE_LENGTH = 20;
+
+// Trims the Jira title and caps it at `max` characters; appends "..." when it was cut.
+export function truncateTitle(summary, max = MAX_TITLE_LENGTH) {
+  const chars = Array.from((summary ?? "").trim());
+  return chars.length <= max ? chars.join("") : `${chars.slice(0, max).join("")}...`;
+}
+
 // Recently completed Jira issues that AI agents touched: key, total cost, AI time and agent names.
 // Public and read-only, so it renders for logged-out users too.
 export default function CompletedTasks() {
@@ -43,6 +51,11 @@ export default function CompletedTasks() {
               <div className="min-w-0">
                 <span className="font-semibold" title={task.summary}>
                   {task.key}
+                  {truncateTitle(task.summary) && (
+                    <span className="ml-2 font-normal text-slate-600 dark:text-slate-300">
+                      {truncateTitle(task.summary)}
+                    </span>
+                  )}
                 </span>
                 <div className="truncate text-xs text-slate-600 dark:text-slate-300">
                   {task.agents.join(", ")}
