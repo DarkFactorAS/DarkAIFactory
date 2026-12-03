@@ -90,7 +90,8 @@ parent, sub-tasks created with dependency links after approval, at most 10) and 
 
 - The plan is stored in `agent_plans` together with the requirements fingerprint (`requirements_hash`:
   SHA-256 of summary, description and repository URL). A stored plan is reused until the title or
-  description changes.
+  description changes. `human_gated` / `human_gated_reason` record that the issue ever needed approval or
+  clarification (see Automatic merge); it is never reset.
 - After the plan is posted as Jira comments the issue gets the `aiagent-planned` and `aiagent-analyzed`
   labels (workflow_labels `PlannedLabel`/`AnalyzedLabel`); the Builder only takes issues with `aiagent-analyzed`.
   Issues with the `aiagent-picked`, `aiagent-failed` or `aiagent-ignored` label are not planned. A planning
@@ -168,6 +169,11 @@ comments until the next cycle.
   sub-tasks) or when it changes agent code (path prefixes from `AIAGENT_AGENT_CODE_PATHS`, comma separated, default
   `aiteam/,.agents/,AGENTS.md,CLAUDE.md,.github/`); the reason is logged. `AIAGENT_MERGE_METHOD` is `squash` (default),
   `merge` or `rebase`. The merge is pinned to the checked head SHA. Jira is moved to Done by the existing flow.
+  DFAI-272: it is also never merged automatically when its Jira issue needed human approval (the planner added the
+  approval label, including held small plans and split proposals) or clarification during triage. This is recorded in the
+  sticky `agent_plans.human_gated` flag (never cleared, even after a re-triage; sub-tasks of an approved split inherit it).
+  Issues without a plan row, with an unreadable flag, or planned before the flag existed (migration `AgentTables` 21 sets
+  existing rows to gated) fail closed. Dashboard merge requests are not affected.
 - Dashboard merge requests (`MergeRequestHandler`): each cycle the Review capability searches the agent's Jira
   projects for issues with the `MergeRequestedLabel` workflow label (default `aiagent-merge-requested`, set by the
   dashboard). For every open `agent_pull_requests` row of such an issue: a head branch behind its base (`aiagent/parent/<KEY>`

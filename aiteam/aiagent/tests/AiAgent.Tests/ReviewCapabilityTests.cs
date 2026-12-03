@@ -861,6 +861,46 @@ public sealed class ReviewCapabilityTests
     }
 }
 
+public class AutoMergeHumanGateTests
+{
+    private sealed class Plans(bool? gated, bool throws = false) : FakePlanRepositoryBase
+    {
+        public override bool? IsHumanGated(string jiraKey) =>
+            throws ? throw new InvalidOperationException("db down") : gated;
+    }
+
+    [Fact]
+    public void UngatedIssueMayBeMerged() =>
+        Assert.Null(ReviewCapability.HumanGatedReason(new Plans(false), "DFAI-1"));
+
+    [Fact]
+    public void GatedIssueIsBlocked() =>
+        Assert.Contains("human approval or clarification", ReviewCapability.HumanGatedReason(new Plans(true), "DFAI-1"));
+
+    [Fact]
+    public void IssueWithoutPlanRowIsBlocked() =>
+        Assert.Contains("no planning record", ReviewCapability.HumanGatedReason(new Plans(null), "DFAI-1"));
+
+    [Fact]
+    public void UnreadableFlagAndMissingRepositoryAreBlocked()
+    {
+        Assert.Contains("could not be read", ReviewCapability.HumanGatedReason(new Plans(false, true), "DFAI-1"));
+        Assert.NotNull(ReviewCapability.HumanGatedReason(null, "DFAI-1"));
+    }
+}
+
+public abstract class FakePlanRepositoryBase : IAgentPlanRepository
+{
+    public AgentPlan? Get(long agentId, string jiraKey) => null;
+    public AgentPlan? FindPostedForIssue(string jiraKey, string requirementsHash) => null;
+    public void Save(AgentPlan plan) { }
+    public void MarkPostedToJira(long agentId, string jiraKey, string requirementsHash) { }
+    public void ReplacePlan(long agentId, string jiraKey, string requirementsHash, string plan) { }
+    public void RebindProject(long agentId, string jiraKey, long managerProjectId) { }
+    public void MarkHumanGated(long agentId, string jiraKey, string reason) { }
+    public abstract bool? IsHumanGated(string jiraKey);
+}
+
 public class AutoMergePolicyTests
 {
     private static PullRequestMergeInfo Info(

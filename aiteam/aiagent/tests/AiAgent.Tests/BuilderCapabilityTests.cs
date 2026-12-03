@@ -45,6 +45,8 @@ public sealed class BuilderCapabilityTests : IDisposable
         public void MarkPostedToJira(long agentId, string jiraKey, string requirementsHash) { }
         public void ReplacePlan(long agentId, string jiraKey, string requirementsHash, string updatedPlan) { }
         public void RebindProject(long agentId, string jiraKey, long managerProjectId) { }
+        public void MarkHumanGated(long agentId, string jiraKey, string reason) { }
+        public bool? IsHumanGated(string jiraKey) => null;
     }
 
     private sealed class FakeRunner(int exitCode = 0) : IRunnerClient

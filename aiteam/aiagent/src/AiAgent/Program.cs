@@ -133,7 +133,8 @@ else
         new GitRunner(repositoryToken),
         runnerClient,
         createJiraClient: () => new JiraClient(LoadJiraConfig()),
-        recorder: runRecorder));
+        recorder: runRecorder,
+        plans: new AgentPlanRepository(connectionFactory)));
 }
 var agentsPerInstance = AgentsPerInstancePolicy.Resolve(
     appSettings.AgentsPerInstance, Environment.GetEnvironmentVariable("AIAGENT_AGENTS_PER_INSTANCE"), out var agentsPerInstanceWarning);
