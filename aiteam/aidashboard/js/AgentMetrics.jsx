@@ -42,10 +42,10 @@ export function metricsDetails(t) {
   ].join("\n");
 }
 
-export function MetricsRangeToggle({ range, onChange }) {
+export function MetricsRangeToggle({ range, onChange, testId = "agent-metrics-range-toggle" }) {
   return (
     <div
-      data-testid="agent-metrics-range-toggle"
+      data-testid={testId}
       className="inline-flex shrink-0 overflow-hidden rounded border border-slate-300 text-xs dark:border-slate-600"
     >
       {[
