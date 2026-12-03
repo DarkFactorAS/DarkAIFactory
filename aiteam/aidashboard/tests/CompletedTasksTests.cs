@@ -13,20 +13,22 @@ namespace AiDashboard.Tests;
 
 public sealed class CompletedTasksTests
 {
-    private static readonly DateTimeOffset Resolved = new(2026, 11, 30, 10, 0, 0, TimeSpan.Zero);
+    // Recent enough to be inside the default 24h window, truncated to whole seconds for exact JSON comparison.
+    private static readonly DateTimeOffset Resolved = new(
+        DateTimeOffset.UtcNow.AddHours(-2).UtcDateTime.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, TimeSpan.Zero);
 
     private sealed class FakeJira(IReadOnlyList<DoneIssue>? issues = null, Exception? error = null) : IJiraDoneIssueClient
     {
         public int Calls { get; private set; }
         public int LastMaxResults { get; private set; }
-        public int? LastDays { get; private set; }
+        public TimeSpan? LastWindow { get; private set; }
 
         public Task<IReadOnlyList<DoneIssue>> GetRecentDoneIssuesAsync(
             IReadOnlyCollection<string> projectKeys, int maxResults, CancellationToken cancellationToken,
-            int? lastDays = null)
+            TimeSpan? window = null)
         {
             Calls++;
-            LastDays = lastDays;
+            LastWindow = window;
             LastMaxResults = maxResults;
             return error is null ? Task.FromResult(issues ?? []) : Task.FromException<IReadOnlyList<DoneIssue>>(error);
         }
@@ -84,17 +86,21 @@ public sealed class CompletedTasksTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("allTime")]
-    public async Task All_time_and_missing_range_do_not_filter_by_date(string? range)
+    [InlineData("last24Hours")]
+    public async Task Last24Hours_is_default_passes_window_drops_older_and_is_not_limited_to_ten(string? range)
     {
-        var jira = new FakeJira(Issues(12));
-        var tasks = new FakeTasks(Enumerable.Range(1, 12).Select(i => Totals($"DFAI-{i}")).ToList());
+        var now = DateTimeOffset.UtcNow;
+        var issues = Enumerable.Range(1, 12).Select(i => new DoneIssue($"DFAI-{i}", "s", now.AddMinutes(-i))).ToList();
+        issues.Add(new DoneIssue("DFAI-OLD", "old", now.AddHours(-25)));
+        var jira = new FakeJira(issues);
+        var tasks = new FakeTasks(issues.Select(i => Totals(i.Key)).ToList());
 
         var result = await Handle(jira, new FakeAgents("DFAI"), tasks, range);
 
-        Assert.Null(jira.LastDays);
+        Assert.Equal(CompletedTasksEndpoint.Last24Hours, jira.LastWindow);
         var list = Assert.IsAssignableFrom<IValueHttpResult>(result).Value as List<CompletedTask>;
-        Assert.Equal(CompletedTasksEndpoint.MaxTasks, list!.Count);
+        Assert.Equal(12, list!.Count);
+        Assert.DoesNotContain(list, t => t.Key == "DFAI-OLD");
     }
 
     [Fact]
@@ -108,7 +114,7 @@ public sealed class CompletedTasksTests
 
         var result = await Handle(jira, new FakeAgents("DFAI"), tasks, "last7Days");
 
-        Assert.Equal(CompletedTasksEndpoint.RecentDays, jira.LastDays);
+        Assert.Equal(CompletedTasksEndpoint.Last7Days, jira.LastWindow);
         var list = Assert.IsAssignableFrom<IValueHttpResult>(result).Value as List<CompletedTask>;
         Assert.Equal(12, list!.Count);
         Assert.DoesNotContain(list, t => t.Key == "DFAI-OLD");
@@ -119,7 +125,7 @@ public sealed class CompletedTasksTests
     {
         var jira = new FakeJira(Issues(1));
 
-        var result = await Handle(jira, new FakeAgents("DFAI"), new FakeTasks(), "yesterday");
+        var result = await Handle(jira, new FakeAgents("DFAI"), new FakeTasks(), "allTime");
 
         Assert.Equal(StatusCodes.Status400BadRequest, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
         Assert.Equal(0, jira.Calls);
@@ -131,10 +137,22 @@ public sealed class CompletedTasksTests
         var handler = new StubHandler(_ => Json("""{"issues":[]}"""));
         using var client = new JiraDoneIssueClient(Settings(), handler);
 
-        await client.GetRecentDoneIssuesAsync(["DFAI"], 50, CancellationToken.None, 7);
+        await client.GetRecentDoneIssuesAsync(["DFAI"], 50, CancellationToken.None, TimeSpan.FromDays(7));
 
         var query = Uri.UnescapeDataString(handler.Requests.Single().Query);
         Assert.Contains("project in (\"DFAI\") AND resolutiondate >= -7d " + JiraDoneIssueClient.NewestFirst, query);
+    }
+
+    [Fact]
+    public async Task Client_uses_hours_for_a_24h_window()
+    {
+        var handler = new StubHandler(_ => Json("""{"issues":[]}"""));
+        using var client = new JiraDoneIssueClient(Settings(), handler);
+
+        await client.GetRecentDoneIssuesAsync(["DFAI"], 50, CancellationToken.None, TimeSpan.FromHours(24));
+
+        var query = Uri.UnescapeDataString(handler.Requests.Single().Query);
+        Assert.Contains("resolutiondate >= -24h " + JiraDoneIssueClient.NewestFirst, query);
     }
 
     [Fact]
@@ -179,7 +197,7 @@ public sealed class CompletedTasksTests
     [Fact]
     public async Task Joins_totals_and_keeps_jira_order()
     {
-        var jira = new FakeJira([new("DFAI-2", "Two", Resolved), new("DFAI-1", "One", Resolved.AddDays(-1))]);
+        var jira = new FakeJira([new("DFAI-2", "Two", Resolved), new("DFAI-1", "One", Resolved.AddHours(-3))]);
         var tasks = new FakeTasks([Totals("DFAI-1", 0.5m, 30000, 45000, "Builder", "Review"), Totals("DFAI-2", 2m, 120000, 200000, "Jira")]);
 
         var result = Assert.IsType<Ok<List<CompletedTask>>>(await Handle(jira, new FakeAgents("DFAI"), tasks)).Value!;
@@ -217,19 +235,18 @@ public sealed class CompletedTasksTests
     }
 
     [Fact]
-    public async Task Shows_at_most_ten_newest_tasks_that_have_runs()
+    public async Task Shows_all_candidates_with_runs_up_to_the_candidate_limit()
     {
         var issues = Issues(CompletedTasksEndpoint.CandidateLimit);
-        // Odd keys have no runs; the first ten with runs are the even ones, in Jira order.
+        // Odd keys have no runs; the even ones are shown in Jira order.
         var totals = issues.Where(i => int.Parse(i.Key[5..]) % 2 == 0).Select(i => Totals(i.Key)).ToList();
         var jira = new FakeJira(issues);
 
         var result = Assert.IsType<Ok<List<CompletedTask>>>(
             await Handle(jira, new FakeAgents("DFAI"), new FakeTasks(totals))).Value!;
 
-        Assert.Equal(10, result.Count);
-        Assert.Equal(["DFAI-2", "DFAI-4", "DFAI-6", "DFAI-8", "DFAI-10", "DFAI-12", "DFAI-14", "DFAI-16", "DFAI-18", "DFAI-20"],
-            result.Select(t => t.Key));
+        Assert.Equal(25, result.Count);
+        Assert.Equal("DFAI-2", result[0].Key);
     }
 
     [Fact]
@@ -284,7 +301,7 @@ public sealed class CompletedTasksTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(
-            """[{"key":"DFAI-3","summary":"Done","completedAt":"2026-11-30T10:00:00+00:00","costUsd":0.25,"aiDurationMs":1000,"wallClockMs":2000,"agents":["Builder"]}]""",
+            $$"""[{"key":"DFAI-3","summary":"Done","completedAt":"{{Resolved:yyyy-MM-dd'T'HH:mm:ss}}+00:00","costUsd":0.25,"aiDurationMs":1000,"wallClockMs":2000,"agents":["Builder"]}]""",
             json);
     }
 }

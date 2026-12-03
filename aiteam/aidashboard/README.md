@@ -369,8 +369,9 @@ The JS bundle is built with `npm install && npm run build` in `aiteam/aidashboar
 
 `GET /api/tasks/completed` (public read, no login) returns the most recently completed Jira issues that AI agents
 touched: `[{"key", "summary", "completedAt", "costUsd", "aiDurationMs", "wallClockMs", "agents": [...]}]`.
-Optional query parameter `range`: `allTime` (default) or `last7Days`; any other value returns 400. The section header
-has the same "All" / "7d" toggle as the Agents box (local state, not persisted, default "All").
+Optional query parameter `range`: `last24Hours` (default) or `last7Days`; any other value (including the former `allTime`) returns 400.
+The section header has its own "24h" / "7d" toggle (local state, not persisted, default "24h"); it is independent of
+the "All" / "7d" toggle of the Agents box.
 The "Completed tasks" section sits directly below the New task form and refreshes on the 30 s poll.
 
 Selection and field semantics:
@@ -378,10 +379,11 @@ Selection and field semantics:
 - A completed issue is one in the Done status category (`statusCategory = Done`) of the builder projects (the same
   project set as "Tasks solved per project"). Only issues with at least one `agent_runs` row are listed, so
   human-only tasks are left out.
-- Jira is queried for the 50 newest Done issues (`ORDER BY resolutiondate DESC, updated DESC`); the first 10 of them
-  that have runs are returned, newest first. With `range=last7Days` the JQL adds `AND resolutiondate >= -7d` (server
-  constant) before the ORDER BY, candidates older than 7 days are also dropped, and every remaining issue with runs
-  is returned (up to the 50 candidates) instead of 10. `completedAt` is the resolution date (updated date when missing).
+- Jira is queried for the 50 newest Done issues (`ORDER BY resolutiondate DESC, updated DESC`) inside the window:
+  `resolutiondate >= -24h` for `last24Hours`, `resolutiondate >= -7d` for `last7Days` (server constants; issues without
+  a resolution date fall back to `updated`). Candidates older than the window (24 hours / 7 days before UTC now) are
+  also dropped, and every remaining issue with runs is returned (up to the 50 candidates), newest first.
+  `completedAt` is the resolution date (updated date when missing).
 - `costUsd` is the sum of `agent_runs.cost_usd` over every run of the issue, across all capabilities. A value no run
   reported is `null` (shown as "N/A", never $0); when only some runs reported a cost the partial sum is returned.
 - `aiDurationMs` is the sum of `agent_runs.llm_duration_ms` (shown as h/m/s, "N/A" when null). `wallClockMs` is the
