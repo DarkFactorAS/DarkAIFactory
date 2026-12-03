@@ -19,11 +19,14 @@ public sealed class CompletedTasksTests
     {
         public int Calls { get; private set; }
         public int LastMaxResults { get; private set; }
+        public int? LastDays { get; private set; }
 
         public Task<IReadOnlyList<DoneIssue>> GetRecentDoneIssuesAsync(
-            IReadOnlyCollection<string> projectKeys, int maxResults, CancellationToken cancellationToken)
+            IReadOnlyCollection<string> projectKeys, int maxResults, CancellationToken cancellationToken,
+            int? lastDays = null)
         {
             Calls++;
+            LastDays = lastDays;
             LastMaxResults = maxResults;
             return error is null ? Task.FromResult(issues ?? []) : Task.FromException<IReadOnlyList<DoneIssue>>(error);
         }
@@ -76,8 +79,63 @@ public sealed class CompletedTasksTests
     private static List<DoneIssue> Issues(int count) =>
         Enumerable.Range(1, count).Select(i => new DoneIssue($"DFAI-{i}", $"Summary {i}", Resolved.AddMinutes(-i))).ToList();
 
-    private static async Task<IResult> Handle(FakeJira jira, FakeAgents agents, FakeTasks tasks) =>
-        await CompletedTasksEndpoint.HandleAsync(jira, agents, tasks, CancellationToken.None);
+    private static async Task<IResult> Handle(FakeJira jira, FakeAgents agents, FakeTasks tasks, string? range = null) =>
+        await CompletedTasksEndpoint.HandleAsync(jira, agents, tasks, CancellationToken.None, range);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("allTime")]
+    public async Task All_time_and_missing_range_do_not_filter_by_date(string? range)
+    {
+        var jira = new FakeJira(Issues(12));
+        var tasks = new FakeTasks(Enumerable.Range(1, 12).Select(i => Totals($"DFAI-{i}")).ToList());
+
+        var result = await Handle(jira, new FakeAgents("DFAI"), tasks, range);
+
+        Assert.Null(jira.LastDays);
+        var list = Assert.IsAssignableFrom<IValueHttpResult>(result).Value as List<CompletedTask>;
+        Assert.Equal(CompletedTasksEndpoint.MaxTasks, list!.Count);
+    }
+
+    [Fact]
+    public async Task Last7Days_passes_filter_drops_older_and_is_not_limited_to_ten()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var issues = Enumerable.Range(1, 12).Select(i => new DoneIssue($"DFAI-{i}", "s", now.AddHours(-i))).ToList();
+        issues.Add(new DoneIssue("DFAI-OLD", "old", now.AddDays(-8)));
+        var jira = new FakeJira(issues);
+        var tasks = new FakeTasks(issues.Select(i => Totals(i.Key)).ToList());
+
+        var result = await Handle(jira, new FakeAgents("DFAI"), tasks, "last7Days");
+
+        Assert.Equal(CompletedTasksEndpoint.RecentDays, jira.LastDays);
+        var list = Assert.IsAssignableFrom<IValueHttpResult>(result).Value as List<CompletedTask>;
+        Assert.Equal(12, list!.Count);
+        Assert.DoesNotContain(list, t => t.Key == "DFAI-OLD");
+    }
+
+    [Fact]
+    public async Task Invalid_range_returns_400_without_calling_jira()
+    {
+        var jira = new FakeJira(Issues(1));
+
+        var result = await Handle(jira, new FakeAgents("DFAI"), new FakeTasks(), "yesterday");
+
+        Assert.Equal(StatusCodes.Status400BadRequest, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
+        Assert.Equal(0, jira.Calls);
+    }
+
+    [Fact]
+    public async Task Client_adds_resolutiondate_clause_before_order_by_for_last_days()
+    {
+        var handler = new StubHandler(_ => Json("""{"issues":[]}"""));
+        using var client = new JiraDoneIssueClient(Settings(), handler);
+
+        await client.GetRecentDoneIssuesAsync(["DFAI"], 50, CancellationToken.None, 7);
+
+        var query = Uri.UnescapeDataString(handler.Requests.Single().Query);
+        Assert.Contains("project in (\"DFAI\") AND resolutiondate >= -7d " + JiraDoneIssueClient.NewestFirst, query);
+    }
 
     [Fact]
     public void Jql_is_done_category_filtered_by_escaped_projects_and_newest_first()
