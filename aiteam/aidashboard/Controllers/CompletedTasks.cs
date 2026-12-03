@@ -20,7 +20,7 @@ public interface IJiraDoneIssueClient
     // Done issues of the given projects, newest first (resolution date, then updated date).
     Task<IReadOnlyList<DoneIssue>> GetRecentDoneIssuesAsync(
         IReadOnlyCollection<string> projectKeys, int maxResults, CancellationToken cancellationToken,
-        int? lastDays = null);
+        TimeSpan? window = null);
 }
 
 public sealed class JiraDoneIssueClient : IJiraDoneIssueClient, IDisposable
@@ -42,7 +42,7 @@ public sealed class JiraDoneIssueClient : IJiraDoneIssueClient, IDisposable
 
     public async Task<IReadOnlyList<DoneIssue>> GetRecentDoneIssuesAsync(
         IReadOnlyCollection<string> projectKeys, int maxResults, CancellationToken cancellationToken,
-        int? lastDays = null)
+        TimeSpan? window = null)
     {
         if (projectKeys.Count == 0)
         {
@@ -51,12 +51,14 @@ public sealed class JiraDoneIssueClient : IJiraDoneIssueClient, IDisposable
 
         // Same Done-category and project filter as the solved-by-project statistics.
         var baseJql = JiraSolvedClient.BuildJql(projectKeys);
-        if (lastDays is int days)
+        if (window is TimeSpan span)
         {
-            // Integer from a server-side constant, never user input.
+            // Built from a server-side constant, never user input.
             // Match DoneIssue.CompletedAt semantics: resolutiondate, falling back to updated when it is empty.
             // JQL gives AND precedence over OR, so the second branch needs no parentheses.
-            var since = $"-{days.ToString(CultureInfo.InvariantCulture)}d";
+            var since = span.TotalHours >= 48 && span.TotalHours % 24 == 0
+                ? $"-{((int)span.TotalDays).ToString(CultureInfo.InvariantCulture)}d"
+                : $"-{((int)span.TotalHours).ToString(CultureInfo.InvariantCulture)}h";
             baseJql = $"({baseJql} AND resolutiondate is EMPTY AND updated >= {since}) OR " +
                       $"{baseJql} AND resolutiondate >= {since}";
         }
@@ -103,10 +105,11 @@ public sealed class JiraDoneIssueClient : IJiraDoneIssueClient, IDisposable
 
 public static class CompletedTasksEndpoint
 {
-    // Jira candidates fetched per poll; only the newest MaxTasks that have agent runs are shown.
-    public const int MaxTasks = 10;
+    // Jira candidates fetched per poll; every candidate with agent runs inside the window is shown.
     public const int CandidateLimit = 50;
     public const int RecentDays = 7;
+    public static readonly TimeSpan Last24Hours = TimeSpan.FromHours(24);
+    public static readonly TimeSpan Last7Days = TimeSpan.FromDays(RecentDays);
 
     public static async Task<IResult> HandleAsync(
         IJiraDoneIssueClient jira,
@@ -115,12 +118,12 @@ public static class CompletedTasksEndpoint
         CancellationToken cancellationToken,
         string? range = null)
     {
-        if (range is not (null or "allTime" or "last7Days"))
+        if (range is not (null or "last24Hours" or "last7Days"))
         {
-            return Results.BadRequest(new { error = "range must be 'allTime' or 'last7Days'." });
+            return Results.BadRequest(new { error = "range must be 'last24Hours' or 'last7Days'." });
         }
 
-        var recentOnly = range == "last7Days";
+        var window = range == "last7Days" ? Last7Days : Last24Hours;
         IReadOnlyList<string> projectKeys;
         try
         {
@@ -135,7 +138,7 @@ public static class CompletedTasksEndpoint
         try
         {
             candidates = await jira.GetRecentDoneIssuesAsync(projectKeys, CandidateLimit, cancellationToken,
-                recentOnly ? RecentDays : null);
+                window);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -156,14 +159,11 @@ public static class CompletedTasksEndpoint
             return Results.Ok(new List<CompletedTask>());
         }
 
-        if (recentOnly)
+        var since = DateTimeOffset.UtcNow - window;
+        candidates = candidates.Where(candidate => candidate.CompletedAt >= since).ToList();
+        if (candidates.Count == 0)
         {
-            var since = DateTimeOffset.UtcNow.AddDays(-RecentDays);
-            candidates = candidates.Where(candidate => candidate.CompletedAt >= since).ToList();
-            if (candidates.Count == 0)
-            {
-                return Results.Ok(new List<CompletedTask>());
-            }
+            return Results.Ok(new List<CompletedTask>());
         }
 
         IReadOnlyList<IssueRunTotals> totals;
@@ -180,7 +180,7 @@ public static class CompletedTasksEndpoint
         var byKey = totals.ToDictionary(total => total.IssueKey, StringComparer.OrdinalIgnoreCase);
         var result = candidates
             .Where(candidate => byKey.ContainsKey(candidate.Key))
-            .Take(recentOnly ? CandidateLimit : MaxTasks)
+            .Take(CandidateLimit)
             .Select(candidate =>
             {
                 var total = byKey[candidate.Key];

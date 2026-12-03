@@ -42,16 +42,23 @@ export function metricsDetails(t) {
   ].join("\n");
 }
 
-export function MetricsRangeToggle({ range, onChange, testId = "agent-metrics-range-toggle" }) {
+const DEFAULT_RANGE_OPTIONS = [
+  ["allTime", "All", "All time"],
+  ["last7Days", "7d", "Last 7 days"],
+];
+
+export function MetricsRangeToggle({
+  range,
+  onChange,
+  options = DEFAULT_RANGE_OPTIONS,
+  testId = "agent-metrics-range-toggle",
+}) {
   return (
     <div
       data-testid={testId}
       className="inline-flex shrink-0 overflow-hidden rounded border border-slate-300 text-xs dark:border-slate-600"
     >
-      {[
-        ["allTime", "All", "All time"],
-        ["last7Days", "7d", "Last 7 days"],
-      ].map(([key, text, label]) => (
+      {options.map(([key, text, label]) => (
         <button
           key={key}
           type="button"
