@@ -373,6 +373,8 @@ Optional query parameter `range`: `last24Hours` (default) or `last7Days`; any ot
 The section header has its own "24h" / "7d" toggle (local state, not persisted, default "24h"); it is independent of
 the "All" / "7d" toggle of the Agents box.
 The "Completed tasks" section sits directly below the New task form and refreshes on the 30 s poll.
+Each row shows the Jira key followed by the issue title, trimmed and capped at 20 characters with "..." appended when
+it was cut (`truncateTitle` in `js/CompletedTasks.jsx`); the full title stays in the tooltip.
 
 Selection and field semantics:
 
