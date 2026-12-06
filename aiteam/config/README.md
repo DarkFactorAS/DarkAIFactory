@@ -15,17 +15,22 @@ One shared template covers all four programs for each supported environment.
 Copy the selected `appsettings.<environment>.json.example`
 to `appsettings.<environment>.json` in the same folder (remove only `.example`):
 
-- `appsettings.Production.json`: deployed database host `aiteam_database`.
-- `appsettings.Development.json`: local database host `localhost` and its
+- `appsettings.production.json`: deployed database host `aiteam_database`.
+- `appsettings.development.json`: local database host `localhost` and its
   published port (Compose does not publish MariaDB by default).
-- `appsettings.Acceptance.json`: database host `host.docker.internal`
+- `appsettings.acceptance.json`: database host `host.docker.internal`
   and the port of the database running on your host.
+
+Environment names and filenames are lowercase (`production`, `development`,
+`acceptance`, `developmentdocker`). If you have local, git-ignored files named
+`appsettings.Production.json`, `appsettings.Development.json` and so on, rename them
+to lowercase; filenames are case-sensitive on Linux.
 
 For example, to configure all programs for local development:
 
 ```sh
-cp aiteam/config/appsettings.Development.json.example \
-   aiteam/config/appsettings.Development.json
+cp aiteam/config/appsettings.development.json.example \
+   aiteam/config/appsettings.development.json
 ```
 
 Run this from the repository root, only if the destination does not already
@@ -163,7 +168,7 @@ no runtime fallback to environment tokens. The runner supplies only this configu
 Copilot token to its child process; repository credentials stay with Git.
 
 The selected environment is `DOTNET_ENVIRONMENT` for the console apps; the web
-app also honors ASP.NET Core environment selection. Production is the default.
+app also honors ASP.NET Core environment selection. `production` is the default.
 All four apps print the selected environment and `Config/appsettings.<environment>.json`
 filename before loading app configuration, including when the file is missing.
 After loading configuration, all four apps print the database name, host and
@@ -183,7 +188,7 @@ Both agents depend on successful completion of the
 one-shot dbmigration service, which waits for MariaDB's health check.
 When deploying aidashboard
 separately, mount this same shared directory at `<application directory>/Config`.
-Use `DOTNET_ENVIRONMENT=Acceptance` for that environment.
+Use `DOTNET_ENVIRONMENT=acceptance` for that environment.
 
 ## Database administration
 

@@ -19,8 +19,8 @@ using var host = builder.Build();
 DFLogger.LogOutput(
     DFLogLevel.INFO,
     "Startup",
-    $"Loading configuration for environment '{builder.Environment.EnvironmentName}': " +
-    $"Config/appsettings.{builder.Environment.EnvironmentName}.json");
+    $"Loading configuration for environment '{builder.Environment.EnvironmentName.ToLowerInvariant()}': " +
+    $"Config/appsettings.{builder.Environment.EnvironmentName.ToLowerInvariant()}.json");
 var settings = host.Services.GetRequiredService<IConfigurationHelper>().Settings;
 DFLogger.LogOutput(
     DFLogLevel.INFO,

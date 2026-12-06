@@ -13,7 +13,7 @@ services:
       - ${AITEAM_CONFIG_PATH:-./config}:/app/Config:ro
     restart: "no"
     environment:
-      DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-Production}
+      DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-production}
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -42,7 +42,7 @@ services:
     restart: "no"
     init: true
     environment:
-      DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-Production}
+      DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-production}
       HOME: /tmp
       AIAGENT_WORKSPACE_ROOT: /workspaces
       AIAGENT_RUNNER_URL: http://aiagent-runner:8080/
@@ -123,7 +123,7 @@ services:
     init: true
     environment:
       Https__Port: 443
-      DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-Production}
+      DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-production}
     sysctls:
       net.ipv4.ip_unprivileged_port_start: 0
     security_opt:

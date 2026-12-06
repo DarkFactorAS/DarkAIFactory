@@ -3,7 +3,7 @@
   "configurations": [
     {
       // Backend: ASP.NET Core API on http://localhost:8282 (the port the Vite dev server proxies /api to).
-      // Reads Config/appsettings.Development.json (database + AccountServer) from the build output.
+      // Reads Config/appsettings.development.json (database + AccountServer) from the build output.
       "name": "aidashboard: API (.NET)",
       "type": "coreclr",
       "request": "launch",
@@ -12,7 +12,7 @@
       "args": [],
       "cwd": "${workspaceFolder}/aiteam/aidashboard",
       "env": {
-        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ASPNETCORE_ENVIRONMENT": "development",
         "ASPNETCORE_URLS": "http://localhost:8282"
       },
       "console": "integratedTerminal",

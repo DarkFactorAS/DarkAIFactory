@@ -18,7 +18,7 @@ var builder = WebApplication.CreateBuilder(args);
 // re-added afterwards so they keep overriding the file.
 builder.Configuration
     .AddJsonFile(
-        Path.Combine(AppContext.BaseDirectory, "Config", $"appsettings.{builder.Environment.EnvironmentName}.json"),
+        Path.Combine(AppContext.BaseDirectory, "Config", $"appsettings.{builder.Environment.EnvironmentName.ToLowerInvariant()}.json"),
         optional: true,
         reloadOnChange: false)
     .AddEnvironmentVariables()
@@ -97,8 +97,8 @@ var appSettings = app.Services.GetRequiredService<IConfigurationHelper>().Settin
 DFLogger.LogOutput(
     DFLogLevel.INFO,
     "Startup",
-    $"Loading configuration for environment '{builder.Environment.EnvironmentName}': " +
-    $"Config/appsettings.{builder.Environment.EnvironmentName}.json");
+    $"Loading configuration for environment '{builder.Environment.EnvironmentName.ToLowerInvariant()}': " +
+    $"Config/appsettings.{builder.Environment.EnvironmentName.ToLowerInvariant()}.json");
 DFLogger.LogOutput(
     DFLogLevel.INFO,
     "Startup",
