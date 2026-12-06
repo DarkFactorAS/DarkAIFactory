@@ -7,7 +7,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 Directory.SetCurrentDirectory(AppContext.BaseDirectory);
-var builder = Host.CreateApplicationBuilder(args);
+var environmentName = (Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") is { Length: > 0 } envValue
+    ? envValue
+    : Environments.Production).ToLowerInvariant();
+var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+{
+    Args = args,
+    EnvironmentName = environmentName
+});
 builder.Services.AddSingleton<IConfigurationHelper, ConfigurationHelper<AppSettings>>();
 new DFServices(builder.Services)
     .SetupLogger()
@@ -19,8 +26,8 @@ using var host = builder.Build();
 DFLogger.LogOutput(
     DFLogLevel.INFO,
     "Startup",
-    $"Loading configuration for environment '{builder.Environment.EnvironmentName.ToLowerInvariant()}': " +
-    $"Config/appsettings.{builder.Environment.EnvironmentName.ToLowerInvariant()}.json");
+    $"Loading configuration for environment '{builder.Environment.EnvironmentName}': " +
+    $"Config/appsettings.{builder.Environment.EnvironmentName}.json");
 var settings = host.Services.GetRequiredService<IConfigurationHelper>().Settings;
 DFLogger.LogOutput(
     DFLogLevel.INFO,
