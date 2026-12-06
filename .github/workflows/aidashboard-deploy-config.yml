@@ -31,4 +31,5 @@ jobs:
       environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
       config_source_path: "aiteam/aidashboard/Config"
       config_destination_path: "aiteam/aidashboard"
+      config_settings: "accountserver"
     secrets: inherit
