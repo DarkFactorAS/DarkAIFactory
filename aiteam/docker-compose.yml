@@ -13,7 +13,7 @@ services:
       - ${AITEAM_CONFIG_PATH:-./config}:/app/Config:ro
     restart: "no"
     environment:
-      DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-Production}
+      DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-production}
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -42,7 +42,7 @@ services:
     restart: "no"
     init: true
     environment:
-      DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-Production}
+      DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-production}
       HOME: /tmp
       AIAGENT_WORKSPACE_ROOT: /workspaces
       AIAGENT_RUNNER_URL: http://aiagent-runner:8080/
@@ -109,8 +109,9 @@ services:
     ports:
       # All host addresses, so the dashboard is reachable from other machines on the network.
       # HTTPS only (self-signed unless a certificate is configured): https://localhost:8281
-      # Container port 443 (Https__Port below) makes Docker Desktop link to https://; app_protocol
-      # marks the port as HTTPS for tools that read the compose file. Production keeps 8080.
+      # Docker Desktop's port link always opens http://; the dashboard redirects plain HTTP on this
+      # port to https:// on the same port. app_protocol marks the port as HTTPS for tools that read
+      # the compose file. Production keeps 8080.
       # Binding 443 as the non-root user with cap_drop ALL needs the unprivileged port sysctl below.
       - name: https
         target: 443
@@ -122,7 +123,7 @@ services:
     init: true
     environment:
       Https__Port: 443
-      DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-Production}
+      DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-production}
     sysctls:
       net.ipv4.ip_unprivileged_port_start: 0
     security_opt:

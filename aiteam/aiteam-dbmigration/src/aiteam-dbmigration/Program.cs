@@ -7,7 +7,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 Directory.SetCurrentDirectory(AppContext.BaseDirectory);
-var builder = Host.CreateApplicationBuilder(args);
+var environmentName = (Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") is { Length: > 0 } envValue
+    ? envValue
+    : Environments.Production).ToLowerInvariant();
+var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+{
+    Args = args,
+    EnvironmentName = environmentName
+});
 builder.Services.AddSingleton<IConfigurationHelper, ConfigurationHelper<AppSettings>>();
 new DFServices(builder.Services)
     .SetupLogger()

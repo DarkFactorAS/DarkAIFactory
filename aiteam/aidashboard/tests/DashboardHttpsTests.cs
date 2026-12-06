@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
+using System.Text;
 using AiDashboard.Auth;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -29,7 +30,7 @@ public sealed class DashboardHttpsTests
     public async Task Production_ServesHttpsWithSelfSignedCertificate_AndLoginSucceeds()
     {
         var port = FreePort();
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "production" });
         builder.Configuration[DashboardHttps.PortKey] = port.ToString();
         builder.UseDashboardHttps();
         builder.Services.AddDashboardAuthentication();
@@ -60,6 +61,122 @@ public sealed class DashboardHttpsTests
             await app.DisposeAsync();
         }
     }
+
+    [Fact]
+    public async Task Production_PlainHttpOnHttpsPort_RedirectsToHttps()
+    {
+        var port = FreePort();
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "production" });
+        builder.Configuration[DashboardHttps.PortKey] = port.ToString();
+        builder.UseDashboardHttps();
+        var app = builder.Build();
+        app.MapGet("/ping", () => "pong");
+        await app.StartAsync();
+        try
+        {
+            using var plain = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+            var redirect = await plain.GetAsync($"http://localhost:{port}/ping?x=1");
+
+            Assert.Equal(HttpStatusCode.TemporaryRedirect, redirect.StatusCode);
+            Assert.Equal(new Uri($"https://localhost:{port}/ping?x=1"), redirect.Headers.Location);
+
+            using var handler = new HttpClientHandler
+            {
+                ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
+            };
+            using var secure = new HttpClient(handler);
+            Assert.Equal("pong", await secure.GetStringAsync(redirect.Headers.Location));
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Production_PlainHttpWithOversizedRequestHead_IsRejected()
+    {
+        var port = FreePort();
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "production" });
+        builder.Configuration[DashboardHttps.PortKey] = port.ToString();
+        builder.UseDashboardHttps();
+        var app = builder.Build();
+        await app.StartAsync();
+        try
+        {
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, port);
+            var request = $"GET /{new string('a', 8 * 1024)} HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n";
+            await client.GetStream().WriteAsync(Encoding.ASCII.GetBytes(request));
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var response = new byte["HTTP/1.1 400 Bad Request".Length];
+            var offset = 0;
+            while (offset < response.Length)
+            {
+                var read = await client.GetStream().ReadAsync(response.AsMemory(offset), timeout.Token);
+                if (read == 0)
+                {
+                    break;
+                }
+                offset += read;
+            }
+
+            Assert.Equal("HTTP/1.1 400 Bad Request", Encoding.ASCII.GetString(response, 0, offset));
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Production_PlainHttpStalledRequestHead_IsClosed()
+    {
+        var port = FreePort();
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "production" });
+        builder.Configuration[DashboardHttps.PortKey] = port.ToString();
+        builder.UseDashboardHttps();
+        var app = builder.Build();
+        await app.StartAsync();
+        try
+        {
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, port);
+            await client.GetStream().WriteAsync("G"u8.ToArray());
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var response = new byte[1];
+            try
+            {
+                Assert.Equal(0, await client.GetStream().ReadAsync(response, timeout.Token));
+            }
+            catch (IOException exception) when (
+                exception.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionReset })
+            {
+            }
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+    }
+
+    [Theory]
+    [InlineData("GET / HTTP/1.1\r\nHost: localhost:8281", "https://localhost:8281/")]
+    [InlineData("GET /tasks?id=2 HTTP/1.1\r\nhost: 10.0.0.5:8281", "https://10.0.0.5:8281/tasks?id=2")]
+    [InlineData("GET //evil.example/ HTTP/1.1\r\nHost: localhost:8281", "https://localhost:8281/")]
+    [InlineData("GET / HTTP/1.1\r\nHost: evil.example/x", null)]
+    [InlineData("GET / HTTP/1.1", null)]
+    [InlineData("GET /bad\rX-Injected:\n HTTP/1.1\r\nHost: localhost:8281", null)]
+    [InlineData("GET /bad\u0001path HTTP/1.1\r\nHost: localhost:8281", null)]
+    [InlineData("GET /bad\u007fpath HTTP/1.1\r\nHost: localhost:8281", null)]
+    [InlineData("garbage", null)]
+    public void PlainHttpRedirect_BuildLocation(string head, string? expected) =>
+        Assert.Equal(expected, PlainHttpRedirect.BuildLocation(head));
 
     [Fact]
     public void SelfSignedCertificate_HasPrivateKey_AndCoversLocalhost()

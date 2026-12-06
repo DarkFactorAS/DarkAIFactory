@@ -151,8 +151,8 @@ there before running them:
 
 - Infrastructure unconditionally substitutes database values in
   `<project_path>/Config/appsettings.<environment>.json`. This repository instead keeps ignored runtime JSON under
-  [aiteam/config](aiteam/config), with `Production`, `Development`, and
-  `Acceptance` filename casing. The expected staging/production files
+  [aiteam/config](aiteam/config), with lowercase `production`, `development`, and
+  `acceptance` filenames. The expected staging/production files
   do not exist at the Infrastructure paths.
 - Images deliberately exclude runtime configuration. Infrastructure must
   support read-only configuration mounts for database credentials rather than
@@ -160,8 +160,8 @@ there before running them:
   the shared database, not in images.
 - Infrastructure sets only `ASPNETCORE_ENVIRONMENT` to lowercase `staging` or
   `production`. Agents select configuration using `DOTNET_ENVIRONMENT`, and
-  the web app selects the exact ASP.NET Core environment filename. Environment
-  selection and config filenames must be aligned for all three apps.
+  the web app selects the ASP.NET Core environment filename. Environment names
+  and config filenames are lowercase in all three apps, matching Infrastructure.
 - Infrastructure does not join the Compose database network. All three
   client containers need network access to the configured MariaDB host;
   `aiteam_database` is only resolvable on its Docker network.

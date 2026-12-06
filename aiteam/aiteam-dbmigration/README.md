@@ -15,13 +15,13 @@ From the repository root:
 
 ```sh
 dotnet build aiteam/aiteam-dbmigration/src/aiteam-dbmigration/aiteam-dbmigration.csproj --configuration Debug
-DOTNET_ENVIRONMENT=Development dotnet run --project aiteam/aiteam-dbmigration/src/aiteam-dbmigration/aiteam-dbmigration.csproj
+DOTNET_ENVIRONMENT=development dotnet run --project aiteam/aiteam-dbmigration/src/aiteam-dbmigration/aiteam-dbmigration.csproj
 dotnet test aiteam/aiteam-dbmigration/tests/aiteam-dbmigration.Tests/aiteam-dbmigration.Tests.csproj
 ```
 
 VS Code provides **build aiteam-dbmigration**, **run aiteam-dbmigration** and **test aiteam-dbmigration**
 tasks. The run task uses `DOTNET_ENVIRONMENT` from the process environment
-(Production by default).
+(`production` by default).
 
 The program prints the environment and database name/host/port without
 credentials, waits for the connection, applies migrations and exits. Success
@@ -99,7 +99,7 @@ with older clients that still perform startup migrations.
 
 ## Docker and Compose
 
-Configure `aiteam/config/appsettings.Production.json` (or the selected
+Configure `aiteam/config/appsettings.production.json` (or the selected
 environment) before running:
 
 ```sh
