@@ -12,6 +12,7 @@ namespace AiDashboard.Auth;
 /// the one configured in <c>Kestrel:Certificates:Default</c> (Path/Password, or the matching
 /// <c>Kestrel__Certificates__Default__*</c> environment variables); without one, a self-signed
 /// certificate is generated at startup, so the connection is encrypted but browsers warn once.
+/// A plain-HTTP request on the same port is redirected to https:// (<see cref="PlainHttpRedirect"/>).
 /// Development keeps the normal URLs (plain HTTP behind the Vite dev proxy).
 /// </summary>
 public static class DashboardHttps
@@ -35,6 +36,8 @@ public static class DashboardHttps
             options.ListenAnyIP(port, listen =>
             {
                 listen.Protocols = HttpProtocols.Http1AndHttp2;
+                // Plain http:// on this port (e.g. Docker Desktop's port link) is redirected to https://.
+                listen.Use(PlainHttpRedirect.Middleware);
                 if (selfSigned is null)
                 {
                     listen.UseHttps();

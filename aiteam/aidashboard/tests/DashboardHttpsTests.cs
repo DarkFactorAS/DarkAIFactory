@@ -62,6 +62,48 @@ public sealed class DashboardHttpsTests
     }
 
     [Fact]
+    public async Task Production_PlainHttpOnHttpsPort_RedirectsToHttps()
+    {
+        var port = FreePort();
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
+        builder.Configuration[DashboardHttps.PortKey] = port.ToString();
+        builder.UseDashboardHttps();
+        var app = builder.Build();
+        app.MapGet("/ping", () => "pong");
+        await app.StartAsync();
+        try
+        {
+            using var plain = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+            var redirect = await plain.GetAsync($"http://localhost:{port}/ping?x=1");
+
+            Assert.Equal(HttpStatusCode.TemporaryRedirect, redirect.StatusCode);
+            Assert.Equal(new Uri($"https://localhost:{port}/ping?x=1"), redirect.Headers.Location);
+
+            using var handler = new HttpClientHandler
+            {
+                ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
+            };
+            using var secure = new HttpClient(handler);
+            Assert.Equal("pong", await secure.GetStringAsync(redirect.Headers.Location));
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+    }
+
+    [Theory]
+    [InlineData("GET / HTTP/1.1\r\nHost: localhost:8281", "https://localhost:8281/")]
+    [InlineData("GET /tasks?id=2 HTTP/1.1\r\nhost: 10.0.0.5:8281", "https://10.0.0.5:8281/tasks?id=2")]
+    [InlineData("GET //evil.example/ HTTP/1.1\r\nHost: localhost:8281", "https://localhost:8281/")]
+    [InlineData("GET / HTTP/1.1\r\nHost: evil.example/x", null)]
+    [InlineData("GET / HTTP/1.1", null)]
+    [InlineData("garbage", null)]
+    public void PlainHttpRedirect_BuildLocation(string head, string? expected) =>
+        Assert.Equal(expected, PlainHttpRedirect.BuildLocation(head));
+
+    [Fact]
     public void SelfSignedCertificate_HasPrivateKey_AndCoversLocalhost()
     {
         using var certificate = DashboardHttps.CreateSelfSignedCertificate();
