@@ -111,8 +111,9 @@ services:
       # HTTPS only (self-signed unless a certificate is configured): https://localhost:8281
       # Container port 443 (Https__Port below) makes Docker Desktop link to https://; app_protocol
       # marks the port as HTTPS for tools that read the compose file. Production keeps 8080.
+      # Binding 443 as the non-root user with cap_drop ALL needs the unprivileged port sysctl below.
       - name: https
-        target: 8080
+        target: 443
         host_ip: 0.0.0.0
         published: "${AIDASHBOARD_PORT:-8281}"
         protocol: tcp
@@ -120,8 +121,10 @@ services:
     restart: "no"
     init: true
     environment:
-      Https__Port: 8080
+      Https__Port: 443
       DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-Production}
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
     security_opt:
       - no-new-privileges:true
     cap_drop:
