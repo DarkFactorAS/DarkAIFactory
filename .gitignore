@@ -1,4 +1,4 @@
 .env
 **/bin/
 **/obj/
-aiteam/config/**/appsettings.*.json
+**/appsettings.*.json

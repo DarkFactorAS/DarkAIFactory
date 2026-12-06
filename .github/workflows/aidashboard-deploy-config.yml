@@ -1,0 +1,35 @@
+#
+# Deploy the AI Dashboard configuration.
+#
+
+name: AI Dashboard - Deploy Config
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to deploy to'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+
+  push:
+    paths:
+      - .github/workflows/aidashboard-deploy-config.yml
+      - aiteam/aidashboard/Config/appsettings.*.json
+
+jobs:
+  deploy:
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-config-deploy.yml@v1.9
+    with:
+      environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
+      config_source_path: "aiteam/aidashboard/Config"
+      config_destination_path: "aiteam/aidashboard"
+      config_settings: "accountserver"
+    secrets: inherit
