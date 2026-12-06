@@ -49,7 +49,7 @@ docker build . --file aiteam/aidashboard/Dockerfile --tag aidashboard \
   --secret id=nuget_token,env=NUGET_TOKEN
 ```
 
-The image listens on port 8080 and runs as the non-root `app` user. Runtime
+The image exposes port 443 (Compose sets `Https__Port: 443`; the default without it is 8080) and runs as the non-root `app` user. Runtime
 configuration is excluded from the image; Compose mounts the shared `aiteam/config`
 directory (override with `AITEAM_CONFIG_PATH`) read-only at `/app/Config`. Create
 `appsettings.<Environment>.json` there from the `.example` file as described in

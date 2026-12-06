@@ -22,7 +22,7 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /app/publish/ .
 COPY --from=client /client/dist/ ./wwwroot/
-EXPOSE 8080
+EXPOSE 443
 # Data Protection key ring for the auth cookie; mounted as a volume so logins survive restarts.
 ENV DataProtection__KeysPath=/app/keys
 RUN mkdir -p /app/keys && chown app:app /app/keys
