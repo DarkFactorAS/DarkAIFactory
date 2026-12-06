@@ -24,7 +24,8 @@ to `appsettings.<environment>.json` in the same folder (remove only `.example`):
 Environment names and filenames are lowercase (`production`, `development`,
 `acceptance`, `developmentdocker`). If you have local, git-ignored files named
 `appsettings.Production.json`, `appsettings.Development.json` and so on, rename them
-to lowercase; filenames are case-sensitive on Linux.
+to lowercase; filenames are case-sensitive on Linux. The environment variable must
+use the same lowercase value, as described below.
 
 For example, to configure all programs for local development:
 
@@ -168,7 +169,11 @@ no runtime fallback to environment tokens. The runner supplies only this configu
 Copilot token to its child process; repository credentials stay with Git.
 
 The selected environment is `DOTNET_ENVIRONMENT` for the console apps; the web
-app also honors ASP.NET Core environment selection. `production` is the default.
+app also honors ASP.NET Core environment selection. The framework default when
+`DOTNET_ENVIRONMENT` is unset is `Production` (capitalized), which loads
+`appsettings.Production.json` and does not match the lowercase files on Linux. Always set
+`DOTNET_ENVIRONMENT` to the lowercase name (for example `DOTNET_ENVIRONMENT=production`)
+for `dotnet run`, VS Code run tasks and Compose (`.env`).
 All four apps print the selected environment and `Config/appsettings.<environment>.json`
 filename before loading app configuration, including when the file is missing.
 After loading configuration, all four apps print the database name, host and
