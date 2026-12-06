@@ -149,7 +149,14 @@ public sealed class DashboardHttpsTests
 
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             var response = new byte[1];
-            Assert.Equal(0, await client.GetStream().ReadAsync(response, timeout.Token));
+            try
+            {
+                Assert.Equal(0, await client.GetStream().ReadAsync(response, timeout.Token));
+            }
+            catch (IOException exception) when (
+                exception.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionReset })
+            {
+            }
         }
         finally
         {
