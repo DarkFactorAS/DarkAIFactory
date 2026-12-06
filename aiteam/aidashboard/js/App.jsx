@@ -241,6 +241,12 @@ function SolvedByProjectPanel({ labelsVersion, onLabelsSaved, resolvedTheme }) {
   );
 }
 
+const NEEDS_CLARIFICATION_LABEL = "aiagent-needs-clarification";
+
+function isTaskEditable(task, failureLabel) {
+  return hasLabelIgnoreCase(task.labels, failureLabel) || hasLabelIgnoreCase(task.labels, NEEDS_CLARIFICATION_LABEL);
+}
+
 function hasLabelIgnoreCase(labels, label) {
   if (!label) return false;
   const target = String(label).toLowerCase();
@@ -366,10 +372,13 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
     }
   }, [state.data, openKey]);
   useEffect(() => {
-    if (editOpenKey && state.data && !state.data.some((task) => task.key === editOpenKey)) {
+    if (
+      editOpenKey && state.data &&
+      !state.data.some((task) => task.key === editOpenKey && isTaskEditable(task, approvalLabels.failureLabel))
+    ) {
       setEditOpenKey(null);
     }
-  }, [state.data, editOpenKey]);
+  }, [state.data, editOpenKey, approvalLabels.failureLabel]);
   useReloadOn(labelsVersion, state.reload);
   const workingKeys = workingIssueKeys(agentState.agents, agentState.nowMs);
   return (
@@ -420,6 +429,7 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
         <ul className="space-y-3">
           {items.map((task) => {
             const working = workingKeys.has(String(task.key).toLowerCase());
+            const canEditTask = canEdit && isTaskEditable(task, approvalLabels.failureLabel);
             return (
             <li
               key={task.key}
@@ -481,7 +491,7 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                   />
                 ) : null;
               })()}
-              {canEdit && (
+              {canEditTask && (
                 <button
                   type="button"
                   data-testid="ai-task-edit-button"
@@ -506,7 +516,7 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                   Comments
                 </button>
               </div>
-              {canEdit && editOpenKey === task.key && (
+              {canEditTask && editOpenKey === task.key && (
                 <TaskEditPanel
                   task={task}
                   onClose={() => setEditOpenKey(null)}
