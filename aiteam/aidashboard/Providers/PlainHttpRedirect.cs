@@ -15,30 +15,51 @@ public static class PlainHttpRedirect
 {
     private const byte TlsHandshakeRecord = 0x16;
     private const int MaxRequestHeadBytes = 8 * 1024;
+    private static readonly TimeSpan RequestHeadTimeout = TimeSpan.FromSeconds(5);
     private static readonly byte[] HeadTerminator = "\r\n\r\n"u8.ToArray();
 
     public static ConnectionDelegate Middleware(ConnectionDelegate next) => async connection =>
     {
         var input = connection.Transport.Input;
-        var result = await input.ReadAsync(connection.ConnectionClosed);
-        if (result.Buffer.IsEmpty)
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(connection.ConnectionClosed);
+        timeout.CancelAfter(RequestHeadTimeout);
+        try
         {
-            input.AdvanceTo(result.Buffer.Start);
-            return;
-        }
+            var result = await input.ReadAsync(timeout.Token);
+            if (result.IsCanceled)
+            {
+                input.AdvanceTo(result.Buffer.Start);
+                connection.Abort();
+                return;
+            }
+            if (result.Buffer.IsEmpty)
+            {
+                input.AdvanceTo(result.Buffer.Start);
+                return;
+            }
 
-        if (result.Buffer.FirstSpan[0] == TlsHandshakeRecord)
+            if (result.Buffer.FirstSpan[0] == TlsHandshakeRecord)
+            {
+                // Consume nothing, so the TLS layer reads the handshake from the start.
+                input.AdvanceTo(result.Buffer.Start);
+                timeout.CancelAfter(Timeout.InfiniteTimeSpan);
+                await next(connection);
+                return;
+            }
+
+            await RedirectAsync(connection, input, result, timeout.Token);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
-            // Consume nothing, so the TLS layer reads the handshake from the start.
-            input.AdvanceTo(result.Buffer.Start);
-            await next(connection);
-            return;
+            connection.Abort();
         }
-
-        await RedirectAsync(connection, input, result);
     };
 
-    private static async Task RedirectAsync(ConnectionContext connection, PipeReader input, ReadResult result)
+    private static async Task RedirectAsync(
+        ConnectionContext connection,
+        PipeReader input,
+        ReadResult result,
+        CancellationToken cancellationToken)
     {
         string? head = null;
         while (true)
@@ -47,7 +68,10 @@ public static class PlainHttpRedirect
             var reader = new SequenceReader<byte>(buffer);
             if (reader.TryReadTo(out ReadOnlySequence<byte> headBytes, HeadTerminator))
             {
-                head = Encoding.ASCII.GetString(headBytes);
+                if (headBytes.Length <= MaxRequestHeadBytes)
+                {
+                    head = Encoding.ASCII.GetString(headBytes);
+                }
                 input.AdvanceTo(reader.Position);
                 break;
             }
@@ -57,7 +81,13 @@ public static class PlainHttpRedirect
             {
                 break;
             }
-            result = await input.ReadAsync(connection.ConnectionClosed);
+            result = await input.ReadAsync(cancellationToken);
+            if (result.IsCanceled)
+            {
+                input.AdvanceTo(result.Buffer.Start);
+                connection.Abort();
+                return;
+            }
         }
 
         var location = head is null ? null : BuildLocation(head);
@@ -79,6 +109,10 @@ public static class PlainHttpRedirect
         }
 
         var target = requestLine[1];
+        if (target.Any(c => c < ' ' || c == (char)127))
+        {
+            return null;
+        }
         if (!target.StartsWith('/') || target.StartsWith("//", StringComparison.Ordinal))
         {
             target = "/";
