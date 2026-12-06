@@ -11,19 +11,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  dbmigrator:
-    name: Deploy DBMigrator
+  aiteam-dbmigration:
+    name: Deploy aiteam-dbmigration
     uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-server-deploy.yml@v1.7
     with:
       environment: production
       external_port: 0
-      project_path: aiteam/dbmigration
+      project_path: aiteam/aiteam-dbmigration
       project_name: DbMigrator
     secrets: inherit
 
   aitechlead:
     name: Deploy AITechLead
-    needs: [dbmigrator]
+    needs: [aiteam-dbmigration]
     uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-server-deploy.yml@v1.7
     with:
       environment: production

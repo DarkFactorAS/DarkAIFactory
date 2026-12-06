@@ -99,7 +99,7 @@ The work is split into three stages, each with its own Jira task:
   `aiclaudeworker` (ClaudeWorker) and `aireviewworker` (ReviewWorker). No source
   changes are made in their folders, and none in `aiteam/shared`.
 - These shared parts *are* changed, but only by adding things:
-  - `dbmigration`: new tables and seed rows.
+  - `aiteam-dbmigration`: new tables and seed rows.
   - `aidashboard`: the new UI and endpoints.
   - `docker-compose.yml`: new services and volumes.
   - The repository scripts and docs.
@@ -177,7 +177,7 @@ The work is split into three stages, each with its own Jira task:
 
 Both containers keep today's hardening: `cap_drop: ALL`, `no-new-privileges`,
 `init: true`, `HOME=/tmp`, and a `/health` healthcheck on the runner.
-`aiagent` depends on `dbmigration` (completed) and `aiagent-runner` (healthy).
+`aiagent` depends on `aiteam-dbmigration` (completed) and `aiagent-runner` (healthy).
 `login_claude.sh` gets an option to log in to the new volume.
 
 Splitting the work between the containers:
@@ -253,7 +253,7 @@ public interface IAgentCapability
 4. **Stage 2 onwards only:** write a heartbeat to `agent_status`. Stage 1 has no
    `agent_status` table and skips this step.
 
-### 3.4 Database (all tables created by `dbmigration`)
+### 3.4 Database (all tables created by `aiteam-dbmigration`)
 
 **Stage 1**
 
@@ -346,7 +346,7 @@ neither pattern matches. **Two overlaps remain, and they're handled by configura
 
 ### 5.1 Database and API
 
-- **`dbmigration`:** adds `agent_status`.
+- **`aiteam-dbmigration`:** adds `agent_status`.
 - **New endpoints in `aidashboard/Controllers/AgentEndpoints.cs`:**
   - `GET /api/agents`
   - `GET /api/agents/{id}`

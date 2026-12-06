@@ -34,7 +34,7 @@ Both agents use the same `PollIntervalSeconds`; aidashboard and dbmigration
 ignore this agent-only property. The `AccountServer` section (`Endpoint`, `ClientId`,
 `ClientSecret`, `Scope`) is read only by aidashboard for login (without an `Endpoint` every
 login returns 503). Do not put `AccountServer.ClientSecret` in this shared directory: Compose
-mounts it into `aiagent` and `dbmigration` as well, so every one of those containers could read
+mounts it into `aiagent` and `aiteam-dbmigration` as well, so every one of those containers could read
 the secret (marking the file as secret does not limit which services can read it). Leave
 `ClientSecret` empty here and give aidashboard its own, dashboard-only configuration directory
 (a copy of the shared file plus the `AccountServer` credentials), mounted read-only at
@@ -51,7 +51,7 @@ the default `./config` mount.
 Set the actual database name, username and password. Do not commit these runtime
 files; Git ignores them. The templates contain no credentials. All three clients
 require an already migrated database and never create tables at startup.
-Run [dbmigration](../dbmigration/README.md) before starting any client.
+Run [dbmigration](../aiteam-dbmigration/README.md) before starting any client.
 
 ## Shared Jira/GitHub settings
 
@@ -81,7 +81,7 @@ fail if a row is missing. Edit `label_name` in the table to rename a label.
 | `aiagent` | `AnalyzedLabel` | `aiagent-analyzed` |
 | `aiagent` | `PlannedLabel` | `aiagent-planned` |
 
-The standalone `dbmigration` executable owns all table creation. It retains
+The standalone `aiteam-dbmigration` executable owns all table creation. It retains
 `StartupDatabasePatcher` IDs 1-3 for logging, manager projects and plans, adds
 ID 4 for plan freshness metadata, and retains
 `IntegrationSettings` IDs 1-2 for settings and seed data. Existing migration
@@ -96,7 +96,7 @@ initially empty and must be populated by an administrator.
 1. Stop the agents and back up the database.
 2. Configure the shared JSON `DatabaseConnection` for all programs.
 3. Run dbmigration to create/seed the tables. In Compose, run
-   `docker compose --env-file aiteam/.env -f aiteam/docker-compose.yml run --build --rm dbmigration`
+   `docker compose --env-file aiteam/.env -f aiteam/docker-compose.yml run --build --rm aiteam-dbmigration`
    from the repository root.
 4. Using Adminer or another trusted database tool, update the seeded rows.
    Move the existing common Jira/GitHub values to `client = 'shared'`, choosing

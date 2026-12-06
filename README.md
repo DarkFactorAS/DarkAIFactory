@@ -11,7 +11,7 @@ contains the Jira-driven AiAgent, a dashboard and the database migration tool.
 - **aidashboard** — a minimal ASP.NET Core application.
   See [the aidashboard README](aiteam/aidashboard/README.md).
 - **dbmigration** — a one-shot executable that creates and upgrades the shared
-  database before clients start. See [the migration README](aiteam/dbmigration/README.md).
+  database before clients start. See [the migration README](aiteam/aiteam-dbmigration/README.md).
 
 ## Architecture / Dataflow
 
@@ -86,7 +86,7 @@ fail there.
 
 ### Docker Compose
 
-`aiteam/docker-compose.yml` runs `dbmigration`, `aiagent` with `aiagent-runner`,
+`aiteam/docker-compose.yml` runs `aiteam-dbmigration`, `aiagent` with `aiagent-runner`,
 `aidashboard`, `adminer` and the MariaDB database. Export `NUGET_USERNAME` and `NUGET_TOKEN` (see
 `aiteam/.env.example`) and start everything with
 `docker compose -f aiteam/docker-compose.yml up -d --build --remove-orphans`.
@@ -111,12 +111,12 @@ with deployment branch restrictions for `main` and `develop`, containing:
 ## Deployment
 
 The [Deploy - Production](.github/workflows/deploy.yml) workflow deploys
-DBMigrator, AITechLead (`aiteam/aimanager`), AIWorker, AIClaudeWorker
+aiteam-dbmigration, AITechLead (`aiteam/aimanager`), AIWorker, AIClaudeWorker
 (`aiteam/aiclaudeworker`), AIReviewWorker (`aiteam/aireviewworker`), AiAgent (`aiteam/aiagent`) and AIJiraManager
 (`aiteam/aijiramanager`) using the reusable
 `infrastructure-server-deploy.yml` workflow, pinned to `v1.8`. It runs only via
 manual `workflow_dispatch` and deploys only to `production`. The jobs run in
-order: DBMigrator, then AITechLead, then AIWorker, then AIClaudeWorker, then AIReviewWorker, then AiAgent, then AIJiraManager. Deployments are serialized.
+order: aiteam-dbmigration, then AITechLead, then AIWorker, then AIClaudeWorker, then AIReviewWorker, then AiAgent, then AIJiraManager. Deployments are serialized.
 
 The [AI dashboard](.github/workflows/aidashboard-deploy.yml) keeps its own
 separate deployment workflow.
@@ -140,7 +140,7 @@ The agents pass `external_port: 0` because they have no HTTP listener; the
 Infrastructure workflow nevertheless publishes an unused ephemeral port.
 All three clients require the same configured database for Jira/GitHub settings.
 Run dbmigration against that database before deploying any client. The deploy
-workflow does this by deploying DBMigrator first; Compose handles it locally.
+workflow does this by deploying aiteam-dbmigration first; Compose handles it locally.
 Clients no longer create tables.
 
 ### Deployment blockers

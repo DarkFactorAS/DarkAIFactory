@@ -28,18 +28,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  dbmigrator:
-    name: Deploy DBMigrator
+  aiteam-dbmigration:
+    name: Deploy aiteam-dbmigration
     uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-server-deploy.yml@v1.7
     with:
       environment: production
       external_port: 0
-      project_path: aiteam/dbmigration
-      project_name: DbMigrator
+      project_path: aiteam/aiteam-dbmigration
+      # Keep the legacy name: the reusable workflow derives the container name
+      # from project_name and only stops/removes that name, so renaming it would
+      # leave the existing dbmigrator-production container running.
+      project_name: dbmigrator
     secrets: inherit
 
   production:
-    needs: [dbmigrator]
+    needs: [aiteam-dbmigration]
     if: github.event.pull_request.merged == true || inputs.environment == 'production' || github.event_name == 'release'
     name: Deploy to Production
     uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-server-deploy.yml@v1.7

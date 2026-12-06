@@ -15,7 +15,7 @@ Scaffold for the new agent (DFAI-154, stage 1). It replaces the removed legacy a
 ## Compose
 
 - `aiagent` – orchestrator; mounts `/app/Config` and `aiagent_workspaces`; starts after
-  `dbmigration` completed and `aiagent-runner` is healthy. Runs as `AIAGENT_INSTANCES` containers (default 3).
+  `aiteam-dbmigration` completed and `aiagent-runner` is healthy. Runs as `AIAGENT_INSTANCES` containers (default 3).
   Each container takes up to `AIAGENT_AGENTS_PER_INSTANCE` (1-3, default 1; also `AgentsPerInstance` in the
   config, the env var wins) enabled, non-deleted agents from `agent_definitions`, separate from the container
   count, by holding a MariaDB named lock `aiagent-agent-<id>`, so two containers never run the same
