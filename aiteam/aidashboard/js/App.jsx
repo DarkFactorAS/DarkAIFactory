@@ -243,8 +243,11 @@ function SolvedByProjectPanel({ labelsVersion, onLabelsSaved, resolvedTheme }) {
 
 const NEEDS_CLARIFICATION_LABEL = "aiagent-needs-clarification";
 
-function isTaskEditable(task, failureLabel) {
-  return hasLabelIgnoreCase(task.labels, failureLabel) || hasLabelIgnoreCase(task.labels, NEEDS_CLARIFICATION_LABEL);
+function isTaskEditable(task, failureLabel, clarificationLabel) {
+  return (
+    hasLabelIgnoreCase(task.labels, failureLabel) ||
+    hasLabelIgnoreCase(task.labels, clarificationLabel || NEEDS_CLARIFICATION_LABEL)
+  );
 }
 
 function hasLabelIgnoreCase(labels, label) {
@@ -278,6 +281,7 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
     mergeRequestedLabel: "aiagent-merge-requested",
     readyToMergeLabel: "aiagent-ready-to-merge",
     failureLabel: "aiagent-failed",
+    clarificationLabel: NEEDS_CLARIFICATION_LABEL,
   });
   useEffect(() => {
     request("/api/tasks/config")
@@ -288,6 +292,7 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
           mergeRequestedLabel: data.mergeRequestedLabel || prev.mergeRequestedLabel,
           readyToMergeLabel: data.readyToMergeLabel || prev.readyToMergeLabel,
           failureLabel: data.failureLabel || prev.failureLabel,
+          clarificationLabel: data.clarificationLabel || prev.clarificationLabel,
         })),
       )
       .catch(() => {});
@@ -374,11 +379,11 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
   useEffect(() => {
     if (
       editOpenKey && state.data &&
-      !state.data.some((task) => task.key === editOpenKey && isTaskEditable(task, approvalLabels.failureLabel))
+      !state.data.some((task) => task.key === editOpenKey && isTaskEditable(task, approvalLabels.failureLabel, approvalLabels.clarificationLabel))
     ) {
       setEditOpenKey(null);
     }
-  }, [state.data, editOpenKey, approvalLabels.failureLabel]);
+  }, [state.data, editOpenKey, approvalLabels.failureLabel, approvalLabels.clarificationLabel]);
   useReloadOn(labelsVersion, state.reload);
   const workingKeys = workingIssueKeys(agentState.agents, agentState.nowMs);
   return (
@@ -429,7 +434,7 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
         <ul className="space-y-3">
           {items.map((task) => {
             const working = workingKeys.has(String(task.key).toLowerCase());
-            const canEditTask = canEdit && isTaskEditable(task, approvalLabels.failureLabel);
+            const canEditTask = canEdit && isTaskEditable(task, approvalLabels.failureLabel, approvalLabels.clarificationLabel);
             return (
             <li
               key={task.key}
