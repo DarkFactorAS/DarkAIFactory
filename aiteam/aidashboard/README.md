@@ -92,7 +92,7 @@ active issue (the same authorization as comments) and returns `200 { key }`; it 
 status). 400 for an invalid key or input (summary required, trimmed, one line, at most 255 characters; description optional, at most
 32767 characters), 403 when the issue is not active, 502 with a generic message when Jira fails or times out. The description is sent
 as plain text (one ADF paragraph per line), so rich Jira formatting (lists, code blocks, links, headings) is lost on save; the
-form says so. Each card has an **Edit** button (`ai-task-edit-button`) at the top right, styled like the pending-task Edit button, shown only when logged in; it opens a
+form says so. Each card has an **Edit** button (`ai-task-edit-button`) at the top right, styled like the pending-task Edit button, shown only when logged in and the task has the failure label (`aiagent-failed`) or `aiagent-needs-clarification`; it opens a
 form (`ai-task-edit-form`) with the title and description, and Save closes it and reloads the list.
 Manual check (edit): log in, click Edit on an active task, change the title and description, save, confirm in Jira and
 that the card refreshes; check the validation errors (empty or too long title), logged out (no button), and the light and dark themes.
