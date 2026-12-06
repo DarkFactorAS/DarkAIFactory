@@ -2,12 +2,12 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "build dbmigration",
+      "label": "build aiteam-dbmigration",
       "type": "process",
       "command": "dotnet",
       "args": [
         "build",
-        "${workspaceFolder}/aiteam/dbmigration/src/dbmigration/dbmigration.csproj",
+        "${workspaceFolder}/aiteam/aiteam-dbmigration/src/aiteam-dbmigration/aiteam-dbmigration.csproj",
         "--configuration",
         "Debug"
       ],
@@ -15,23 +15,23 @@
       "group": "build"
     },
     {
-      "label": "run dbmigration",
+      "label": "run aiteam-dbmigration",
       "type": "process",
       "command": "dotnet",
       "args": [
         "run",
         "--project",
-        "${workspaceFolder}/aiteam/dbmigration/src/dbmigration/dbmigration.csproj"
+        "${workspaceFolder}/aiteam/aiteam-dbmigration/src/aiteam-dbmigration/aiteam-dbmigration.csproj"
       ],
       "problemMatcher": "$msCompile"
     },
     {
-      "label": "test dbmigration",
+      "label": "test aiteam-dbmigration",
       "type": "process",
       "command": "dotnet",
       "args": [
         "test",
-        "${workspaceFolder}/aiteam/dbmigration/tests/dbmigration.Tests/dbmigration.Tests.csproj"
+        "${workspaceFolder}/aiteam/aiteam-dbmigration/tests/aiteam-dbmigration.Tests/aiteam-dbmigration.Tests.csproj"
       ],
       "problemMatcher": "$msCompile",
       "group": "test"

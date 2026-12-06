@@ -47,7 +47,7 @@ jobs:
         run: |
           for project in \
             aiteam/aiagent/src/AiAgent/AiAgent.csproj \
-            aiteam/dbmigration/src/dbmigration/dbmigration.csproj \
+            aiteam/aiteam-dbmigration/src/aiteam-dbmigration/aiteam-dbmigration.csproj \
             aiteam/aidashboard/aidashboard.csproj; do
             dotnet restore "$project"
             dotnet build "$project" --no-restore -c Release

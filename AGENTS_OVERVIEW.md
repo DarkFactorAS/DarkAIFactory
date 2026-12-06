@@ -16,7 +16,7 @@ removed; `aiagent` replaces them.
    ──► Review (fixes unresolved PR review comments)
 ```
 
-All services share one MariaDB database. `dbmigration` creates and upgrades the
+All services share one MariaDB database. `aiteam-dbmigration` creates and upgrades the
 schema before any other service starts. Work is handed over through database
 tables and Jira labels/statuses.
 
@@ -24,7 +24,7 @@ tables and Jira labels/statuses.
 | --- | --- | --- | --- | --- |
 | aiagent | `aiteam/aiagent` | Orchestrator (polling) + sandbox runner (`aiagent-runner`) | Yes – Claude Code CLI in the runner | Yes (Builder, Review) |
 | aidashboard | `aiteam/aidashboard` | ASP.NET Core + React web app | No | No |
-| dbmigration | `aiteam/dbmigration` | One-shot executable | No | No |
+| dbmigration | `aiteam/aiteam-dbmigration` | One-shot executable | No | No |
 | shared | `aiteam/shared` | Source files compiled into aidashboard (settings, labels, repositories) | – | – |
 
 See [aiteam/aiagent/README.md](aiteam/aiagent/README.md) for the capabilities

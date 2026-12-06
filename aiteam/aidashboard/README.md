@@ -68,7 +68,7 @@ output and loaded from the executable's `Config` directory. Startup selects
 the executable directory as its working directory.
 
 The app does not create tables or run migrations. Run the standalone
-[dbmigration](../dbmigration/README.md) executable against the same database
+[dbmigration](../aiteam-dbmigration/README.md) executable against the same database
 before starting this app, including in separate deployments.
 
 On startup, the app loads all shared Jira/GitHub values and its own

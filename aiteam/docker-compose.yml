@@ -1,8 +1,8 @@
 services:
-  dbmigration:
+  aiteam-dbmigration:
     build:
       context: ..
-      dockerfile: aiteam/dbmigration/Dockerfile
+      dockerfile: aiteam/aiteam-dbmigration/Dockerfile
       secrets:
         - nuget_username
         - nuget_token
@@ -32,7 +32,7 @@ services:
     deploy:
       replicas: ${AIAGENT_INSTANCES:-3}
     depends_on:
-      dbmigration:
+      aiteam-dbmigration:
         condition: service_completed_successfully
       aiagent-runner:
         condition: service_healthy
@@ -100,7 +100,7 @@ services:
         - nuget_username
         - nuget_token
     depends_on:
-      dbmigration:
+      aiteam-dbmigration:
         condition: service_completed_successfully
     volumes:
       - ${AITEAM_CONFIG_PATH:-./config}:/app/Config:ro
