@@ -36,7 +36,7 @@ public sealed class AuthEndpointsTests
     }
 
     private static async Task<(WebApplication App, HttpClient Client)> StartAsync(
-        IDashboardLogin login, string environmentName = "Development", string? keysPath = null)
+        IDashboardLogin login, string environmentName = "development", string? keysPath = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environmentName });
         builder.WebHost.UseUrls("http://127.0.0.1:0");

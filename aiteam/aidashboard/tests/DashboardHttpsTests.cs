@@ -30,7 +30,7 @@ public sealed class DashboardHttpsTests
     public async Task Production_ServesHttpsWithSelfSignedCertificate_AndLoginSucceeds()
     {
         var port = FreePort();
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "production" });
         builder.Configuration[DashboardHttps.PortKey] = port.ToString();
         builder.UseDashboardHttps();
         builder.Services.AddDashboardAuthentication();
@@ -66,7 +66,7 @@ public sealed class DashboardHttpsTests
     public async Task Production_PlainHttpOnHttpsPort_RedirectsToHttps()
     {
         var port = FreePort();
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "production" });
         builder.Configuration[DashboardHttps.PortKey] = port.ToString();
         builder.UseDashboardHttps();
         var app = builder.Build();
@@ -98,7 +98,7 @@ public sealed class DashboardHttpsTests
     public async Task Production_PlainHttpWithOversizedRequestHead_IsRejected()
     {
         var port = FreePort();
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "production" });
         builder.Configuration[DashboardHttps.PortKey] = port.ToString();
         builder.UseDashboardHttps();
         var app = builder.Build();
@@ -136,7 +136,7 @@ public sealed class DashboardHttpsTests
     public async Task Production_PlainHttpStalledRequestHead_IsClosed()
     {
         var port = FreePort();
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "production" });
         builder.Configuration[DashboardHttps.PortKey] = port.ToString();
         builder.UseDashboardHttps();
         var app = builder.Build();
