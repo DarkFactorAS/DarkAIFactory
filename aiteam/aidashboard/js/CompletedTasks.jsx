@@ -24,7 +24,14 @@ export default function CompletedTasks() {
   return (
     <section data-testid="completed-tasks" className="rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">Completed tasks</h2>
+        <h2 className="text-lg font-semibold">
+          Completed tasks
+          {data && !error && (
+            <span data-testid="completed-tasks-count" className="ml-2 font-normal text-slate-500 dark:text-slate-400">
+              ({data.length})
+            </span>
+          )}
+        </h2>
         <MetricsRangeToggle
           range={range}
           onChange={setRange}
