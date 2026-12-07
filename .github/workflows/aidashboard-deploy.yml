@@ -30,7 +30,7 @@ concurrency:
 jobs:
   aiteam-dbmigration:
     name: Deploy aiteam-dbmigration
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-server-deploy.yml@v1.7
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-server-deploy.yml@v1.9
     with:
       environment: production
       external_port: 0
@@ -45,7 +45,7 @@ jobs:
     needs: [aiteam-dbmigration]
     if: github.event.pull_request.merged == true || inputs.environment == 'production' || github.event_name == 'release'
     name: Deploy to Production
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-server-deploy.yml@v1.7
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-server-deploy.yml@v1.9
     with:
       environment: production
       external_port: ${{ fromJSON(vars.AIDASHBOARD_PRODUCTION_PORT) }}
