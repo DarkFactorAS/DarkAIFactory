@@ -58,6 +58,14 @@ export default function CompletedTasks() {
               <div className="min-w-0">
                 <span className="font-semibold" title={task.summary}>
                   {task.key}
+                  {task.wontFix && (
+                    <span
+                      data-testid="completed-task-wontfix"
+                      className="ml-2 rounded px-1.5 py-0.5 text-xs font-semibold bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+                    >
+                      Wont Fix
+                    </span>
+                  )}
                   {truncateTitle(task.summary) && (
                     <span className="ml-2 font-normal text-slate-600 dark:text-slate-300">
                       {truncateTitle(task.summary)}

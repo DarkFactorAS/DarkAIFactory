@@ -370,7 +370,8 @@ The JS bundle is built with `npm install && npm run build` in `aiteam/aidashboar
 ## Completed tasks
 
 `GET /api/tasks/completed` (public read, no login) returns the most recently completed Jira issues that AI agents
-touched: `[{"key", "summary", "completedAt", "costUsd", "aiDurationMs", "wallClockMs", "agents": [...]}]`.
+touched: `[{"key", "summary", "completedAt", "costUsd", "aiDurationMs", "wallClockMs", "agents": [...], "wontFix"}]`.
+A red "Wont Fix" label is shown right after the Jira key when the issue carries the `aiagent-wontfix` label (`wontFix: true`).
 Optional query parameter `range`: `last24Hours` (default) or `last7Days`; any other value (including the former `allTime`) returns 400.
 The section header has its own "24h" / "7d" toggle (local state, not persisted, default "24h"); it is independent of
 the "All" / "7d" toggle of the Agents box.

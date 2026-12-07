@@ -132,6 +132,34 @@ public sealed class CompletedTasksTests
     }
 
     [Fact]
+    public async Task Client_requests_labels_and_flags_wontfix()
+    {
+        var handler = new StubHandler(_ => Json("""
+            {"issues":[
+             {"key":"DFAI-1","fields":{"summary":"a","labels":["x","AIAGENT-WONTFIX"]}},
+             {"key":"DFAI-2","fields":{"summary":"b","labels":["other"]}},
+             {"key":"DFAI-3","fields":{"summary":"c"}},
+             {"key":"DFAI-4","fields":{"summary":"d","labels":null}}]}
+            """));
+        using var client = new JiraDoneIssueClient(Settings(), handler);
+
+        var issues = await client.GetRecentDoneIssuesAsync(["DFAI"], 50, CancellationToken.None);
+
+        Assert.Contains("labels", handler.Requests.Single().Query);
+        Assert.Equal([true, false, false, false], issues.Select(i => i.WontFix).ToArray());
+    }
+
+    [Fact]
+    public async Task Endpoint_maps_wontfix_flag()
+    {
+        var jira = new FakeJira([new DoneIssue("DFAI-1", "s", Resolved, true)]);
+        var result = await CompletedTasksEndpoint.HandleAsync(
+            jira, new FakeAgents("DFAI"), new FakeTasks([Totals("DFAI-1")]), CancellationToken.None);
+        var ok = Assert.IsType<Ok<List<CompletedTask>>>(result);
+        Assert.True(ok.Value!.Single().WontFix);
+    }
+
+    [Fact]
     public async Task Client_adds_resolutiondate_clause_before_order_by_for_last_days()
     {
         var handler = new StubHandler(_ => Json("""{"issues":[]}"""));
@@ -178,7 +206,7 @@ public sealed class CompletedTasksTests
         var query = Uri.UnescapeDataString(handler.Requests.Single().Query);
         Assert.Contains("statusCategory = Done AND project in (\"DFAI\")", query);
         Assert.Contains("ORDER BY resolutiondate DESC, updated DESC", query);
-        Assert.Contains("fields=summary,resolutiondate,updated&maxResults=50", handler.Requests.Single().Query);
+        Assert.Contains("fields=summary,resolutiondate,updated,labels&maxResults=50", handler.Requests.Single().Query);
         Assert.Equal("DFAI-7", issues.Single().Key);
         Assert.Equal("Fix it", issues.Single().Summary);
         Assert.Equal(new DateTimeOffset(2026, 11, 30, 10, 0, 0, TimeSpan.Zero), issues.Single().CompletedAt);
@@ -301,7 +329,7 @@ public sealed class CompletedTasksTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(
-            $$"""[{"key":"DFAI-3","summary":"Done","completedAt":"{{Resolved:yyyy-MM-dd'T'HH:mm:ss}}+00:00","costUsd":0.25,"aiDurationMs":1000,"wallClockMs":2000,"agents":["Builder"]}]""",
+            $$"""[{"key":"DFAI-3","summary":"Done","completedAt":"{{Resolved:yyyy-MM-dd'T'HH:mm:ss}}+00:00","costUsd":0.25,"aiDurationMs":1000,"wallClockMs":2000,"agents":["Builder"],"wontFix":false}]""",
             json);
     }
 }

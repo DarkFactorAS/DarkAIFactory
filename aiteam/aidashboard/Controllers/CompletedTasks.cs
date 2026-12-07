@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net.Http.Headers;
+using AiDashboard.Tasks;
 using System.Text;
 using System.Text.Json;
 using AiDashboard.Agents;
@@ -11,9 +12,9 @@ namespace AiDashboard.Stats;
 /// <summary>One completed (Done) Jira issue that AI agents worked on, with its aggregated usage.</summary>
 public sealed record CompletedTask(
     string Key, string Summary, DateTimeOffset CompletedAt, decimal? CostUsd,
-    long? AiDurationMs, double? WallClockMs, IReadOnlyList<string> Agents);
+    long? AiDurationMs, double? WallClockMs, IReadOnlyList<string> Agents, bool WontFix = false);
 
-public sealed record DoneIssue(string Key, string Summary, DateTimeOffset CompletedAt);
+public sealed record DoneIssue(string Key, string Summary, DateTimeOffset CompletedAt, bool WontFix = false);
 
 public interface IJiraDoneIssueClient
 {
@@ -66,7 +67,7 @@ public sealed class JiraDoneIssueClient : IJiraDoneIssueClient, IDisposable
         var jql = $"{baseJql} {NewestFirst}";
         using var response = await _httpClient.GetAsync(
             $"/rest/api/3/search/jql?jql={Uri.EscapeDataString(jql)}" +
-            $"&fields=summary,resolutiondate,updated&maxResults={maxResults}",
+            $"&fields=summary,resolutiondate,updated,labels&maxResults={maxResults}",
             cancellationToken);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -83,13 +84,19 @@ public sealed class JiraDoneIssueClient : IJiraDoneIssueClient, IDisposable
             }
 
             var completed = ReadDate(fields, "resolutiondate") ?? ReadDate(fields, "updated") ?? DateTimeOffset.MinValue;
-            issues.Add(new DoneIssue(key, ReadString(fields, "summary"), completed));
+            issues.Add(new DoneIssue(key, ReadString(fields, "summary"), completed, HasWontFixLabel(fields)));
         }
 
         return issues;
     }
 
     public void Dispose() => _httpClient.Dispose();
+
+    private static bool HasWontFixLabel(JsonElement fields) =>
+        fields.TryGetProperty("labels", out var labels) && labels.ValueKind == JsonValueKind.Array &&
+        labels.EnumerateArray().Any(label =>
+            label.ValueKind == JsonValueKind.String &&
+            string.Equals(label.GetString(), JiraWontFixEndpoint.WontFixLabel, StringComparison.OrdinalIgnoreCase));
 
     private static string ReadString(JsonElement parent, string propertyName) =>
         parent.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String
@@ -186,7 +193,8 @@ public static class CompletedTasksEndpoint
                 var total = byKey[candidate.Key];
                 return new CompletedTask(
                     candidate.Key, candidate.Summary, candidate.CompletedAt,
-                    total.CostUsd, total.LlmDurationMs, total.WallClockMs, total.AgentNames);
+                    total.CostUsd, total.LlmDurationMs, total.WallClockMs, total.AgentNames,
+                    candidate.WontFix);
             })
             .ToList();
         return Results.Ok(result);
