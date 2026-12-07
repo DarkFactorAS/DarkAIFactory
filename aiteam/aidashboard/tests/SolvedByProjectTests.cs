@@ -117,6 +117,20 @@ public class SolvedByProjectTests
         Assert.All(handler.Authorizations, scheme => Assert.Equal("Basic", scheme));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("not a url")]
+    public async Task Invalid_jira_base_url_returns_502_instead_of_failing_construction(string baseUrl)
+    {
+        var settings = new IntegrationSettings { Jira = new JiraSettings { JiraBaseUrl = baseUrl } };
+        using var client = new JiraSolvedClient(settings, LoadLabels);
+
+        var result = await SolvedByProjectEndpoint.HandleAsync(client, new FakeRepo("DFAI"), CancellationToken.None);
+
+        var json = Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
+        Assert.Equal(StatusCodes.Status502BadGateway, json.StatusCode);
+    }
+
     [Fact]
     public async Task Json_contract_contains_ai_counts()
     {
