@@ -88,6 +88,7 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
         "mutation($threadId: ID!, $body: String!) { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $threadId, body: $body}) { comment { id } } }";
 
     private readonly HttpClient _httpClient;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (bool Found, DateTimeOffset CheckedAt)> _closerLookCache = new();
     private readonly IReviewAttemptStore _attempts;
     private readonly string _reviewerLogin;
     private readonly int _maxAttempts;
@@ -711,6 +712,23 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
         StoredAgentPullRequest pullRequest, CancellationToken cancellationToken)
     {
         var pullPath = RestPath(pullRequest);
+        // The scan walks up to three paginated collections, so cache it: a hit is kept, a miss is rechecked
+        // at most once per CloserLookRecheckInterval to protect the GitHub rate limit.
+        if (_closerLookCache.TryGetValue(pullPath, out var cached)
+            && (cached.Found || DateTimeOffset.UtcNow - cached.CheckedAt < CloserLookRecheckInterval))
+        {
+            return cached.Found;
+        }
+
+        var found = await ScanCloserLookAsync(pullPath, cancellationToken);
+        _closerLookCache[pullPath] = (found, DateTimeOffset.UtcNow);
+        return found;
+    }
+
+    private static readonly TimeSpan CloserLookRecheckInterval = TimeSpan.FromMinutes(5);
+
+    private async Task<bool> ScanCloserLookAsync(string pullPath, CancellationToken cancellationToken)
+    {
         var issuePath = pullPath.Replace("/pulls/", "/issues/", StringComparison.Ordinal);
         foreach (var basePath in new[] { $"{issuePath}/comments", $"{pullPath}/reviews", $"{pullPath}/comments" })
         {
