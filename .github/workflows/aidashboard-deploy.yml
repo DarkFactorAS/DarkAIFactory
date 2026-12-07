@@ -32,22 +32,9 @@ concurrency:
 #   - infrastructure-docker-deploy.yml: pulls the image on the self-hosted-<environment>
 #     runner and runs it with ${CONFIG_SERVER_PATH}/<config_path> mounted at /app/Config
 #   - infrastructure-config-deploy.yml: writes that config (see aidashboard-deploy-config.yml)
+# Database migrations are deployed separately by aiteam-dbmigration-deploy.yml,
+# because they also affect the agent workers. Run it first when the schema changes.
 jobs:
-  build-dbmigration-image:
-    if: github.event.pull_request.merged == true || inputs.environment == 'production' || github.event_name == 'release'
-    name: Build aiteam-dbmigration image
-    permissions:
-      contents: read
-      actions: write
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-build-image.yml@v1.9
-    with:
-      project_path: aiteam/aiteam-dbmigration
-      # Keep the legacy name: the container name is derived from project_name and
-      # the deploy only stops/removes that name, so renaming it would leave the
-      # existing dbmigrator-production container running.
-      project_name: dbmigrator
-    secrets: inherit
-
   build-aidashboard-image:
     if: github.event.pull_request.merged == true || inputs.environment == 'production' || github.event_name == 'release'
     name: Build aidashboard image
@@ -60,28 +47,8 @@ jobs:
       project_name: aidashboard
     secrets: inherit
 
-  aiteam-dbmigration:
-    needs: [build-dbmigration-image]
-    name: Deploy aiteam-dbmigration
-    permissions:
-      contents: read
-      packages: read
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-deploy.yml@v1.9
-    with:
-      environment: production
-      external_port: 0
-      project_name: dbmigrator
-      # dbmigration reads the dashboard's deployed config (same database settings,
-      # AppName AIDashboard.Production, so the same encryption key variable).
-      app_name: AIDashboard.Production
-      config_path: aiteam/aidashboard
-      image_name: ${{ needs.build-dbmigration-image.outputs.docker_image_name }}
-      # One-shot migration: do not restart it after it exits.
-      restart_automatically: false
-    secrets: inherit
-
   production:
-    needs: [build-aidashboard-image, aiteam-dbmigration]
+    needs: [build-aidashboard-image]
     name: Deploy to Production
     permissions:
       contents: read

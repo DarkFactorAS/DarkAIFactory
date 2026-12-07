@@ -121,13 +121,22 @@ order: aiteam-dbmigration, then AITechLead, then AIWorker, then AIClaudeWorker, 
 The [AI dashboard](.github/workflows/aidashboard-deploy.yml) keeps its own
 separate deployment workflow, pinned to Infrastructure `v1.9`. That tag no
 longer has `infrastructure-server-deploy.yml` (removed in `v1.8`), so the
-dashboard builds its images with `infrastructure-docker-build-image.yml` and
-runs them with `infrastructure-docker-deploy.yml` on the
-`self-hosted-production` runner. aiteam-dbmigration and the dashboard both
-mount `${CONFIG_SERVER_PATH}/aiteam/aidashboard` at `/app/Config`, which
+dashboard builds its image with `infrastructure-docker-build-image.yml` and
+runs it with `infrastructure-docker-deploy.yml` on the
+`self-hosted-production` runner.
+
+Database migrations have their own manual workflow,
+[AI Team DB Migration - Deploy](.github/workflows/aiteam-dbmigration-deploy.yml),
+because a schema change affects the agent workers as well as the dashboard. Run
+it before deploying any app that needs the new schema; the dashboard deploy no
+longer runs it. It uses the same `v1.9` workflows and runs the migrator once,
+without restarting it after it exits.
+
+Both the migrator and the dashboard mount `${CONFIG_SERVER_PATH}/aiteam/aidashboard`
+at `/app/Config`, which
 [AI Dashboard - Deploy Config](.github/workflows/aidashboard-deploy-config.yml)
-must have written first. The deploy needs the `CONFIG_SERVER_PATH` variable
-and, if the config is encrypted, the `CONFIG_ENCRYPTIONKEY` secret.
+must have written first. They need the `CONFIG_SERVER_PATH` variable and, if the
+config is encrypted, the `CONFIG_ENCRYPTIONKEY` secret.
 
 ### Required GitHub setup
 
@@ -147,8 +156,9 @@ and, if the config is encrypted, the `CONFIG_ENCRYPTIONKEY` secret.
 The agents pass `external_port: 0` because they have no HTTP listener; the
 Infrastructure workflow nevertheless publishes an unused ephemeral port.
 All three clients require the same configured database for Jira/GitHub settings.
-Run dbmigration against that database before deploying any client. The deploy
-workflow does this by deploying aiteam-dbmigration first; Compose handles it locally.
+Run dbmigration against that database before deploying any client. The AI Team
+deploy workflow does this by deploying aiteam-dbmigration first; the dashboard
+relies on the separate migration workflow; Compose handles it locally.
 Clients no longer create tables.
 
 ### Deployment blockers

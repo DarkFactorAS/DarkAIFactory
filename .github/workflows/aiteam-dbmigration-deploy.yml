@@ -1,0 +1,59 @@
+name: AI Team DB Migration - Deploy
+
+# Database migrations affect every app sharing the aiteam database (the agent
+# workers and the dashboard), so they are deployed on their own, by hand, before
+# deploying any app that depends on the new schema.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to migrate
+        required: true
+        default: production
+        type: choice
+        options:
+          - production
+
+concurrency:
+  group: aiteam-dbmigration-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-image:
+    name: Build aiteam-dbmigration image
+    permissions:
+      contents: read
+      actions: write
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-build-image.yml@v1.9
+    with:
+      project_path: aiteam/aiteam-dbmigration
+      # Keep the legacy name: the container name is derived from project_name and
+      # the deploy only stops/removes that name, so renaming it would leave the
+      # existing dbmigrator-<environment> container running.
+      project_name: dbmigrator
+    secrets: inherit
+
+  deploy:
+    needs: [build-image]
+    name: Run aiteam-dbmigration
+    permissions:
+      contents: read
+      packages: read
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-deploy.yml@v1.9
+    with:
+      environment: ${{ inputs.environment }}
+      external_port: 0
+      project_name: dbmigrator
+      # dbmigration reads only DatabaseConnection, so it reuses the dashboard's
+      # deployed config (written by aidashboard-deploy-config.yml). Its AppName is
+      # AIDashboard.Production, which names the encryption key variable.
+      app_name: AIDashboard.Production
+      config_path: aiteam/aidashboard
+      image_name: ${{ needs.build-image.outputs.docker_image_name }}
+      # One-shot migration: do not restart it after it exits.
+      restart_automatically: false
+    secrets: inherit
