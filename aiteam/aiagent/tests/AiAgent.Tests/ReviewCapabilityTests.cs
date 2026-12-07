@@ -58,6 +58,27 @@ public sealed class ReviewCapabilityTests
         Assert.Equal(new[] { "aiagent-ready-to-merge" }, jira.RemovedLabels);
     }
 
+    [Fact]
+    public async Task CloserLookLabelIsAddedAndRemovedIdempotently()
+    {
+        var jira = new ReadinessJira();
+
+        await ReviewCapability.SetCloserLookLabelAsync(jira, "DFAI-1", true, CancellationToken.None);
+        await ReviewCapability.SetCloserLookLabelAsync(jira, "DFAI-1", true, CancellationToken.None);
+        await ReviewCapability.SetCloserLookLabelAsync(jira, "DFAI-1", false, CancellationToken.None);
+
+        Assert.Equal(new[] { "aiagent-needs-closer-look" }, jira.AddedLabels);
+        Assert.Equal(new[] { "aiagent-needs-closer-look" }, jira.RemovedLabels);
+    }
+
+    [Theory]
+    [InlineData("Needs a closer look", true)]
+    [InlineData("hmm, NEEDS A CLOSER LOOK.", true)]
+    [InlineData("Looks good", false)]
+    [InlineData(null, false)]
+    public void DetectsCloserLookPhrase(string? text, bool expected) =>
+        Assert.Equal(expected, ReviewGitHubClient.ContainsCloserLookPhrase(text));
+
     private sealed class FakeStore : IReviewAttemptStore
     {
         public Dictionary<long, int> Attempts { get; } = [];

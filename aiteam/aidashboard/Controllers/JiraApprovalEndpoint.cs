@@ -119,7 +119,8 @@ public sealed record ApprovalLabels(
     string ApprovedLabel,
     string MergeRequestedLabel = WorkflowApprovalLabelSource.DefaultMergeRequestedLabel,
     string ReadyToMergeLabel = WorkflowApprovalLabelSource.DefaultReadyToMergeLabel,
-    string FailureLabel = WorkflowApprovalLabelSource.DefaultFailureLabel);
+    string FailureLabel = WorkflowApprovalLabelSource.DefaultFailureLabel,
+    string NeedsCloserLookLabel = WorkflowApprovalLabelSource.DefaultNeedsCloserLookLabel);
 
 public interface IApprovalLabelSource
 {
@@ -134,6 +135,7 @@ public sealed class WorkflowApprovalLabelSource(WorkflowLabelRepository reposito
     public const string DefaultMergeRequestedLabel = "aiagent-merge-requested";
     public const string DefaultReadyToMergeLabel = "aiagent-ready-to-merge";
     public const string DefaultFailureLabel = "aiagent-failed";
+    public const string DefaultNeedsCloserLookLabel = "aiagent-needs-closer-look";
 
     public ApprovalLabels Get()
     {
@@ -143,7 +145,8 @@ public sealed class WorkflowApprovalLabelSource(WorkflowLabelRepository reposito
             Pick(labels, "ApprovedLabel", DefaultApprovedLabel),
             Pick(labels, "MergeRequestedLabel", DefaultMergeRequestedLabel),
             DefaultReadyToMergeLabel,
-            Pick(labels, "FailureLabel", DefaultFailureLabel));
+            Pick(labels, "FailureLabel", DefaultFailureLabel),
+            DefaultNeedsCloserLookLabel);
     }
 
     private static string Pick(WorkflowLabels labels, string key, string fallback)
@@ -180,7 +183,8 @@ public static partial class JiraApprovalEndpoint
             approvedLabel = labels.ApprovedLabel,
             mergeRequestedLabel = labels.MergeRequestedLabel,
             readyToMergeLabel = labels.ReadyToMergeLabel,
-            failureLabel = labels.FailureLabel
+            failureLabel = labels.FailureLabel,
+            needsCloserLookLabel = labels.NeedsCloserLookLabel
         });
     }
 

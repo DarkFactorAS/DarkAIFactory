@@ -696,6 +696,43 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
         await SendRestAsync(HttpMethod.Put, $"{RestPath(pullRequest)}/merge", body, cancellationToken);
     }
 
+    /// <summary>The phrase that marks a pull request as needing extra human attention before it is merged.</summary>
+    public const string CloserLookPhrase = "Needs a closer look";
+
+    /// <summary>True when the text contains <see cref="CloserLookPhrase"/>, ignoring case.</summary>
+    public static bool ContainsCloserLookPhrase(string? text) =>
+        text is not null && text.Contains(CloserLookPhrase, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// True when any issue comment, review body or review-thread comment of the pull request contains
+    /// <see cref="CloserLookPhrase"/> (case-insensitive, any author).
+    /// </summary>
+    public async Task<bool> HasCloserLookCommentAsync(
+        StoredAgentPullRequest pullRequest, CancellationToken cancellationToken)
+    {
+        var pullPath = RestPath(pullRequest);
+        var issuePath = pullPath.Replace("/pulls/", "/issues/", StringComparison.Ordinal);
+        foreach (var basePath in new[] { $"{issuePath}/comments", $"{pullPath}/reviews", $"{pullPath}/comments" })
+        {
+            for (var page = 1; ; page++)
+            {
+                var list = (await SendRestAsync(HttpMethod.Get, $"{basePath}?per_page={PageSize}&page={page}", null, cancellationToken))
+                    ?.AsArray() ?? [];
+                if (list.Any(item => ContainsCloserLookPhrase(item?["body"]?.GetValue<string>())))
+                {
+                    return true;
+                }
+
+                if (list.Count < PageSize)
+                {
+                    break;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private static string RestPath(StoredAgentPullRequest pullRequest)
     {
         var segments = new Uri(pullRequest.PullRequest.RepositoryUrl).AbsolutePath.Trim('/').Split('/');

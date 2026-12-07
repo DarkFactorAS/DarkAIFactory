@@ -29,6 +29,7 @@ public sealed class ReviewCapability(
 {
     private const string Category = "Review";
     internal const string ReadyToMergeLabel = "aiagent-ready-to-merge";
+    internal const string NeedsCloserLookLabel = "aiagent-needs-closer-look";
 
     public AgentCapabilityKind Kind => AgentCapabilityKind.Review;
 
@@ -93,6 +94,7 @@ public sealed class ReviewCapability(
                 continue;
             }
 
+            await TrySyncCloserLookLabelAsync(client, pullRequest, cancellationToken);
             var scan = await client.ScanCommentsAsync(pullRequest, cancellationToken);
             LogScan(pullRequest, scan);
             if (scan.Actionable.Count == 0)
@@ -276,6 +278,35 @@ public sealed class ReviewCapability(
     /// </summary>
     internal static bool IsMergeCandidate(int unresolvedThreads, int failedCount) =>
         unresolvedThreads == 0 && failedCount == 0;
+
+    private async Task TrySyncCloserLookLabelAsync(
+        ReviewGitHubClient client, StoredAgentPullRequest pullRequest, CancellationToken cancellationToken)
+    {
+        var issueKey = pullRequest.PullRequest.JiraKey;
+        try
+        {
+            if (createJiraClient is null)
+            {
+                return;
+            }
+
+            var needsLook = await client.HasCloserLookCommentAsync(pullRequest, cancellationToken);
+            var jira = createJiraClient();
+            try
+            {
+                await SetCloserLookLabelAsync(jira, issueKey, needsLook, cancellationToken);
+            }
+            finally
+            {
+                (jira as IDisposable)?.Dispose();
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"{issueKey}: could not update the closer-look Jira label: {exception.Message}");
+        }
+    }
 
     private async Task TryUpdateReadinessLabelAsync(string issueKey, bool ready, CancellationToken cancellationToken)
     {
@@ -534,6 +565,21 @@ public sealed class ReviewCapability(
         else if (!readyToMerge && hasLabel)
         {
             await jira.RemoveLabelAsync(issueKey, ReadyToMergeLabel, cancellationToken);
+        }
+    }
+
+    internal static async Task SetCloserLookLabelAsync(
+        IJiraClient jira, string issueKey, bool needsCloserLook, CancellationToken cancellationToken)
+    {
+        var issue = await jira.GetIssueAsync(issueKey, cancellationToken);
+        var hasLabel = issue.Labels.Contains(NeedsCloserLookLabel, StringComparer.Ordinal);
+        if (needsCloserLook && !hasLabel)
+        {
+            await jira.AddLabelAsync(issueKey, NeedsCloserLookLabel, cancellationToken);
+        }
+        else if (!needsCloserLook && hasLabel)
+        {
+            await jira.RemoveLabelAsync(issueKey, NeedsCloserLookLabel, cancellationToken);
         }
     }
 

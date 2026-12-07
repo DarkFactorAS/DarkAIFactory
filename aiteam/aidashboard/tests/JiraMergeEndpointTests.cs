@@ -107,6 +107,7 @@ public sealed class JiraMergeEndpointTests
         var json = JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value);
         Assert.Equal("merge-req", json.GetProperty("mergeRequestedLabel").GetString());
         Assert.Equal("ready", json.GetProperty("readyToMergeLabel").GetString());
+        Assert.Equal("aiagent-needs-closer-look", json.GetProperty("needsCloserLookLabel").GetString());
     }
 
     private sealed class ProjectsStub : IAgentDefinitionRepository
