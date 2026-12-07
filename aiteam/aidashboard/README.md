@@ -410,3 +410,12 @@ Manual check (after `npm install && npm run build` and starting the dashboard):
 2. A Done issue worked on only by a Copilot agent (no cost reported) shows "Cost: N/A".
 3. Check the section in the light and dark themes (Theme selector in the header): text, dividers and card background
    remain readable in both.
+
+## Left menu (DFAI-284)
+
+`js/SideMenu.jsx` adds a hardcoded left menu (Setup, Agents, Analytics) with a toggle between collapsed (icons only)
+and expanded (icon + text). The state is stored in `localStorage` (`aidashboard.sideMenuExpanded`, default expanded) and
+the menu is always collapsed below the `lg` breakpoint. Selecting an entry shows a blank placeholder page in place of the
+dashboard; selecting it again or clicking the dashboard title returns to the dashboard.
+
+Manual check: toggle the menu, click each entry, and check the light and dark themes.
