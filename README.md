@@ -123,7 +123,9 @@ separate deployment workflow, pinned to Infrastructure `v1.9`. That tag no
 longer has `infrastructure-server-deploy.yml` (removed in `v1.8`), so the
 dashboard builds its image with `infrastructure-docker-build-image.yml` and
 runs it with `infrastructure-docker-deploy.yml` on the
-`self-hosted-production` runner. For now the dashboard container is started
+`self-hosted-<environment>` runner. A merged pull request deploys to `staging`,
+a manual run deploys to the chosen environment (`staging` by default), and a
+published release deploys to `production`. For now the dashboard container is started
 with `restart_automatically: false` (no Docker restart policy) while this
 deploy is being tested; remove that line to go back to `unless-stopped`.
 
