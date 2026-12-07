@@ -30,7 +30,8 @@ builder.Services.AddDashboardAccountLogin();
 new DFServices(builder.Services)
     .SetupLogger()
     .SetupMySql()
-    .LogToConsole(DFLogLevel.INFO);
+    .LogToConsole(DFLogLevel.INFO)
+    .LogToMySQL(DFLogLevel.INFO);
 
 builder.Services.AddScoped<IntegrationSettingsRepository>();
 builder.Services.AddSingleton(services =>
