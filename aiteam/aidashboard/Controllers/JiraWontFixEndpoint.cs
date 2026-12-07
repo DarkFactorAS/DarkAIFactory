@@ -5,7 +5,7 @@ using DFCommonLib.Logger;
 
 namespace AiDashboard.Tasks;
 
-// Closes a failed task as "won't fix": adds the wontfix label, then moves the issue to the Done status.
+// Closes an active task as "won't fix": adds the wontfix label, then moves the issue to the Done status.
 public static partial class JiraWontFixEndpoint
 {
     [GeneratedRegex("^[A-Za-z][A-Za-z0-9_]*-[0-9]+$")]
@@ -19,7 +19,7 @@ public static partial class JiraWontFixEndpoint
 
     public static async Task<IResult> HandleAsync(
         IJiraLabelClient client, IJiraCommentClient commentClient, IActiveAiTaskService activeTasks,
-        IApprovalLabelSource labelSource, IntegrationSettings settings, string key, CancellationToken cancellationToken)
+        IntegrationSettings settings, string key, CancellationToken cancellationToken)
     {
         if (!KeyPattern().IsMatch(key))
         {
@@ -33,12 +33,6 @@ public static partial class JiraWontFixEndpoint
             if (task is null)
             {
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            var taskLabels = task.Labels ?? [];
-            if (!taskLabels.Contains(labelSource.Get().FailureLabel, StringComparer.OrdinalIgnoreCase))
-            {
-                return Results.Conflict(new { error = "The task has not failed." });
             }
 
             await client.AddLabelAsync(task.Key, WontFixLabel, cancellationToken);
