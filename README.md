@@ -123,7 +123,9 @@ separate deployment workflow, pinned to Infrastructure `v1.9`. That tag no
 longer has `infrastructure-server-deploy.yml` (removed in `v1.8`), so the
 dashboard builds its image with `infrastructure-docker-build-image.yml` and
 runs it with `infrastructure-docker-deploy.yml` on the
-`self-hosted-production` runner.
+`self-hosted-production` runner. For now the dashboard container is started
+with `restart_automatically: false` (no Docker restart policy) while this
+deploy is being tested; remove that line to go back to `unless-stopped`.
 
 Database migrations have their own manual workflow,
 [AI Team DB Migration - Deploy](.github/workflows/aiteam-dbmigration-deploy.yml),
