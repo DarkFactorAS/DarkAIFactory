@@ -128,8 +128,8 @@ in Jira, the issue has a new comment saying the next attempt starts on a fresh b
 `POST /api/tasks/{key}/wontfix` (login required) closes an active issue (failed or not): it adds the Jira label
 `aiagent-wontfix` (existing labels are kept), then transitions the issue to the configured Done status (`JiraDoneStatus`, default `Done`),
 then adds a best-effort comment (if only the comment fails the response is still 200 with `commentAdded: false`). 400 invalid key,
-403 issue not active, 502 Jira failure (generic error; the call can be repeated). The cards always show a green
-**Wont Fix** button for logged-in users (Retry and Close still only appear on failed issues).
+403 issue not active, 502 Jira failure (generic error; the call can be repeated). The cards show a green
+**Wont Fix** button for logged-in users, hidden while an agent is actively working on that issue (Retry and Close still only appear on failed issues).
 Manual check: logged in, the green Wont Fix button appears on every active card (Retry and Close only with `aiagent-failed`); click Wont Fix: the issue gets
 `aiagent-wontfix`, moves to Done and leaves the card list. Logged out: no button. Check light and dark themes. aiagent only picks up non-Done issues.
 `POST /api/tasks/{key}/close` (login required) moves an active issue that has the `aiagent-failed` label to the configured Done status
