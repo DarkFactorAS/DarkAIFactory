@@ -114,7 +114,7 @@ The [Deploy - Production](.github/workflows/deploy.yml) workflow deploys
 aiteam-dbmigration, AITechLead (`aiteam/aimanager`), AIWorker, AIClaudeWorker
 (`aiteam/aiclaudeworker`), AIReviewWorker (`aiteam/aireviewworker`), AiAgent (`aiteam/aiagent`) and AIJiraManager
 (`aiteam/aijiramanager`) using the reusable
-`infrastructure-server-deploy.yml` workflow, pinned to `v1.8`. It runs only via
+`infrastructure-server-deploy.yml` workflow, pinned to `v1.9`. It runs only via
 manual `workflow_dispatch` and deploys only to `production`. The jobs run in
 order: aiteam-dbmigration, then AITechLead, then AIWorker, then AIClaudeWorker, then AIReviewWorker, then AiAgent, then AIJiraManager. Deployments are serialized.
 
