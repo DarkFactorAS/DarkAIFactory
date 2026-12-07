@@ -119,7 +119,15 @@ manual `workflow_dispatch` and deploys only to `production`. The jobs run in
 order: aiteam-dbmigration, then AITechLead, then AIWorker, then AIClaudeWorker, then AIReviewWorker, then AiAgent, then AIJiraManager. Deployments are serialized.
 
 The [AI dashboard](.github/workflows/aidashboard-deploy.yml) keeps its own
-separate deployment workflow.
+separate deployment workflow, pinned to Infrastructure `v1.9`. That tag no
+longer has `infrastructure-server-deploy.yml` (removed in `v1.8`), so the
+dashboard builds its images with `infrastructure-docker-build-image.yml` and
+runs them with `infrastructure-docker-deploy.yml` on the
+`self-hosted-production` runner. aiteam-dbmigration and the dashboard both
+mount `${CONFIG_SERVER_PATH}/aiteam/aidashboard` at `/app/Config`, which
+[AI Dashboard - Deploy Config](.github/workflows/aidashboard-deploy-config.yml)
+must have written first. The deploy needs the `CONFIG_SERVER_PATH` variable
+and, if the config is encrypted, the `CONFIG_ENCRYPTIONKEY` secret.
 
 ### Required GitHub setup
 

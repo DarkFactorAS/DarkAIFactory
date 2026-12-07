@@ -27,28 +27,72 @@ concurrency:
   group: aidashboard-deploy
   cancel-in-progress: false
 
+# Infrastructure v1.8+ split the old infrastructure-server-deploy.yml into:
+#   - infrastructure-docker-build-image.yml: builds and pushes the image to GHCR
+#   - infrastructure-docker-deploy.yml: pulls the image on the self-hosted-<environment>
+#     runner and runs it with ${CONFIG_SERVER_PATH}/<config_path> mounted at /app/Config
+#   - infrastructure-config-deploy.yml: writes that config (see aidashboard-deploy-config.yml)
 jobs:
-  aiteam-dbmigration:
-    name: Deploy aiteam-dbmigration
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-server-deploy.yml@v1.8
+  build-dbmigration-image:
+    if: github.event.pull_request.merged == true || inputs.environment == 'production' || github.event_name == 'release'
+    name: Build aiteam-dbmigration image
+    permissions:
+      contents: read
+      actions: write
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-build-image.yml@v1.9
     with:
-      environment: production
-      external_port: 0
       project_path: aiteam/aiteam-dbmigration
-      # Keep the legacy name: the reusable workflow derives the container name
-      # from project_name and only stops/removes that name, so renaming it would
-      # leave the existing dbmigrator-production container running.
+      # Keep the legacy name: the container name is derived from project_name and
+      # the deploy only stops/removes that name, so renaming it would leave the
+      # existing dbmigrator-production container running.
       project_name: dbmigrator
     secrets: inherit
 
-  production:
-    needs: [aiteam-dbmigration]
+  build-aidashboard-image:
     if: github.event.pull_request.merged == true || inputs.environment == 'production' || github.event_name == 'release'
+    name: Build aidashboard image
+    permissions:
+      contents: read
+      actions: write
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-build-image.yml@v1.9
+    with:
+      project_path: aiteam/aidashboard
+      project_name: aidashboard
+    secrets: inherit
+
+  aiteam-dbmigration:
+    needs: [build-dbmigration-image]
+    name: Deploy aiteam-dbmigration
+    permissions:
+      contents: read
+      packages: read
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-deploy.yml@v1.9
+    with:
+      environment: production
+      external_port: 0
+      project_name: dbmigrator
+      # dbmigration reads the dashboard's deployed config (same database settings,
+      # AppName AIDashboard.Production, so the same encryption key variable).
+      app_name: AIDashboard.Production
+      config_path: aiteam/aidashboard
+      image_name: ${{ needs.build-dbmigration-image.outputs.docker_image_name }}
+      # One-shot migration: do not restart it after it exits.
+      restart_automatically: false
+    secrets: inherit
+
+  production:
+    needs: [build-aidashboard-image, aiteam-dbmigration]
     name: Deploy to Production
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-server-deploy.yml@v1.8
+    permissions:
+      contents: read
+      packages: read
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-deploy.yml@v1.9
     with:
       environment: production
       external_port: ${{ fromJSON(vars.AIDASHBOARD_PRODUCTION_PORT) }}
-      project_path: aiteam/aidashboard
       project_name: aidashboard
+      app_name: AIDashboard.Production
+      # Written by aidashboard-deploy-config.yml (config_destination_path).
+      config_path: aiteam/aidashboard
+      image_name: ${{ needs.build-aidashboard-image.outputs.docker_image_name }}
     secrets: inherit
