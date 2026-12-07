@@ -133,15 +133,16 @@ Database migrations have their own manual workflow,
 [AI Team DB Migration - Deploy](.github/workflows/aiteam-dbmigration-deploy.yml),
 because a schema change affects the agent workers as well as the dashboard. Run
 it before deploying any app that needs the new schema; the dashboard deploy no
-longer runs it. You choose `staging` or `production` when starting it. It uses
-the same `v1.9` workflows and runs the migrator once, without restarting it
-after it exits.
+longer runs it. You choose `staging` or `production` when starting it. The
+workflow generates a migration-only config under
+`${CONFIG_SERVER_PATH}/aiteam/dbmigration` containing only database settings,
+then runs the migrator in the foreground and reports its exit status.
 
-Both the migrator and the dashboard mount `${CONFIG_SERVER_PATH}/aiteam/aidashboard`
-at `/app/Config`, which
+The dashboard mounts `${CONFIG_SERVER_PATH}/aiteam/aidashboard` at `/app/Config`;
 [AI Dashboard - Deploy Config](.github/workflows/aidashboard-deploy-config.yml)
-must have written first. They need the `CONFIG_SERVER_PATH` variable and, if the
-config is encrypted, the `CONFIG_ENCRYPTIONKEY` secret.
+must have written that config first. Both workflows need the
+`CONFIG_SERVER_PATH` variable and, if their config is encrypted, the
+`CONFIG_ENCRYPTIONKEY` secret.
 
 ### Required GitHub setup
 
