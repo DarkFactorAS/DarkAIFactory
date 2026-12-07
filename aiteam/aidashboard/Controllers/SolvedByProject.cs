@@ -29,22 +29,47 @@ public sealed class JiraSolvedClient : IJiraSolvedClient, IDisposable
 
     private readonly Func<string, WorkflowLabels> _loadLabels;
     private readonly DashboardSettings _dashboard;
-    private readonly HttpClient _httpClient;
+    private readonly IntegrationSettings _settings;
+    private readonly HttpMessageHandler? _handler;
+    private HttpClient? _httpClient;
 
+    // The constructor must not throw: it runs during minimal-API parameter binding, outside the endpoint's
+    // try/catch, so a bad Jira configuration would surface as a 500. The HTTP client is built on first use.
     public JiraSolvedClient(
         IntegrationSettings settings,
         Func<string, WorkflowLabels> loadLabels,
         HttpMessageHandler? handler = null)
     {
-        var jira = settings.Jira;
+        _settings = settings;
         _loadLabels = loadLabels;
         _dashboard = settings.Dashboard;
-        _httpClient = handler is null ? new HttpClient() : new HttpClient(handler);
-        _httpClient.BaseAddress = new Uri(jira.JiraBaseUrl);
-        var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{jira.JiraEmail}:{jira.JiraApiToken}"));
-        _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", credentials);
-        _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("DarkFactor-Dashboard/1.0");
+        _handler = handler;
+    }
+
+    private HttpClient GetHttpClient()
+    {
+        if (_httpClient is not null)
+        {
+            return _httpClient;
+        }
+
+        var jira = _settings.Jira;
+        var client = _handler is null ? new HttpClient() : new HttpClient(_handler);
+        try
+        {
+            client.BaseAddress = new Uri(jira.JiraBaseUrl);
+            var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{jira.JiraEmail}:{jira.JiraApiToken}"));
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", credentials);
+            client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("DarkFactor-Dashboard/1.0");
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+
+        return _httpClient = client;
     }
 
     public async Task<IReadOnlyList<SolvedIssue>> GetSolvedIssuesAsync(
@@ -69,7 +94,7 @@ public sealed class JiraSolvedClient : IJiraSolvedClient, IDisposable
             var pageQuery = string.IsNullOrEmpty(nextPageToken)
                 ? query
                 : $"{query}&nextPageToken={Uri.EscapeDataString(nextPageToken)}";
-            using var response = await _httpClient.GetAsync($"/rest/api/3/search/jql?{pageQuery}", cancellationToken);
+            using var response = await GetHttpClient().GetAsync($"/rest/api/3/search/jql?{pageQuery}", cancellationToken);
             response.EnsureSuccessStatusCode();
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
@@ -106,7 +131,7 @@ public sealed class JiraSolvedClient : IJiraSolvedClient, IDisposable
             label.ValueKind == JsonValueKind.String
             && aiLabels.Contains(label.GetString() ?? ""));
 
-    public void Dispose() => _httpClient.Dispose();
+    public void Dispose() => _httpClient?.Dispose();
 }
 
 public static class SolvedByProjectEndpoint
