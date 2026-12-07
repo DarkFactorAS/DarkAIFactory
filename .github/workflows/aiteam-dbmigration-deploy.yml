@@ -1,0 +1,125 @@
+name: AI Team DB Migration - Deploy
+
+# Database migrations affect every app sharing the aiteam database (the agent
+# workers and the dashboard), so they are deployed on their own, by hand, before
+# deploying any app that depends on the new schema.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to migrate
+        required: true
+        default: production
+        type: choice
+        options:
+          - staging
+          - production
+
+concurrency:
+  group: aiteam-dbmigration-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-image:
+    name: Build aiteam-dbmigration image
+    permissions:
+      contents: read
+      actions: write
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-build-image.yml@v1.9
+    with:
+      project_path: aiteam/aiteam-dbmigration
+      # Keep the legacy name: the container name is derived from project_name and
+      # the deploy only stops/removes that name, so renaming it would leave the
+      # existing dbmigrator-<environment> container running.
+      project_name: dbmigrator
+    secrets: inherit
+
+  prepare-config:
+    name: Prepare migration config directory
+    runs-on: self-hosted-${{ inputs.environment }}
+    environment: ${{ inputs.environment }}
+    env:
+      CONFIG_SERVER_PATH: ${{ vars.CONFIG_SERVER_PATH }}
+    steps:
+      - name: Create migration config directory
+        run: |
+          if [ -z "$CONFIG_SERVER_PATH" ]; then
+            echo "CONFIG_SERVER_PATH variable is not set."
+            exit 1
+          fi
+          mkdir -p "$CONFIG_SERVER_PATH/aiteam/dbmigration"
+
+  deploy-config:
+    needs: [build-image, prepare-config]
+    name: Generate migration config
+    permissions:
+      contents: read
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-config-deploy.yml@v1.9
+    with:
+      environment: ${{ inputs.environment }}
+      config_source_path: aiteam/aiteam-dbmigration/ConfigTemplates
+      config_destination_path: aiteam/dbmigration
+    secrets: inherit
+
+  deploy:
+    needs: [build-image, deploy-config]
+    name: Run aiteam-dbmigration
+    runs-on: self-hosted-${{ inputs.environment }}
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    env:
+      CONFIG_APP_NAME: ${{ inputs.environment == 'staging' && 'DBMigration.Staging' || 'DBMigration.Production' }}
+      CONFIG_PATH: ${{ vars.CONFIG_SERVER_PATH }}/aiteam/dbmigration
+      CONFIG_SERVER_PATH: ${{ vars.CONFIG_SERVER_PATH }}
+      DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+      IMAGE_NAME: ${{ needs.build-image.outputs.docker_image_name }}
+      NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+    steps:
+      - name: Verify required deployment settings
+        run: |
+          if [ -z "$NUGET_TOKEN" ]; then
+            echo "NUGET_TOKEN secret is not set. Please check the environment secrets."
+            exit 1
+          fi
+          if [ -z "$CONFIG_SERVER_PATH" ]; then
+            echo "CONFIG_SERVER_PATH variable is not set."
+            exit 1
+          fi
+          if [ -z "$IMAGE_NAME" ]; then
+            echo "Migration image name was not provided."
+            exit 1
+          fi
+
+      - name: Log in to GitHub Container Registry
+        run: |
+          printf '%s' "$NUGET_TOKEN" | docker login ghcr.io \
+            --username "$GITHUB_ACTOR" \
+            --password-stdin
+
+      - name: Pull migration image
+        run: docker pull "$IMAGE_NAME"
+
+      - name: Run database migration
+        env:
+          CONFIG_ENCRYPTIONKEY: ${{ secrets.CONFIG_ENCRYPTIONKEY }}
+        run: |
+          CONTAINER_NAME="dbmigrator-$DEPLOY_ENVIRONMENT"
+          ENCRYPTION_ENV_FILE=$(mktemp)
+          chmod 600 "$ENCRYPTION_ENV_FILE"
+          trap 'rm -f "$ENCRYPTION_ENV_FILE"' EXIT
+          printf '%s=%s\n' "${CONFIG_APP_NAME}_EncryptionKey" "$CONFIG_ENCRYPTIONKEY" > "$ENCRYPTION_ENV_FILE"
+          docker rm --force "$CONTAINER_NAME" 2>/dev/null || true
+          docker run \
+            --rm \
+            --name "$CONTAINER_NAME" \
+            --env "ASPNETCORE_ENVIRONMENT=$DEPLOY_ENVIRONMENT" \
+            --env-file "$ENCRYPTION_ENV_FILE" \
+            --volume "$CONFIG_PATH:/app/Config:ro" \
+            "$IMAGE_NAME"

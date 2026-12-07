@@ -18,37 +18,76 @@ on:
       environment:
         description: Environment to deploy to
         required: true
-        default: production
+        default: staging
         type: choice
         options:
+          - staging
           - production
 
 concurrency:
   group: aidashboard-deploy
   cancel-in-progress: false
 
+# Infrastructure v1.8+ split the old infrastructure-server-deploy.yml into:
+#   - infrastructure-docker-build-image.yml: builds and pushes the image to GHCR
+#   - infrastructure-docker-deploy.yml: pulls the image on the self-hosted-<environment>
+#     runner and runs it with ${CONFIG_SERVER_PATH}/<config_path> mounted at /app/Config
+#   - infrastructure-config-deploy.yml: writes that config (see aidashboard-deploy-config.yml)
+# Database migrations are deployed separately by aiteam-dbmigration-deploy.yml,
+# because they also affect the agent workers. Run it first when the schema changes.
 jobs:
-  aiteam-dbmigration:
-    name: Deploy aiteam-dbmigration
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-server-deploy.yml@v1.8
+  build-aidashboard-image:
+    if: github.event.pull_request.merged == true || github.event_name == 'workflow_dispatch' || github.event_name == 'release'
+    name: Build aidashboard image
+    permissions:
+      contents: read
+      actions: write
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-build-image.yml@v1.9
     with:
-      environment: production
-      external_port: 0
-      project_path: aiteam/aiteam-dbmigration
-      # Keep the legacy name: the reusable workflow derives the container name
-      # from project_name and only stops/removes that name, so renaming it would
-      # leave the existing dbmigrator-production container running.
-      project_name: dbmigrator
+      project_path: aiteam/aidashboard
+      project_name: aidashboard
     secrets: inherit
 
+  # Merged pull requests, and manual runs by default, deploy to staging.
+  staging:
+    needs: [build-aidashboard-image]
+    if: github.event.pull_request.merged == true || inputs.environment == 'staging'
+    name: Deploy to Staging
+    permissions:
+      contents: read
+      packages: read
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-deploy.yml@v1.9
+    with:
+      environment: staging
+      external_port: ${{ fromJSON(vars.AIDASHBOARD_STAGING_PORT) }}
+      project_name: aidashboard
+      app_name: AIDashboard.Staging
+      # Written by aidashboard-deploy-config.yml (config_destination_path).
+      config_path: aiteam/aidashboard
+      image_name: ${{ needs.build-aidashboard-image.outputs.docker_image_name }}
+      # TEMPORARY: no automatic restart while the v1.9 deploy is being tested.
+      # Remove this line (default true = unless-stopped) once it is verified.
+      restart_automatically: false
+    secrets: inherit
+
+  # Only a published release, or a manual run choosing production, deploys to production.
   production:
-    needs: [aiteam-dbmigration]
-    if: github.event.pull_request.merged == true || inputs.environment == 'production' || github.event_name == 'release'
+    needs: [build-aidashboard-image]
+    if: github.event_name == 'release' || inputs.environment == 'production'
     name: Deploy to Production
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-server-deploy.yml@v1.8
+    permissions:
+      contents: read
+      packages: read
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-deploy.yml@v1.9
     with:
       environment: production
       external_port: ${{ fromJSON(vars.AIDASHBOARD_PRODUCTION_PORT) }}
-      project_path: aiteam/aidashboard
       project_name: aidashboard
+      app_name: AIDashboard.Production
+      # Written by aidashboard-deploy-config.yml (config_destination_path).
+      config_path: aiteam/aidashboard
+      image_name: ${{ needs.build-aidashboard-image.outputs.docker_image_name }}
+      # TEMPORARY: no automatic restart while the v1.9 deploy is being tested.
+      # Remove this line (default true = unless-stopped) once it is verified.
+      restart_automatically: false
     secrets: inherit

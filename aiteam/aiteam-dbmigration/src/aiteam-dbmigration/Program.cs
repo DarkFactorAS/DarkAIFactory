@@ -7,9 +7,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 Directory.SetCurrentDirectory(AppContext.BaseDirectory);
-var environmentName = (Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") is { Length: > 0 } envValue
-    ? envValue
-    : Environments.Production).ToLowerInvariant();
+// DOTNET_ENVIRONMENT wins (Compose, local runs); the Infrastructure docker deploy sets only
+// ASPNETCORE_ENVIRONMENT (staging/production), so fall back to it before defaulting to production.
+var environmentName = (Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") is { Length: > 0 } dotnetEnv
+    ? dotnetEnv
+    : Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") is { Length: > 0 } aspnetEnv
+        ? aspnetEnv
+        : Environments.Production).ToLowerInvariant();
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 {
     Args = args,
