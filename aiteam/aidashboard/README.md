@@ -413,7 +413,7 @@ Manual check (after `npm install && npm run build` and starting the dashboard):
 ## Left menu (DFAI-284)
 
 `js/SideMenu.jsx` adds a hardcoded left menu (Setup, Agents, Analytics) with a toggle between collapsed (icons only)
-and expanded (icon + text). The state is stored in `localStorage` (`aidashboard.sideMenuExpanded`, default expanded) and
+and expanded (icon + text). The state is stored in `localStorage` (`aidashboard.sideMenuExpanded`, default collapsed) and
 the menu is always collapsed below the `lg` breakpoint. Selecting Setup or Agents shows a blank placeholder page in place of the
 dashboard; Analytics (DFAI-287) shows the "Tasks solved per project" panel (pie chart, collapsible AI vs non-AI bar chart
 and, when logged in, "Edit AI labels"), fetched when the page opens; selecting it again or clicking the dashboard title returns to the dashboard.

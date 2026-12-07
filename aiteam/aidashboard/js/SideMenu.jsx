@@ -4,9 +4,9 @@ export const SIDE_MENU_STORAGE_KEY = "aidashboard.sideMenuExpanded";
 
 function readStoredExpanded() {
   try {
-    return window.localStorage.getItem(SIDE_MENU_STORAGE_KEY) !== "false";
+    return window.localStorage.getItem(SIDE_MENU_STORAGE_KEY) === "true";
   } catch {
-    return true;
+    return false;
   }
 }
 
