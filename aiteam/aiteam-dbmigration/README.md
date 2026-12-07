@@ -20,8 +20,9 @@ dotnet test aiteam/aiteam-dbmigration/tests/aiteam-dbmigration.Tests/aiteam-dbmi
 ```
 
 VS Code provides **build aiteam-dbmigration**, **run aiteam-dbmigration** and **test aiteam-dbmigration**
-tasks. The run task uses `DOTNET_ENVIRONMENT` from the process environment
-(`production` by default).
+tasks. The run task uses `DOTNET_ENVIRONMENT` from the process environment. When it is
+not set, the program falls back to `ASPNETCORE_ENVIRONMENT` (set by the Infrastructure
+docker deploy) and then to `production`.
 
 The program prints the environment and database name/host/port without
 credentials, waits for the connection, applies migrations and exits. Success

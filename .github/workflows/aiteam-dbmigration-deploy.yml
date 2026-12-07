@@ -16,6 +16,7 @@ on:
         default: production
         type: choice
         options:
+          - staging
           - production
 
 concurrency:
@@ -49,9 +50,9 @@ jobs:
       external_port: 0
       project_name: dbmigrator
       # dbmigration reads only DatabaseConnection, so it reuses the dashboard's
-      # deployed config (written by aidashboard-deploy-config.yml). Its AppName is
-      # AIDashboard.Production, which names the encryption key variable.
-      app_name: AIDashboard.Production
+      # deployed config (written by aidashboard-deploy-config.yml for the same
+      # environment). Its AppName names the encryption key variable.
+      app_name: ${{ inputs.environment == 'staging' && 'AIDashboard.Staging' || 'AIDashboard.Production' }}
       config_path: aiteam/aidashboard
       image_name: ${{ needs.build-image.outputs.docker_image_name }}
       # One-shot migration: do not restart it after it exits.
