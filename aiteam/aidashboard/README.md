@@ -421,3 +421,9 @@ and, when logged in, "Edit AI labels"), fetched when the page opens; selecting i
 Manual check: toggle the menu, click each entry, and check the light and dark themes.
 Manual check (DFAI-287): Analytics shows both charts, "Edit AI labels" only when logged in; the header has no
 bar-chart button or overlay; Setup and Agents stay blank; the title returns to the dashboard.
+
+## Logging
+
+The dashboard logs to the console and, via `LogToMySQL(DFLogLevel.INFO)` in `Program.cs`, to the `logtable` table
+created by aiteam-dbmigration. Manual check: start the dashboard against a migrated database and confirm that
+`SELECT * FROM logtable` returns rows (for example the startup line "Connecting to database").
