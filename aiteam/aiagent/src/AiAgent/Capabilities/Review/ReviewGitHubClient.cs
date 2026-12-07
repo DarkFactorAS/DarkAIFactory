@@ -88,6 +88,7 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
         "mutation($threadId: ID!, $body: String!) { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $threadId, body: $body}) { comment { id } } }";
 
     private readonly HttpClient _httpClient;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (bool Found, DateTimeOffset CheckedAt)> _closerLookCache = new();
     private readonly IReviewAttemptStore _attempts;
     private readonly string _reviewerLogin;
     private readonly int _maxAttempts;
@@ -694,6 +695,60 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
     {
         var body = new JsonObject { ["sha"] = headSha, ["merge_method"] = mergeMethod };
         await SendRestAsync(HttpMethod.Put, $"{RestPath(pullRequest)}/merge", body, cancellationToken);
+    }
+
+    /// <summary>The phrase that marks a pull request as needing extra human attention before it is merged.</summary>
+    public const string CloserLookPhrase = "Needs a closer look";
+
+    /// <summary>True when the text contains <see cref="CloserLookPhrase"/>, ignoring case.</summary>
+    public static bool ContainsCloserLookPhrase(string? text) =>
+        text is not null && text.Contains(CloserLookPhrase, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// True when any issue comment, review body or review-thread comment of the pull request contains
+    /// <see cref="CloserLookPhrase"/> (case-insensitive, any author).
+    /// </summary>
+    public async Task<bool> HasCloserLookCommentAsync(
+        StoredAgentPullRequest pullRequest, CancellationToken cancellationToken)
+    {
+        var pullPath = RestPath(pullRequest);
+        // The scan walks up to three paginated collections, so cache it: a hit is kept, a miss is rechecked
+        // at most once per CloserLookRecheckInterval to protect the GitHub rate limit.
+        if (_closerLookCache.TryGetValue(pullPath, out var cached)
+            && (cached.Found || DateTimeOffset.UtcNow - cached.CheckedAt < CloserLookRecheckInterval))
+        {
+            return cached.Found;
+        }
+
+        var found = await ScanCloserLookAsync(pullPath, cancellationToken);
+        _closerLookCache[pullPath] = (found, DateTimeOffset.UtcNow);
+        return found;
+    }
+
+    private static readonly TimeSpan CloserLookRecheckInterval = TimeSpan.FromMinutes(5);
+
+    private async Task<bool> ScanCloserLookAsync(string pullPath, CancellationToken cancellationToken)
+    {
+        var issuePath = pullPath.Replace("/pulls/", "/issues/", StringComparison.Ordinal);
+        foreach (var basePath in new[] { $"{issuePath}/comments", $"{pullPath}/reviews", $"{pullPath}/comments" })
+        {
+            for (var page = 1; ; page++)
+            {
+                var list = (await SendRestAsync(HttpMethod.Get, $"{basePath}?per_page={PageSize}&page={page}", null, cancellationToken))
+                    ?.AsArray() ?? [];
+                if (list.Any(item => ContainsCloserLookPhrase(item?["body"]?.GetValue<string>())))
+                {
+                    return true;
+                }
+
+                if (list.Count < PageSize)
+                {
+                    break;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static string RestPath(StoredAgentPullRequest pullRequest)

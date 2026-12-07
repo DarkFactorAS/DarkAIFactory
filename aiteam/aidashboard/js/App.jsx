@@ -282,6 +282,7 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
     mergeRequestedLabel: "aiagent-merge-requested",
     readyToMergeLabel: "aiagent-ready-to-merge",
     failureLabel: "aiagent-failed",
+    needsCloserLookLabel: "aiagent-needs-closer-look",
     clarificationLabel: NEEDS_CLARIFICATION_LABEL,
   });
   useEffect(() => {
@@ -293,6 +294,7 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
           mergeRequestedLabel: data.mergeRequestedLabel || prev.mergeRequestedLabel,
           readyToMergeLabel: data.readyToMergeLabel || prev.readyToMergeLabel,
           failureLabel: data.failureLabel || prev.failureLabel,
+          needsCloserLookLabel: data.needsCloserLookLabel || prev.needsCloserLookLabel,
           clarificationLabel: data.clarificationLabel || prev.clarificationLabel,
         })),
       )
@@ -573,6 +575,17 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                     >
                       {merging === task.key ? "Requesting merge..." : "Merge"}
                     </button>
+                    {(task.labels ?? []).includes(approvalLabels.needsCloserLookLabel) && (
+                      <span
+                        data-testid="ai-task-closer-look-warning"
+                        role="img"
+                        title="PR stated: Needs a closer look"
+                        aria-label="PR stated: Needs a closer look"
+                        className="ml-2 cursor-help text-amber-500 dark:text-amber-400"
+                      >
+                        ⚠
+                      </span>
+                    )}
                     {mergeError[task.key] && (
                       <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
                         {mergeError[task.key]}
