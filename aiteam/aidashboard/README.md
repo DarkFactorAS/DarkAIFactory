@@ -145,7 +145,7 @@ AI labels: `GET /api/settings/ai-labels` returns `{ labels }`; `PUT /api/setting
 required, 401 otherwise) validates (max 20 labels, 1-255 chars, no whitespace or commas; 400 otherwise), writes
 only `settings[aidashboard, Dashboard.AiLabels]` and updates the running app immediately, no restart needed. An empty
 list means: use the workflow pickup/analyzed labels. The "Edit AI labels" button in the "Tasks solved per project"
-panel uses it and redraws the graph.
+panel on the Analytics page uses it and redraws the graph.
 
 Active statuses: `GET /api/settings/active-statuses` returns `{ statuses }`; `PUT /api/settings/active-statuses`
 (`statuses`, login required, 401 otherwise) validates (max 20 statuses, 1-255 chars, no commas; spaces
@@ -325,7 +325,7 @@ The list of tasks not yet sent to Jira (`status=New`), shown at the top of the T
 
 ## AI vs non-AI details
 
-In the "Tasks solved per project" panel, the "AI vs non-AI per project" list and bar chart are collapsed by
+On the Analytics page, in the "Tasks solved per project" panel, the "AI vs non-AI per project" list and bar chart are collapsed by
 default. The chevron toggle next to the heading expands and collapses them; the state is not persisted.
 
 ## New task collapse
@@ -346,9 +346,8 @@ The header has a Theme selector (System, Light, Dark). System, the default, foll
 `prefers-color-scheme` and updates live. The choice is stored only in the browser's `localStorage`
 (`aidashboard.theme`) and is never sent to the server.
 
-The "Tasks solved per project" panel is hidden by default. The bar-chart icon at the left of the header opens it as
-an overlay drawer on top of the page (it stays mounted, so its state is kept); close it with the × button, the
-backdrop or Escape.
+The "Tasks solved per project" panel is shown on the Analytics page (left menu). There is no header button or overlay
+drawer for it any more.
 
 ## Agent metrics
 
@@ -415,7 +414,10 @@ Manual check (after `npm install && npm run build` and starting the dashboard):
 
 `js/SideMenu.jsx` adds a hardcoded left menu (Setup, Agents, Analytics) with a toggle between collapsed (icons only)
 and expanded (icon + text). The state is stored in `localStorage` (`aidashboard.sideMenuExpanded`, default expanded) and
-the menu is always collapsed below the `lg` breakpoint. Selecting an entry shows a blank placeholder page in place of the
-dashboard; selecting it again or clicking the dashboard title returns to the dashboard.
+the menu is always collapsed below the `lg` breakpoint. Selecting Setup or Agents shows a blank placeholder page in place of the
+dashboard; Analytics (DFAI-287) shows the "Tasks solved per project" panel (pie chart, collapsible AI vs non-AI bar chart
+and, when logged in, "Edit AI labels"), fetched when the page opens; selecting it again or clicking the dashboard title returns to the dashboard.
 
 Manual check: toggle the menu, click each entry, and check the light and dark themes.
+Manual check (DFAI-287): Analytics shows both charts, "Edit AI labels" only when logged in; the header has no
+bar-chart button or overlay; Setup and Agents stay blank; the title returns to the dashboard.
