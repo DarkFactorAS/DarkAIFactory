@@ -807,7 +807,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
       {activePage ? (
         <main ref={mainRef} data-testid={`page-${activePage}`} className="p-6" />
       ) : (
-      <main ref={mainRef} className="grid grid-cols-1 gap-6 p-6 lg:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">
+      <main ref={mainRef} className="grid grid-cols-1 gap-6 p-6 xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">
         <AgentSlots
           agents={agentState.agents}
           nowMs={agentState.nowMs}
