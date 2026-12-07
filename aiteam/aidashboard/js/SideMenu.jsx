@@ -88,7 +88,7 @@ export default function SideMenu({ activePage, onSelect, navRef }) {
         aria-label={expanded ? "Collapse menu" : "Expand menu"}
         title={expanded ? "Collapse menu" : "Expand menu"}
         onClick={toggle}
-        className={`${itemClass(false)} mb-2`}
+        className={`${itemClass(false).replace("flex ", "")} mb-2 hidden lg:flex`}
       >
         <svg viewBox="0 0 24 24" className="h-6 w-6 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
           <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
