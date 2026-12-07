@@ -580,28 +580,32 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                     )}
                   </div>
                 ))}
-              {canEdit && hasLabelIgnoreCase(task.labels, approvalLabels.failureLabel) && (
+              {canEdit && (
                 <div className="mt-2">
-                  <button
-                    type="button"
-                    data-testid="ai-task-retry-button"
-                    aria-label={`Retry ${task.key}`}
-                    disabled={retrying === task.key || wontFixing === task.key || closing === task.key}
-                    onClick={() => retry(task.key)}
-                    className="rounded bg-red-600 px-3 py-1 text-sm text-white hover:bg-red-700 disabled:opacity-50 dark:bg-red-700 dark:hover:bg-red-600"
-                  >
-                    {retrying === task.key ? "Retrying..." : "Retry"}
-                  </button>
+                  {hasLabelIgnoreCase(task.labels, approvalLabels.failureLabel) && (
+                    <button
+                      type="button"
+                      data-testid="ai-task-retry-button"
+                      aria-label={`Retry ${task.key}`}
+                      disabled={retrying === task.key || wontFixing === task.key || closing === task.key}
+                      onClick={() => retry(task.key)}
+                      className="mr-2 rounded bg-red-600 px-3 py-1 text-sm text-white hover:bg-red-700 disabled:opacity-50 dark:bg-red-700 dark:hover:bg-red-600"
+                    >
+                      {retrying === task.key ? "Retrying..." : "Retry"}
+                    </button>
+                  )}
                   <button
                     type="button"
                     data-testid="ai-task-wontfix-button"
                     aria-label={`Won't fix ${task.key}`}
                     disabled={retrying === task.key || wontFixing === task.key || closing === task.key}
                     onClick={() => wontFix(task.key)}
-                    className="ml-2 rounded bg-green-600 px-3 py-1 text-sm text-white hover:bg-green-700 disabled:opacity-50 dark:bg-green-700 dark:hover:bg-green-600"
+                    className="rounded bg-green-600 px-3 py-1 text-sm text-white hover:bg-green-700 disabled:opacity-50 dark:bg-green-700 dark:hover:bg-green-600"
                   >
                     {wontFixing === task.key ? "Closing..." : "Wont Fix"}
                   </button>
+                  {hasLabelIgnoreCase(task.labels, approvalLabels.failureLabel) && (
+                    <>
                   <button
                     type="button"
                     data-testid="ai-task-close-button"
@@ -617,14 +621,16 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                       {closeError[task.key]}
                     </p>
                   )}
-                  {wontFixError[task.key] && (
-                    <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
-                      {wontFixError[task.key]}
-                    </p>
-                  )}
                   {retryError[task.key] && (
                     <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
                       {retryError[task.key]}
+                    </p>
+                  )}
+                    </>
+                  )}
+                  {wontFixError[task.key] && (
+                    <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
+                      {wontFixError[task.key]}
                     </p>
                   )}
                 </div>

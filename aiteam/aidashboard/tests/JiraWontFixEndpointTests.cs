@@ -52,11 +52,6 @@ public sealed class JiraWontFixEndpointTests
             Task.FromResult<IReadOnlyList<ActiveAiTask>>([new("DFAI-1", "Task", "Active", "", labels)]);
     }
 
-    private sealed class Labels : IApprovalLabelSource
-    {
-        public ApprovalLabels Get() => new("a", "b", "merge-req", "ready", "failed");
-    }
-
     private static int Status(IResult result) => ((IStatusCodeHttpResult)result).StatusCode!.Value;
 
     private static Task<IResult> Run(FakeClient client, ActiveTasks tasks, string key = "DFAI-1", FakeComments? comments = null)
@@ -64,7 +59,7 @@ public sealed class JiraWontFixEndpointTests
         var settings = new IntegrationSettings();
         settings.Jira.JiraDoneStatus = "Closed";
         return JiraWontFixEndpoint.HandleAsync(
-            client, comments ?? new FakeComments(), tasks, new Labels(), settings, key, CancellationToken.None);
+            client, comments ?? new FakeComments(), tasks, settings, key, CancellationToken.None);
     }
 
     [Fact]
@@ -84,11 +79,11 @@ public sealed class JiraWontFixEndpointTests
     }
 
     [Fact]
-    public async Task NoFailureLabelReturns409()
+    public async Task NonFailedTaskIsClosedAsWontFix()
     {
         var client = new FakeClient();
-        Assert.Equal(409, Status(await Run(client, new ActiveTasks("other"))));
-        Assert.Empty(client.Calls);
+        Assert.Equal(200, Status(await Run(client, new ActiveTasks("other"))));
+        Assert.Equal(["label:DFAI-1:aiagent-wontfix", "transition:DFAI-1:Closed"], client.Calls);
     }
 
     [Fact]
