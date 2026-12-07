@@ -18,6 +18,7 @@ import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, approveTask,
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
+import SideMenu from "./SideMenu.jsx";
 import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
 
 const CHART_TEXT = { light: "#334155", dark: "#e2e8f0" };
@@ -655,6 +656,8 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const handleLabelsSaved = () => setLabelsVersion((v) => v + 1);
   const headerRef = useRef(null);
   const mainRef = useRef(null);
+  const navRef = useRef(null);
+  const [activePage, setActivePage] = useState(null);
   const drawerRef = useRef(null);
   const closeButtonRef = useRef(null);
   const openerRef = useRef(null);
@@ -715,7 +718,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
     if (!solvedOpen) return undefined;
     const opener = document.activeElement;
     openerRef.current = opener instanceof HTMLElement ? opener : null;
-    const background = [headerRef.current, mainRef.current].filter(Boolean);
+    const background = [navRef.current, headerRef.current, mainRef.current].filter(Boolean);
     background.forEach((el) => {
       el.inert = true;
     });
@@ -760,7 +763,9 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   }, [solvedOpen]);
   return (
     <>
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
+      <SideMenu activePage={activePage} onSelect={setActivePage} navRef={navRef} />
+      <div className="min-w-0 flex-1">
       <header ref={headerRef} className="bg-slate-900 px-6 py-4 shadow lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4">
         <div className="mb-2 flex justify-center lg:mb-0 lg:justify-start">
           <button
@@ -777,7 +782,9 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           </button>
         </div>
         <h1 className="text-2xl font-bold text-white text-center">
-          {title}
+          <button type="button" onClick={() => setActivePage(null)} className="focus:outline-none focus:ring-2 focus:ring-sky-400">
+            {title}
+          </button>
         </h1>
         <div className="mt-2 flex flex-wrap items-center justify-center gap-3 lg:mt-0 lg:justify-end">
           <ThemeToggle theme={theme} onChange={setTheme} />
@@ -797,6 +804,9 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         </div>
       </header>
       {settingsOpen && <SettingsOverlay onClose={() => setSettingsOpen(false)} />}
+      {activePage ? (
+        <main ref={mainRef} data-testid={`page-${activePage}`} className="p-6" />
+      ) : (
       <main ref={mainRef} className="grid grid-cols-1 gap-6 p-6 lg:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">
         <AgentSlots
           agents={agentState.agents}
@@ -811,6 +821,8 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         </div>
         <ActiveAiTasksPanel labelsVersion={labelsVersion} agentState={agentState} pendingTasks={pendingTasks} />
       </main>
+      )}
+      </div>
       {solvedOpen && (
         <div className="fixed inset-0 z-30 bg-black/30" aria-hidden="true" onClick={() => setSolvedOpen(false)} />
       )}
