@@ -1,5 +1,5 @@
 # Shared base: .NET SDK, Node, Python, Claude Code CLI and Copilot CLI.
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS base
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS base
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends bash ca-certificates curl git nodejs npm python3 python3-pip \
     && npm install --global --no-fund --no-audit @anthropic-ai/claude-code \
@@ -10,9 +10,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 ENV DISABLE_AUTOUPDATER=1 \
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
-    CLAUDE_CONFIG_DIR=/claude-config
+    CLAUDE_CONFIG_DIR=/claude-config \
+    DOTNET_ROLL_FORWARD=Major
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 COPY aiteam/aiagent/NuGet.config ./
 COPY aiteam/aiagent/src/AiAgent/AiAgent.csproj src/AiAgent/
