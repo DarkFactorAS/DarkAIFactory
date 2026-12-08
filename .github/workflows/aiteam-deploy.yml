@@ -10,6 +10,7 @@ concurrency:
   group: deploy
   cancel-in-progress: false
 
+# aiagent and aiagent-runner are deployed by aiagent-deploy.yml.
 jobs:
   aiteam-dbmigration:
     name: Deploy aiteam-dbmigration
@@ -65,20 +66,9 @@ jobs:
       project_name: ReviewWorker
     secrets: inherit
 
-  aiagent:
-    name: Deploy AiAgent
-    needs: [aireviewworker]
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-server-deploy.yml@v1.7
-    with:
-      environment: production
-      external_port: 0
-      project_path: aiteam/aiagent
-      project_name: AiAgent
-    secrets: inherit
-
   aijiramanager:
     name: Deploy AIJiraManager
-    needs: [aiagent]
+    needs: [aireviewworker]
     uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-server-deploy.yml@v1.7
     with:
       environment: production

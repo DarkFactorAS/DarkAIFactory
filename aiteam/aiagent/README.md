@@ -35,7 +35,38 @@ Scaffold for the new agent (DFAI-154, stage 1). It replaces the removed legacy a
 Claude Code login for the runner: `./login_claude.sh` (Windows: `login_claude.cmd`).
 
 Configuration is read from `aiteam/config/appsettings.<Environment>.json` (`PollIntervalSeconds`).
-CI: `.github/workflows/aiagent-ci-*.yml`; deploy: job `aiagent` in `aiteam-deploy.yml`.
+CI: `.github/workflows/aiagent-ci-*.yml`; deploy: `.github/workflows/aiagent-deploy.yml`.
+
+## Deploy
+
+`aiagent-deploy.yml` deploys to `staging` or `production` (manual run, default `staging`; a published release
+deploys to `production`) on the `self-hosted-<environment>` runner. Run `aiteam-dbmigration-deploy.yml` first
+when the schema changes. The workflow:
+
+1. Builds the `runner` and `orchestrator` targets and pushes them to GHCR as
+   `aiagent-runner-image` and `aiagent-image`, tagged with the commit SHA and `latest`.
+2. Writes `appsettings.<environment>.json` from `ConfigTemplates/` to `$CONFIG_SERVER_PATH/aiteam/aiagent`
+   (database settings from the environment's variables and secrets, like dbmigration).
+3. Stops the old containers (orchestrators first, found by the `darkfactor.aiagent.*` labels), starts
+   `aiagent-runner-<environment>` and waits for `/health`, then starts `aiagent-<environment>-1..N`.
+
+Per environment it uses the network `aiagent-<environment>` (the runner has the alias `aiagent-runner`) and
+the volumes `aiteam_aiagent_workspaces_<environment>` and `aiteam_aiagent_claude_config_<environment>`.
+Only the orchestrators mount the config. Optional variables: `AIAGENT_INSTANCES` (default 3),
+`AIAGENT_AGENTS_PER_INSTANCE`, `AIAGENT_RUNNER_MAX_JOBS` (default 3) and `AIAGENT_AUTO_MERGE`.
+
+### Log in to Claude Code
+
+Once per environment, on the server, store the runner's Claude Code login in its volume and restart the runner:
+
+```sh
+ENV=production   # or staging
+docker run --rm -it --entrypoint claude \
+  --env HOME=/tmp --env CLAUDE_CONFIG_DIR=/claude-config \
+  --volume aiteam_aiagent_claude_config_$ENV:/claude-config \
+  ghcr.io/darkfactoras/darkaifactory/aiagent-runner-image:latest auth login
+docker restart aiagent-runner-$ENV
+```
 
 ## Logging
 
