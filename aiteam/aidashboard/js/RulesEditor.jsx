@@ -3,6 +3,7 @@ import { useAuth } from "./auth.jsx";
 import {
   createCapabilityRule,
   deleteCapabilityRule,
+  getBuiltInRules,
   getCapabilityRules,
   reorderCapabilityRules,
   setRulesetEnabled,
@@ -508,6 +509,157 @@ function RulesetCard({ ruleset, canEdit, onChanged }) {
   );
 }
 
+// Kinds of built-in rules (BuiltInRuleKind in aiteam/shared/CapabilityBuiltInRules.cs).
+export const BUILT_IN_KINDS = {
+  Guardrail: {
+    label: "Guardrail",
+    help: "Sent in the prompt word for word, before the editable rules.",
+    className: "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300",
+  },
+  Contract: {
+    label: "Fixed format",
+    help: "Prompt structure the agent's code depends on (summarised).",
+    className: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300",
+  },
+  Generated: {
+    label: "Generated per task",
+    help: "Text built for each issue or pull request (summarised).",
+    className: "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200",
+  },
+  Enforced: {
+    label: "Enforced in code",
+    help: "Not in the prompt: a check or permission the agent or runner enforces.",
+    className: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
+  },
+};
+
+export function describeBuiltInCount(rules) {
+  const guardrails = rules.filter((rule) => rule.kind === "Guardrail").length;
+  return `${rules.length} ${rules.length === 1 ? "rule" : "rules"}, ${guardrails} ${guardrails === 1 ? "guardrail" : "guardrails"}`;
+}
+
+function KindBadge({ kind }) {
+  const info = BUILT_IN_KINDS[kind] ?? { label: kind, help: "", className: BUILT_IN_KINDS.Generated.className };
+  return (
+    <span title={info.help} className={`rounded px-1.5 py-0.5 text-xs font-normal ${info.className}`}>
+      {info.label}
+    </span>
+  );
+}
+
+function LockIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path strokeLinecap="round" d="M8 11V8a4 4 0 018 0v3" />
+    </svg>
+  );
+}
+
+// Read-only twin of RulesetCard for the rules that stay in code; collapsed by default.
+function BuiltInRulesetCard({ ruleset }) {
+  const [expanded, setExpanded] = useState(false);
+  const bodyId = `built-in-body-${ruleset.name.replace(/\W/g, "-")}`;
+  return (
+    <section
+      data-testid={`built-in-${ruleset.name}`}
+      className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h3 className="min-w-0 flex-1">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={bodyId}
+            onClick={() => setExpanded((value) => !value)}
+            className="flex w-full items-start gap-2 rounded text-left focus:outline-none focus:ring-2 focus:ring-sky-400"
+          >
+            <span className="mt-1">
+              <Chevron expanded={expanded} />
+            </span>
+            <span className="min-w-0">
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">{ruleset.name}</span>
+                <span className="rounded bg-sky-100 px-1.5 py-0.5 text-xs font-normal text-sky-800 dark:bg-slate-700 dark:text-sky-300">
+                  {ruleset.capability}
+                </span>
+                <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+                  {describeBuiltInCount(ruleset.rules)}
+                </span>
+              </span>
+              <span className="block text-xs font-normal text-slate-500 dark:text-slate-400">{ruleset.description}</span>
+            </span>
+          </button>
+        </h3>
+        <span className="flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+          <LockIcon />
+          Always on
+        </span>
+      </div>
+      {expanded && (
+        <ul id={bodyId} className="mt-3 space-y-2">
+          {ruleset.rules.map((rule) => (
+            <li
+              key={rule.key}
+              data-testid={`built-in-rule-${ruleset.name}-${rule.key}`}
+              className="rounded border border-slate-200 dark:border-slate-700 p-2 text-sm"
+            >
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <KindBadge kind={rule.kind} />
+                <span className="font-semibold text-slate-700 dark:text-slate-200">{rule.key}</span>
+              </div>
+              <p className="mt-1 whitespace-pre-wrap break-words">{rule.text}</p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{rule.explanation}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+// Read-only section below the editable rules: what stays in code and why.
+function BuiltInRules() {
+  const [rulesets, setRulesets] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    getBuiltInRules()
+      .then((data) => setRulesets(Array.isArray(data) ? data : []))
+      .catch((e) => setError(e.message));
+  }, []);
+
+  return (
+    <div data-testid="built-in-rules" className="space-y-4 border-t border-slate-200 pt-6 dark:border-slate-700">
+      <div>
+        <h2 className="text-xl font-semibold">Built into the agent</h2>
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          Rules that stay in the agent's code, grouped like the rules above. They are always applied, cannot be turned
+          off from the dashboard and change only with a new aiagent release. Guardrails are shown word for word as they
+          are sent; the other kinds are summarised.
+        </p>
+        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
+          {Object.entries(BUILT_IN_KINDS).map(([kind, info]) => (
+            <li key={kind} className="flex items-center gap-1">
+              <KindBadge kind={kind} />
+              <span>{info.help}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {error && (
+        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+          {error}
+        </p>
+      )}
+      {rulesets === null && !error && <p className="text-sm text-slate-500">Loading built-in rules...</p>}
+      {rulesets?.map((ruleset) => (
+        <BuiltInRulesetCard key={ruleset.name} ruleset={ruleset} />
+      ))}
+    </div>
+  );
+}
+
 // Page that lists the aiAgent prompt rulesets and edits their rules. Read-only unless logged in.
 export default function RulesEditor() {
   const { canEdit } = useAuth();
@@ -535,7 +687,7 @@ export default function RulesEditor() {
           Rules the aiAgent capabilities send to the LLM, one ruleset per prompt. Enabled rules are sent in order
           as a "Rules:" list; changes apply on each agent's next cycle. The security guardrails (untrusted input,
           allowed files only, no Git commands or pushes, no credentials) are built into the agent, are always sent
-          first and cannot be edited here.
+          first and cannot be edited here; they are listed under "Built into the agent" below.
         </p>
         {!canEdit && (
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Read-only: log in to edit the rules.</p>
@@ -555,6 +707,7 @@ export default function RulesEditor() {
       {rulesets?.map((ruleset) => (
         <RulesetCard key={ruleset.name} ruleset={ruleset} canEdit={canEdit} onChanged={load} />
       ))}
+      <BuiltInRules />
     </div>
   );
 }

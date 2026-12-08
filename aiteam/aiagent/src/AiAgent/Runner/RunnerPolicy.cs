@@ -172,9 +172,7 @@ internal static class RunnerPolicy
         var prompt = request.Prompt;
         if (request.Mode != RunnerModes.Plan)
         {
-            prompt += "\n\nAfter you finish, the runner runs `dotnet build` for every project that contains a file you " +
-                "changed and `dotnet test` for every test project that references those projects. The change is " +
-                "rejected if any of them fails.";
+            prompt += "\n\n" + AiTeam.Rules.CapabilityBuiltInRules.RunnerValidationNotice;
         }
 
         return prompt;

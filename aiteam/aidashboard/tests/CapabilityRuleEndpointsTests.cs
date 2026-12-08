@@ -294,4 +294,32 @@ public sealed class CapabilityRuleEndpointsTests
         Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(Send(HttpMethod.Put,
             "/api/settings/rulesets/Review.Other/order", true, new { ruleIds = new[] { 1 } }))).StatusCode);
     }
+
+    [Fact]
+    public async Task BuiltInRulesArePublicAndGroupedLikeTheEditableRulesets()
+    {
+        var (app, client, _) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var json = await client.GetFromJsonAsync<JsonElement>("/api/settings/rules/built-in");
+
+        Assert.Equal(["Planning.Triage", "Builder.Implement", "Review.FixComments", "Review.MergeConflict"],
+            json.EnumerateArray().Select(set => set.GetProperty("name").GetString()));
+        var review = json.EnumerateArray().Single(set => set.GetProperty("name").GetString() == "Review.FixComments");
+        var allowed = review.GetProperty("rules").EnumerateArray()
+            .Single(rule => rule.GetProperty("key").GetString() == "allowed-files-only");
+        Assert.Equal("Guardrail", allowed.GetProperty("kind").GetString());
+        Assert.Equal(AiTeam.Rules.CapabilityBuiltInRules.ReviewAllowedFilesOnly, allowed.GetProperty("text").GetString());
+        Assert.False(string.IsNullOrEmpty(allowed.GetProperty("explanation").GetString()));
+    }
+
+    [Fact]
+    public async Task BuiltInRulesCannotBeWritten()
+    {
+        var (app, client, _) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/rules/built-in", true, new { }));
+        Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
+    }
 }

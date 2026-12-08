@@ -459,10 +459,17 @@ editable here. aiagent picks the changes up on each agent's next cycle. Requires
   rule, and the page reloads); 404 unknown ruleset.
 - Database errors return 500 with a generic message.
 
+Below the editable rules, **Built into the agent** lists, read-only and grouped by the same rulesets (collapsible, collapsed by
+default, "Always on"), what stays in aiagent's code: guardrails (sent word for word), the fixed prompt format, text generated per
+task and checks enforced in code, each with a short explanation. `GET /api/settings/rules/built-in` (public, no database) returns
+`[{ name, capability, description, rules: [{ key, kind, text, explanation }] }]` from `aiteam/shared/CapabilityBuiltInRules.cs`,
+the same file aiagent builds its prompts from.
+
 Manual check: open Rules: every section is collapsed and shows its rule count; expand and collapse one (also with the
 keyboard); logged out it is read-only (no buttons), logged in it is editable; add a rule with an invalid key (error), a duplicate
 key (conflict message) and a valid one; edit a rule to multiple lines; disable a rule and a ruleset (dimmed); delete a rule;
-drag a rule up and down (blue drop line, numbers become 10, 20, 30, ...) and use the ↑/↓ buttons; check the light and dark themes.
+drag a rule up and down (blue drop line, numbers become 10, 20, 30, ...) and use the ↑/↓ buttons; check the light and dark themes. Expand a built-in ruleset: it shows coloured kind badges and explanations and has no edit
+controls.
 
 ## Logging
 

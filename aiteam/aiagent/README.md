@@ -261,6 +261,11 @@ capability that sends more than one kind of prompt has one ruleset per prompt:
 - **Guardrails stay in code** and are always written first: untrusted-data handling, "modify only the allowed /
   conflicted files", no Git commands, no pushes or pull requests, no credentials. A database edit cannot remove
   them. So do the triage decision JSON contract and the per-issue sub-task branch lines.
+- The built-in rules are listed in `aiteam/shared/CapabilityBuiltInRules.cs` (linked into aiagent and compiled by aidashboard,
+  which shows them read-only under "Built into the agent"), grouped like the rulesets: guardrails (exact prompt text, which the
+  prompt builders and the runner take from that file), the fixed triage format, text generated per task, and checks enforced in
+  code. `CapabilityBuiltInRulesTests` fails when a listed guardrail is not sent word for word, so update the file when a prompt
+  guardrail or an enforced check changes. The Dockerfile copies the file to `/shared/`.
 
 ## Run recording (`Metrics`, table `agent_runs`)
 

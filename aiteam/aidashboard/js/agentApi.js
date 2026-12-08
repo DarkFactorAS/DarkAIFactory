@@ -278,3 +278,6 @@ export const reorderCapabilityRules = (ruleset, ruleIds) =>
     method: "PUT",
     body: JSON.stringify({ ruleIds }),
   });
+
+// Read-only rules that stay in aiagent's code, grouped like the editable rulesets.
+export const getBuiltInRules = () => request("/api/settings/rules/built-in");

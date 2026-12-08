@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using AiDashboard.Rules;
+using AiTeam.Rules;
 using DFCommonLib.Logger;
 
 namespace AiDashboard.Tasks;
@@ -30,12 +31,26 @@ public static partial class CapabilityRuleEndpoints
     public static void Map(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/settings/rules", List);
+        app.MapGet("/api/settings/rules/built-in", BuiltIn);
         app.MapPut("/api/settings/rulesets/{name}", SetRulesetEnabled).RequireAuthorization();
         app.MapPost("/api/settings/rulesets/{name}/rules", Create).RequireAuthorization();
         app.MapPut("/api/settings/rulesets/{name}/order", Reorder).RequireAuthorization();
         app.MapPut("/api/settings/rules/{id:long}", Update).RequireAuthorization();
         app.MapDelete("/api/settings/rules/{id:long}", Delete).RequireAuthorization();
     }
+
+    /// <summary>
+    /// The rules that stay in aiagent's code (guardrails, fixed prompt format, per-task text and checks enforced in code),
+    /// grouped like the editable rulesets. Read-only and public; it comes from the same shared file aiagent builds its
+    /// prompts from, so it needs no database.
+    /// </summary>
+    public static IResult BuiltIn() => Results.Ok(CapabilityBuiltInRules.All.Select(set => new
+    {
+        set.Name,
+        set.Capability,
+        set.Description,
+        Rules = set.Rules.Select(rule => new { rule.Key, Kind = rule.Kind.ToString(), rule.Text, rule.Explanation })
+    }));
 
     public static IResult List(ICapabilityRuleRepository repository) =>
         Run("Loading rules", () => Results.Ok(repository.List()));
