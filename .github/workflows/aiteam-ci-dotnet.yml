@@ -1,4 +1,8 @@
-name: AiAgent-CI-DotNet
+name: AITeam-CI-DotNet
+
+# .NET build and unit tests for the aiteam programs. One job per program, run in parallel.
+# The job names are kept from the former aiagent-ci-dotnet.yml and aidashboard-ci-dotnet.yml,
+# so existing required status checks still match.
 
 permissions:
   contents: read
@@ -11,7 +15,7 @@ on:
   merge_group:
 
 jobs:
-  build:
+  aiagent:
     name: Build AiAgent (.NET)
     runs-on: ubuntu-latest
     steps:
@@ -44,3 +48,27 @@ jobs:
 
       - name: Test aiteam-dbmigration
         run: dotnet test aiteam/aiteam-dbmigration/tests/aiteam-dbmigration.Tests/aiteam-dbmigration.Tests.csproj --no-restore -c Release
+
+  aidashboard:
+    name: Build and Test AIDashboard (.NET)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore
+        env:
+          NUGET_USERNAME: ${{ secrets.NUGET_USERNAME }}
+          NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+        run: |
+          dotnet restore aiteam/aidashboard/aidashboard.csproj
+          dotnet restore aiteam/aidashboard/tests/aidashboard.Tests.csproj
+
+      - name: Build
+        run: dotnet build aiteam/aidashboard/aidashboard.csproj --no-restore -c Release
+
+      - name: Unit tests
+        run: dotnet test aiteam/aidashboard/tests/aidashboard.Tests.csproj --no-restore -c Release
