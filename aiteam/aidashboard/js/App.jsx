@@ -359,19 +359,27 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
               }
             >
               <div className="flex items-start justify-between gap-2">
-              <button
-                type="button"
-                data-testid="ai-task-open"
-                aria-haspopup="dialog"
-                title="Open the task and its conversation"
-                onClick={() => setDetailKey(task.key)}
-                className="block min-w-0 flex-1 text-left"
-              >
-              <div className="flex items-center justify-between gap-2">
-                <span className="min-w-0 break-words font-semibold">
-                  {task.key}
-                  {working && <span className="sr-only"> (being worked on)</span>}
-                </span>
+              <div className="min-w-0 flex-1">
+              <div className="flex items-start justify-between gap-2">
+                {/* Key with the Jira link under it. The link is outside the open buttons (no link inside a button). */}
+                <div className="flex min-w-0 flex-col items-start gap-1">
+                  <button
+                    type="button"
+                    data-testid="ai-task-key"
+                    aria-haspopup="dialog"
+                    title="Open the task and its conversation"
+                    onClick={() => setDetailKey(task.key)}
+                    className="min-w-0 break-words text-left font-semibold hover:underline"
+                  >
+                    {task.key}
+                    {working && <span className="sr-only"> (being worked on)</span>}
+                  </button>
+                  {task.jiraKey && jiraBaseUrl && (
+                    <span data-testid="ai-task-jira">
+                      <JiraLink baseUrl={jiraBaseUrl} jiraKey={task.jiraKey} />
+                    </span>
+                  )}
+                </div>
                 <span className="flex flex-wrap items-center justify-end gap-1">
                   {cardLabels.filter((l) => (task.labels ?? []).includes(l)).map((l) => (
                     <span
@@ -392,13 +400,23 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                   </span>
                 </span>
               </div>
-              <p className="mt-1 break-words text-sm">{task.summary}</p>
-              {task.description && (
-                <p className="mt-1 line-clamp-3 whitespace-pre-line text-xs text-slate-500 dark:text-slate-400">
-                  {task.description}
-                </p>
-              )}
+              <button
+                type="button"
+                data-testid="ai-task-open"
+                aria-haspopup="dialog"
+                aria-label={`Open ${task.key}: ${task.summary}`}
+                title="Open the task and its conversation"
+                onClick={() => setDetailKey(task.key)}
+                className="mt-1 block w-full text-left"
+              >
+                <p className="break-words text-sm">{task.summary}</p>
+                {task.description && (
+                  <p className="mt-1 line-clamp-3 whitespace-pre-line text-xs text-slate-500 dark:text-slate-400">
+                    {task.description}
+                  </p>
+                )}
               </button>
+              </div>
               {(() => {
                 const failing = agentsWithErrorForIssue(agentState.agents, task.key, agentState.nowMs);
                 return failing.length > 0 ? (
@@ -425,11 +443,6 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                   <span className="text-xs font-semibold text-yellow-700 dark:text-yellow-300">Needs your answer</span>
                 )}
               </div>
-              {task.jiraKey && jiraBaseUrl && (
-                <div className="mt-1" data-testid="ai-task-jira">
-                  <JiraLink baseUrl={jiraBaseUrl} jiraKey={task.jiraKey} />
-                </div>
-              )}
             </li>
             );
           })}
