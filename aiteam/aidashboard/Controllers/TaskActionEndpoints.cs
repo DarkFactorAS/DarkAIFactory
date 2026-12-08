@@ -1,0 +1,380 @@
+using System.Security.Claims;
+using AiTeam.Configuration;
+using AiTeam.Tasks;
+using DFCommonLib.Logger;
+
+namespace AiDashboard.Tasks;
+
+public sealed record TaskCommentRequest(string? Text);
+
+public sealed record TaskEditRequest(string? Summary, string? Description);
+
+public sealed record TaskMoveRequest(string? Step);
+
+public sealed record ApprovalLabels(
+    string ApprovalLabel,
+    string ApprovedLabel,
+    string MergeRequestedLabel = WorkflowApprovalLabelSource.DefaultMergeRequestedLabel,
+    string ReadyToMergeLabel = WorkflowApprovalLabelSource.DefaultReadyToMergeLabel,
+    string FailureLabel = WorkflowApprovalLabelSource.DefaultFailureLabel,
+    string NeedsCloserLookLabel = WorkflowApprovalLabelSource.DefaultNeedsCloserLookLabel);
+
+public interface IApprovalLabelSource
+{
+    ApprovalLabels Get();
+}
+
+// Reads workflow_labels for the aiagent; missing keys fall back to the agent's defaults. The values are flag keys.
+public sealed class WorkflowApprovalLabelSource(WorkflowLabelRepository repository) : IApprovalLabelSource
+{
+    public const string DefaultApprovalLabel = "aiagent-awaiting-approval";
+    public const string DefaultApprovedLabel = "aiagent-approved";
+    public const string DefaultMergeRequestedLabel = "aiagent-merge-requested";
+    public const string DefaultReadyToMergeLabel = "aiagent-ready-to-merge";
+    public const string DefaultFailureLabel = "aiagent-failed";
+    public const string DefaultNeedsCloserLookLabel = "aiagent-needs-closer-look";
+
+    public ApprovalLabels Get()
+    {
+        var labels = repository.Load("aiagent");
+        return new ApprovalLabels(
+            Pick(labels, "ApprovalLabel", DefaultApprovalLabel),
+            Pick(labels, "ApprovedLabel", DefaultApprovedLabel),
+            Pick(labels, "MergeRequestedLabel", DefaultMergeRequestedLabel),
+            DefaultReadyToMergeLabel,
+            Pick(labels, "FailureLabel", DefaultFailureLabel),
+            DefaultNeedsCloserLookLabel);
+    }
+
+    private static string Pick(WorkflowLabels labels, string key, string fallback)
+    {
+        try
+        {
+            return labels.Get(key);
+        }
+        catch (InvalidOperationException)
+        {
+            return fallback;
+        }
+    }
+}
+
+/// <summary>
+/// Human actions on a task. Every action changes the task in the database (flow step, flags, comments); the Jira mirror
+/// copies the result to Jira when Jira is configured. Reads are public, writes require a login. Only tasks of the
+/// configured projects are accepted.
+/// </summary>
+public static class TaskActionEndpoints
+{
+    public const int MaxCommentLength = 10000;
+    public const int MaxSummaryLength = 255;
+    public const int MaxDescriptionLength = 32767;
+    public const int HistoryCount = 3;
+    public const string WontFixLabel = "aiagent-wontfix";
+    public const string DashboardAuthor = "AI Dashboard";
+
+    public const string RetryCommentText =
+        "Retry requested from the AI Dashboard. All flags were cleared. The next pickup starts fresh: a new branch is " +
+        "created from the parent task's integration branch (for sub-tasks) or from the default branch. Branches and " +
+        "pull requests from earlier attempts are not reused and can be closed or deleted.";
+
+    public const string WontFixCommentText = "Closed as Won't Fix from the AI Dashboard.";
+    public const string CloseCommentText = "Closed from the AI Dashboard.";
+
+    public static void Map(IEndpointRouteBuilder app)
+    {
+        app.MapGet("/api/tasks/config", Config);
+        app.MapGet("/api/tasks/{key}/comments", GetComments);
+        app.MapPost("/api/tasks/{key}/comments", AddComment).RequireAuthorization();
+        app.MapPut("/api/tasks/{key}", Edit).RequireAuthorization();
+        app.MapPost("/api/tasks/{key}/move", Move).RequireAuthorization();
+        app.MapPut("/api/tasks/{key}/flags/{flag}", AddFlag).RequireAuthorization();
+        app.MapDelete("/api/tasks/{key}/flags/{flag}", RemoveFlag).RequireAuthorization();
+        app.MapPost("/api/tasks/{key}/approve", Approve).RequireAuthorization();
+        app.MapPost("/api/tasks/{key}/merge", Merge).RequireAuthorization();
+        app.MapPost("/api/tasks/{key}/retry", Retry).RequireAuthorization();
+        app.MapPost("/api/tasks/{key}/wontfix", WontFix).RequireAuthorization();
+        app.MapPost("/api/tasks/{key}/close", Close).RequireAuthorization();
+        app.MapPost("/api/tasks/{key}/start", Start).RequireAuthorization();
+    }
+
+    // Valid projects come from the agents' projects; projectKey is the first one (default for new tasks).
+    public static IResult Config(
+        AiDashboard.Agents.IAgentDefinitionRepository repository, IApprovalLabelSource labelSource, ITaskStore store) =>
+        Guard("TaskConfig", () =>
+        {
+            var keys = repository.ListProjectKeys();
+            var labels = labelSource.Get();
+            return Results.Ok(new
+            {
+                projectKey = keys.FirstOrDefault(),
+                projectKeys = keys,
+                approvalLabel = labels.ApprovalLabel,
+                approvedLabel = labels.ApprovedLabel,
+                mergeRequestedLabel = labels.MergeRequestedLabel,
+                readyToMergeLabel = labels.ReadyToMergeLabel,
+                failureLabel = labels.FailureLabel,
+                needsCloserLookLabel = labels.NeedsCloserLookLabel,
+                steps = store.GetSteps().Select(step => new { key = step.Key, name = step.Name, category = step.Category.ToString() }),
+                flags = store.GetFlags().Select(flag => new { key = flag.Key, name = flag.Name })
+            });
+        });
+
+    public static Task<IResult> GetComments(
+        ITaskStore store, IActiveAiTaskService tasks, string key, CancellationToken cancellationToken) =>
+        WithTaskAsync("TaskComments", tasks, key, cancellationToken, task =>
+            Results.Ok(store.GetComments(task.Key, HistoryCount)
+                .Select(comment => new
+                {
+                    author = comment.Author,
+                    created = new DateTimeOffset(DateTime.SpecifyKind(comment.Created, DateTimeKind.Utc)),
+                    body = comment.Body
+                })));
+
+    public static string? ValidateComment(string key, TaskCommentRequest? request)
+    {
+        if (!TaskKeys.IsValid(key))
+        {
+            return "key must be a valid task key.";
+        }
+
+        return request is null || string.IsNullOrWhiteSpace(request.Text) || request.Text.Trim().Length > MaxCommentLength
+            ? $"text is required and must be at most {MaxCommentLength} characters."
+            : null;
+    }
+
+    public static Task<IResult> AddComment(
+        ITaskStore store, IActiveAiTaskService tasks, ClaimsPrincipal user, string key, TaskCommentRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var error = ValidateComment(key, request);
+        return error is not null
+            ? Task.FromResult(Results.BadRequest(new { error }))
+            : WithTaskAsync("TaskComments", tasks, key, cancellationToken, task =>
+            {
+                store.AddComment(task.Key, Author(user), request!.Text!.Trim());
+                return Results.Created($"/api/tasks/{task.Key}/comments", new { key = task.Key });
+            });
+    }
+
+    public static string? ValidateEdit(string key, TaskEditRequest? request)
+    {
+        if (!TaskKeys.IsValid(key))
+        {
+            return "key must be a valid task key.";
+        }
+
+        var summary = request?.Summary?.Trim();
+        if (string.IsNullOrEmpty(summary) || summary.Length > MaxSummaryLength ||
+            summary.Contains('\n') || summary.Contains('\r'))
+        {
+            return $"summary is required, must be a single line and at most {MaxSummaryLength} characters.";
+        }
+
+        return (request!.Description?.Trim().Length ?? 0) > MaxDescriptionLength
+            ? $"description must be at most {MaxDescriptionLength} characters."
+            : null;
+    }
+
+    public static Task<IResult> Edit(
+        ITaskStore store, IActiveAiTaskService tasks, string key, TaskEditRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var error = ValidateEdit(key, request);
+        return error is not null
+            ? Task.FromResult(Results.BadRequest(new { error }))
+            : WithTaskAsync("TaskEdit", tasks, key, cancellationToken, task =>
+            {
+                store.Update(task.Key, request!.Summary!.Trim(), request.Description?.Trim() ?? string.Empty);
+                return Results.Ok(new { key = task.Key });
+            });
+    }
+
+    /// <summary>Moves a task to any flow step (by key or name), for example to send it back or forward by hand.</summary>
+    public static Task<IResult> Move(
+        ITaskStore store, IActiveAiTaskService tasks, ClaimsPrincipal user, string key, TaskMoveRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request?.Step))
+        {
+            return Task.FromResult(Results.BadRequest(new { error = "step is required." }));
+        }
+
+        return WithTaskAsync("TaskMove", tasks, key, cancellationToken, task =>
+        {
+            var step = store.GetSteps().FirstOrDefault(candidate =>
+                string.Equals(candidate.Key, request.Step.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(candidate.Name, request.Step.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (step is null)
+            {
+                return Results.BadRequest(new { error = "step must be one of the flow steps." });
+            }
+
+            if (step.Key != task.StatusKey)
+            {
+                store.MoveTo(task.Key, step.Key);
+                store.AddComment(task.Key, Author(user), $"Moved from {task.Status} to {step.Name} in the AI Dashboard.");
+            }
+
+            return Results.Ok(new { key = task.Key, step = step.Key, name = step.Name });
+        });
+    }
+
+    public static Task<IResult> AddFlag(
+        ITaskStore store, IActiveAiTaskService tasks, string key, string flag, CancellationToken cancellationToken) =>
+        !TaskKeys.IsValidFlagKey(flag)
+            ? Task.FromResult(Results.BadRequest(new { error = "flag must be a valid flag key." }))
+            : WithTaskAsync("TaskFlags", tasks, key, cancellationToken, task =>
+            {
+                store.AddFlag(task.Key, flag);
+                return Results.Ok(new { key = task.Key, flag });
+            });
+
+    public static Task<IResult> RemoveFlag(
+        ITaskStore store, IActiveAiTaskService tasks, string key, string flag, CancellationToken cancellationToken) =>
+        WithTaskAsync("TaskFlags", tasks, key, cancellationToken, task =>
+        {
+            store.RemoveFlag(task.Key, flag);
+            return Results.Ok(new { key = task.Key, flag });
+        });
+
+    public static Task<IResult> Approve(
+        ITaskStore store, IActiveAiTaskService tasks, IApprovalLabelSource labelSource, string key,
+        CancellationToken cancellationToken) =>
+        WithTaskAsync("TaskApproval", tasks, key, cancellationToken, task =>
+        {
+            var labels = labelSource.Get();
+            if (!Has(task, labels.ApprovalLabel))
+            {
+                return Results.Conflict(new { error = "The task is not awaiting approval." });
+            }
+
+            store.AddFlag(task.Key, labels.ApprovedLabel);
+            return Results.Ok(new { key = task.Key, label = labels.ApprovedLabel });
+        });
+
+    // Requests the merge of a ready pull request; the agent performs the merge when it sees the flag.
+    public static Task<IResult> Merge(
+        ITaskStore store, IActiveAiTaskService tasks, IApprovalLabelSource labelSource, string key,
+        CancellationToken cancellationToken) =>
+        WithTaskAsync("TaskMerge", tasks, key, cancellationToken, task =>
+        {
+            var labels = labelSource.Get();
+            if (!Has(task, labels.ReadyToMergeLabel) || Has(task, labels.FailureLabel))
+            {
+                return Results.Conflict(new { error = "The task is not ready to merge." });
+            }
+
+            store.AddFlag(task.Key, labels.MergeRequestedLabel);
+            return Results.Ok(new { key = task.Key, label = labels.MergeRequestedLabel });
+        });
+
+    // Retries a failed task by clearing all of its flags.
+    public static Task<IResult> Retry(
+        ITaskStore store, IActiveAiTaskService tasks, IApprovalLabelSource labelSource, string key,
+        CancellationToken cancellationToken) =>
+        WithTaskAsync("TaskRetry", tasks, key, cancellationToken, task =>
+        {
+            if (!Has(task, labelSource.Get().FailureLabel))
+            {
+                return Results.Conflict(new { error = "The task has not failed." });
+            }
+
+            store.ClearFlags(task.Key);
+            store.AddComment(task.Key, DashboardAuthor, RetryCommentText);
+            return Results.Ok(new { key = task.Key, commentAdded = true });
+        });
+
+    // Closes a task as "won't fix": adds the wontfix flag, then moves it to Done.
+    public static Task<IResult> WontFix(
+        ITaskStore store, IActiveAiTaskService tasks, string key, CancellationToken cancellationToken) =>
+        WithTaskAsync("TaskWontFix", tasks, key, cancellationToken, task =>
+        {
+            store.AddFlag(task.Key, WontFixLabel);
+            store.MoveTo(task.Key, TaskFlowSteps.Done);
+            store.AddComment(task.Key, DashboardAuthor, WontFixCommentText);
+            return Results.Ok(new { key = task.Key, commentAdded = true });
+        });
+
+    // Closes a failed task: moves it to Done without the wontfix flag.
+    public static Task<IResult> Close(
+        ITaskStore store, IActiveAiTaskService tasks, IApprovalLabelSource labelSource, string key,
+        CancellationToken cancellationToken) =>
+        WithTaskAsync("TaskClose", tasks, key, cancellationToken, task =>
+        {
+            if (!Has(task, labelSource.Get().FailureLabel))
+            {
+                return Results.Conflict(new { error = "The task has not failed." });
+            }
+
+            store.MoveTo(task.Key, TaskFlowSteps.Done);
+            store.AddComment(task.Key, DashboardAuthor, CloseCommentText);
+            return Results.Ok(new { key = task.Key, commentAdded = true });
+        });
+
+    // Starts a Backlog task: moves it to Selected for Development.
+    public static Task<IResult> Start(
+        ITaskStore store, IActiveAiTaskService tasks, string key, CancellationToken cancellationToken) =>
+        WithTaskAsync("TaskStart", tasks, key, cancellationToken, task =>
+        {
+            if (task.StatusKey != TaskFlowSteps.Backlog)
+            {
+                return Results.Conflict(new { error = "The task is not in Backlog." });
+            }
+
+            store.MoveTo(task.Key, TaskFlowSteps.Selected);
+            return Results.Ok(new { key = task.Key });
+        });
+
+    private static bool Has(ActiveAiTask task, string flag) => task.Labels.Contains(flag, StringComparer.OrdinalIgnoreCase);
+
+    private static string Author(ClaimsPrincipal user) =>
+        user.Identity?.Name is { Length: > 0 } name ? name : DashboardAuthor;
+
+    /// <summary>Validates the key, resolves the task within the configured projects and runs the action.</summary>
+    private static async Task<IResult> WithTaskAsync(
+        string source, IActiveAiTaskService tasks, string key, CancellationToken cancellationToken,
+        Func<ActiveAiTask, IResult> action)
+    {
+        if (!TaskKeys.IsValid(key))
+        {
+            return Results.BadRequest(new { error = "key must be a valid task key." });
+        }
+
+        try
+        {
+            var task = await tasks.FindAsync(key, cancellationToken);
+            return task is null ? Results.NotFound() : action(task);
+        }
+        catch (KeyNotFoundException)
+        {
+            return Results.NotFound();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
+        }
+        catch (Exception ex)
+        {
+            DFLogger.LogOutput(DFLogLevel.ERROR, source, $"Task request failed ({ex.GetType().Name}).");
+            return Results.Problem("Unable to update the task.", statusCode: StatusCodes.Status500InternalServerError);
+        }
+    }
+
+    private static IResult Guard(string source, Func<IResult> action)
+    {
+        try
+        {
+            return action();
+        }
+        catch (Exception ex)
+        {
+            DFLogger.LogOutput(DFLogLevel.ERROR, source, $"Task request failed ({ex.GetType().Name}).");
+            return Results.Problem("Unable to load the task configuration.", statusCode: StatusCodes.Status500InternalServerError);
+        }
+    }
+}

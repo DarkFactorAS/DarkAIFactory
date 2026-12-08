@@ -85,7 +85,7 @@ internal static class PlanningPrompts
 
     private static void AppendIssue(StringBuilder prompt, JiraIssue issue)
     {
-        prompt.AppendLine($"Jira key: {issue.Key}");
+        prompt.AppendLine($"Task key: {issue.Key}");
         prompt.AppendLine($"Title: {issue.Summary}");
         prompt.AppendLine("Description:");
         prompt.AppendLine("<description>");

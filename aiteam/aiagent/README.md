@@ -21,8 +21,8 @@ Scaffold for the new agent (DFAI-154, stage 1). It replaces the removed legacy a
   count, by holding a MariaDB named lock `aiagent-agent-<id>`, so two containers never run the same
   agent. The lock is released when the agent is disabled or the container stops, and a waiting container takes the
   agent over on its next cycle. Containers without a free agent idle.
-  While a capability (Planning, Builder, Review, Jira intake) works on a Jira issue or agent task, it holds a
-  named lock: Jira issue claims use `aiagent-issue-<hash>` and intake task claims use `agent-task-<id>`. Other agents
+  While a capability (Planning, Builder, Review, Jira mirror) works on a task, it holds a named lock: task claims
+  use `aiagent-issue-<hash>` and the Jira mirror uses `jira-mirror-<key>`. Other agents
   log "Another worker is already processing ..." and skip it. Each aiagent lock uses its own database connection,
   and releasing it runs `RELEASE_LOCK` on that connection and then closes it, so the next agent can claim the work.
   `aiagent-runner` stays a single container with `AIAGENT_RUNNER_MAX_JOBS` slots (default 3); set it to at least
@@ -82,19 +82,50 @@ CI: `.github/workflows/aiagent-ci-docker.yml` and `.github/workflows/aiteam-ci-d
 Log lines written while an agent runs start with `[AgentName] ` (the agent's name in the database), so
 concurrent agents can be told apart. Startup lines, host-wide lines and the `--runner-server` process have no prefix.
 
-## Jira capability (`Capabilities/Jira`)
+## Tasks, flow and flags (database)
 
-Runs only for agents whose `Jira` capability is enabled. Per cycle, scoped
-to the agent's projects:
+Tasks live in the database; Jira is optional. The TaskTracker migration (`aiteam-dbmigration`) creates:
 
-1. Intake: `agent_tasks` rows in `New` become Jira issues (setting `Jira.JiraIntakeEnabled`, default `true`).
-   A startup warning is logged when intake is on, because `jira-manager-agent` does the same.
-2. Pickup/status/recovery (`JiraWorkflow`, used by the Builder): `aiagent-picked`/`aiagent-failed`/
-   `aiagent-ignored` labels from `workflow_labels[aiagent]`; unrecorded pull requests are recovered
-   from the `aiagent-pr-tracking-pending` label.
-3. In Review → Done when all `agent_pull_requests` rows of the issue are merged. Rows already stored as `Merged` are
-   not checked on GitHub again; a row GitHub reports merged is stored as `Merged`. A `Closed` row (closed without
-   merging) still blocks Done.
+- `agent_tasks`: the tasks, with a key per project (`DFAI-12`, from `task_key_counters`), title, description,
+  `flow_step`, issue type (`Task`, `Sub-task`, `Epic`), parent task and `jira_key` (set by the Jira mirror).
+- `task_flow_steps`: the flow. Each step has a key, a readable name, a sort order, a category (`ToDo`, `InProgress`,
+  `Done`), whether new tasks start there (`is_initial`), the Jira status it maps to (`jira_status`, optional) and an
+  optional automatic move (`auto_advance_to` when `auto_advance_when` is `BlockersDone` or `PullRequestsMerged`).
+  Seeded steps: `Backlog`, `ToDo`, `Selected` (initial), `InProgress`, `CodeReview`, `InReview`, `Done`. These system
+  steps can be renamed in the dashboard but not deleted; the agents refer to them by key.
+- `task_flags` (key + readable name) and `agent_task_flags`: the former Jira labels (`aiagent-picked`,
+  `aiagent-failed`, ...) are flags on the task. The flag keys are the old label names, so `workflow_labels` still
+  applies. A flag that is not registered yet is registered when it is first set.
+- `agent_task_comments` and `agent_task_links` ("blocks" links between tasks).
+
+Existing rows are migrated: tasks with a Jira key keep it as task key; tasks with open pull requests go to `InReview`,
+tasks whose pull requests are all merged to `Done`, other Jira-linked tasks to `Backlog`, the rest to `Selected`.
+
+## ScrumMaster capability (`Capabilities/ScrumMaster`)
+
+Moves tasks between flow steps. Per cycle, for each of the agent's projects:
+
+1. Recovers pull requests whose tracking failed (flag `aiagent-pr-tracking-pending`).
+2. Applies every automatic move of `task_flow_steps`: a step with `auto_advance_when = BlockersDone` moves its tasks to
+   `auto_advance_to` once all blocking tasks are in a Done step (seeded: `ToDo`/`Backlog` → `Selected`); a step with
+   `PullRequestsMerged` moves them once all `agent_pull_requests` rows of the task are merged (seeded: `InReview` →
+   `Done`). Rows already stored as `Merged` are not checked on GitHub again; a `Closed` row still blocks the move.
+   For `BlockersDone`, tasks with the ignored or failed flag stay where they are. A task moves at most once per cycle.
+
+The migration enables ScrumMaster for every agent that had the Jira capability. Tasks can also be moved by hand in
+the dashboard (`POST /api/tasks/{key}/move`).
+
+## Jira capability (`Capabilities/Jira`, optional mirror)
+
+The Jira capability only mirrors tasks to Jira; Jira is never read. It does nothing (and logs it once) unless the
+shared settings `Jira.JiraBaseUrl` (https), `Jira.JiraEmail` and `Jira.JiraApiToken` are set. When configured, per
+cycle and project (at most 25 tasks):
+
+- A task without `jira_key` gets a Jira issue (`Jira.JiraTaskIssueType`, sub-tasks `Jira.JiraSubtaskIssueType` once
+  the parent has its Jira key); the flags become labels.
+- A task whose title, description, flags or step changed (hash in `jira_synced_hash`) is updated, and moved to the
+  `jira_status` of its flow step when that is set.
+- New task comments are posted as Jira comments (`author: text`).
 
 ### Pull request state (`agent_pull_requests.state`, DFAI-269)
 
@@ -110,32 +141,29 @@ so the issue can still be closed and merge requests still see them, but they are
 - `MarkState` only moves `Open` rows, so a terminal state is never overwritten. Recording a pull request
   (`Record`, including tracking recovery) inserts it as `Open` and keeps the state of an existing row.
 - A closed pull request that is reopened on GitHub is not tracked again (not supported).
-4. To Do/Backlog → Selected for Development when all "is blocked by" issues are Done; source statuses
-   via `Jira.JiraUnblockSourceStatuses` (default `To Do,Backlog`).
 
 ## Planning capability
 
-`src/AiAgent/Capabilities/Planning` holds the planner (`AgentPlanner`, `TriageResult`, prompts). For every Selected-for-Development issue of the agent's projects it runs the
-runner in `plan` mode and applies one of the six triage decisions: `clarify` (questions as Jira comment and
+`src/AiAgent/Capabilities/Planning` holds the planner (`AgentPlanner`, `TriageResult`, prompts). For every task in the `Selected` step of the agent's projects it runs the
+runner in `plan` mode and applies one of the six triage decisions: `clarify` (questions as task comment and
 the clarification label), `analysis_only` (analysis comment, transition to the analysis status), `small`,
 `needs_approval` (approval label until a human adds the approved label), `split` (full plan proposed on the
 parent, sub-tasks created with dependency links after approval, at most 10) and `create_tasks` (see below).
 
-- `create_tasks`: the title or description explicitly asks for Jira tasks to be created. Up to 20 top-level
-  issues of `Jira.JiraTaskIssueType` (default `Task`) are created in the same project, in dependency order with
-  "Blocks" links; no approval is needed. Each task carries an `aiagent-task-correlation-<id>` label and its key is
-  checkpointed in `agent_plans` right after creation, so a failed run resumes (after removing `aiagent-failed`)
-  without duplicates. The new tasks stay in their initial status until a human moves them to Selected for
-  Development; the source issue gets a comment listing them and is moved to `Jira.JiraDoneStatus`.
+- `create_tasks`: the title or description explicitly asks for tasks to be created. Up to 20 top-level tasks are
+  created in the same project, in dependency order with "blocks" links; no approval is needed. Each task carries a
+  correlation id and its key is checkpointed in `agent_plans` right after creation, so a failed run resumes (after
+  removing `aiagent-failed`) without duplicates. The new tasks start in `Backlog` until a human starts them; the
+  source task gets a comment listing them and is moved to `Done`.
 
 - The plan is stored in `agent_plans` together with the requirements fingerprint (`requirements_hash`:
   SHA-256 of summary, description and repository URL). A stored plan is reused until the title or
   description changes. `human_gated` / `human_gated_reason` record that the issue ever needed approval or
   clarification (see Automatic merge); it is never reset.
-- After the plan is posted as Jira comments the issue gets the `aiagent-planned` and `aiagent-analyzed`
-  labels (workflow_labels `PlannedLabel`/`AnalyzedLabel`); the Builder only takes issues with `aiagent-analyzed`.
-  Issues with the `aiagent-picked`, `aiagent-failed` or `aiagent-ignored` label are not planned. A planning
-  failure adds `aiagent-failed` and a Jira comment.
+- After the plan is posted as task comments the task gets the `aiagent-planned` and `aiagent-analyzed`
+  flags (workflow_labels `PlannedLabel`/`AnalyzedLabel`); the Builder only takes tasks with `aiagent-analyzed`.
+  Tasks with the `aiagent-picked`, `aiagent-failed` or `aiagent-ignored` flag are not planned. A planning
+  failure adds `aiagent-failed` and a task comment.
 - `ClarificationLabel`, `ApprovalLabel` and `ApprovedLabel` are read from workflow_labels for `aiagent` when
   present and default to `aiagent-needs-clarification`, `aiagent-awaiting-approval` and `aiagent-approved`.
 
@@ -208,14 +236,14 @@ comments until the next cycle.
   push) and merged in a later cycle once the builds are green again. It is never merged when its head branch is a parent branch (`aiagent/parent/<KEY>`, a task with
   sub-tasks) or when it changes agent code (path prefixes from `AIAGENT_AGENT_CODE_PATHS`, comma separated, default
   `aiteam/,.agents/,AGENTS.md,CLAUDE.md,.github/`); the reason is logged. `AIAGENT_MERGE_METHOD` is `squash` (default),
-  `merge` or `rebase`. The merge is pinned to the checked head SHA. Jira is moved to Done by the existing flow.
-  DFAI-272: it is also never merged automatically when its Jira issue needed human approval (the planner added the
+  `merge` or `rebase`. The merge is pinned to the checked head SHA. The ScrumMaster then moves the task to Done.
+  DFAI-272: it is also never merged automatically when its task needed human approval (the planner added the
   approval label, including held small plans and split proposals) or clarification during triage. This is recorded in the
   sticky `agent_plans.human_gated` flag (never cleared, even after a re-triage; sub-tasks of an approved split inherit it).
   Issues without a plan row, with an unreadable flag, or planned before the flag existed (migration `AgentTables` 21 sets
   existing rows to gated) fail closed. Dashboard merge requests are not affected.
-- Dashboard merge requests (`MergeRequestHandler`): each cycle the Review capability searches the agent's Jira
-  projects for issues with the `MergeRequestedLabel` workflow label (default `aiagent-merge-requested`, set by the
+- Dashboard merge requests (`MergeRequestHandler`): each cycle the Review capability searches the agent's
+  projects for tasks with the `MergeRequestedLabel` flag (default `aiagent-merge-requested`, set by the
   dashboard). For every open `agent_pull_requests` row of such an issue: a head branch behind its base (`aiagent/parent/<KEY>`
   for sub-tasks, otherwise the default branch) is cloned and `origin/<base>` is merged into it. On conflicts the
   runner runs in `merge` mode with the conflicted files (build/test validation runs in the runner); the request fails
@@ -233,8 +261,8 @@ comments until the next cycle.
   pull requests (the queue settings decide). The token needs Contents and Pull requests write access. The automatic
   merge uses the same rule (it enqueues and skips PRs already queued). On any failure (no open pull request, unresolved
   conflict, failed validation or push, red checks, GitHub merge error) the `FailureLabel` is added, the merge-requested
-  label removed and one Jira comment with the reason (no secrets) is posted. On success the merge-requested label is
-  removed and `PullRequestCloser` moves the issue to Done. Each request is one `agent_runs` row (Review capability).
+  flag removed and one task comment with the reason (no secrets) is posted. On success the merge-requested label is
+  removed and the ScrumMaster (`PullRequestCloser`) moves the task to Done. Each request is one `agent_runs` row (Review capability).
 
 ## Capability prompt rules (`capability_rules`)
 
@@ -278,9 +306,10 @@ cycles with no work write no row. A busy runner discards the row because the wor
 
 | Capability | Unit of work | Succeeded | Failed |
 | --- | --- | --- | --- |
-| Jira | one intake task, recovery, close or unblock action | the action completed | an exception (intake: each failed attempt, up to the 3-failure limit) |
+| ScrumMaster | one recovery or automatic move | the action completed | an exception |
+| Jira | one task mirrored to Jira | the issue was created or updated | an exception |
 | Planning | one issue whose plan is generated (row starts when the LLM is called) | triage posted and saved in `agent_plans` | exception, invalid triage JSON, plan discarded or a failed post |
-| Builder | one issue | pull request opened and build/tests passed | `aiagent-failed` label, failed tests or nothing to commit |
+| Builder | one task | pull request opened and build/tests passed | `aiagent-failed` flag, failed tests or nothing to commit |
 | Review | one pull request fix | the fix was pushed | the fix was discarded or failed, or the attempt limit was reached |
 
 Usage is added by `RunnerClient` to the run of the current async flow, so several LLM calls accumulate into one row.

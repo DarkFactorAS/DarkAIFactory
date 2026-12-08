@@ -4,7 +4,7 @@ import { apiFetch } from "./auth.jsx";
 // Polling interval of the aiAgent (PollIntervalSeconds default 30).
 export const POLL_INTERVAL_MS = 30000;
 export const STALE_AFTER_POLLS = 3;
-export const CAPABILITIES = ["Jira", "Planning", "Builder", "Review"];
+export const CAPABILITIES = ["ScrumMaster", "Planning", "Builder", "Review", "Jira"];
 export const PROVIDERS = ["Claude", "Copilot"];
 export const CONTAINERS = ["aiagent-1", "aiagent-2", "aiagent-3"];
 
@@ -196,7 +196,7 @@ export const closeTask = (key) =>
 export const wontFixTask = (key) =>
   request(`/api/tasks/${encodeURIComponent(key)}/wontfix`, { method: "POST" });
 
-// Latest Jira comments (newest first, at most 3) of an active AI task.
+// Latest comments (newest first, at most 3) of an active AI task.
 export const getTaskComments = (key) => request(`/api/tasks/${encodeURIComponent(key)}/comments`);
 
 export const getTeamName = () => request("/api/settings/team-name");
@@ -285,3 +285,18 @@ export const getBuiltInRules = () => request("/api/settings/rules/built-in");
 // One-click on/off for a single rule; changes only its enabled flag.
 export const setCapabilityRuleEnabled = (id, enabled) =>
   request(`/api/settings/rules/${id}/enabled`, { method: "PUT", body: JSON.stringify({ enabled }) });
+
+// Moves a task to any flow step (key or name).
+export const moveTask = (key, step) =>
+  request(`/api/tasks/${encodeURIComponent(key)}/move`, { method: "POST", body: JSON.stringify({ step }) });
+
+// The flow (steps) and the flags of the task system.
+export const listFlowSteps = () => request("/api/flow/steps");
+export const saveFlowStep = (key, step) =>
+  request(`/api/flow/steps/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify(step) });
+export const deleteFlowStep = (key) =>
+  request(`/api/flow/steps/${encodeURIComponent(key)}`, { method: "DELETE" });
+export const listFlags = () => request("/api/flow/flags");
+export const saveFlag = (key, flag) =>
+  request(`/api/flow/flags/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify(flag) });
+export const deleteFlag = (key) => request(`/api/flow/flags/${encodeURIComponent(key)}`, { method: "DELETE" });

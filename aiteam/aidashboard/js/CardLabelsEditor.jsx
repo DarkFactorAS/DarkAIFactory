@@ -44,7 +44,7 @@ export default function CardLabelsEditor({ onSaved, onCancel }) {
         className="w-full rounded border border-slate-300 dark:border-slate-600 p-1 text-sm"
       />
       <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-        Jira labels shown as badges on the task cards. An empty list shows the defaults: ai-approved, aiagent-needs-clarification, aiagent-ready-to-merge.
+        Flags shown as badges on the task cards. An empty list shows the defaults: ai-approved, aiagent-needs-clarification, aiagent-ready-to-merge.
       </p>
       {error && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">

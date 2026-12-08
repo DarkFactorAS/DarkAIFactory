@@ -63,6 +63,12 @@ Existing migration systems and IDs are retained; new upgrades append patches:
 | `CapabilityRules` | 1 | `capability_rulesets` (`CREATE TABLE IF NOT EXISTS`; `name` primary key, `capability` ENUM('Jira','Planning','Builder','Review'), `description`, `enabled`) |
 | `CapabilityRules` | 2 | `capability_rules` (`CREATE TABLE IF NOT EXISTS`; `ruleset` foreign key to `capability_rulesets.name` with cascade, `rule_key` unique per ruleset, `sort_order`, `rule_text`, `enabled`) |
 | `CapabilityRules` | 3-4 | Seed rulesets `Planning.Triage`, `Builder.Implement`, `Review.FixComments`, `Review.MergeConflict` and their prompt rules, taken from the text aiagent used to hard-code (`INSERT IGNORE`; edited, disabled or deleted rows are kept); run before deploying the new aiagent |
+| `TaskTracker` | 1-2 | `task_flow_steps` (step key, name, sort order, category `ToDo`/`InProgress`/`Done`, `is_initial`, `is_system`, `jira_status`, `auto_advance_to`/`auto_advance_when`) and the seeded flow `Backlog`, `ToDo`, `Selected` (initial), `InProgress`, `CodeReview`, `InReview`, `Done`; `jira_status` comes from the old `Jira.*Status` settings when present |
+| `TaskTracker` | 3-5 | `task_flags` (flag key + readable name) seeded with the aiagent flags and the `workflow_labels[aiagent]` values |
+| `TaskTracker` | 6-8 | `agent_tasks`: `task_key`, `flow_step`, `issue_type`, `parent_task_id`, `priority`, `correlation_id`, `jira_synced_hash`, MEDIUMTEXT description; drops the old status check; unique task key and indexes |
+| `TaskTracker` | 9-16 | `task_key_counters` (seeded from every known key), task keys for existing rows (the Jira key, else the next number), flow step for existing rows (PRs all merged → `Done`, a PR open → `InReview`, Jira-linked → `Backlog`, else `Selected`), status `Created`, and the Jira mirror hash of Jira-linked rows so the mirror does not overwrite them |
+| `TaskTracker` | 17-19 | `agent_task_flags`, `agent_task_comments`, `agent_task_links` |
+| `TaskTracker` | 20-24 | Adds `ScrumMaster` to the capability ENUMs (`agent_capabilities`, `agent_status`, `agent_runs`, `capability_rulesets`) and gives every agent with the Jira capability a ScrumMaster row with the same enabled state |
 
 Existing databases reuse their migration history. Already applied patches are
 skipped; configured values, mappings and plans are preserved. Back up the database

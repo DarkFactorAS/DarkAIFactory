@@ -1,7 +1,7 @@
 import { Bar, BarChart, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import useApiData from "./useApiData.js";
-import { NewTaskForm, PendingTasksList, usePendingTasks, request } from "./TaskEditor.jsx";
+import { NewTaskForm, request } from "./TaskEditor.jsx";
 import AddTextPanel from "./AddTextPanel.jsx";
 import TaskEditPanel from "./TaskEditPanel.jsx";
 import TaskHistory from "./TaskHistory.jsx";
@@ -14,11 +14,12 @@ import AiLabelsEditor from "./AiLabelsEditor.jsx";
 import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
-import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, approveTask, closeTask, errorLines, getCardLabels, listAgents, mergeTask, retryTask, startTask, wontFixTask, workingIssueKeys } from "./agentApi.js";
+import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, approveTask, closeTask, errorLines, getCardLabels, listAgents, mergeTask, moveTask, retryTask, startTask, wontFixTask, workingIssueKeys } from "./agentApi.js";
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
 import RulesEditor from "./RulesEditor.jsx";
+import FlowEditor from "./FlowEditor.jsx";
 import SideMenu from "./SideMenu.jsx";
 import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
 
@@ -260,7 +261,7 @@ function hasLabelIgnoreCase(labels, label) {
 
 export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarification", "aiagent-ready-to-merge"];
 
-function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
+function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const { canEdit } = useAuth();
   const [openKey, setOpenKey] = useState(null);
   const [editingState, setEditing] = useState(false);
@@ -286,9 +287,11 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
     needsCloserLookLabel: "aiagent-needs-closer-look",
     clarificationLabel: NEEDS_CLARIFICATION_LABEL,
   });
+  const [flowSteps, setFlowSteps] = useState([]);
   useEffect(() => {
     request("/api/tasks/config")
-      .then((data) =>
+      .then((data) => {
+        setFlowSteps(Array.isArray(data.steps) ? data.steps : []);
         setApprovalLabels((prev) => ({
           approvalLabel: data.approvalLabel || prev.approvalLabel,
           approvedLabel: data.approvedLabel || prev.approvedLabel,
@@ -297,10 +300,24 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
           failureLabel: data.failureLabel || prev.failureLabel,
           needsCloserLookLabel: data.needsCloserLookLabel || prev.needsCloserLookLabel,
           clarificationLabel: data.clarificationLabel || prev.clarificationLabel,
-        })),
-      )
+        }));
+      })
       .catch(() => {});
   }, []);
+  const [moving, setMoving] = useState(null);
+  const [moveError, setMoveError] = useState({});
+  const move = async (key, step) => {
+    setMoving(key);
+    setMoveError((prev) => ({ ...prev, [key]: null }));
+    try {
+      await moveTask(key, step);
+      state.reload();
+    } catch (err) {
+      setMoveError((prev) => ({ ...prev, [key]: err.message || "Move failed" }));
+    } finally {
+      setMoving(null);
+    }
+  };
   const [historyOpen, setHistoryOpen] = useState({});
   const [editOpenKey, setEditOpenKey] = useState(null);
   const [approving, setApproving] = useState(null);
@@ -403,13 +420,13 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
     }
   }, [state.data, editOpenKey, approvalLabels.failureLabel, approvalLabels.clarificationLabel]);
   useReloadOn(labelsVersion, state.reload);
+  useReloadOn(tasksVersion, state.reload);
   const workingKeys = workingIssueKeys(agentState.agents, agentState.nowMs);
   return (
     <Panel
       title="Top 5 AI tasks"
       state={state}
       emptyText="No active AI tasks."
-      before={<PendingTasksList {...pendingTasks} />}
       extra={
         editing && (
           <>
@@ -608,7 +625,34 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                     )}
                   </div>
                 ))}
-              {canEdit && (task.status ?? "").trim().toLowerCase() === "backlog" && (
+              {canEdit && flowSteps.length > 0 && (
+                <div className="mt-2 flex items-center gap-2">
+                  <label className="text-xs text-slate-500 dark:text-slate-400" htmlFor={`move-${task.key}`}>
+                    Move to
+                  </label>
+                  <select
+                    id={`move-${task.key}`}
+                    data-testid="ai-task-move-select"
+                    aria-label={`Move ${task.key} to step`}
+                    disabled={moving === task.key}
+                    value={task.statusKey}
+                    onChange={(e) => move(task.key, e.target.value)}
+                    className="rounded border border-slate-300 bg-white px-1 py-0.5 text-xs dark:border-slate-600 dark:bg-slate-900"
+                  >
+                    {flowSteps.map((step) => (
+                      <option key={step.key} value={step.key}>
+                        {step.name}
+                      </option>
+                    ))}
+                  </select>
+                  {moveError[task.key] && (
+                    <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                      {moveError[task.key]}
+                    </p>
+                  )}
+                </div>
+              )}
+              {canEdit && task.statusKey === "Backlog" && (
                 <div className="mt-2">
                   <button
                     type="button"
@@ -695,7 +739,7 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
 }
 
 function Dashboard({ theme, resolvedTheme, setTheme }) {
-  const pendingTasks = usePendingTasks();
+  const [tasksVersion, setTasksVersion] = useState(0);
   const { title } = useTeamName();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [agentState, setAgentState] = useState(() => ({
@@ -802,6 +846,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
             <SolvedByProjectPanel labelsVersion={labelsVersion} onLabelsSaved={handleLabelsSaved} resolvedTheme={resolvedTheme} />
           )}
           {activePage === "rules" && <RulesEditor />}
+          {activePage === "flow" && <FlowEditor />}
         </main>
       ) : (
       <main ref={mainRef} className="grid grid-cols-1 gap-6 p-6 xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">
@@ -813,10 +858,10 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         />
         <div className="space-y-6">
           <ModelOrbs agents={agentState.agents} nowMs={agentState.nowMs} />
-          <NewTaskForm onCreated={pendingTasks.reload} />
+          <NewTaskForm onCreated={() => setTasksVersion((v) => v + 1)} />
           <CompletedTasks />
         </div>
-        <ActiveAiTasksPanel labelsVersion={labelsVersion} agentState={agentState} pendingTasks={pendingTasks} />
+        <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} />
       </main>
       )}
       </div>

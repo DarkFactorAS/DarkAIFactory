@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { request } from "./TaskEditor.jsx";
 
-// Lets the user append text to an AI task; the backend adds it as a Jira comment.
+// Lets the user append text to an AI task; the backend adds it as a task comment.
 export default function AddTextPanel({ task, onClose }) {
   const [text, setText] = useState("");
   const [status, setStatus] = useState(null);

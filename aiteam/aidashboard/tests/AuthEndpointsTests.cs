@@ -306,23 +306,27 @@ public sealed class AuthEndpointsTests
     }
 
     [Fact]
-    public async Task CommentRouteRequiresAuthorization()
+    public async Task TaskWriteRoutesRequireAuthorizationAndReadsArePublic()
     {
         var builder = WebApplication.CreateBuilder();
         builder.Services.AddAuthorization();
-        builder.Services.AddSingleton(new IntegrationSettings());
-        builder.Services.AddScoped<IJiraCommentClient>(_ => throw new NotSupportedException());
+        builder.Services.AddScoped<AiTeam.Tasks.ITaskStore>(_ => throw new NotSupportedException());
         builder.Services.AddScoped<IActiveAiTaskService>(_ => throw new NotSupportedException());
+        builder.Services.AddScoped<IApprovalLabelSource>(_ => throw new NotSupportedException());
+        builder.Services.AddScoped<AiDashboard.Agents.IAgentDefinitionRepository>(_ => throw new NotSupportedException());
         await using var app = builder.Build();
-        JiraCommentEndpoint.Map(app);
+        TaskActionEndpoints.Map(app);
+        TaskFlowEndpoints.Map(app);
+        AgentTaskEndpoints.Map(app);
         var routeBuilder = (IEndpointRouteBuilder)app;
         var endpoints = routeBuilder.DataSources.SelectMany(source => source.Endpoints).ToList();
-        Assert.Equal(2, endpoints.Count);
-        var post = endpoints.Single(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains("POST"));
-        Assert.NotEmpty(post.Metadata.GetOrderedMetadata<IAuthorizeData>());
-        // The comment history read is public, like the card description.
-        var get = endpoints.Single(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains("GET"));
-        Assert.Empty(get.Metadata.GetOrderedMetadata<IAuthorizeData>());
+        Assert.True(endpoints.Count > 10);
+        foreach (var endpoint in endpoints)
+        {
+            var isRead = endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.SequenceEqual(["GET"]);
+            // Reads (task lists, comment history, flow) are public, like the card description; writes need a login.
+            Assert.Equal(!isRead, endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Any());
+        }
     }
 
     private sealed class FakeConfig(AppSettings settings) : IConfigurationHelper

@@ -1,203 +1,86 @@
-using System.Net;
-using System.Text;
 using AiTeam.Configuration;
+using AiTeam.Tasks;
+using AiTeam.Tasks.Testing;
 
 namespace AiDashboard.Tests;
 
 public sealed class ActiveAiTaskServiceTests
 {
-    private sealed class StubHandler(string body) : HttpMessageHandler
-    {
-        public Uri? RequestUri { get; private set; }
+    private static ActiveAiTaskService Service(InMemoryTaskStore store, IntegrationSettings? settings = null,
+        params string[] projects) =>
+        new(store, settings ?? new IntegrationSettings(), () => projects.Length == 0 ? ["DFAI"] : projects);
 
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request, CancellationToken cancellationToken)
+    [Fact]
+    public async Task Returns_newest_not_done_tasks_of_the_projects_with_readable_step_names()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1", TaskFlowSteps.InProgress, "aiagent-picked");
+        store.Add("DFAI-2", TaskFlowSteps.Done);
+        store.Add("OTH-1", TaskFlowSteps.InProgress);
+        store.Add("DFAI-3", TaskFlowSteps.Backlog);
+
+        var tasks = await Service(store).GetActiveAsync(CancellationToken.None);
+
+        Assert.Equal(["DFAI-3", "DFAI-1"], tasks.Select(t => t.Key));
+        Assert.Equal("In Progress", tasks[1].Status);
+        Assert.Equal(TaskFlowSteps.InProgress, tasks[1].StatusKey);
+        Assert.Equal(["aiagent-picked"], tasks[1].Labels);
+        Assert.Equal("DFAI", tasks[1].ProjectKey);
+    }
+
+    [Fact]
+    public async Task Is_limited_to_five_tasks()
+    {
+        var store = new InMemoryTaskStore();
+        for (var i = 1; i <= 7; i++)
         {
-            RequestUri = request.RequestUri;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(body, Encoding.UTF8, "application/json")
-            });
+            store.Add($"DFAI-{i}");
         }
+
+        var tasks = await Service(store).GetActiveAsync(CancellationToken.None);
+
+        Assert.Equal(ActiveAiTaskService.MaxTasks, tasks.Count);
+        Assert.Equal("DFAI-7", tasks[0].Key);
     }
 
-    private static ActiveAiTaskService Create(string body, out StubHandler handler)
+    [Fact]
+    public async Task Active_statuses_match_step_keys_or_names_and_unknown_ones_show_nothing()
     {
-        handler = new StubHandler(body);
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1", TaskFlowSteps.InProgress);
+        store.Add("DFAI-2", TaskFlowSteps.InReview);
+        store.Add("DFAI-3", TaskFlowSteps.Selected);
         var settings = new IntegrationSettings();
-        settings.Jira.JiraBaseUrl = "https://example.atlassian.net";
-        return new ActiveAiTaskService(settings, new HttpClient(handler), () => ["DFAI"]);
-    }
+        settings.Dashboard.ActiveStatuses = ["in progress", "InReview"];
 
-    private static string Issue(string key, string status, string updated, string label, string description = "\"d\"") =>
-        "{\"key\":\"" + key + "\",\"fields\":{\"summary\":\"S " + key + "\",\"description\":" + description +
-        ",\"status\":{\"name\":\"" + status + "\"},\"updated\":\"" + updated + "\",\"labels\":[\"" + label + "\"]}}";
+        Assert.Equal(["DFAI-2", "DFAI-1"],
+            (await Service(store, settings).GetActiveAsync(CancellationToken.None)).Select(t => t.Key));
 
-    [Fact]
-    public void BuildJqlAddsStatusClauseOnlyWhenConfigured()
-    {
-        Assert.DoesNotContain("status in", ActiveAiTaskService.BuildJql(["DFAI"], "Done"));
-        var jql = ActiveAiTaskService.BuildJql(["DFAI"], "Done", ["In Progress", "Q\"x"]);
-        Assert.Contains("AND status in (\"In Progress\", \"Q\\\"x\") ORDER BY", jql);
+        settings.Dashboard.ActiveStatuses = ["No such status"];
+        Assert.Empty(await Service(store, settings).GetActiveAsync(CancellationToken.None));
     }
 
     [Fact]
-    public void BuildJqlCoversAllProjects()
+    public async Task Without_projects_nothing_is_returned()
     {
-        Assert.StartsWith("project in (\"DFAI\", \"OTH\") ", ActiveAiTaskService.BuildJql(["DFAI", "OTH"], "Done"));
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1");
+
+        Assert.Empty(await new ActiveAiTaskService(store, new IntegrationSettings(), () => [])
+            .GetActiveAsync(CancellationToken.None));
     }
 
     [Fact]
-    public async Task NoProjectsReturnsEmptyWithoutCallingJira()
+    public async Task Find_returns_tasks_in_any_step_but_only_of_configured_projects()
     {
-        var handler = new StubHandler("{\"issues\":[]}");
-        var settings = new IntegrationSettings();
-        settings.Jira.JiraBaseUrl = "https://example.atlassian.net";
-        using var service = new ActiveAiTaskService(settings, new HttpClient(handler), () => []);
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1", TaskFlowSteps.Done);
+        store.Add("OTH-1");
+        var service = Service(store);
 
-        Assert.Empty(await service.GetActiveAsync(CancellationToken.None));
-        Assert.Null(handler.RequestUri);
-    }
-
-    [Fact]
-    public void BuildJqlHasNoLabelFilterAndFiltersDoneAndOrdersByUpdatedAndKey()
-    {
-        var jql = ActiveAiTaskService.BuildJql(["DFAI"], "Done");
-
-        Assert.DoesNotContain("labels", jql);
-        Assert.Contains("status != \"Done\"", jql);
-        Assert.EndsWith("ORDER BY updated DESC, key ASC", jql);
-    }
-
-    [Fact]
-    public async Task ReturnsAtMostFiveMostRecentlyUpdatedMatchingIssues()
-    {
-        var body = "{\"issues\":[" + string.Join(",",
-            Issue("A-1", "In Progress", "2026-01-01T10:00:00.000+0000", "ai-analyzed"),
-            Issue("A-2", "In Progress", "2026-01-04T10:00:00.000+0000", "ai-analyzed"),
-            Issue("A-3", "In Progress", "2026-01-03T10:00:00.000+0000", "ai-agent-picked"),
-            Issue("A-4", "In Progress", "2026-01-02T10:00:00.000+0000", "ai-manager-planned"),
-            Issue("A-5", "In Progress", "2026-01-05T10:00:00.000+0000", "ai-analyzed"),
-            Issue("A-6", "In Progress", "2026-01-06T10:00:00.000+0000", "ai-analyzed"),
-            Issue("A-7", "In Progress", "2026-01-07T10:00:00.000+0000", "ai-analyzed")) + "]}";
-        using var service = Create(body, out var handler);
-
-        var result = await service.GetActiveAsync(CancellationToken.None);
-
-        Assert.Equal(new[] { "A-7", "A-6", "A-5", "A-2", "A-3" }, result.Select(task => task.Key));
-        Assert.Contains($"maxResults={ActiveAiTaskService.MaxTasks}", handler.RequestUri!.Query);
-    }
-
-    [Fact]
-    public async Task ExcludesDoneIssuesKeepsUnlabelledAndReturnsFields()
-    {
-        var adf = "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Hello\"}]}]}";
-        var body = "{\"issues\":[" + string.Join(",",
-            Issue("A-1", "Done", "2026-01-05T10:00:00.000+0000", "ai-analyzed"),
-            Issue("A-2", "To Do", "2026-01-05T10:00:00.000+0000", "other"),
-            Issue("A-3", "In Review", "2026-01-01T10:00:00.000+0000", "ai-analyzed", adf)) + "]}";
-        using var service = Create(body, out _);
-
-        var result = await service.GetActiveAsync(CancellationToken.None);
-
-        Assert.Equal(new[] { "A-2", "A-3" }, result.Select(t => t.Key));
-        var task = result.Single(t => t.Key == "A-3");
-        Assert.Equal(("A-3", "S A-3", "In Review", "Hello"), (task.Key, task.Summary, task.Status, task.Description));
-        Assert.Equal(new[] { "ai-analyzed" }, task.Labels);
-    }
-
-    [Fact]
-    public async Task IssueWithoutLabelsFieldIsReturnedWithEmptyLabels()
-    {
-        var body = "{\"issues\":[{\"key\":\"A-1\",\"fields\":{\"summary\":\"s\",\"status\":{\"name\":\"To Do\"},\"updated\":\"2026-01-01T10:00:00.000+0000\"}}]}";
-        using var service = Create(body, out _);
-
-        var result = await service.GetActiveAsync(CancellationToken.None);
-
-        var task = Assert.Single(result);
-        Assert.Equal("A-1", task.Key);
-        Assert.Empty(task.Labels);
-    }
-
-    [Fact]
-    public async Task MoreThanFiveTiedIssuesReturnTheFiveLowestKeys()
-    {
-        var body = "{\"issues\":[" + string.Join(",",
-            Issue("A-9", "To Do", "2026-01-01T10:00:00.000+0000", "ai-analyzed"),
-            Issue("A-4", "To Do", "2026-01-01T10:00:00.000+0000", "ai-analyzed"),
-            Issue("A-1", "To Do", "2026-01-01T10:00:00.000+0000", "ai-analyzed"),
-            Issue("A-3", "To Do", "2026-01-01T10:00:00.000+0000", "ai-analyzed"),
-            Issue("A-8", "To Do", "2026-01-01T10:00:00.000+0000", "ai-analyzed"),
-            Issue("A-2", "To Do", "2026-01-01T10:00:00.000+0000", "ai-analyzed")) + "]}";
-        using var service = Create(body, out _);
-
-        var result = await service.GetActiveAsync(CancellationToken.None);
-
-        Assert.Equal(new[] { "A-1", "A-2", "A-3", "A-4", "A-8" }, result.Select(task => task.Key));
-    }
-
-    [Fact]
-    public async Task ReadsUrlsFromAdfSmartLinks()
-    {
-        var adf = "{\"type\":\"doc\",\"content\":[" +
-                  "{\"type\":\"paragraph\",\"content\":[{\"type\":\"inlineCard\",\"attrs\":{\"url\":\"https://example.com/inline\"}}]}," +
-                  "{\"type\":\"blockCard\",\"attrs\":{\"url\":\"https://example.com/block\"}}," +
-                  "{\"type\":\"embedCard\",\"attrs\":{\"url\":\"https://example.com/embed\"}}]}";
-        var body = "{\"issues\":[" +
-                   Issue("A-1", "To Do", "2026-01-01T10:00:00.000+0000", "ai-analyzed", adf) + "]}";
-        using var service = Create(body, out _);
-
-        var result = await service.GetActiveAsync(CancellationToken.None);
-
-        Assert.Equal(
-            $"https://example.com/inline{Environment.NewLine}https://example.com/block{Environment.NewLine}https://example.com/embed",
-            Assert.Single(result).Description);
-    }
-
-    [Fact]
-    public async Task RequestDoesNotFilterOnLabelsEvenWhenAiLabelsConfigured()
-    {
-        var handler = new StubHandler("{\"issues\":[]}");
-        var settings = new IntegrationSettings();
-        settings.Jira.JiraBaseUrl = "https://example.atlassian.net";
-        settings.Dashboard.AiLabels = ["runtime-label"];
-        using var service = new ActiveAiTaskService(settings, new HttpClient(handler), () => ["DFAI"]);
-
-        await service.GetActiveAsync(CancellationToken.None);
-
-        Assert.DoesNotContain(Uri.EscapeDataString("labels in"), handler.RequestUri!.Query);
-        Assert.DoesNotContain("runtime-label", handler.RequestUri!.Query);
-    }
-
-    [Fact]
-    public async Task EmptyStatusListReturnsAllNonDoneStatuses()
-    {
-        var body = "{\"issues\":[" +
-                   Issue("A-1", "In Progress", "2026-01-02T00:00:00.000+0000", "x") + "," +
-                   Issue("A-2", "To Do", "2026-01-01T00:00:00.000+0000", "y") + "," +
-                   Issue("A-3", "Done", "2026-01-03T00:00:00.000+0000", "y") + "]}";
-        using var service = Create(body, out _);
-
-        var result = await service.GetActiveAsync(CancellationToken.None);
-
-        Assert.Equal(new[] { "A-1", "A-2" }, result.Select(t => t.Key));
-    }
-
-    [Fact]
-    public async Task FiltersByConfiguredStatusesCaseInsensitively()
-    {
-        var body = "{\"issues\":[" +
-                   Issue("A-1", "In Progress", "2026-01-02T00:00:00.000+0000", "ai-analyzed") + "," +
-                   Issue("A-2", "To Do", "2026-01-01T00:00:00.000+0000", "ai-analyzed") + "]}";
-        var handler = new StubHandler(body);
-        var settings = new IntegrationSettings();
-        settings.Jira.JiraBaseUrl = "https://example.atlassian.net";
-        settings.Dashboard.ActiveStatuses = ["in progress"];
-        var service = new ActiveAiTaskService(settings, new HttpClient(handler), () => ["DFAI"]);
-
-        var result = await service.GetActiveAsync(CancellationToken.None);
-
-        Assert.Equal("A-1", Assert.Single(result).Key);
-        Assert.Contains(Uri.EscapeDataString("status in (\"in progress\")"), handler.RequestUri!.Query);
+        Assert.Equal("Done", (await service.FindAsync("DFAI-1", CancellationToken.None))!.StatusKey);
+        Assert.Null(await service.FindAsync("OTH-1", CancellationToken.None));
+        Assert.Null(await service.FindAsync("DFAI-9", CancellationToken.None));
+        Assert.Null(await service.FindAsync("not a key", CancellationToken.None));
     }
 }

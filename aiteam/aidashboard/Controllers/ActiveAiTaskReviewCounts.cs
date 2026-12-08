@@ -3,14 +3,14 @@ using DFCommonLib.Logger;
 
 namespace AiDashboard.Tasks;
 
-/// <summary>Adds "solved/total" review comment counts to the tasks that are in the In Review status.</summary>
+/// <summary>Adds "solved/total" review comment counts to the tasks that are in the In Review flow step.</summary>
 public static class ActiveAiTaskReviewCounts
 {
     public static IReadOnlyList<ActiveAiTask> Enrich(
-        IReadOnlyList<ActiveAiTask> tasks, string inReviewStatus, IReviewCommentCountRepository repository)
+        IReadOnlyList<ActiveAiTask> tasks, string inReviewStep, IReviewCommentCountRepository repository)
     {
         var inReview = tasks
-            .Where(t => string.Equals(t.Status, inReviewStatus, StringComparison.OrdinalIgnoreCase))
+            .Where(t => string.Equals(t.StatusKey, inReviewStep, StringComparison.OrdinalIgnoreCase))
             .Select(t => t.Key)
             .ToList();
         if (inReview.Count == 0)

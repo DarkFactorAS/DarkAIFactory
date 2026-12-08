@@ -51,7 +51,7 @@ export default function ActiveStatusesEditor({ onSaved, onCancel }) {
         className="w-full rounded border border-slate-300 dark:border-slate-600 p-1 text-sm"
       />
       <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-        Jira status names, e.g. In Progress, In Review. An empty list shows all non-Done statuses.
+        Flow step names or keys, e.g. In Progress, In Review. An empty list shows all steps that are not done.
       </p>
       {error && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">

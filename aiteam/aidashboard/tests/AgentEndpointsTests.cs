@@ -97,7 +97,7 @@ public sealed class AgentEndpointsTests
         Assert.Equal("Copilot", agent.LlmProvider);
         Assert.Null(agent.LlmModel);
         Assert.False(agent.Enabled);
-        Assert.Equal(4, agent.Capabilities.Count);
+        Assert.Equal(AgentEndpoints.Capabilities.Length, agent.Capabilities.Count);
         Assert.Single(agent.Capabilities, c => c.Enabled && c.Capability == "Builder");
         Assert.Equal(["DFAI"], agent.Projects);
     }

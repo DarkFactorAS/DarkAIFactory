@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { apiFetch, useAuth } from "./auth.jsx";
 
 export const PROJECT_KEY_STORAGE_KEY = "aidashboard.projectKey";
@@ -37,8 +37,6 @@ function storeNewTaskCollapsed(collapsed) {
   }
 }
 
-const TASK_REFRESH_INTERVAL_MS = 30000;
-
 async function request(url, options) {
   const response = await apiFetch(url, {
     headers: { "Content-Type": "application/json" },
@@ -56,7 +54,7 @@ async function request(url, options) {
     error.status = response.status;
     throw error;
   }
-  return response.json();
+  return response.status === 204 ? null : response.json();
 }
 
 function TaskForm({ initial, submitLabel, onSubmit, onCancel, projectKeys = [], defaultProjectKey = null }) {
@@ -151,45 +149,6 @@ function TaskForm({ initial, submitLabel, onSubmit, onCancel, projectKeys = [], 
   );
 }
 
-// Loads and polls the pending tasks (status New, not yet sent to Jira). Call once and share the result.
-export function usePendingTasks() {
-  const [tasks, setTasks] = useState([]);
-  const [error, setError] = useState(null);
-  const [loaded, setLoaded] = useState(false);
-  const latestRequest = useRef(0);
-  const mounted = useRef(true);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  const reload = useCallback(() => {
-    const requestId = ++latestRequest.current;
-    request("/api/agent-tasks?status=New")
-      .then((data) => {
-        if (!mounted.current || requestId !== latestRequest.current) return;
-        setTasks(data);
-        setLoaded(true);
-        setError(null);
-      })
-      .catch((e) => {
-        if (!mounted.current || requestId !== latestRequest.current) return;
-        setError(e.message);
-      });
-  }, []);
-
-  useEffect(() => {
-    reload();
-    const timer = setInterval(reload, TASK_REFRESH_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [reload]);
-
-  return { tasks, error, loaded, reload };
-}
-
 // Center panel: create tasks (logged-in users). Without a login only a login hint is shown.
 export function NewTaskForm({ onCreated }) {
   const { canEdit, openLogin } = useAuth();
@@ -222,7 +181,7 @@ export function NewTaskForm({ onCreated }) {
   }, []);
 
   async function create({ projectKey, title, description }) {
-    if (!projectKey) throw new Error("The Jira project configuration is not available.");
+    if (!projectKey) throw new Error("The project configuration is not available.");
     await request("/api/agent-tasks", {
       method: "POST",
       body: JSON.stringify({ projectKey, title, description }),
@@ -280,77 +239,6 @@ export function NewTaskForm({ onCreated }) {
         )}
       </div>
     </section>
-  );
-}
-
-// Pending tasks, shown at the top of the "Top 5 AI tasks" panel. Renders nothing when there are none.
-// Without a login the tasks are read-only.
-export function PendingTasksList({ tasks, error, reload }) {
-  const { canEdit } = useAuth();
-  const [editingIdState, setEditingId] = useState(null);
-  // Close the edit form if the edited task has left the list (sent to Jira).
-  const editingId = canEdit && tasks.some((t) => t.id === editingIdState) ? editingIdState : null;
-
-  async function update(task, { title, description }) {
-    await request(`/api/agent-tasks/${task.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ title, description }),
-    });
-    setEditingId(null);
-    reload();
-  }
-
-  if (!error && tasks.length === 0) return null;
-  return (
-    <div data-testid="pending-tasks" className="mb-3 space-y-2">
-      <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Pending</h3>
-      {error && (
-        <p role="alert" className="text-red-600 dark:text-red-400">
-          Unable to load tasks: {error}
-        </p>
-      )}
-      <ul data-testid="pending-task-list" className="space-y-3">
-        {tasks.map((task) => (
-          <li
-            key={task.id}
-            className="rounded border border-dashed border-slate-300 dark:border-slate-600 p-3"
-          >
-            {editingId === task.id ? (
-              <TaskForm
-                initial={task}
-                submitLabel="Save"
-                onSubmit={(values) => update(task, values)}
-                onCancel={() => setEditingId(null)}
-              />
-            ) : (
-              <>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2">
-                    <span className="font-semibold">{task.title}</span>
-                    <span
-                      data-testid="task-project-badge"
-                      className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600 dark:bg-slate-700 dark:text-slate-300"
-                    >
-                      {task.projectKey}
-                    </span>
-                  </span>
-                  {canEdit && (
-                    <button
-                      type="button"
-                      onClick={() => setEditingId(task.id)}
-                      className="rounded border px-2 py-0.5 text-sm"
-                    >
-                      Edit
-                    </button>
-                  )}
-                </div>
-                <p className="mt-1 whitespace-pre-line text-sm text-slate-600 dark:text-slate-300">{task.description}</p>
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }
 

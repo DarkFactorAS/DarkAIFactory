@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getTaskComments } from "./agentApi.js";
 
-// Shows the latest Jira comments of a task (newest first), loaded when mounted.
+// Shows the latest comments of a task (newest first), loaded when mounted.
 export default function TaskHistory({ taskKey }) {
   const [state, setState] = useState({ loading: true, error: null, comments: [] });
 

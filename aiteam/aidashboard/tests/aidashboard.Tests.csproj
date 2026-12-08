@@ -15,7 +15,10 @@
     <Compile Include="TeamNameEndpointsTests.cs" />
     <Compile Include="AgentTaskEndpointsTests.cs" />
     <Compile Include="AgentEndpointsTests.cs" />
-    <Compile Include="JiraCommentEndpointTests.cs" />
+    <Compile Include="TaskActionEndpointsTests.cs" />
+    <Compile Include="TaskFlowEndpointsTests.cs" />
+    <Compile Include="ActiveAiTaskReviewCountsTests.cs" />
+    <Compile Include="../../shared/Testing/InMemoryTaskStore.cs" Link="InMemoryTaskStore.cs" />
     <Compile Include="TestAuthHandler.cs" />
     <Compile Include="AuthEndpointsTests.cs" />
     <Compile Include="DashboardHttpsTests.cs" />
