@@ -14,7 +14,7 @@ import AiLabelsEditor from "./AiLabelsEditor.jsx";
 import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
-import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, approveTask, closeTask, errorLines, getCardLabels, listAgents, mergeTask, retryTask, wontFixTask, workingIssueKeys } from "./agentApi.js";
+import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, approveTask, closeTask, errorLines, getCardLabels, listAgents, mergeTask, retryTask, startTask, wontFixTask, workingIssueKeys } from "./agentApi.js";
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
@@ -332,6 +332,20 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
       setMerging(null);
     }
   };
+  const [starting, setStarting] = useState(null);
+  const [startError, setStartError] = useState({});
+  const start = async (key) => {
+    setStarting(key);
+    setStartError((prev) => ({ ...prev, [key]: null }));
+    try {
+      await startTask(key);
+      state.reload();
+    } catch (err) {
+      setStartError((prev) => ({ ...prev, [key]: err.message || "Start failed" }));
+    } finally {
+      setStarting(null);
+    }
+  };
   const [retrying, setRetrying] = useState(null);
   const [retryError, setRetryError] = useState({});
   const retry = async (key) => {
@@ -593,6 +607,25 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                     )}
                   </div>
                 ))}
+              {canEdit && (task.status ?? "").trim().toLowerCase() === "backlog" && (
+                <div className="mt-2">
+                  <button
+                    type="button"
+                    data-testid="ai-task-start-button"
+                    aria-label={`Start ${task.key}`}
+                    disabled={starting === task.key}
+                    onClick={() => start(task.key)}
+                    className="rounded bg-blue-600 px-3 py-1 text-sm text-white hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-700 dark:hover:bg-blue-600"
+                  >
+                    {starting === task.key ? "Starting..." : "Start"}
+                  </button>
+                  {startError[task.key] && (
+                    <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
+                      {startError[task.key]}
+                    </p>
+                  )}
+                </div>
+              )}
               {canEdit && (
                 <div className="mt-2">
                   {hasLabelIgnoreCase(task.labels, approvalLabels.failureLabel) && (
