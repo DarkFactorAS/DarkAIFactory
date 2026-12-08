@@ -22,6 +22,32 @@ function storeCollapsed(collapsed) {
   }
 }
 
+export const JIRA_HIDDEN_PROJECTS_STORAGE_KEY = "aidashboard.jiraHiddenProjects";
+
+// Projects switched off in the filter. Stored as the hidden ones, so a new project is shown by default.
+function readStoredHiddenProjects() {
+  try {
+    const value = JSON.parse(window.localStorage.getItem(JIRA_HIDDEN_PROJECTS_STORAGE_KEY) ?? "[]");
+    return Array.isArray(value) ? value.filter((key) => typeof key === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function storeHiddenProjects(keys) {
+  try {
+    window.localStorage.setItem(JIRA_HIDDEN_PROJECTS_STORAGE_KEY, JSON.stringify(keys));
+  } catch {
+    // storage may be blocked; the filter then only lasts for this page
+  }
+}
+
+export function jiraProjectOf(key) {
+  const text = String(key);
+  const dash = text.lastIndexOf("-");
+  return (dash > 0 ? text.slice(0, dash) : text).toUpperCase();
+}
+
 // The Jira site's base URL from /api/tasks/config, loaded once per page; null when Jira is not configured.
 let jiraBaseUrlPromise = null;
 export function useJiraBaseUrl() {
@@ -77,6 +103,14 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
   const [choice, setChoice] = useState({});
   // The list is hidden rather than unmounted, so a chosen "Connect to" task survives a collapse.
   const [collapsed, setCollapsed] = useState(readStoredCollapsed);
+  const [hiddenProjects, setHiddenProjects] = useState(readStoredHiddenProjects);
+  const toggleProject = (project) => {
+    const next = hiddenProjects.includes(project)
+      ? hiddenProjects.filter((key) => key !== project)
+      : [...hiddenProjects, project];
+    setHiddenProjects(next);
+    storeHiddenProjects(next);
+  };
   const toggleCollapsed = () => {
     const next = !collapsed;
     setCollapsed(next);
@@ -116,7 +150,15 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
     }
   };
 
-  const issues = state.data?.issues ?? [];
+  const allIssues = state.data?.issues ?? [];
+  // Project filter: one toggle per project with open issues, with its issue count.
+  const projectCounts = allIssues.reduce((counts, issue) => {
+    const project = jiraProjectOf(issue.key);
+    counts.set(project, (counts.get(project) ?? 0) + 1);
+    return counts;
+  }, new Map());
+  const projects = [...projectCounts.keys()].sort();
+  const issues = allIssues.filter((issue) => !hiddenProjects.includes(jiraProjectOf(issue.key)));
   return (
     <section data-testid="jira-issues-panel" className="rounded-lg bg-white p-4 shadow dark:bg-slate-800">
       <div className="mb-1 flex items-center gap-1">
@@ -142,7 +184,9 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
             <path d="M5 8l5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </button>
-        <h2 className="text-lg font-semibold">Jira issues ({issues.length})</h2>
+        <h2 className="text-lg font-semibold">
+          Jira issues ({issues.length === allIssues.length ? allIssues.length : `${issues.length} of ${allIssues.length}`})
+        </h2>
       </div>
       <div id="jira-issues-body" data-testid="jira-issues-body" hidden={collapsed}>
       <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
@@ -153,11 +197,38 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
           Unable to load Jira issues: {state.error}
         </p>
       )}
-      {enabled && issues.length === 0 && <p className="text-sm text-slate-500 dark:text-slate-400">No open Jira issues.</p>}
+      {projects.length > 1 && (
+        <div role="group" aria-label="Filter Jira issues by project" data-testid="jira-project-filter" className="mb-3 flex flex-wrap gap-1">
+          {projects.map((project) => {
+            const shown = !hiddenProjects.includes(project);
+            return (
+              <button
+                key={project}
+                type="button"
+                aria-pressed={shown}
+                data-testid="jira-project-toggle"
+                title={shown ? `Hide ${project} issues` : `Show ${project} issues`}
+                onClick={() => toggleProject(project)}
+                className={
+                  "rounded-full border px-2 py-0.5 text-xs font-semibold " +
+                  (shown
+                    ? "border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-700"
+                    : "border-slate-300 bg-white text-slate-500 line-through dark:border-slate-600 dark:bg-slate-900 dark:text-slate-400")
+                }
+              >
+                {project} ({projectCounts.get(project)})
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {enabled && allIssues.length === 0 && <p className="text-sm text-slate-500 dark:text-slate-400">No open Jira issues.</p>}
+      {allIssues.length > 0 && issues.length === 0 && (
+        <p className="text-sm text-slate-500 dark:text-slate-400">All projects are filtered out.</p>
+      )}
       <ul className="space-y-2">
         {issues.map((issue) => {
-          const projectOf = (key) => String(key).slice(0, String(key).lastIndexOf("-"));
-          const candidates = unlinkedTasks.filter((t) => t.projectKey?.toUpperCase() === projectOf(issue.key).toUpperCase());
+          const candidates = unlinkedTasks.filter((t) => t.projectKey?.toUpperCase() === jiraProjectOf(issue.key));
           return (
             <li
               key={issue.key}

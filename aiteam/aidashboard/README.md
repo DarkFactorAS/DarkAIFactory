@@ -132,6 +132,10 @@ are set. Without that, nothing below is shown and Jira is never called.
   The **Jira issues** panel below Top 5 AI tasks (`jira-issues-panel`) shows them with a dotted border (to tell them
   apart from AI task cards) and polls every 30 seconds. The chevron next to the title (`jira-issues-toggle`) collapses
   and expands the list; the state is kept in `localStorage` (`aidashboard.jiraIssuesCollapsed`).
+  With issues from more than one project, a row of project toggles (`jira-project-toggle`, `aria-pressed`, with the
+  issue count) filters the list; all projects are on by default, switched-off projects are struck through, and the title
+  shows "shown of total". The switched-off projects are kept in `localStorage` (`aidashboard.jiraHiddenProjects`), so a
+  new project shows up by default.
 - `POST /api/jira/issues/{jiraKey}/import` (login): creates an AI task from an issue without one: title (the summary,
   at most 255 characters), description as plain text, and the flow step whose Jira status matches the issue's status
   (else `Backlog`). 201 `{ taskKey, jiraKey, step }`, 409 when the issue already has an AI task, 404 when the issue or
