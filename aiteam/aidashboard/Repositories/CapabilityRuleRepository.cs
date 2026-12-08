@@ -91,7 +91,7 @@ public sealed class CapabilityRuleRepository(IDbConnectionFactory connectionFact
 
         using var command = connectionFactory.CreateCommand(
             "UPDATE `capability_rulesets` SET `enabled` = @enabled WHERE `name` = @name");
-        command.AddParameter("@enabled", enabled);
+        command.AddParameter("@enabled", ToDbBool(enabled));
         command.AddParameter("@name", name);
         command.ExecuteNonQuery();
         return true;
@@ -161,7 +161,7 @@ public sealed class CapabilityRuleRepository(IDbConnectionFactory connectionFact
 
         using var command = connectionFactory.CreateCommand(
             "UPDATE `capability_rules` SET `enabled` = @enabled WHERE `id` = @id");
-        command.AddParameter("@enabled", enabled);
+        command.AddParameter("@enabled", ToDbBool(enabled));
         command.AddParameter("@id", id);
         command.ExecuteNonQuery();
         return true;
@@ -282,10 +282,14 @@ public sealed class CapabilityRuleRepository(IDbConnectionFactory connectionFact
         command.AddParameter("@key", rule.RuleKey);
         command.AddParameter("@order", rule.SortOrder);
         command.AddParameter("@text", rule.RuleText);
-        command.AddParameter("@enabled", rule.Enabled);
+        command.AddParameter("@enabled", ToDbBool(rule.Enabled));
     }
 
-    private static CapabilityRuleView View(long id, CapabilityRuleInput rule) =>
+    // DFCommonLib's AddParameter(string, object) binds a bool as the VARCHAR 'True'/'False', which MariaDB rejects for the
+    // BOOLEAN (TINYINT) columns in strict mode; always bind 1 or 0.
+    internal static int ToDbBool(bool value) => value ? 1 : 0;
+
+        private static CapabilityRuleView View(long id, CapabilityRuleInput rule) =>
         new(id, rule.RuleKey, rule.SortOrder, rule.RuleText, rule.Enabled);
 
     // MySQL error 1062 (duplicate entry); matched by message to avoid a provider dependency.
