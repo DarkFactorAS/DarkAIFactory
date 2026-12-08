@@ -12,7 +12,7 @@ import AiLabelsEditor from "./AiLabelsEditor.jsx";
 import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
-import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, approveTask, closeTask, errorLines, getCardLabels, listAgents, mergeTask, moveTask, retryTask, startTask, wontFixTask, workingIssueKeys } from "./agentApi.js";
+import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, workingIssueKeys } from "./agentApi.js";
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
@@ -280,12 +280,10 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
     needsCloserLookLabel: "aiagent-needs-closer-look",
     clarificationLabel: NEEDS_CLARIFICATION_LABEL,
   });
-  const [flowSteps, setFlowSteps] = useState([]);
   const [jiraBaseUrl, setJiraBaseUrl] = useState(null);
   useEffect(() => {
     request("/api/tasks/config")
       .then((data) => {
-        setFlowSteps(Array.isArray(data.steps) ? data.steps : []);
         setJiraBaseUrl(data.jiraBaseUrl ?? null);
         setApprovalLabels((prev) => ({
           approvalLabel: data.approvalLabel || prev.approvalLabel,
@@ -299,106 +297,6 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
       })
       .catch(() => {});
   }, []);
-  const [moving, setMoving] = useState(null);
-  const [moveError, setMoveError] = useState({});
-  const move = async (key, step) => {
-    setMoving(key);
-    setMoveError((prev) => ({ ...prev, [key]: null }));
-    try {
-      await moveTask(key, step);
-      state.reload();
-    } catch (err) {
-      setMoveError((prev) => ({ ...prev, [key]: err.message || "Move failed" }));
-    } finally {
-      setMoving(null);
-    }
-  };
-  const [approving, setApproving] = useState(null);
-  const [approveError, setApproveError] = useState({});
-  const approve = async (key) => {
-    setApproving(key);
-    setApproveError((prev) => ({ ...prev, [key]: null }));
-    try {
-      await approveTask(key);
-      state.reload();
-    } catch (err) {
-      setApproveError((prev) => ({ ...prev, [key]: err.message || "Approval failed" }));
-    } finally {
-      setApproving(null);
-    }
-  };
-  const [merging, setMerging] = useState(null);
-  const [mergeRequested, setMergeRequested] = useState({});
-  const [mergeError, setMergeError] = useState({});
-  const merge = async (key) => {
-    setMerging(key);
-    setMergeError((prev) => ({ ...prev, [key]: null }));
-    try {
-      await mergeTask(key);
-      setMergeRequested((prev) => ({ ...prev, [key]: true }));
-      state.reload();
-    } catch (err) {
-      setMergeError((prev) => ({ ...prev, [key]: err.message || "Merge request failed" }));
-    } finally {
-      setMerging(null);
-    }
-  };
-  const [starting, setStarting] = useState(null);
-  const [startError, setStartError] = useState({});
-  const start = async (key) => {
-    setStarting(key);
-    setStartError((prev) => ({ ...prev, [key]: null }));
-    try {
-      await startTask(key);
-      state.reload();
-    } catch (err) {
-      setStartError((prev) => ({ ...prev, [key]: err.message || "Start failed" }));
-    } finally {
-      setStarting(null);
-    }
-  };
-  const [retrying, setRetrying] = useState(null);
-  const [retryError, setRetryError] = useState({});
-  const retry = async (key) => {
-    setRetrying(key);
-    setRetryError((prev) => ({ ...prev, [key]: null }));
-    try {
-      await retryTask(key);
-      state.reload();
-    } catch (err) {
-      setRetryError((prev) => ({ ...prev, [key]: err.message || "Retry failed" }));
-    } finally {
-      setRetrying(null);
-    }
-  };
-  const [wontFixing, setWontFixing] = useState(null);
-  const [wontFixError, setWontFixError] = useState({});
-  const wontFix = async (key) => {
-    setWontFixing(key);
-    setWontFixError((prev) => ({ ...prev, [key]: null }));
-    try {
-      await wontFixTask(key);
-      state.reload();
-    } catch (err) {
-      setWontFixError((prev) => ({ ...prev, [key]: err.message || "Wont Fix failed" }));
-    } finally {
-      setWontFixing(null);
-    }
-  };
-  const [closing, setClosing] = useState(null);
-  const [closeError, setCloseError] = useState({});
-  const close = async (key) => {
-    setClosing(key);
-    setCloseError((prev) => ({ ...prev, [key]: null }));
-    try {
-      await closeTask(key);
-      state.reload();
-    } catch (err) {
-      setCloseError((prev) => ({ ...prev, [key]: err.message || "Close failed" }));
-    } finally {
-      setClosing(null);
-    }
-  };
   useReloadOn(labelsVersion, state.reload);
   useReloadOn(tasksVersion, state.reload);
   const workingKeys = workingIssueKeys(agentState.agents, agentState.nowMs);
@@ -532,174 +430,20 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                   <JiraLink baseUrl={jiraBaseUrl} jiraKey={task.jiraKey} />
                 </div>
               )}
-              {canEdit &&
-                (task.labels ?? []).includes(approvalLabels.approvalLabel) &&
-                !(task.labels ?? []).includes(approvalLabels.approvedLabel) && (
-                  <div className="mt-2">
-                    <button
-                      type="button"
-                      data-testid="ai-task-approve-button"
-                      aria-label={`Approve ${task.key}`}
-                      disabled={approving === task.key}
-                      onClick={() => approve(task.key)}
-                      className="rounded bg-green-600 px-3 py-1 text-sm text-white hover:bg-green-700 disabled:opacity-50 dark:bg-green-700 dark:hover:bg-green-600"
-                    >
-                      {approving === task.key ? "Approving..." : "Approve"}
-                    </button>
-                    {approveError[task.key] && (
-                      <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
-                        {approveError[task.key]}
-                      </p>
-                    )}
-                  </div>
-                )}
-              {canEdit &&
-                (task.labels ?? []).includes(approvalLabels.readyToMergeLabel) &&
-                !hasLabelIgnoreCase(task.labels, approvalLabels.failureLabel) &&
-                (((task.labels ?? []).includes(approvalLabels.mergeRequestedLabel) || mergeRequested[task.key]) ? (
-                  <p data-testid="ai-task-merge-requested" className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-                    Merge requested
-                  </p>
-                ) : (
-                  <div className="mt-2">
-                    <button
-                      type="button"
-                      data-testid="ai-task-merge-button"
-                      aria-label={`Merge ${task.key}`}
-                      disabled={merging === task.key}
-                      onClick={() => merge(task.key)}
-                      className="rounded bg-purple-600 px-3 py-1 text-sm text-white hover:bg-purple-700 disabled:opacity-50 dark:bg-purple-700 dark:hover:bg-purple-600"
-                    >
-                      {merging === task.key ? "Requesting merge..." : "Merge"}
-                    </button>
-                    {(task.labels ?? []).includes(approvalLabels.needsCloserLookLabel) && (
-                      <span
-                        data-testid="ai-task-closer-look-warning"
-                        role="img"
-                        title="PR stated: Needs a closer look"
-                        aria-label="PR stated: Needs a closer look"
-                        className="ml-2 cursor-help text-amber-500 dark:text-amber-400"
-                      >
-                        ⚠
-                      </span>
-                    )}
-                    {mergeError[task.key] && (
-                      <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
-                        {mergeError[task.key]}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              {canEdit && flowSteps.length > 0 && (
-                <div className="mt-2 flex items-center gap-2">
-                  <label className="text-xs text-slate-500 dark:text-slate-400" htmlFor={`move-${task.key}`}>
-                    Move to
-                  </label>
-                  <select
-                    id={`move-${task.key}`}
-                    data-testid="ai-task-move-select"
-                    aria-label={`Move ${task.key} to step`}
-                    disabled={moving === task.key}
-                    value={task.statusKey}
-                    onChange={(e) => move(task.key, e.target.value)}
-                    className="rounded border border-slate-300 bg-white px-1 py-0.5 text-xs dark:border-slate-600 dark:bg-slate-900"
-                  >
-                    {flowSteps.map((step) => (
-                      <option key={step.key} value={step.key}>
-                        {step.name}
-                      </option>
-                    ))}
-                  </select>
-                  {moveError[task.key] && (
-                    <p role="alert" className="text-xs text-red-600 dark:text-red-400">
-                      {moveError[task.key]}
-                    </p>
-                  )}
-                </div>
-              )}
-              {canEdit && task.statusKey === "Backlog" && (
-                <div className="mt-2">
-                  <button
-                    type="button"
-                    data-testid="ai-task-start-button"
-                    aria-label={`Start ${task.key}`}
-                    disabled={starting === task.key}
-                    onClick={() => start(task.key)}
-                    className="rounded bg-blue-600 px-3 py-1 text-sm text-white hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-700 dark:hover:bg-blue-600"
-                  >
-                    {starting === task.key ? "Starting..." : "Start"}
-                  </button>
-                  {startError[task.key] && (
-                    <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
-                      {startError[task.key]}
-                    </p>
-                  )}
-                </div>
-              )}
-              {canEdit && (
-                <div className="mt-2">
-                  {hasLabelIgnoreCase(task.labels, approvalLabels.failureLabel) && (
-                    <button
-                      type="button"
-                      data-testid="ai-task-retry-button"
-                      aria-label={`Retry ${task.key}`}
-                      disabled={retrying === task.key || wontFixing === task.key || closing === task.key}
-                      onClick={() => retry(task.key)}
-                      className="mr-2 rounded bg-red-600 px-3 py-1 text-sm text-white hover:bg-red-700 disabled:opacity-50 dark:bg-red-700 dark:hover:bg-red-600"
-                    >
-                      {retrying === task.key ? "Retrying..." : "Retry"}
-                    </button>
-                  )}
-                  {!working && (
-                    <button
-                      type="button"
-                      data-testid="ai-task-wontfix-button"
-                      aria-label={`Won't fix ${task.key}`}
-                      disabled={retrying === task.key || wontFixing === task.key || closing === task.key}
-                      onClick={() => wontFix(task.key)}
-                      className="rounded bg-green-600 px-3 py-1 text-sm text-white hover:bg-green-700 disabled:opacity-50 dark:bg-green-700 dark:hover:bg-green-600"
-                    >
-                      {wontFixing === task.key ? "Closing..." : "Wont Fix"}
-                    </button>
-                  )}
-                  {hasLabelIgnoreCase(task.labels, approvalLabels.failureLabel) && (
-                    <>
-                  <button
-                    type="button"
-                    data-testid="ai-task-close-button"
-                    aria-label={`Close ${task.key}`}
-                    disabled={retrying === task.key || wontFixing === task.key || closing === task.key}
-                    onClick={() => close(task.key)}
-                    className="ml-2 rounded bg-gray-600 px-3 py-1 text-sm text-white hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-700 dark:hover:bg-gray-600"
-                  >
-                    {closing === task.key ? "Closing..." : "Close"}
-                  </button>
-                  {closeError[task.key] && (
-                    <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
-                      {closeError[task.key]}
-                    </p>
-                  )}
-                  {retryError[task.key] && (
-                    <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
-                      {retryError[task.key]}
-                    </p>
-                  )}
-                    </>
-                  )}
-                  {wontFixError[task.key] && (
-                    <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
-                      {wontFixError[task.key]}
-                    </p>
-                  )}
-                </div>
-              )}
             </li>
             );
           })}
         </ul>
       )}
     </Panel>
-    {detailKey && <TaskDetail taskKey={detailKey} onClose={() => setDetailKey(null)} onChanged={state.reload} />}
+    {detailKey && (
+      <TaskDetail
+        taskKey={detailKey}
+        working={workingKeys.has(String(detailKey).toLowerCase())}
+        onClose={() => setDetailKey(null)}
+        onChanged={state.reload}
+      />
+    )}
     </>
   );
 }

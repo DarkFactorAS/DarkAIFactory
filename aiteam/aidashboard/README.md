@@ -108,27 +108,30 @@ messages are on the left (🤖), people on the right, system notes centred, and 
 each agent message has **Reply** (`chat-reply-button`) and a composer at the bottom sends comments (Ctrl/⌘+Enter). A card
 whose task waits for clarification shows "Needs your answer", and the dialog says the comment is sent as the answer. The
 conversation refreshes every 15 seconds; Escape or × closes the dialog. Logged out it is read-only.
+All task actions live in the dialog (`task-actions`, logged in, hidden while editing), not on the cards: the **Move to**
+select and the Start, Approve, Merge, Retry, Close and Wont Fix buttons described below, each shown only when it applies.
+The cards only show the task, its badges and the **Open / Edit / Chat** button.
 - `POST /api/tasks/{key}/move` (body `{ step }`, a step key or name): moves the task to any flow step and adds a comment
-  "Moved from X to Y". Each card shows a **Move to** select (`ai-task-move-select`) for logged-in users.
+  "Moved from X to Y". The task dialog has a **Move to** select (`ai-task-move-select`).
 - `PUT|DELETE /api/tasks/{key}/flags/{flag}`: sets or removes a flag (an unknown flag key is registered).
 - `POST /api/tasks/{key}/approve`: adds the approved flag (`workflow_labels[aiagent, ApprovedLabel]`, default
   `aiagent-approved`) to a task with the approval flag (`ApprovalLabel`, default `aiagent-awaiting-approval`); 409
-  otherwise. The cards show **Approve** when the task has the approval flag and not the approved flag.
+  otherwise. The dialog shows **Approve** when the task has the approval flag and not the approved flag.
 - `POST /api/tasks/{key}/merge`: adds the merge-requested flag (default `aiagent-merge-requested`) to a task with
   `aiagent-ready-to-merge` and without `aiagent-failed`; 409 otherwise. The Review capability performs the merge; the
-  dashboard never calls GitHub. The card shows **Merge**, then "Merge requested".
+  dashboard never calls GitHub. The dialog shows **Merge** (with ⚠ when the PR needs a closer look), then "Merge requested".
 - `POST /api/tasks/{key}/retry`: clears **all** flags of a task with the failure flag (409 otherwise) and adds a comment
-  saying the next attempt starts on a fresh branch. The card shows a red **Retry** button on failed tasks.
+  saying the next attempt starts on a fresh branch. The dialog shows a red **Retry** button on failed tasks.
 - `POST /api/tasks/{key}/wontfix`: adds `aiagent-wontfix`, moves the task to `Done` and adds a comment. The green
   **Wont Fix** button is hidden while an agent is working on the task.
 - `POST /api/tasks/{key}/close`: moves a failed task to `Done` without `aiagent-wontfix` and adds a comment; 409 when it
-  has no failure flag. The card shows a gray **Close** button next to Wont Fix.
-- `POST /api/tasks/{key}/start`: moves a task in `Backlog` to `Selected`; 409 when it is not in Backlog. Backlog cards
-  show a blue **Start** button (`ai-task-start-button`).
+  has no failure flag. The dialog shows a gray **Close** button on failed tasks.
+- `POST /api/tasks/{key}/start`: moves a task in `Backlog` to `Selected`; 409 when it is not in Backlog. The dialog
+  shows a blue **Start** button (`ai-task-start-button`) for Backlog tasks.
 
-Manual check: log in, create a task, see it on the Top 5 card list; use Move to, Edit, Comments, Start (in Backlog),
-Wont Fix; add `aiagent-failed` via `PUT /api/tasks/{key}/flags/aiagent-failed` and check Retry and Close. Logged out:
-no buttons and no Move select. Check light and dark themes.
+Manual check: log in, create a task, see it on the Top 5 card list; open it and use Edit, the chat, Move to, Start (in
+Backlog), Wont Fix; add `aiagent-failed` via `PUT /api/tasks/{key}/flags/aiagent-failed` and check Retry and Close. Logged out:
+the dialog has no buttons and no Move select. Check light and dark themes.
 
 ### Jira on the board
 

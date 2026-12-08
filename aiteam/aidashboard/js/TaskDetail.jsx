@@ -3,6 +3,141 @@ import { useAuth } from "./auth.jsx";
 import { request } from "./TaskEditor.jsx";
 import TaskEditPanel from "./TaskEditPanel.jsx";
 import { JiraLink } from "./JiraIssues.jsx";
+import { approveTask, closeTask, mergeTask, moveTask, retryTask, startTask, wontFixTask } from "./agentApi.js";
+
+// Flag keys that gate the buttons (from /api/tasks/config); these defaults apply until it is loaded.
+const DEFAULT_LABELS = {
+  approvalLabel: "aiagent-awaiting-approval",
+  approvedLabel: "aiagent-approved",
+  mergeRequestedLabel: "aiagent-merge-requested",
+  readyToMergeLabel: "aiagent-ready-to-merge",
+  failureLabel: "aiagent-failed",
+  needsCloserLookLabel: "aiagent-needs-closer-look",
+};
+
+const hasFlag = (flags, flag) =>
+  !!flag && (flags ?? []).some((f) => String(f).toLowerCase() === String(flag).toLowerCase());
+
+const buttonBase = "rounded px-3 py-1 text-sm text-white disabled:opacity-50";
+
+// The task's actions: move to a step, Start (Backlog), Approve, Merge, Retry, Close and Wont Fix. Each button shows only
+// when it applies; Wont Fix is hidden while an agent works on the task.
+function TaskActions({ task, config, working, onDone }) {
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState(null);
+  const [mergeRequested, setMergeRequested] = useState(false);
+  const labels = { ...DEFAULT_LABELS, ...Object.fromEntries(Object.entries(config).filter(([k, v]) => k in DEFAULT_LABELS && v)) };
+  const flags = task.flags ?? [];
+  const failed = hasFlag(flags, labels.failureLabel);
+  const steps = config.steps ?? [];
+
+  const run = async (name, action) => {
+    setBusy(name);
+    setError(null);
+    try {
+      await action();
+      if (name === "merge") setMergeRequested(true);
+      await onDone();
+    } catch (e) {
+      setError(e.message || `${name} failed`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const showApprove = hasFlag(flags, labels.approvalLabel) && !hasFlag(flags, labels.approvedLabel);
+  const readyToMerge = hasFlag(flags, labels.readyToMergeLabel) && !failed;
+  const mergeAlreadyRequested = hasFlag(flags, labels.mergeRequestedLabel) || mergeRequested;
+
+  return (
+    <div data-testid="task-actions" className="mt-4 space-y-3 rounded border border-slate-200 p-3 dark:border-slate-700">
+      {steps.length > 0 && (
+        <div className="flex items-center gap-2">
+          <label className="text-xs text-slate-500 dark:text-slate-400" htmlFor="task-detail-move">
+            Move to
+          </label>
+          <select
+            id="task-detail-move"
+            data-testid="ai-task-move-select"
+            disabled={busy !== null}
+            value={task.step}
+            onChange={(e) => run("move", () => moveTask(task.key, e.target.value))}
+            className="rounded border border-slate-300 bg-white px-1 py-0.5 text-sm dark:border-slate-600 dark:bg-slate-900"
+          >
+            {steps.map((step) => (
+              <option key={step.key} value={step.key}>
+                {step.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {task.step === "Backlog" && (
+          <button type="button" data-testid="ai-task-start-button" disabled={busy !== null}
+            onClick={() => run("start", () => startTask(task.key))}
+            className={`${buttonBase} bg-blue-600 hover:bg-blue-700 dark:bg-blue-700`}>
+            {busy === "start" ? "Starting..." : "Start"}
+          </button>
+        )}
+        {showApprove && (
+          <button type="button" data-testid="ai-task-approve-button" disabled={busy !== null}
+            onClick={() => run("approve", () => approveTask(task.key))}
+            className={`${buttonBase} bg-green-600 hover:bg-green-700 dark:bg-green-700`}>
+            {busy === "approve" ? "Approving..." : "Approve"}
+          </button>
+        )}
+        {readyToMerge &&
+          (mergeAlreadyRequested ? (
+            <span data-testid="ai-task-merge-requested" className="text-sm text-slate-600 dark:text-slate-300">
+              Merge requested
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1">
+              <button type="button" data-testid="ai-task-merge-button" disabled={busy !== null}
+                onClick={() => run("merge", () => mergeTask(task.key))}
+                className={`${buttonBase} bg-purple-600 hover:bg-purple-700 dark:bg-purple-700`}>
+                {busy === "merge" ? "Requesting merge..." : "Merge"}
+              </button>
+              {hasFlag(flags, labels.needsCloserLookLabel) && (
+                <span data-testid="ai-task-closer-look-warning" role="img" title="PR stated: Needs a closer look"
+                  aria-label="PR stated: Needs a closer look" className="cursor-help text-amber-500 dark:text-amber-400">
+                  ⚠
+                </span>
+              )}
+            </span>
+          ))}
+        {failed && (
+          <button type="button" data-testid="ai-task-retry-button" disabled={busy !== null}
+            onClick={() => run("retry", () => retryTask(task.key))}
+            className={`${buttonBase} bg-red-600 hover:bg-red-700 dark:bg-red-700`}>
+            {busy === "retry" ? "Retrying..." : "Retry"}
+          </button>
+        )}
+        {failed && (
+          <button type="button" data-testid="ai-task-close-button" disabled={busy !== null}
+            onClick={() => run("close", () => closeTask(task.key))}
+            className={`${buttonBase} bg-gray-600 hover:bg-gray-700 dark:bg-gray-700`}>
+            {busy === "close" ? "Closing..." : "Close"}
+          </button>
+        )}
+        {!working && (
+          <button type="button" data-testid="ai-task-wontfix-button" disabled={busy !== null}
+            onClick={() => run("wontfix", () => wontFixTask(task.key))}
+            className={`${buttonBase} bg-green-600 hover:bg-green-700 dark:bg-green-700`}>
+            {busy === "wontfix" ? "Closing..." : "Wont Fix"}
+          </button>
+        )}
+        {working && <span className="text-xs text-blue-700 dark:text-blue-300">An agent is working on this task.</span>}
+      </div>
+      {error && (
+        <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
 
 const CONVERSATION_POLL_MS = 15000;
 const MAX_COMMENT_LENGTH = 10000;
@@ -81,7 +216,7 @@ function ChatMessage({ comment, repliedTo, canReply, onReply }) {
 // The task in a dialog: title and description (editable when logged in) and the conversation between people and the
 // AI agents. Logged-in users can write comments and reply to an agent's comment; when the task waits for clarification
 // the comment is the answer and the agent continues.
-export default function TaskDetail({ taskKey, onClose, onChanged }) {
+export default function TaskDetail({ taskKey, working = false, onClose, onChanged }) {
   const { canEdit, openLogin } = useAuth();
   const [task, setTask] = useState(null);
   const [config, setConfig] = useState({});
@@ -242,6 +377,18 @@ export default function TaskDetail({ taskKey, onClose, onChanged }) {
                 {task.description || <span className="italic text-slate-400">No description.</span>}
               </p>
             )
+          )}
+
+          {canEdit && task && !editing && (
+            <TaskActions
+              task={task}
+              config={config}
+              working={working}
+              onDone={async () => {
+                await Promise.all([loadTask(), loadConversation()]);
+                onChanged?.();
+              }}
+            />
           )}
 
           <h3 className="mb-2 mt-5 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
