@@ -85,8 +85,9 @@ Rollout:
 1. Stop any old agent that is still running.
 2. Back up the database.
 3. Deploy the aidashboard and aiagent versions that no longer read the legacy labels
+3. Run dbmigration against the target database with `aiteam-dbmigration-deploy.yml`.
+4. Deploy the aidashboard and aiagent versions that no longer read the legacy labels
    and clients with `aidashboard-deploy.yml` and `aiagent-deploy.yml`.
-4. Run dbmigration.
 Before applying patches, dbmigration upgrades the library's
 `version` table primary key from `patchId` alone to (`system`, `patchId`), retaining
 existing rows and allowing both migration systems to use their original IDs.
