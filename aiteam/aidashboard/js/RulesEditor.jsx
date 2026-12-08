@@ -223,7 +223,32 @@ function RuleItem({ rule, canEdit, busy, onSave, onDelete }) {
   );
 }
 
+// Summary shown in the ruleset header, so the count is visible while the card is collapsed.
+export function describeRuleCount(rules) {
+  const disabled = rules.filter((rule) => !rule.enabled).length;
+  const total = `${rules.length} ${rules.length === 1 ? "rule" : "rules"}`;
+  return disabled > 0 ? `${total}, ${disabled} disabled` : total;
+}
+
+function Chevron({ expanded }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={`h-4 w-4 shrink-0 transition-transform ${expanded ? "rotate-90" : ""}`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      aria-hidden="true"
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+    </svg>
+  );
+}
+
+// One ruleset, collapsed by default. The header (name, capability, rule count, enabled switch) stays visible;
+// the open/closed state survives reloads after a save because the card keeps its key.
 function RulesetCard({ ruleset, canEdit, onChanged }) {
+  const [expanded, setExpanded] = useState(false);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -247,16 +272,32 @@ function RulesetCard({ ruleset, canEdit, onChanged }) {
       data-testid={`ruleset-${ruleset.name}`}
       className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900"
     >
-      <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h3 className="font-semibold">
-            {ruleset.name}
-            <span className="ml-2 rounded bg-sky-100 px-1.5 py-0.5 text-xs font-normal text-sky-800 dark:bg-slate-700 dark:text-sky-300">
-              {ruleset.capability}
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h3 className="min-w-0 flex-1">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={`ruleset-body-${ruleset.name.replace(/\W/g, "-")}`}
+            onClick={() => setExpanded((value) => !value)}
+            className="flex w-full items-start gap-2 rounded text-left focus:outline-none focus:ring-2 focus:ring-sky-400"
+          >
+            <span className="mt-1">
+              <Chevron expanded={expanded} />
             </span>
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400">{ruleset.description}</p>
-        </div>
+            <span className="min-w-0">
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">{ruleset.name}</span>
+                <span className="rounded bg-sky-100 px-1.5 py-0.5 text-xs font-normal text-sky-800 dark:bg-slate-700 dark:text-sky-300">
+                  {ruleset.capability}
+                </span>
+                <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+                  {describeRuleCount(ruleset.rules)}
+                </span>
+              </span>
+              <span className="block text-xs font-normal text-slate-500 dark:text-slate-400">{ruleset.description}</span>
+            </span>
+          </button>
+        </h3>
         <label className="flex items-center gap-2 text-xs">
           <input
             type="checkbox"
@@ -268,50 +309,54 @@ function RulesetCard({ ruleset, canEdit, onChanged }) {
           {ruleset.enabled ? "Enabled" : "Disabled (no rules sent)"}
         </label>
       </div>
-      {ruleset.rules.length === 0 ? (
-        <p className="text-xs text-slate-500 dark:text-slate-400">No rules.</p>
-      ) : (
-        <ul className={`space-y-2 ${ruleset.enabled ? "" : "opacity-60"}`}>
-          {ruleset.rules.map((rule) => (
-            <RuleItem
-              key={rule.id}
-              rule={rule}
-              canEdit={canEdit}
-              busy={busy}
-              onSave={async (values) => {
-                await updateCapabilityRule(rule.id, values);
-                onChanged();
-              }}
-              onDelete={() => run(() => deleteCapabilityRule(rule.id))}
-            />
-          ))}
-        </ul>
-      )}
       {error && (
         <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">
           {error}
         </p>
       )}
-      {canEdit && (
-        <div className="mt-3">
-          {adding ? (
-            <div className="rounded border border-sky-300 dark:border-sky-700 p-2">
-              <RuleForm
-                idPrefix={`new-rule-${ruleset.name.replace(/\W/g, "-")}`}
-                initial={emptyDraft(ruleset.rules)}
-                submitLabel="Add rule"
-                onSubmit={async (values) => {
-                  await createCapabilityRule(ruleset.name, values);
-                  setAdding(false);
-                  onChanged();
-                }}
-                onCancel={() => setAdding(false)}
-              />
-            </div>
+      {expanded && (
+        <div id={`ruleset-body-${ruleset.name.replace(/\W/g, "-")}`} className="mt-3">
+          {ruleset.rules.length === 0 ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400">No rules.</p>
           ) : (
-            <button type="button" className={buttonClass} onClick={() => setAdding(true)}>
-              Add rule
-            </button>
+            <ul className={`space-y-2 ${ruleset.enabled ? "" : "opacity-60"}`}>
+              {ruleset.rules.map((rule) => (
+                <RuleItem
+                  key={rule.id}
+                  rule={rule}
+                  canEdit={canEdit}
+                  busy={busy}
+                  onSave={async (values) => {
+                    await updateCapabilityRule(rule.id, values);
+                    onChanged();
+                  }}
+                  onDelete={() => run(() => deleteCapabilityRule(rule.id))}
+                />
+              ))}
+            </ul>
+          )}
+          {canEdit && (
+            <div className="mt-3">
+              {adding ? (
+                <div className="rounded border border-sky-300 dark:border-sky-700 p-2">
+                  <RuleForm
+                    idPrefix={`new-rule-${ruleset.name.replace(/\W/g, "-")}`}
+                    initial={emptyDraft(ruleset.rules)}
+                    submitLabel="Add rule"
+                    onSubmit={async (values) => {
+                      await createCapabilityRule(ruleset.name, values);
+                      setAdding(false);
+                      onChanged();
+                    }}
+                    onCancel={() => setAdding(false)}
+                  />
+                </div>
+              ) : (
+                <button type="button" className={buttonClass} onClick={() => setAdding(true)}>
+                  Add rule
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
