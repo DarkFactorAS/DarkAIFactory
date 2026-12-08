@@ -439,7 +439,8 @@ their rules (`capability_rules`), see [Capability prompt rules](../aiagent/READM
 Each ruleset is a collapsible section, collapsed by default: the header shows the name, capability, rule count (and how
 many are disabled), description and the enabled switch; click the header to show the rules. A section stays open after a save.
 Everyone can read them; when logged in, a ruleset can be enabled or disabled (a disabled ruleset sends no rules) and rules can be
-added, edited (key, order, multi-line text, enabled) and deleted (with a confirm step). Logged in, rules can be reordered by dragging them (a blue line shows where the rule lands) or with the ↑/↓ buttons
+added, edited (key, order, multi-line text, enabled) and deleted (with a confirm step). Each rule has an On/Off switch (read-only when logged out) that turns just that rule off without editing it; a disabled
+rule is dimmed, marked "disabled" and not sent. Logged in, rules can be reordered by dragging them (a blue line shows where the rule lands) or with the ↑/↓ buttons
 (keyboard); after a move the whole ruleset is renumbered 10, 20, 30, ... so the order numbers always match the list.
 Rulesets themselves cannot be created,
 renamed or deleted because aiagent looks them up by name. The security guardrails are built into aiagent and are not shown or
@@ -453,6 +454,8 @@ editable here. aiagent picks the changes up on each agent's next cycle. Requires
   trimmed with line endings normalised to `\n`, required, at most 4000 characters and without control characters other than
   newline and tab; `sortOrder` is 0-100000 (default 0) and `enabled` defaults to true. 400 on invalid input, 404 unknown
   ruleset or rule, 409 when the key already exists in the ruleset. `DELETE /api/settings/rules/{id}` returns 204 or 404.
+- `PUT /api/settings/rules/{id}/enabled` (login required, body `{ enabled }`) changes only the rule's `enabled` flag, so it
+  cannot overwrite a concurrent edit of its text; 400 without `enabled`, 404 unknown rule.
 - `PUT /api/settings/rulesets/{name}/order` (login required, body `{ ruleIds }`) saves a new order in one transaction and
   renumbers the rules 10, 20, 30, ...; returns the rules. `ruleIds` must list every rule of the ruleset exactly once (400 when
   empty, duplicated or over 500; 409 when it does not match the ruleset, for example after another user added or deleted a
@@ -467,7 +470,7 @@ the same file aiagent builds its prompts from.
 
 Manual check: open Rules: every section is collapsed and shows its rule count; expand and collapse one (also with the
 keyboard); logged out it is read-only (no buttons), logged in it is editable; add a rule with an invalid key (error), a duplicate
-key (conflict message) and a valid one; edit a rule to multiple lines; disable a rule and a ruleset (dimmed); delete a rule;
+key (conflict message) and a valid one; edit a rule to multiple lines; turn a rule off and on with its switch (dimmed, header count changes) and disable a ruleset; delete a rule;
 drag a rule up and down (blue drop line, numbers become 10, 20, 30, ...) and use the ↑/↓ buttons; check the light and dark themes. Expand a built-in ruleset: it shows coloured kind badges and explanations and has no edit
 controls.
 

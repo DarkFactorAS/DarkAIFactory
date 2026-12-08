@@ -281,3 +281,7 @@ export const reorderCapabilityRules = (ruleset, ruleIds) =>
 
 // Read-only rules that stay in aiagent's code, grouped like the editable rulesets.
 export const getBuiltInRules = () => request("/api/settings/rules/built-in");
+
+// One-click on/off for a single rule; changes only its enabled flag.
+export const setCapabilityRuleEnabled = (id, enabled) =>
+  request(`/api/settings/rules/${id}/enabled`, { method: "PUT", body: JSON.stringify({ enabled }) });

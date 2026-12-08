@@ -24,6 +24,9 @@ public interface ICapabilityRuleRepository
     RuleWriteResult Update(long id, CapabilityRuleInput rule);
     bool Delete(long id);
 
+    /// <summary>Turns one rule on or off without touching its key, order or text. False when the rule does not exist.</summary>
+    bool SetRuleEnabled(long id, bool enabled);
+
     /// <summary>
     /// Puts the rules of a ruleset in the given order and renumbers them 10, 20, 30, ... in one transaction.
     /// <paramref name="ruleIds"/> must name every rule of the ruleset exactly once, otherwise nothing changes
@@ -147,6 +150,21 @@ public sealed class CapabilityRuleRepository(IDbConnectionFactory connectionFact
         {
             return new(RuleWriteStatus.Duplicate);
         }
+    }
+
+    public bool SetRuleEnabled(long id, bool enabled)
+    {
+        if (!RuleExists(id))
+        {
+            return false;
+        }
+
+        using var command = connectionFactory.CreateCommand(
+            "UPDATE `capability_rules` SET `enabled` = @enabled WHERE `id` = @id");
+        command.AddParameter("@enabled", enabled);
+        command.AddParameter("@id", id);
+        command.ExecuteNonQuery();
+        return true;
     }
 
     public bool Delete(long id)

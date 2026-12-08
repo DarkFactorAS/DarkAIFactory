@@ -52,6 +52,14 @@ public sealed class CapabilityRuleEndpointsTests
 
         public bool Delete(long id) => Rules.RemoveAll(r => r.Rule.Id == id) > 0;
 
+        public bool SetRuleEnabled(long id, bool enabled)
+        {
+            var index = Rules.FindIndex(r => r.Rule.Id == id);
+            if (index < 0) return false;
+            Rules[index] = (Rules[index].Ruleset, Rules[index].Rule with { Enabled = enabled });
+            return true;
+        }
+
         public RuleReorderResult Reorder(string ruleset, IReadOnlyList<long> ruleIds)
         {
             if (!Rulesets.ContainsKey(ruleset)) return new(RuleWriteStatus.NotFound);
@@ -123,6 +131,7 @@ public sealed class CapabilityRuleEndpointsTests
     [InlineData("DELETE", "/api/settings/rules/1")]
     [InlineData("PUT", "/api/settings/rulesets/Review.FixComments")]
     [InlineData("PUT", "/api/settings/rulesets/Review.FixComments/order")]
+    [InlineData("PUT", "/api/settings/rules/1/enabled")]
     public async Task WritesWithoutSessionAreUnauthorized(string method, string url)
     {
         var (app, client, repo) = await StartAsync();
@@ -321,5 +330,26 @@ public sealed class CapabilityRuleEndpointsTests
         using var _c = client;
         var response = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/rules/built-in", true, new { }));
         Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task RuleCanBeToggledWithoutChangingItsText()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+
+        var off = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/rules/1/enabled", true, new { enabled = false }));
+        Assert.Equal(HttpStatusCode.OK, off.StatusCode);
+        Assert.Equal(new CapabilityRuleView(1, "smallest-change", 10, "Make the smallest change.", false), repo.Rules[0].Rule);
+
+        var on = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/rules/1/enabled", true, new { enabled = true }));
+        Assert.Equal(HttpStatusCode.OK, on.StatusCode);
+        Assert.True(repo.Rules[0].Rule.Enabled);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(
+            Send(HttpMethod.Put, "/api/settings/rules/99/enabled", true, new { enabled = true }))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.SendAsync(
+            Send(HttpMethod.Put, "/api/settings/rules/1/enabled", true, new { }))).StatusCode);
     }
 }

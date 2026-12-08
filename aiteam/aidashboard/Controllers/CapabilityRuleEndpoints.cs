@@ -36,6 +36,7 @@ public static partial class CapabilityRuleEndpoints
         app.MapPost("/api/settings/rulesets/{name}/rules", Create).RequireAuthorization();
         app.MapPut("/api/settings/rulesets/{name}/order", Reorder).RequireAuthorization();
         app.MapPut("/api/settings/rules/{id:long}", Update).RequireAuthorization();
+        app.MapPut("/api/settings/rules/{id:long}/enabled", SetRuleEnabled).RequireAuthorization();
         app.MapDelete("/api/settings/rules/{id:long}", Delete).RequireAuthorization();
     }
 
@@ -121,6 +122,19 @@ public static partial class CapabilityRuleEndpoints
     public static IResult Update(ICapabilityRuleRepository repository, long id, CapabilityRuleRequest? request) =>
         Validate(request, out var rule) ??
         Run("Updating rule", () => ToResult(repository.Update(id, rule)));
+
+    /// <summary>One-click on/off for a rule; changes only <c>enabled</c>, so it cannot overwrite a concurrent text edit.</summary>
+    public static IResult SetRuleEnabled(ICapabilityRuleRepository repository, long id, CapabilityRulesetRequest? request)
+    {
+        if (request?.Enabled is not { } enabled)
+        {
+            return Results.BadRequest(new { error = "enabled is required." });
+        }
+
+        return Run("Updating rule", () => repository.SetRuleEnabled(id, enabled)
+            ? Results.Ok(new { id, enabled })
+            : Results.NotFound(new { error = "Rule not found." }));
+    }
 
     public static IResult Delete(ICapabilityRuleRepository repository, long id) =>
         Run("Deleting rule", () => repository.Delete(id)

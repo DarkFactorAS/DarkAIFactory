@@ -6,6 +6,7 @@ import {
   getBuiltInRules,
   getCapabilityRules,
   reorderCapabilityRules,
+  setCapabilityRuleEnabled,
   setRulesetEnabled,
   updateCapabilityRule,
 } from "./agentApi.js";
@@ -175,7 +176,7 @@ function RuleForm({ idPrefix, initial, submitLabel, onSubmit, onCancel }) {
   );
 }
 
-function RuleItem({ rule, canEdit, busy, onSave, onDelete, drag }) {
+function RuleItem({ rule, canEdit, busy, onSave, onDelete, onToggle, drag }) {
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
@@ -220,70 +221,82 @@ function RuleItem({ rule, canEdit, busy, onSave, onDelete, drag }) {
           <span className="font-semibold text-slate-700 dark:text-slate-200">{rule.ruleKey}</span>
           {!rule.enabled && <span className="rounded bg-slate-200 dark:bg-slate-700 px-1">disabled</span>}
         </div>
-        {canEdit && (
-          <div className="flex items-center gap-1">
-            {confirming ? (
-              <>
-                <span className="text-xs">Delete {rule.ruleKey}?</span>
-                <button
-                  type="button"
-                  disabled={busy}
-                  className={buttonClass}
-                  onClick={async () => {
-                    await onDelete();
-                    setConfirming(false);
-                  }}
-                >
-                  Confirm
-                </button>
-                <button type="button" className={buttonClass} onClick={() => setConfirming(false)}>
-                  Cancel
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  disabled={busy || !drag.canMoveUp}
-                  className={buttonClass}
-                  aria-label={`Move ${rule.ruleKey} up`}
-                  title="Move up"
-                  onClick={drag.onMoveUp}
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  disabled={busy || !drag.canMoveDown}
-                  className={buttonClass}
-                  aria-label={`Move ${rule.ruleKey} down`}
-                  title="Move down"
-                  onClick={drag.onMoveDown}
-                >
-                  ↓
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  className={buttonClass}
-                  aria-label={`Edit ${rule.ruleKey}`}
-                  onClick={() => setEditing(true)}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  className={buttonClass}
-                  aria-label={`Delete ${rule.ruleKey}`}
-                  onClick={() => setConfirming(true)}
-                >
-                  Delete
-                </button>
-              </>
-            )}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1 text-xs" title={canEdit ? undefined : "Log in to change"}>
+            <input
+              type="checkbox"
+              checked={rule.enabled}
+              disabled={!canEdit || busy}
+              aria-label={`Rule ${rule.ruleKey} enabled`}
+              onChange={(event) => onToggle(event.target.checked)}
+            />
+            {rule.enabled ? "On" : "Off"}
+          </label>
+          {canEdit && (
+            <div className="flex items-center gap-1">
+              {confirming ? (
+                <>
+                  <span className="text-xs">Delete {rule.ruleKey}?</span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className={buttonClass}
+                    onClick={async () => {
+                      await onDelete();
+                      setConfirming(false);
+                    }}
+                  >
+                    Confirm
+                  </button>
+                  <button type="button" className={buttonClass} onClick={() => setConfirming(false)}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy || !drag.canMoveUp}
+                    className={buttonClass}
+                    aria-label={`Move ${rule.ruleKey} up`}
+                    title="Move up"
+                    onClick={drag.onMoveUp}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || !drag.canMoveDown}
+                    className={buttonClass}
+                    aria-label={`Move ${rule.ruleKey} down`}
+                    title="Move down"
+                    onClick={drag.onMoveDown}
+                  >
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className={buttonClass}
+                    aria-label={`Edit ${rule.ruleKey}`}
+                    onClick={() => setEditing(true)}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className={buttonClass}
+                    aria-label={`Delete ${rule.ruleKey}`}
+                    onClick={() => setConfirming(true)}
+                  >
+                    Delete
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </div>
       <p className="mt-1 whitespace-pre-wrap break-words">{rule.ruleText}</p>
     </li>
@@ -476,6 +489,7 @@ function RulesetCard({ ruleset, canEdit, onChanged }) {
                     onChanged();
                   }}
                   onDelete={() => run(() => deleteCapabilityRule(rule.id))}
+                onToggle={(enabled) => run(() => setCapabilityRuleEnabled(rule.id, enabled))}
                 />
               ))}
             </ul>
