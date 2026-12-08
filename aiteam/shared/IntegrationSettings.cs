@@ -2,10 +2,29 @@ namespace AiTeam.Configuration;
 
 public sealed class IntegrationSettings
 {
+    public JiraConnectionSettings Jira { get; set; } = new();
     public GitHubSettings GitHub { get; set; } = new();
     public ClaudeSettings Claude { get; set; } = new();
     public DashboardSettings Dashboard { get; set; } = new();
     public int PollIntervalSeconds { get; set; } = 30;
+}
+
+/// <summary>
+/// The optional Jira connection (shared settings <c>Jira.JiraBaseUrl</c>, <c>Jira.JiraEmail</c>,
+/// <c>Jira.JiraApiToken</c>). Jira is used only when all three are set and the base URL is an absolute https URL.
+/// </summary>
+public sealed class JiraConnectionSettings
+{
+    public string BaseUrl { get; set; } = string.Empty;
+    public string Email { get; set; } = string.Empty;
+    public string ApiToken { get; set; } = string.Empty;
+
+    public bool IsConfigured =>
+        Email.Length > 0 && ApiToken.Length > 0 &&
+        Uri.TryCreate(BaseUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
+
+    /// <summary>The base URL without a trailing slash, or null when Jira is not configured. Never a secret.</summary>
+    public string? PublicBaseUrl => IsConfigured ? BaseUrl.TrimEnd('/') : null;
 }
 
 public sealed class GitHubSettings

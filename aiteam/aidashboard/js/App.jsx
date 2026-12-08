@@ -20,6 +20,7 @@ import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
 import RulesEditor from "./RulesEditor.jsx";
 import FlowEditor from "./FlowEditor.jsx";
+import JiraIssuesPanel, { JiraLink } from "./JiraIssues.jsx";
 import SideMenu from "./SideMenu.jsx";
 import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
 
@@ -288,10 +289,12 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
     clarificationLabel: NEEDS_CLARIFICATION_LABEL,
   });
   const [flowSteps, setFlowSteps] = useState([]);
+  const [jiraBaseUrl, setJiraBaseUrl] = useState(null);
   useEffect(() => {
     request("/api/tasks/config")
       .then((data) => {
         setFlowSteps(Array.isArray(data.steps) ? data.steps : []);
+        setJiraBaseUrl(data.jiraBaseUrl ?? null);
         setApprovalLabels((prev) => ({
           approvalLabel: data.approvalLabel || prev.approvalLabel,
           approvedLabel: data.approvedLabel || prev.approvedLabel,
@@ -565,6 +568,11 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                     state.reload();
                   }}
                 />
+              )}
+              {task.jiraKey && jiraBaseUrl && (
+                <div className="mt-1" data-testid="ai-task-jira">
+                  <JiraLink baseUrl={jiraBaseUrl} jiraKey={task.jiraKey} />
+                </div>
               )}
               {historyOpen[task.key] && <TaskHistory taskKey={task.key} />}
               {canEdit &&
@@ -861,7 +869,10 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           <NewTaskForm onCreated={() => setTasksVersion((v) => v + 1)} />
           <CompletedTasks />
         </div>
-        <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} />
+        <div className="space-y-6">
+          <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} />
+          <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion((v) => v + 1)} />
+        </div>
       </main>
       )}
       </div>

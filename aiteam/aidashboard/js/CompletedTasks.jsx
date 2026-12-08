@@ -2,6 +2,7 @@ import { useState } from "react";
 import useApiData from "./useApiData.js";
 import { POLL_INTERVAL_MS } from "./agentApi.js";
 import { MetricsRangeToggle, formatCost, formatDuration } from "./AgentMetrics.jsx";
+import { JiraLink, useJiraBaseUrl } from "./JiraIssues.jsx";
 
 const COMPLETED_RANGES = [
   ["last24Hours", "24h", "Last 24 hours"],
@@ -20,6 +21,7 @@ export function truncateTitle(summary, max = MAX_TITLE_LENGTH) {
 // Public and read-only, so it renders for logged-out users too.
 export default function CompletedTasks() {
   const [range, setRange] = useState("last24Hours");
+  const jiraBaseUrl = useJiraBaseUrl();
   const { data, loading, error } = useApiData(`/api/tasks/completed?range=${range}`, { pollMs: POLL_INTERVAL_MS });
   return (
     <section data-testid="completed-tasks" className="rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
@@ -58,6 +60,7 @@ export default function CompletedTasks() {
               <div className="min-w-0">
                 <span className="font-semibold" title={task.summary}>
                   {task.key}
+                  {task.jiraKey && <JiraLink baseUrl={jiraBaseUrl} jiraKey={task.jiraKey} className="ml-2" />}
                   {task.wontFix && (
                     <span
                       data-testid="completed-task-wontfix"

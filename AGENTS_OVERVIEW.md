@@ -39,7 +39,9 @@ See [aiteam/aiagent/README.md](aiteam/aiagent/README.md) for the capabilities
 
 - **aidashboard:** ASP.NET Core API with a React/Tailwind frontend.
   - Reads the tasks from the database for the active AI tasks, the completed tasks
-    and the solved-by-project statistics (AI vs. non-AI); it never calls Jira.
+    and the solved-by-project statistics (AI vs. non-AI). When Jira is configured
+    it also shows the open Jira issues (read-only) connected to the AI tasks, and
+    can import a Jira issue as an AI task or connect it to an existing one.
   - Creates and edits tasks, moves them between flow steps, sets flags, adds
     comments and edits the flow steps and flags (Flow page). The dashboard is
     read-only without a login: reads (GET) are public, while every write

@@ -1,0 +1,176 @@
+using System.Text.Json;
+using AiDashboard.Jira;
+using AiTeam.Configuration;
+using AiTeam.Tasks;
+using AiTeam.Tasks.Testing;
+using Microsoft.AspNetCore.Http;
+
+namespace AiDashboard.Tests;
+
+public sealed class JiraBoardEndpointsTests
+{
+    private static readonly CancellationToken None = CancellationToken.None;
+
+    private sealed class FakeJira(params JiraIssue[] issues) : IJiraBoardClient
+    {
+        public Exception? Error { get; init; }
+
+        public Task<IReadOnlyList<JiraIssue>> GetOpenIssuesAsync(
+            IReadOnlyCollection<string> projectKeys, int maxResults, CancellationToken cancellationToken) =>
+            Error is not null ? throw Error : Task.FromResult<IReadOnlyList<JiraIssue>>(issues);
+
+        public Task<JiraIssue?> GetIssueAsync(string key, CancellationToken cancellationToken) =>
+            Error is not null ? throw Error : Task.FromResult(issues.FirstOrDefault(i => i.Key == key));
+    }
+
+    private static IntegrationSettings Configured() => new()
+    {
+        Jira = new JiraConnectionSettings
+        {
+            BaseUrl = "https://example.atlassian.net/", Email = "bot@example.com", ApiToken = "secret-token"
+        }
+    };
+
+    private static JiraIssue Issue(string key, string status = "To Do", string summary = "Summary") =>
+        new(key, key[..key.LastIndexOf('-')], summary, "Line one\nLine two", status, "Task", null);
+
+    private static int Status(IResult result) => ((IStatusCodeHttpResult)result).StatusCode ?? 200;
+
+    private static JsonElement Json(IResult result) =>
+        JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+    [Theory]
+    [InlineData("", "a@b.c", "t", false)]
+    [InlineData("https://x.atlassian.net", "", "t", false)]
+    [InlineData("https://x.atlassian.net", "a@b.c", "", false)]
+    [InlineData("http://x.atlassian.net", "a@b.c", "t", false)]
+    [InlineData("not a url", "a@b.c", "t", false)]
+    [InlineData("https://x.atlassian.net/", "a@b.c", "t", true)]
+    public void Jira_is_configured_only_with_https_url_email_and_token(string url, string email, string token, bool expected)
+    {
+        var jira = new JiraConnectionSettings { BaseUrl = url, Email = email, ApiToken = token };
+
+        Assert.Equal(expected, jira.IsConfigured);
+        Assert.Equal(expected ? "https://x.atlassian.net" : null, jira.PublicBaseUrl);
+    }
+
+    [Fact]
+    public async Task List_is_disabled_without_jira_and_does_not_call_it()
+    {
+        var jira = new FakeJira { Error = new InvalidOperationException("must not be called") };
+
+        var result = await JiraBoardEndpoints.ListAsync(
+            new IntegrationSettings(), jira, new InMemoryTaskStore(), AgentTaskEndpointsTests.Projects, None);
+
+        var json = Json(result);
+        Assert.False(json.GetProperty("enabled").GetBoolean());
+        Assert.Empty(json.GetProperty("issues").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task List_connects_jira_issues_to_ai_tasks_by_jira_key()
+    {
+        var store = new InMemoryTaskStore();
+        var task = store.Add("DFAI-7", TaskFlowSteps.InProgress);
+        store.SetJiraKey(task.Id, "DFAI-100");
+        var jira = new FakeJira(Issue("DFAI-100"), Issue("DFAI-101"));
+
+        var json = Json(await JiraBoardEndpoints.ListAsync(Configured(), jira, store, AgentTaskEndpointsTests.Projects, None));
+
+        Assert.True(json.GetProperty("enabled").GetBoolean());
+        Assert.Equal("https://example.atlassian.net", json.GetProperty("baseUrl").GetString());
+        var issues = json.GetProperty("issues").EnumerateArray().ToList();
+        Assert.Equal("https://example.atlassian.net/browse/DFAI-100", issues[0].GetProperty("url").GetString());
+        Assert.Equal("DFAI-7", issues[0].GetProperty("task").GetProperty("key").GetString());
+        Assert.Equal("In Progress", issues[0].GetProperty("task").GetProperty("stepName").GetString());
+        Assert.Equal(JsonValueKind.Null, issues[1].GetProperty("task").ValueKind);
+        Assert.DoesNotContain("secret-token", json.ToString());
+    }
+
+    [Fact]
+    public async Task List_returns_502_without_details_when_jira_fails()
+    {
+        var jira = new FakeJira { Error = new HttpRequestException("token=secret-token") };
+
+        var result = await JiraBoardEndpoints.ListAsync(Configured(), jira, new InMemoryTaskStore(), AgentTaskEndpointsTests.Projects, None);
+
+        Assert.Equal(502, Status(result));
+        Assert.DoesNotContain("secret", Json(result).ToString());
+    }
+
+    [Fact]
+    public async Task Import_creates_a_task_in_the_matching_step_already_synced_with_jira()
+    {
+        var store = new InMemoryTaskStore();
+        var jira = new FakeJira(Issue("DFAI-55", status: "in progress", summary: " Fix login "));
+
+        var result = await JiraBoardEndpoints.ImportAsync(Configured(), jira, store, AgentTaskEndpointsTests.Projects, "DFAI-55", None);
+
+        Assert.Equal(201, Status(result));
+        var task = store.Find(Json(result).GetProperty("taskKey").GetString()!)!;
+        Assert.Equal(("Fix login", "Line one\nLine two", TaskFlowSteps.InProgress, "DFAI-55"),
+            (task.Title, task.Description, task.StepKey, task.JiraKey));
+        var jiraStatus = store.GetSteps().Single(s => s.Key == task.StepKey).JiraStatus;
+        Assert.Equal(TaskMirrorHash.Compute(task, jiraStatus), task.JiraSyncedHash);
+
+        var again = await JiraBoardEndpoints.ImportAsync(Configured(), jira, store, AgentTaskEndpointsTests.Projects, "DFAI-55", None);
+        Assert.Equal(409, Status(again));
+    }
+
+    [Fact]
+    public async Task Import_of_unknown_status_goes_to_backlog_and_unknown_projects_are_rejected()
+    {
+        var store = new InMemoryTaskStore();
+        var jira = new FakeJira(Issue("DFAI-56", status: "Triage"), Issue("ZZZ-1"));
+
+        var result = await JiraBoardEndpoints.ImportAsync(Configured(), jira, store, AgentTaskEndpointsTests.Projects, "DFAI-56", None);
+        Assert.Equal(TaskFlowSteps.Backlog, store.Find(Json(result).GetProperty("taskKey").GetString()!)!.StepKey);
+
+        Assert.Equal(404, Status(await JiraBoardEndpoints.ImportAsync(Configured(), jira, store, AgentTaskEndpointsTests.Projects, "ZZZ-1", None)));
+        Assert.Equal(404, Status(await JiraBoardEndpoints.ImportAsync(Configured(), jira, store, AgentTaskEndpointsTests.Projects, "DFAI-99", None)));
+        Assert.Equal(404, Status(await JiraBoardEndpoints.ImportAsync(new IntegrationSettings(), jira, store, AgentTaskEndpointsTests.Projects, "DFAI-56", None)));
+        Assert.Equal(400, Status(await JiraBoardEndpoints.ImportAsync(Configured(), jira, store, AgentTaskEndpointsTests.Projects, "bad key", None)));
+    }
+
+    [Fact]
+    public async Task Connect_links_an_unlinked_task_once_and_marks_it_synced()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1", TaskFlowSteps.Selected, "aiagent-analyzed");
+        store.Add("DFAI-2");
+        var jira = new FakeJira(Issue("DFAI-200"), Issue("DFAI-201"));
+        var projects = AgentTaskEndpointsTests.Projects;
+
+        Assert.Equal(200, Status(await JiraBoardEndpoints.ConnectAsync(Configured(), jira, store, projects, "DFAI-200", new("DFAI-1"), None)));
+        var task = store.Find("DFAI-1")!;
+        Assert.Equal("DFAI-200", task.JiraKey);
+        Assert.Equal(TaskMirrorHash.Compute(task, store.GetSteps().Single(s => s.Key == task.StepKey).JiraStatus), task.JiraSyncedHash);
+
+        // The task already has a Jira issue, and the Jira issue already has a task.
+        Assert.Equal(409, Status(await JiraBoardEndpoints.ConnectAsync(Configured(), jira, store, projects, "DFAI-201", new("DFAI-1"), None)));
+        Assert.Equal(409, Status(await JiraBoardEndpoints.ConnectAsync(Configured(), jira, store, projects, "DFAI-200", new("DFAI-2"), None)));
+        Assert.Equal(404, Status(await JiraBoardEndpoints.ConnectAsync(Configured(), jira, store, projects, "DFAI-201", new("DFAI-9"), None)));
+        Assert.Equal(400, Status(await JiraBoardEndpoints.ConnectAsync(Configured(), jira, store, projects, "DFAI-201", new(null), None)));
+    }
+
+    [Fact]
+    public void Adf_description_becomes_plain_text_lines()
+    {
+        using var doc = JsonDocument.Parse("""
+            {"type":"doc","content":[
+              {"type":"paragraph","content":[{"type":"text","text":"Hello "},{"type":"text","text":"world"}]},
+              {"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"one"}]}]}]},
+              {"type":"paragraph","content":[{"type":"text","text":"a"},{"type":"hardBreak"},{"type":"text","text":"b"}]}]}
+            """);
+
+        Assert.Equal("Hello world\none\na\nb", JiraBoardClient.AdfToText(doc.RootElement));
+    }
+
+    [Fact]
+    public void Open_issues_jql_quotes_projects_and_excludes_done()
+    {
+        Assert.Equal(
+            "project in (\"A\", \"B\\\"C\") AND statusCategory != Done ORDER BY updated DESC, key ASC",
+            JiraBoardClient.BuildOpenIssuesJql(["A", "B\"C"]));
+    }
+}

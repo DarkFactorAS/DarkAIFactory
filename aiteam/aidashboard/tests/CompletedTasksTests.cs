@@ -227,7 +227,7 @@ public sealed class CompletedTasksTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(
-            $$"""[{"key":"DFAI-3","summary":"Done","completedAt":"{{Resolved:yyyy-MM-dd'T'HH:mm:ss}}+00:00","costUsd":0.25,"aiDurationMs":1000,"wallClockMs":2000,"agents":["Builder"],"wontFix":false}]""",
+            $$"""[{"key":"DFAI-3","summary":"Done","completedAt":"{{Resolved:yyyy-MM-dd'T'HH:mm:ss}}+00:00","costUsd":0.25,"aiDurationMs":1000,"wallClockMs":2000,"agents":["Builder"],"wontFix":false,"jiraKey":null}]""",
             json);
     }
 }

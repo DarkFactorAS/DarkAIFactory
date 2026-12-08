@@ -169,6 +169,7 @@ public sealed class TaskActionEndpointsTests
             .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton<ITaskStore>(store);
+        builder.Services.AddSingleton(new IntegrationSettings());
         builder.Services.AddSingleton(tasks);
         builder.Services.AddSingleton<IApprovalLabelSource>(new FixedLabels());
         builder.Services.AddSingleton<IAgentDefinitionRepository>(AgentTaskEndpointsTests.Projects);
@@ -183,6 +184,7 @@ public sealed class TaskActionEndpointsTests
         var config = await client.GetFromJsonAsync<JsonElement>("/api/tasks/config");
         Assert.Equal("DFAI", config.GetProperty("projectKey").GetString());
         Assert.Contains(config.GetProperty("steps").EnumerateArray(), s => s.GetProperty("key").GetString() == "InReview");
+        Assert.Equal(JsonValueKind.Null, config.GetProperty("jiraBaseUrl").ValueKind);
 
         var anonymous = await client.PostAsJsonAsync("/api/tasks/DFAI-1/move", new { step = "Done" });
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);

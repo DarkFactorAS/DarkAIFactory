@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AiDashboard.Agents;
 using AiDashboard.Auth;
+using AiDashboard.Jira;
 using AiDashboard.Projects;
 using AiDashboard.Rules;
 using AiDashboard.Stats;
@@ -60,6 +61,14 @@ builder.Services.AddScoped<IActiveAiTaskService>(services => new ActiveAiTaskSer
     services.GetRequiredService<IntegrationSettings>(),
     services.GetRequiredService<IAgentDefinitionRepository>().ListProjectKeys));
 builder.Services.AddScoped<IApprovalLabelSource, WorkflowApprovalLabelSource>();
+// Jira is optional: the board shows Jira issues only when the shared Jira settings are complete.
+builder.Services.AddScoped<IJiraBoardClient>(services =>
+{
+    var jira = services.GetRequiredService<IntegrationSettings>().Jira;
+    return jira.IsConfigured
+        ? new JiraBoardClient(jira, services.GetRequiredService<IHttpClientFactory>().CreateClient())
+        : new DisabledJiraBoardClient();
+});
 builder.Services.AddScoped<ISolvedTaskSource>(services => new TaskSolvedSource(
     services.GetRequiredService<ITaskStore>(),
     services.GetRequiredService<IntegrationSettings>().Dashboard,
@@ -118,6 +127,7 @@ AgentTaskEndpoints.Map(app);
 AgentEndpoints.Map(app);
 TaskActionEndpoints.Map(app);
 TaskFlowEndpoints.Map(app);
+JiraBoardEndpoints.Map(app);
 DashboardSettingsEndpoints.Map(app);
 ManagerProjectEndpoints.Map(app);
 CapabilityRuleEndpoints.Map(app);

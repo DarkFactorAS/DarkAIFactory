@@ -33,9 +33,19 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
         string ReadClientOptional(string name) =>
             values.TryGetValue((client, name), out var value) ? value : string.Empty;
 
+        string ReadSharedOptional(string name) =>
+            values.TryGetValue(("shared", name), out var value) ? value.Trim() : string.Empty;
+
         return new IntegrationSettings
         {
             PollIntervalSeconds = pollIntervalSeconds,
+            // Optional: without these rows (or with empty values) Jira is not shown.
+            Jira = new JiraConnectionSettings
+            {
+                BaseUrl = ReadSharedOptional("Jira.JiraBaseUrl"),
+                Email = ReadSharedOptional("Jira.JiraEmail"),
+                ApiToken = ReadSharedOptional("Jira.JiraApiToken")
+            },
             GitHub = new GitHubSettings
             {
                 AgentGitHubToken = Read("shared", "GitHub.AgentGitHubToken"),

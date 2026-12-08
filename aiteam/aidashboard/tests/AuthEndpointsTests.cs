@@ -314,7 +314,10 @@ public sealed class AuthEndpointsTests
         builder.Services.AddScoped<IActiveAiTaskService>(_ => throw new NotSupportedException());
         builder.Services.AddScoped<IApprovalLabelSource>(_ => throw new NotSupportedException());
         builder.Services.AddScoped<AiDashboard.Agents.IAgentDefinitionRepository>(_ => throw new NotSupportedException());
+        builder.Services.AddScoped<AiDashboard.Jira.IJiraBoardClient>(_ => throw new NotSupportedException());
+        builder.Services.AddSingleton(new IntegrationSettings());
         await using var app = builder.Build();
+        AiDashboard.Jira.JiraBoardEndpoints.Map(app);
         TaskActionEndpoints.Map(app);
         TaskFlowEndpoints.Map(app);
         AgentTaskEndpoints.Map(app);

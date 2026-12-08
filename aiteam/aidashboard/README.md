@@ -8,8 +8,8 @@ returns `[{"project": "DFAI", "solvedCount": 3, "aiCount": 1, "nonAiCount": 2}]`
 counting the tasks in a Done flow step per project (limited to the projects builders pick up: `agent_projects` of enabled, non-deleted agents with the Builder capability, joined to `manager_projects`; all `manager_projects` when no agents are defined), split into `aiCount` (tasks carrying a configured AI flag, else the pickup, analyzed or planned flag) and `nonAiCount` (the remaining tasks). A database failure returns 502 with a generic error.
 
 All task data comes from the task store in the database (`agent_tasks`, `task_flow_steps`, `task_flags`, comments and
-links; see the [aiagent README](../aiagent/README.md#tasks-flow-and-flags-database)). The dashboard never calls Jira; when
-Jira is configured, the aiagent Jira capability mirrors the changes made here.
+links; see the [aiagent README](../aiagent/README.md#tasks-flow-and-flags-database)). The dashboard never writes to Jira;
+when Jira is configured, the aiagent Jira capability mirrors the changes made here. See [Jira on the board](#jira-on-the-board).
 
 `GET /api/tasks/active-ai` returns at most 5 tasks (`key`, `summary`, `status` (readable step name), `statusKey`,
 `description`, `labels` (flag keys), `flagNames`, `jiraKey`, `parentKey`) of the configured projects. Flags are not
@@ -76,7 +76,9 @@ The app does not create tables or run migrations. Run the standalone
 before starting this app, including in separate deployments.
 
 On startup, the app loads the shared GitHub values and its own settings rows through the same loader as the agents.
-Jira settings are not read. Settings are available server-side via DI, never returned by the blank page.
+The optional shared Jira settings (`Jira.JiraBaseUrl`, `Jira.JiraEmail`, `Jira.JiraApiToken`) are read too; missing
+rows are fine. Settings are available server-side via DI, never returned by the blank page (only the Jira base URL is
+returned, for issue links).
 
 ### Task actions
 
@@ -114,6 +116,32 @@ dashboard carry the user name as author.
 Manual check: log in, create a task, see it on the Top 5 card list; use Move to, Edit, Comments, Start (in Backlog),
 Wont Fix; add `aiagent-failed` via `PUT /api/tasks/{key}/flags/aiagent-failed` and check Retry and Close. Logged out:
 no buttons and no Move select. Check light and dark themes.
+
+### Jira on the board
+
+Jira counts as configured when `Jira.JiraBaseUrl` is an absolute https URL and `Jira.JiraEmail` and `Jira.JiraApiToken`
+are set. Without that, nothing below is shown and Jira is never called.
+
+- `GET /api/tasks/config` returns `jiraBaseUrl` (null when not configured). Top 5 cards and completed task rows of tasks
+  with a Jira issue show a **Jira KEY** link (`jira-link`) that opens the issue in a new tab; `/api/tasks/active-ai`
+  and `/api/tasks/completed` return `jiraKey`.
+- `GET /api/jira/issues` (public): `{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task }] }`
+  with the 50 most recently updated open issues (`statusCategory != Done`) of the configured projects, read with the
+  Jira API (read-only). `task` is the AI task connected through `agent_tasks.jira_key` (`key`, `title`, `step`,
+  `stepName`) or null. Jira failures return 502 with a generic message; credentials are never returned or logged.
+  The **Jira issues** panel below Top 5 AI tasks (`jira-issues-panel`) shows them and polls every 30 seconds.
+- `POST /api/jira/issues/{jiraKey}/import` (login): creates an AI task from an issue without one: title (the summary,
+  at most 255 characters), description as plain text, and the flow step whose Jira status matches the issue's status
+  (else `Backlog`). 201 `{ taskKey, jiraKey, step }`, 409 when the issue already has an AI task, 404 when the issue or
+  its project is unknown or Jira is not configured.
+- `POST /api/jira/issues/{jiraKey}/connect` (login, body `{ taskKey }`): connects an existing AI task without a Jira
+  issue to an issue without an AI task. 409 when either side is already connected, 404 for an unknown task.
+  The panel offers **Import as AI task** and a **Connect to AI task...** select (open tasks of the same project).
+
+Import and connect only change the database: the task gets the Jira key and is marked as synced with its current
+state, so the aiagent mirror does not overwrite the Jira issue right away. From the next change of the task (title,
+description, flags or step) the mirror updates the issue from the task, and comments of a connected task that were never
+synced are posted to the issue. One dashboard instance serializes import and connect, so an issue is not connected twice.
 
 ### Flow and flags
 

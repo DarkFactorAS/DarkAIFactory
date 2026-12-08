@@ -100,7 +100,8 @@ public static class TaskActionEndpoints
 
     // Valid projects come from the agents' projects; projectKey is the first one (default for new tasks).
     public static IResult Config(
-        AiDashboard.Agents.IAgentDefinitionRepository repository, IApprovalLabelSource labelSource, ITaskStore store) =>
+        AiDashboard.Agents.IAgentDefinitionRepository repository, IApprovalLabelSource labelSource, ITaskStore store,
+        IntegrationSettings settings) =>
         Guard("TaskConfig", () =>
         {
             var keys = repository.ListProjectKeys();
@@ -116,7 +117,9 @@ public static class TaskActionEndpoints
                 failureLabel = labels.FailureLabel,
                 needsCloserLookLabel = labels.NeedsCloserLookLabel,
                 steps = store.GetSteps().Select(step => new { key = step.Key, name = step.Name, category = step.Category.ToString() }),
-                flags = store.GetFlags().Select(flag => new { key = flag.Key, name = flag.Name })
+                flags = store.GetFlags().Select(flag => new { key = flag.Key, name = flag.Name }),
+                // Base URL of the Jira site for issue links; null when Jira is not configured. Never credentials.
+                jiraBaseUrl = settings.Jira.PublicBaseUrl
             });
         });
 

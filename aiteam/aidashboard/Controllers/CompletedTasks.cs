@@ -10,9 +10,11 @@ namespace AiDashboard.Stats;
 /// <summary>One completed (Done) task that AI agents worked on, with its aggregated usage.</summary>
 public sealed record CompletedTask(
     string Key, string Summary, DateTimeOffset CompletedAt, decimal? CostUsd,
-    long? AiDurationMs, double? WallClockMs, IReadOnlyList<string> Agents, bool WontFix = false);
+    long? AiDurationMs, double? WallClockMs, IReadOnlyList<string> Agents, bool WontFix = false,
+    string? JiraKey = null);
 
-public sealed record DoneIssue(string Key, string Summary, DateTimeOffset CompletedAt, bool WontFix = false);
+public sealed record DoneIssue(
+    string Key, string Summary, DateTimeOffset CompletedAt, bool WontFix = false, string? JiraKey = null);
 
 public interface IDoneTaskSource
 {
@@ -44,7 +46,8 @@ public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null)
         return Task.FromResult<IReadOnlyList<DoneIssue>>(tasks
             .Select(task => new DoneIssue(
                 task.Key, task.Title, new DateTimeOffset(DateTime.SpecifyKind(task.Updated, DateTimeKind.Utc)),
-                task.Flags.Contains(TaskActionEndpoints.WontFixLabel, StringComparer.OrdinalIgnoreCase)))
+                task.Flags.Contains(TaskActionEndpoints.WontFixLabel, StringComparer.OrdinalIgnoreCase),
+                task.JiraKey))
             .Where(issue => issue.CompletedAt >= since)
             .ToList());
     }
@@ -134,7 +137,7 @@ public static class CompletedTasksEndpoint
                 return new CompletedTask(
                     candidate.Key, candidate.Summary, candidate.CompletedAt,
                     total.CostUsd, total.LlmDurationMs, total.WallClockMs, total.AgentNames,
-                    candidate.WontFix);
+                    candidate.WontFix, candidate.JiraKey);
             })
             .ToList();
         return Results.Ok(result);

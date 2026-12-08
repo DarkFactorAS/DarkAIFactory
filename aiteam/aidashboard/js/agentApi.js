@@ -300,3 +300,19 @@ export const listFlags = () => request("/api/flow/flags");
 export const saveFlag = (key, flag) =>
   request(`/api/flow/flags/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify(flag) });
 export const deleteFlag = (key) => request(`/api/flow/flags/${encodeURIComponent(key)}`, { method: "DELETE" });
+
+// Jira board (only when Jira is configured): open Jira issues with their connected AI task.
+export const listJiraIssues = () => request("/api/jira/issues");
+export const importJiraIssue = (jiraKey) =>
+  request(`/api/jira/issues/${encodeURIComponent(jiraKey)}/import`, { method: "POST" });
+export const connectJiraIssue = (jiraKey, taskKey) =>
+  request(`/api/jira/issues/${encodeURIComponent(jiraKey)}/connect`, {
+    method: "POST",
+    body: JSON.stringify({ taskKey }),
+  });
+
+// Link to a Jira issue; null without a base URL (Jira not configured) or key.
+export function jiraIssueUrl(baseUrl, jiraKey) {
+  if (!baseUrl || !jiraKey) return null;
+  return `${String(baseUrl).replace(/\/+$/, "")}/browse/${encodeURIComponent(jiraKey)}`;
+}
