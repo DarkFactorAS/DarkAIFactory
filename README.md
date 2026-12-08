@@ -96,21 +96,25 @@ Pull requests: write on the target repository (see [aiagent](aiteam/aiagent/READ
 
 ## Deployment
 
-The [Deploy - Production](.github/workflows/deploy.yml) workflow deploys
-aiteam-dbmigration, AITechLead (`aiteam/aimanager`), AIWorker, AIClaudeWorker
-(`aiteam/aiclaudeworker`), AIReviewWorker (`aiteam/aireviewworker`), AiAgent (`aiteam/aiagent`) and AIJiraManager
-(`aiteam/aijiramanager`) using the reusable
-`infrastructure-server-deploy.yml` workflow, pinned to `v1.8`. It runs only via
-manual `workflow_dispatch` and deploys only to `production`. The jobs run in
-order: aiteam-dbmigration, then AITechLead, then AIWorker, then AIClaudeWorker, then AIReviewWorker, then AiAgent, then AIJiraManager. Deployments are serialized.
+Each service has its own deploy workflow; there is no combined deploy.
 
-The [AI dashboard](.github/workflows/aidashboard-deploy.yml) keeps its own
-separate deployment workflow, pinned to Infrastructure `v1.9`. That tag no
+[AiAgent - Deploy](.github/workflows/aiagent-deploy.yml) builds the `runner` and
+`orchestrator` targets of the aiagent Dockerfile and runs `aiagent-runner-<environment>`
+and `AIAGENT_INSTANCES` orchestrator containers (`aiagent-<environment>-<n>`) on the
+`self-hosted-<environment>` runner. It does not use the Infrastructure docker workflows,
+which cannot build a Docker target or start containers with volumes, a network or a
+command. A manual run deploys to the chosen environment (`staging` by default), and a
+published release deploys to `production`. It waits for the runner's `/health` and checks
+that the orchestrators keep running. The orchestrator config comes from
+[AiAgent - Deploy Config](.github/workflows/aiagent-deploy-config.yml); the runner needs a
+one-time Claude Code login per environment. See [aiagent](aiteam/aiagent/README.md#deploy).
+
+The [AI dashboard](.github/workflows/aidashboard-deploy.yml) deployment workflow is pinned to Infrastructure `v1.9`. That tag no
 longer has `infrastructure-server-deploy.yml` (removed in `v1.8`), so the
 dashboard builds its image with `infrastructure-docker-build-image.yml` and
 runs it with `infrastructure-docker-deploy.yml` on the
-`self-hosted-<environment>` runner. A merged pull request deploys to `staging`,
-a manual run deploys to the chosen environment (`staging` by default), and a
+`self-hosted-<environment>` runner. A manual run deploys to the chosen
+environment (`staging` by default), and a
 published release deploys to `production`. For now the dashboard container is started
 with `restart_automatically: false` (no Docker restart policy) while this
 deploy is being tested; remove that line to go back to `unless-stopped`.
@@ -126,7 +130,9 @@ then runs the migrator in the foreground and reports its exit status.
 
 The dashboard mounts `${CONFIG_SERVER_PATH}/aiteam/aidashboard` at `/app/Config`;
 [AI Dashboard - Deploy Config](.github/workflows/aidashboard-deploy-config.yml)
-must have written that config first. Both workflows need the
+must have written that config first. The aiagent orchestrators likewise mount
+`${CONFIG_SERVER_PATH}/aiteam/aiagent`, written by `aiagent-deploy-config.yml`. All of these
+workflows need the
 `CONFIG_SERVER_PATH` variable and, if their config is encrypted, the
 `CONFIG_ENCRYPTIONKEY` secret.
 
@@ -134,8 +140,8 @@ must have written that config first. Both workflows need the
 
 - A self-hosted Linux runner with Docker and access to the private reusable
   Infrastructure workflow.
-- A GitHub environment named `production` (and `staging` for the dashboard),
-  with any desired approval rules.
+- GitHub environments named `staging` and `production`, with any desired
+  approval rules, each with a `self-hosted-<environment>` runner.
 - Secrets `NUGET_USERNAME` and `NUGET_TOKEN`.
 - Database settings for all three clients: variables `DATABASE_SERVER`,
   `DATABASE_PORT`, `DATABASE_NAME`, and secrets `DATABASE_USERNAME`,
@@ -145,39 +151,18 @@ must have written that config first. Both workflows need the
   (1-65535). These are repository variables because reusable-workflow inputs
   cannot read the called job's environment variables.
 
-The agents pass `external_port: 0` because they have no HTTP listener; the
-Infrastructure workflow nevertheless publishes an unused ephemeral port.
 All three clients require the same configured database for Jira/GitHub settings.
-Run dbmigration against that database before deploying any client. The AI Team
-deploy workflow does this by deploying aiteam-dbmigration first; the dashboard
-relies on the separate migration workflow; Compose handles it locally.
-Clients no longer create tables.
+Run dbmigration against that database (`aiteam-dbmigration-deploy.yml`) before deploying
+any client that needs a new schema; Compose handles it locally. Clients no longer create tables.
 
-### Deployment blockers
+### Known limitations
 
-**These entrypoints are not yet working deployments.** They intentionally use
-the existing Infrastructure workflow unchanged; compatibility must be addressed
-there before running them:
+- The deployed containers do not join the Compose database network:
+  `aiteam_database` is only resolvable there. Set `DATABASE_SERVER` to a host the
+  containers can reach from their Docker network.
+- The dashboard deploy starts its container detached without checking that the
+  application is ready. Verify startup before promoting to production.
 
-- Infrastructure unconditionally substitutes database values in
-  `<project_path>/Config/appsettings.<environment>.json`. This repository instead keeps ignored runtime JSON under
-  [aiteam/config](aiteam/config), with lowercase `production`, `development`, and
-  `acceptance` filenames. The expected staging/production files
-  do not exist at the Infrastructure paths.
-- Images deliberately exclude runtime configuration. Infrastructure must
-  support read-only configuration mounts for database credentials rather than
-  baking Jira/GitHub credentials into images. Jira/GitHub credentials live in
-  the shared database, not in images.
-- Infrastructure sets only `ASPNETCORE_ENVIRONMENT` to lowercase `staging` or
-  `production`. Agents select configuration using `DOTNET_ENVIRONMENT`, and
-  the web app selects the ASP.NET Core environment filename. Environment names
-  and config filenames are lowercase in all three apps, matching Infrastructure.
-- Infrastructure does not join the Compose database network. All three
-  client containers need network access to the configured MariaDB host;
-  `aiteam_database` is only resolvable on its Docker network.
-- Infrastructure starts detached containers without checking application
-  readiness. Successful startup must be verified before promoting to production.
-
-The dashboard now has a [Dockerfile](aiteam/aidashboard/Dockerfile) using the
-same NuGet BuildKit secrets as the agents. It requires a runtime config mount
-at `/app/Config` (the shared `aiteam/config` folder) and database access, just like local deployment.
+The dashboard [Dockerfile](aiteam/aidashboard/Dockerfile) and the aiagent
+[Dockerfile](aiteam/aiagent/Dockerfile) use the same NuGet BuildKit secrets. Images
+contain no runtime configuration: it is mounted read-only at `/app/Config`.

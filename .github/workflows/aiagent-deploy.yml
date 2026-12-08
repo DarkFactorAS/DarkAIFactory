@@ -1,0 +1,337 @@
+name: AiAgent - Deploy
+
+# Deploys aiagent-runner (one container, --runner-server) and the aiagent orchestrator
+# (AIAGENT_INSTANCES containers) on the self-hosted-<environment> runner.
+#
+# The shared Infrastructure docker workflows cannot be used here: the build has no
+# Docker target input (the Dockerfile has two targets, orchestrator and runner), and the
+# deploy runs a single container without volumes, networks, extra env or a command.
+#
+# Database migrations are deployed separately by aiteam-dbmigration-deploy.yml. Run it
+# first when the schema changes. The orchestrator config is deployed separately by
+# aiagent-deploy-config.yml; run it before the first deploy and when the templates change.
+#
+# One-time server setup per environment: log the runner in to Claude Code, storing the
+# login in the aiteam_aiagent_claude_config_<environment> volume (see "Log in to Claude
+# Code" in aiteam/aiagent/README.md). Without it the runner starts, but Claude runs fail.
+#
+# Variables (environment or repository, all optional):
+#   vars.AIAGENT_INSTANCES            orchestrator containers (default 3)
+#   vars.AIAGENT_AGENTS_PER_INSTANCE  agents per container, 1-3 (default: AgentsPerInstance in config)
+#   vars.AIAGENT_RUNNER_MAX_JOBS      runner slots (default 3); keep >= instances x agents per instance
+#   vars.AIAGENT_AUTO_MERGE           "true" enables automatic merge of agent pull requests
+# Also used: vars.CONFIG_SERVER_PATH, secrets.NUGET_TOKEN, secrets/vars.NUGET_USERNAME and
+# secrets.CONFIG_ENCRYPTIONKEY.
+
+permissions:
+  contents: read
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy to
+        required: true
+        default: staging
+        type: choice
+        options:
+          - staging
+          - production
+
+concurrency:
+  group: aiagent-deploy
+  cancel-in-progress: false
+
+env:
+  # A published release deploys to production; a manual run deploys to the chosen environment.
+  DEPLOY_ENVIRONMENT: ${{ github.event_name == 'release' && 'production' || inputs.environment }}
+
+jobs:
+  build-images:
+    name: Build aiagent images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      environment: ${{ steps.names.outputs.environment }}
+      orchestrator_image: ${{ steps.names.outputs.orchestrator_image }}
+      runner_image: ${{ steps.names.outputs.runner_image }}
+    steps:
+      - name: Verify required secrets
+        env:
+          NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+          NUGET_USERNAME: ${{ secrets.NUGET_USERNAME || vars.NUGET_USERNAME }}
+        run: |
+          if [ -z "$NUGET_TOKEN" ] || [ -z "$NUGET_USERNAME" ]; then
+            echo "NUGET_TOKEN and NUGET_USERNAME must be set (organization or repository)."
+            exit 1
+          fi
+
+      - name: Set image names
+        id: names
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          if ! [[ "$DEPLOY_ENVIRONMENT" =~ ^(staging|production)$ ]]; then
+            echo "Invalid environment: '$DEPLOY_ENVIRONMENT'"
+            exit 1
+          fi
+          # Tag with the commit so the deploy runs exactly the images built here.
+          PREFIX="ghcr.io/${REPOSITORY,,}/aiagent"
+          {
+            echo "environment=$DEPLOY_ENVIRONMENT"
+            echo "orchestrator_image=$PREFIX-image:$GITHUB_SHA"
+            echo "runner_image=$PREFIX-runner-image:$GITHUB_SHA"
+            echo "prefix=$PREFIX"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.NUGET_TOKEN }}
+
+      # The runner is built first; the orchestrator reuses the shared base and build layers from the cache.
+      - name: Build and push runner image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: aiteam/aiagent/Dockerfile
+          target: runner
+          push: true
+          tags: |
+            ${{ steps.names.outputs.runner_image }}
+            ${{ steps.names.outputs.prefix }}-runner-image:latest
+          secrets: |
+            nuget_username=${{ secrets.NUGET_USERNAME || vars.NUGET_USERNAME }}
+            nuget_token=${{ secrets.NUGET_TOKEN }}
+          cache-from: type=gha,scope=aiagent
+          cache-to: type=gha,mode=max,scope=aiagent
+
+      - name: Build and push orchestrator image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: aiteam/aiagent/Dockerfile
+          target: orchestrator
+          push: true
+          tags: |
+            ${{ steps.names.outputs.orchestrator_image }}
+            ${{ steps.names.outputs.prefix }}-image:latest
+          secrets: |
+            nuget_username=${{ secrets.NUGET_USERNAME || vars.NUGET_USERNAME }}
+            nuget_token=${{ secrets.NUGET_TOKEN }}
+          cache-from: type=gha,scope=aiagent
+          cache-to: type=gha,mode=max,scope=aiagent
+
+  deploy:
+    name: Deploy aiagent-runner and aiagent
+    needs: [build-images]
+    runs-on: self-hosted-${{ needs.build-images.outputs.environment }}
+    environment: ${{ needs.build-images.outputs.environment }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DEPLOY_ENVIRONMENT: ${{ needs.build-images.outputs.environment }}
+      ORCHESTRATOR_IMAGE: ${{ needs.build-images.outputs.orchestrator_image }}
+      RUNNER_IMAGE: ${{ needs.build-images.outputs.runner_image }}
+      CONFIG_PATH: ${{ vars.CONFIG_SERVER_PATH }}/aiteam/aiagent
+      CONFIG_SERVER_PATH: ${{ vars.CONFIG_SERVER_PATH }}
+      CONFIG_APP_NAME: ${{ needs.build-images.outputs.environment == 'staging' && 'AIAgent.Staging' || 'AIAgent.Production' }}
+      AIAGENT_INSTANCES: ${{ vars.AIAGENT_INSTANCES || '3' }}
+      AIAGENT_AGENTS_PER_INSTANCE: ${{ vars.AIAGENT_AGENTS_PER_INSTANCE }}
+      AIAGENT_RUNNER_MAX_JOBS: ${{ vars.AIAGENT_RUNNER_MAX_JOBS || '3' }}
+      AIAGENT_AUTO_MERGE: ${{ vars.AIAGENT_AUTO_MERGE }}
+      NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+    steps:
+      - name: Verify required deployment settings
+        run: |
+          if [ -z "$NUGET_TOKEN" ]; then
+            echo "NUGET_TOKEN secret is not set. Please check the environment secrets."
+            exit 1
+          fi
+          if [ -z "$CONFIG_SERVER_PATH" ]; then
+            echo "CONFIG_SERVER_PATH variable is not set."
+            exit 1
+          fi
+          CONFIG_FILE="$CONFIG_PATH/appsettings.$DEPLOY_ENVIRONMENT.json"
+          if [ ! -f "$CONFIG_FILE" ]; then
+            echo "$CONFIG_FILE does not exist. Run aiagent-deploy-config.yml for $DEPLOY_ENVIRONMENT first."
+            exit 1
+          fi
+          if [ -z "$ORCHESTRATOR_IMAGE" ] || [ -z "$RUNNER_IMAGE" ]; then
+            echo "Image names were not provided by the build job."
+            exit 1
+          fi
+          if ! [[ "$AIAGENT_INSTANCES" =~ ^[0-9]+$ ]] || [ "$AIAGENT_INSTANCES" -lt 1 ] || [ "$AIAGENT_INSTANCES" -gt 10 ]; then
+            echo "AIAGENT_INSTANCES must be a number from 1 to 10 (got '$AIAGENT_INSTANCES')."
+            exit 1
+          fi
+          if ! [[ "$AIAGENT_RUNNER_MAX_JOBS" =~ ^[0-9]+$ ]] || [ "$AIAGENT_RUNNER_MAX_JOBS" -lt 1 ]; then
+            echo "AIAGENT_RUNNER_MAX_JOBS must be a positive number (got '$AIAGENT_RUNNER_MAX_JOBS')."
+            exit 1
+          fi
+          if [ -n "$AIAGENT_AGENTS_PER_INSTANCE" ] && ! [[ "$AIAGENT_AGENTS_PER_INSTANCE" =~ ^[1-3]$ ]]; then
+            echo "AIAGENT_AGENTS_PER_INSTANCE must be 1, 2 or 3 (got '$AIAGENT_AGENTS_PER_INSTANCE')."
+            exit 1
+          fi
+
+      - name: Log in to GitHub Container Registry
+        run: |
+          printf '%s' "$NUGET_TOKEN" | docker login ghcr.io \
+            --username "$GITHUB_ACTOR" \
+            --password-stdin
+
+      - name: Pull images
+        run: |
+          docker pull "$RUNNER_IMAGE"
+          docker pull "$ORCHESTRATOR_IMAGE"
+
+      - name: Prepare network and volumes
+        run: |
+          NETWORK="aiagent-$DEPLOY_ENVIRONMENT"
+          docker network inspect "$NETWORK" >/dev/null 2>&1 || docker network create "$NETWORK"
+          docker volume create "aiteam_aiagent_workspaces_$DEPLOY_ENVIRONMENT" >/dev/null
+          CLAUDE_VOLUME="aiteam_aiagent_claude_config_$DEPLOY_ENVIRONMENT"
+          if ! docker volume inspect "$CLAUDE_VOLUME" >/dev/null 2>&1; then
+            docker volume create "$CLAUDE_VOLUME" >/dev/null
+            echo "::warning::Created empty volume $CLAUDE_VOLUME. Log in to Claude Code on the server before agents use Claude (see aiteam/aiagent/README.md)."
+          fi
+
+      # The orchestrators stop first, so no agent starts a runner job while the runner is replaced.
+      # Containers are found by label, so a lower AIAGENT_INSTANCES also removes the extra ones.
+      - name: Stop old containers
+        run: |
+          for ROLE in orchestrator runner; do
+            IDS=$(docker ps --all --quiet \
+              --filter "label=darkfactor.aiagent.environment=$DEPLOY_ENVIRONMENT" \
+              --filter "label=darkfactor.aiagent.role=$ROLE")
+            if [ -n "$IDS" ]; then
+              # Orchestrators handle SIGTERM and release their agent locks.
+              docker stop --time 60 $IDS
+              docker rm $IDS
+            fi
+          done
+          # Container left by the removed aiteam-deploy.yml (Infrastructure v1.7) deploy, which had no labels.
+          LEGACY="aiagent-$DEPLOY_ENVIRONMENT"
+          if docker container inspect "$LEGACY" >/dev/null 2>&1; then
+            docker stop --time 60 "$LEGACY"
+            docker rm "$LEGACY"
+          fi
+
+      - name: Start aiagent-runner
+        env:
+          NUGET_USERNAME: ${{ secrets.NUGET_USERNAME || vars.NUGET_USERNAME }}
+        run: |
+          RUNNER_NAME="aiagent-runner-$DEPLOY_ENVIRONMENT"
+          # The NuGet credentials go through a private env file, not the command line.
+          NUGET_ENV_FILE=$(mktemp)
+          chmod 600 "$NUGET_ENV_FILE"
+          trap 'rm -f "$NUGET_ENV_FILE"' EXIT
+          printf 'NUGET_USERNAME=%s\nNUGET_TOKEN=%s\n' "$NUGET_USERNAME" "$NUGET_TOKEN" > "$NUGET_ENV_FILE"
+          # The runner receives only the CLI login and the workspaces, never /app/Config.
+          docker run \
+            --detach \
+            --name "$RUNNER_NAME" \
+            --network "aiagent-$DEPLOY_ENVIRONMENT" \
+            --network-alias aiagent-runner \
+            --label "darkfactor.aiagent.environment=$DEPLOY_ENVIRONMENT" \
+            --label darkfactor.aiagent.role=runner \
+            --restart unless-stopped \
+            --init \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            --env HOME=/tmp \
+            --env CLAUDE_CONFIG_DIR=/claude-config \
+            --env AIAGENT_WORKSPACE_ROOT=/workspaces \
+            --env "AIAGENT_RUNNER_MAX_JOBS=$AIAGENT_RUNNER_MAX_JOBS" \
+            --env-file "$NUGET_ENV_FILE" \
+            --volume "aiteam_aiagent_claude_config_$DEPLOY_ENVIRONMENT:/claude-config" \
+            --volume "aiteam_aiagent_workspaces_$DEPLOY_ENVIRONMENT:/workspaces" \
+            --health-cmd "curl --fail --silent http://localhost:8080/health" \
+            --health-interval 10s \
+            --health-timeout 5s \
+            --health-retries 5 \
+            --health-start-period 10s \
+            "$RUNNER_IMAGE" \
+            --runner-server
+
+      - name: Wait for aiagent-runner to be healthy
+        run: |
+          RUNNER_NAME="aiagent-runner-$DEPLOY_ENVIRONMENT"
+          for _ in $(seq 1 30); do
+            STATUS=$(docker inspect --format '{{.State.Health.Status}}' "$RUNNER_NAME")
+            if [ "$STATUS" = "healthy" ]; then
+              echo "aiagent-runner is healthy."
+              exit 0
+            fi
+            if [ "$(docker inspect --format '{{.State.Running}}' "$RUNNER_NAME")" != "true" ]; then
+              echo "aiagent-runner stopped."
+              break
+            fi
+            sleep 5
+          done
+          echo "aiagent-runner did not become healthy (status: ${STATUS:-unknown})."
+          docker logs --tail 100 "$RUNNER_NAME"
+          exit 1
+
+      - name: Start aiagent orchestrators
+        env:
+          CONFIG_ENCRYPTIONKEY: ${{ secrets.CONFIG_ENCRYPTIONKEY }}
+        run: |
+          ENCRYPTION_ENV_FILE=$(mktemp)
+          chmod 600 "$ENCRYPTION_ENV_FILE"
+          trap 'rm -f "$ENCRYPTION_ENV_FILE"' EXIT
+          printf '%s=%s\n' "${CONFIG_APP_NAME}_EncryptionKey" "$CONFIG_ENCRYPTIONKEY" > "$ENCRYPTION_ENV_FILE"
+          for INDEX in $(seq 1 "$AIAGENT_INSTANCES"); do
+            docker run \
+              --detach \
+              --name "aiagent-$DEPLOY_ENVIRONMENT-$INDEX" \
+              --network "aiagent-$DEPLOY_ENVIRONMENT" \
+              --label "darkfactor.aiagent.environment=$DEPLOY_ENVIRONMENT" \
+              --label darkfactor.aiagent.role=orchestrator \
+              --restart unless-stopped \
+              --init \
+              --cap-drop ALL \
+              --security-opt no-new-privileges:true \
+              --env "DOTNET_ENVIRONMENT=$DEPLOY_ENVIRONMENT" \
+              --env "ASPNETCORE_ENVIRONMENT=$DEPLOY_ENVIRONMENT" \
+              --env HOME=/tmp \
+              --env AIAGENT_WORKSPACE_ROOT=/workspaces \
+              --env AIAGENT_RUNNER_URL=http://aiagent-runner:8080/ \
+              --env "AIAGENT_AGENTS_PER_INSTANCE=$AIAGENT_AGENTS_PER_INSTANCE" \
+              --env "AIAGENT_AUTO_MERGE=$AIAGENT_AUTO_MERGE" \
+              --env-file "$ENCRYPTION_ENV_FILE" \
+              --volume "$CONFIG_PATH:/app/Config:ro" \
+              --volume "aiteam_aiagent_workspaces_$DEPLOY_ENVIRONMENT:/workspaces" \
+              "$ORCHESTRATOR_IMAGE"
+          done
+
+      - name: Verify orchestrators are running
+        run: |
+          sleep 15
+          FAILED=0
+          for INDEX in $(seq 1 "$AIAGENT_INSTANCES"); do
+            NAME="aiagent-$DEPLOY_ENVIRONMENT-$INDEX"
+            RUNNING=$(docker inspect --format '{{.State.Running}}' "$NAME")
+            RESTARTS=$(docker inspect --format '{{.RestartCount}}' "$NAME")
+            if [ "$RUNNING" != "true" ] || [ "$RESTARTS" != "0" ]; then
+              echo "$NAME is not running (running: $RUNNING, restarts: $RESTARTS)."
+              docker logs --tail 100 "$NAME"
+              FAILED=1
+            fi
+          done
+          exit $FAILED
