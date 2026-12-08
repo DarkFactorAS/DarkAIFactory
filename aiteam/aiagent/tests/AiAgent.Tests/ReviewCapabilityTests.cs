@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
-using AiAgent.Capabilities.Jira;
 using AiAgent.Capabilities.Review;
 using AiAgent.Core;
 using AiAgent.GitHub;
@@ -14,14 +13,14 @@ public sealed class ReviewCapabilityTests
 {
     private const string Sha = "0123456789abcdef0123456789abcdef01234567";
 
-    private sealed class ReadinessJira : IJiraClient
+    private sealed class ReadinessJira : ITaskTracker
     {
         private readonly HashSet<string> _labels = [];
         public List<string> AddedLabels { get; } = [];
         public List<string> RemovedLabels { get; } = [];
 
-        public Task<JiraIssue> GetIssueAsync(string key, CancellationToken ct) =>
-            Task.FromResult(new JiraIssue(key, "", "") { Labels = _labels.ToArray() });
+        public Task<TrackedIssue> GetIssueAsync(string key, CancellationToken ct) =>
+            Task.FromResult(new TrackedIssue(key, "", "") { Labels = _labels.ToArray() });
         public Task AddLabelAsync(string key, string label, CancellationToken ct)
         {
             AddedLabels.Add(label);
@@ -34,13 +33,10 @@ public sealed class ReviewCapabilityTests
             _labels.Remove(label);
             return Task.CompletedTask;
         }
-        public Task<string> CreateIssueAsync(string projectKey, string title, string description, CancellationToken ct) =>
-            throw new NotImplementedException();
-        public Task<IReadOnlyList<JiraIssue>> SearchAsync(string jql, CancellationToken ct) =>
+        public Task<IReadOnlyList<TrackedIssue>> SearchAsync(TaskQuery query, CancellationToken ct) =>
             throw new NotImplementedException();
         public Task<IReadOnlyList<string>> GetCommentsAsync(string key, CancellationToken ct) =>
             throw new NotImplementedException();
-        public Task AssignAsync(string key, string accountId, CancellationToken ct) => throw new NotImplementedException();
         public Task AddCommentAsync(string key, string text, CancellationToken ct) => throw new NotImplementedException();
         public Task TransitionToAsync(string key, string status, CancellationToken ct) => throw new NotImplementedException();
     }

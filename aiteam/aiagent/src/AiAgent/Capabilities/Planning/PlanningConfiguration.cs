@@ -1,12 +1,14 @@
 using AiAgent.Core;
-using static AiAgent.Core.JiraQuery;
 
 namespace AiAgent.Capabilities.Planning;
 
-/// <summary>Per-project settings of the Planning capability (counterpart of the manager AgentConfiguration).</summary>
+/// <summary>
+/// Per-project settings of the Planning capability. Statuses are flow step keys (task_flow_steps) and labels are
+/// task flags.
+/// </summary>
 internal sealed record PlanningConfiguration(
     Uri GitHubRepositoryUrl,
-    string JiraJql,
+    TaskQuery Query,
     string PickupLabel,
     string AnalyzedLabel,
     string WorkerPickupLabel,
@@ -19,9 +21,9 @@ internal sealed record PlanningConfiguration(
     public const string DefaultApprovalLabel = "aiagent-awaiting-approval";
     public const string DefaultApprovedLabel = "aiagent-approved";
 
-    public string AnalysisOnlyStatus { get; init; } = "Code Review";
-    public string DoneStatus { get; init; } = "Done";
-    public string JiraStatusName { get; init; } = "Selected for Development";
+    public string AnalysisOnlyStatus { get; init; } = TaskFlowSteps.CodeReview;
+    public string DoneStatus { get; init; } = TaskFlowSteps.Done;
+    public string SelectedStatus { get; init; } = TaskFlowSteps.Selected;
     public bool AutoApproveSmallChanges { get; init; } = true;
 
     /// <summary>
@@ -49,7 +51,6 @@ internal sealed record PlanningConfiguration(
             throw new InvalidOperationException($"Manager project {project.Id}: jira_project_key must not be empty.");
         }
 
-        var statusName = Get(settings.Jira.JiraStatusName, "Selected for Development");
         var planned = labels.Get("PlannedLabel");
         var analyzed = labels.Get("AnalyzedLabel");
         var picked = labels.Get("PickupLabel");
@@ -71,19 +72,17 @@ internal sealed record PlanningConfiguration(
             throw new InvalidOperationException("Jira.JiraAutoApproveSmallChanges must be true or false.");
         }
 
-        var jql = $"project = \"{EscapeJql(jiraProjectKey)}\" AND status = \"{EscapeJql(statusName)}\" " +
-                  "AND issuetype != Epic ORDER BY priority DESC, created ASC";
-        foreach (var excluded in new[] { failed, picked, ignored })
+        var query = TaskQuery.ForProject(jiraProjectKey) with
         {
-            jql = AddPickupLabelExclusion(jql, excluded);
-        }
+            Steps = [TaskFlowSteps.Selected],
+            ExcludeEpics = true,
+            ExcludedFlags = [failed, picked, ignored],
+            Order = TaskOrder.PriorityThenCreated
+        };
 
         return new PlanningConfiguration(
-            repositoryUri, jql, planned, analyzed, picked, failed, clarification, approval, approved)
+            repositoryUri, query, planned, analyzed, picked, failed, clarification, approval, approved)
         {
-            AnalysisOnlyStatus = Get(settings.Jira.JiraAnalysisOnlyStatus, "Code Review"),
-            DoneStatus = Get(settings.Jira.JiraDoneStatus, "Done"),
-            JiraStatusName = statusName,
             AutoApproveSmallChanges = autoApprove
         };
     }

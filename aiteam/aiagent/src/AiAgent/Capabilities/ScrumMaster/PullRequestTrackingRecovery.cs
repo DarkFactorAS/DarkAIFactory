@@ -2,15 +2,15 @@ using AiAgent.Core;
 using AiAgent.Repositories;
 using DFCommonLib.Logger;
 
-namespace AiAgent.Capabilities.Jira;
+namespace AiAgent.Capabilities.ScrumMaster;
 
 /// <summary>
 /// Recovers pull requests that were created but could not be recorded in agent_pull_requests: the pending
-/// label and comment written by <see cref="JiraWorkflow"/> are turned into rows without rerunning the work.
+/// flag and comment written by the Builder are turned into rows without rerunning the work.
 /// </summary>
 internal sealed class PullRequestTrackingRecovery(
     long agentId,
-    IJiraClient jira,
+    ITaskTracker jira,
     IAgentPullRequestRepository pullRequests,
     Func<string, Uri?> resolveRepository,
     AiAgent.Metrics.RecordRun? record = null)
@@ -18,13 +18,12 @@ internal sealed class PullRequestTrackingRecovery(
     public const string PendingLabel = "aiagent-pr-tracking-pending";
     public const string PendingCommentPrefix = "Pull request tracking pending: ";
 
-    public async Task RecoverAsync(string jiraProjectKey, CancellationToken cancellationToken)
+    public async Task RecoverAsync(string projectKey, CancellationToken cancellationToken)
     {
         var issues = await jira.SearchAsync(
-            $"project = \"{JiraQuery.EscapeJql(jiraProjectKey)}\" " +
-            $"AND labels in (\"{PendingLabel}\") ORDER BY updated ASC",
+            TaskQuery.ForProject(projectKey) with { RequiredFlags = [PendingLabel], Order = TaskOrder.UpdatedAscending },
             cancellationToken);
-        var repository = resolveRepository(jiraProjectKey);
+        var repository = resolveRepository(projectKey);
         foreach (var issue in issues)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -43,8 +42,8 @@ internal sealed class PullRequestTrackingRecovery(
                     if (urls.Length == 0)
                     {
                         AgentLog.LogOutput(
-                            DFLogLevel.WARNING, "JiraRecovery",
-                            $"Could not recover pull-request tracking for {issue.Key}: no tracking URL was found in Jira comments.");
+                            DFLogLevel.WARNING, "ScrumMaster",
+                            $"Could not recover pull-request tracking for {issue.Key}: no tracking URL was found in the task comments.");
                         run.Discard();
                         return;
                     }
@@ -64,7 +63,7 @@ internal sealed class PullRequestTrackingRecovery(
                     await jira.RemoveLabelAsync(issue.Key, PendingLabel, cancellationToken);
                     run.Succeed();
                     AgentLog.LogOutput(
-                        DFLogLevel.INFO, "JiraRecovery",
+                        DFLogLevel.INFO, "ScrumMaster",
                         $"Recovered pull-request tracking for {issue.Key} without rerunning implementation.");
                 });
             }
@@ -75,7 +74,7 @@ internal sealed class PullRequestTrackingRecovery(
             catch (Exception exception)
             {
                 AgentLog.LogOutput(
-                    DFLogLevel.ERROR, "JiraRecovery",
+                    DFLogLevel.ERROR, "ScrumMaster",
                     $"Could not recover pull-request tracking for {issue.Key}: {exception.Message}");
             }
         }

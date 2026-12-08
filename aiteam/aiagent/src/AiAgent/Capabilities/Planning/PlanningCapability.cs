@@ -29,7 +29,7 @@ internal sealed class PlanningCapability(
     Func<WorkflowLabels> loadLabels,
     Func<IReadOnlyList<ManagerProject>> loadProjects,
     IAgentPlanRepository plans,
-    Func<IntegrationSettings, IPlanningJira> createJira,
+    Func<IntegrationSettings, IPlanningTasks> createJira,
     IPlanningRunner runner,
     AiAgent.Metrics.IAgentRunRecorder? recorder = null) : IAgentCapability
 {
@@ -74,7 +74,7 @@ internal sealed class PlanningCapability(
 
     private async Task PlanProjectAsync(
         AgentContext context, IntegrationSettings settings, WorkflowLabels labels, ManagerProject project,
-        IPlanningJira jira, CancellationToken cancellationToken)
+        IPlanningTasks jira, CancellationToken cancellationToken)
     {
         var configuration = PlanningConfiguration.Load(settings, project, labels);
         var record = (recorder ?? AiAgent.Metrics.NullAgentRunRecorder.Instance).Bind(context, Kind);
@@ -92,7 +92,7 @@ internal sealed class PlanningCapability(
             (config, head, key, summary, token) =>
                 runner.CreateParentPullRequestAsync(context, settings, config, head, key, summary, token));
         await planner.ReportExcludedIssuesAsync(project.JiraProjectKey, cancellationToken);
-        foreach (var issue in await jira.SearchAsync(configuration.JiraJql, cancellationToken))
+        foreach (var issue in await jira.SearchAsync(configuration.Query, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var claim = context.ClaimLock.TryAcquire(context.AgentId, issue.Key);

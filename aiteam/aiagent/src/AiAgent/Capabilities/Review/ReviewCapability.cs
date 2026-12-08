@@ -1,6 +1,5 @@
 using AiAgent.Core;
 using AiAgent.Metrics;
-using AiAgent.Capabilities.Jira;
 using AiAgent.LanguageModel;
 using AiAgent.GitHub;
 using AiAgent.Repositories;
@@ -23,7 +22,7 @@ public sealed class ReviewCapability(
     RunnerClient runnerClient,
     HttpMessageHandler? gitHubHandler = null,
     Uri? gitHubApiUrl = null,
-    Func<IJiraClient>? createJiraClient = null,
+    Func<ITaskTracker>? createTaskTracker = null,
     AiAgent.Metrics.IAgentRunRecorder? recorder = null,
     IAgentPlanRepository? plans = null) : IAgentCapability
 {
@@ -139,23 +138,26 @@ public sealed class ReviewCapability(
         AgentContext context, ReviewGitHubClient client, IReadOnlyList<StoredAgentPullRequest> allRows,
         CancellationToken cancellationToken)
     {
-        if (createJiraClient is null || string.IsNullOrWhiteSpace(options.MergeRequestedLabel))
+        if (createTaskTracker is null || string.IsNullOrWhiteSpace(options.MergeRequestedLabel))
         {
             return true;
         }
 
-        IJiraClient? jira = null;
+        ITaskTracker? jira = null;
         try
         {
-            jira = createJiraClient();
-            var keys = string.Join(", ", context.ProjectKeys.Select(key => $"\"{JiraQuery.EscapeJql(key)}\""));
-            if (keys.Length == 0)
+            jira = createTaskTracker();
+            if (context.ProjectKeys.Count == 0)
             {
                 return true;
             }
 
             var issues = await jira.SearchAsync(
-                $"project in ({keys}) AND labels = \"{JiraQuery.EscapeJql(options.MergeRequestedLabel)}\" ORDER BY updated ASC",
+                new TaskQuery(context.ProjectKeys)
+                {
+                    RequiredFlags = [options.MergeRequestedLabel],
+                    Order = TaskOrder.UpdatedAscending
+                },
                 cancellationToken);
             foreach (var issue in issues)
             {
@@ -253,7 +255,7 @@ public sealed class ReviewCapability(
     }
 
     private async Task FailMergeRequestAsync(
-        IJiraClient jira, string issueKey, string? reason, CancellationToken cancellationToken)
+        ITaskTracker jira, string issueKey, string? reason, CancellationToken cancellationToken)
     {
         await jira.AddLabelAsync(issueKey, options.FailureLabel, cancellationToken);
         await jira.RemoveLabelAsync(issueKey, options.MergeRequestedLabel, cancellationToken);
@@ -285,13 +287,13 @@ public sealed class ReviewCapability(
         var issueKey = pullRequest.PullRequest.JiraKey;
         try
         {
-            if (createJiraClient is null)
+            if (createTaskTracker is null)
             {
                 return;
             }
 
             var needsLook = await client.HasCloserLookCommentAsync(pullRequest, cancellationToken);
-            var jira = createJiraClient();
+            var jira = createTaskTracker();
             try
             {
                 await SetCloserLookLabelAsync(jira, issueKey, needsLook, cancellationToken);
@@ -304,7 +306,7 @@ public sealed class ReviewCapability(
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             AgentLog.LogOutput(DFLogLevel.WARNING, Category,
-                $"{issueKey}: could not update the closer-look Jira label: {exception.Message}");
+                $"{issueKey}: could not update the closer-look flag: {exception.Message}");
         }
     }
 
@@ -312,12 +314,12 @@ public sealed class ReviewCapability(
     {
         try
         {
-            if (createJiraClient is null)
+            if (createTaskTracker is null)
             {
                 return;
             }
 
-            var jira = createJiraClient();
+            var jira = createTaskTracker();
             try
             {
                 await SetReadinessLabelAsync(jira, issueKey, ready, cancellationToken);
@@ -330,7 +332,7 @@ public sealed class ReviewCapability(
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             AgentLog.LogOutput(DFLogLevel.WARNING, Category,
-                $"{issueKey}: could not update the merge-readiness Jira label: {exception.Message}");
+                $"{issueKey}: could not update the merge-readiness flag: {exception.Message}");
         }
     }
 
@@ -554,7 +556,7 @@ public sealed class ReviewCapability(
     }
 
     internal static async Task SetReadinessLabelAsync(
-        IJiraClient jira, string issueKey, bool readyToMerge, CancellationToken cancellationToken)
+        ITaskTracker jira, string issueKey, bool readyToMerge, CancellationToken cancellationToken)
     {
         var issue = await jira.GetIssueAsync(issueKey, cancellationToken);
         var hasLabel = issue.Labels.Contains(ReadyToMergeLabel, StringComparer.Ordinal);
@@ -569,7 +571,7 @@ public sealed class ReviewCapability(
     }
 
     internal static async Task SetCloserLookLabelAsync(
-        IJiraClient jira, string issueKey, bool needsCloserLook, CancellationToken cancellationToken)
+        ITaskTracker jira, string issueKey, bool needsCloserLook, CancellationToken cancellationToken)
     {
         var issue = await jira.GetIssueAsync(issueKey, cancellationToken);
         var hasLabel = issue.Labels.Contains(NeedsCloserLookLabel, StringComparer.Ordinal);

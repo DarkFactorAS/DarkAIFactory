@@ -1,7 +1,7 @@
 using System.Text.Json;
 using AiAgent.Core;
 
-namespace AiAgent.Capabilities.Jira;
+namespace AiAgent.Capabilities.ScrumMaster;
 
 public interface IPullRequestMergeChecker
 {

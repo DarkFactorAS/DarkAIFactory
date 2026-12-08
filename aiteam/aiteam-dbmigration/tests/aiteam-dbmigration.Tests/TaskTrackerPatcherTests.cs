@@ -1,0 +1,101 @@
+using dbmigration.Repository;
+using DFCommonLib.DataAccess;
+
+namespace dbmigration.Tests;
+
+public sealed class TaskTrackerPatcherTests
+{
+    [Fact]
+    public void Patcher_CreatesFlowStepsFlagsAndTaskTables()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(TaskTrackerPatcher.Run(patcher));
+
+        Assert.Equal("TaskTracker", patcher.System);
+        Assert.Equal(Enumerable.Range(1, 24), patcher.Numbers);
+        Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `task_flow_steps`"));
+        Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `task_flags`"));
+        Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `agent_task_flags`"));
+        Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `agent_task_comments`"));
+        Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `agent_task_links`"));
+        Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `task_key_counters`"));
+        Assert.Contains(patcher.Sql, sql => sql.Contains("ADD COLUMN IF NOT EXISTS `task_key`"));
+    }
+
+    [Fact]
+    public void Patcher_SeedsTheFlowWithJiraStatusesFromSettings()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(TaskTrackerPatcher.Run(patcher));
+
+        var seed = patcher.Sql.Single(sql => sql.StartsWith("INSERT IGNORE INTO `task_flow_steps`", StringComparison.Ordinal));
+        Assert.Contains("('Selected', 'Selected for Development',", seed);
+        Assert.Contains("'Jira.JiraStatusName'", seed);
+        Assert.Contains("'Done', 'PullRequestsMerged'", seed);
+        Assert.Contains("'Selected', 'BlockersDone'", seed);
+        Assert.Single(TaskTrackerPatcher.Steps, step => step.IsInitial);
+        Assert.Single(TaskTrackerPatcher.Steps, step => step.Category == "Done");
+        Assert.All(TaskTrackerPatcher.Steps.Where(step => step.AutoAdvanceTo is not null),
+            step => Assert.Contains(TaskTrackerPatcher.Steps, target => target.Key == step.AutoAdvanceTo));
+    }
+
+    [Fact]
+    public void Patcher_SeedsEveryWorkflowLabelAsFlag()
+    {
+        Assert.Equal(
+            TaskTrackerPatcher.Flags.Length,
+            TaskTrackerPatcher.Flags.Select(flag => flag.Key).Distinct(StringComparer.Ordinal).Count());
+        foreach (var label in new[]
+                 {
+                     "aiagent-picked", "aiagent-failed", "aiagent-ignored", "aiagent-analyzed", "aiagent-planned",
+                     "aiagent-needs-clarification", "aiagent-awaiting-approval", "aiagent-approved",
+                     "aiagent-merge-requested", "aiagent-ready-to-merge", "aiagent-needs-closer-look",
+                     "aiagent-pr-tracking-pending", "aiagent-wontfix"
+                 })
+        {
+            Assert.Contains(TaskTrackerPatcher.Flags, flag => flag.Key == label && flag.Name.Length > 0);
+        }
+    }
+
+    [Fact]
+    public void Patcher_AddsScrumMasterAndCarriesTheJiraCapabilityOver()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(TaskTrackerPatcher.Run(patcher));
+
+        foreach (var table in new[] { "agent_capabilities", "agent_status", "agent_runs", "capability_rulesets" })
+        {
+            Assert.Contains(patcher.Sql, sql =>
+                sql.Contains($"ALTER TABLE `{table}`") && sql.Contains("'ScrumMaster'"));
+        }
+
+        Assert.Contains(patcher.Sql, sql =>
+            sql.Contains("SELECT `agent_id`, 'ScrumMaster', `enabled` FROM `agent_capabilities` WHERE `capability` = 'Jira'"));
+    }
+
+    [Fact]
+    public void Patcher_StopsAtTheFirstFailure()
+    {
+        var patcher = new RecordingPatcher(3);
+        Assert.False(TaskTrackerPatcher.Run(patcher));
+        Assert.Equal([1, 2, 3], patcher.Numbers);
+    }
+
+    private sealed class RecordingPatcher(int failingPatch) : IDBPatcher
+    {
+        private bool _successful = true;
+        public string System { get; private set; } = "";
+        public List<string> Sql { get; } = [];
+        public List<int> Numbers { get; } = [];
+        public bool IsConnected() => true;
+        public void Init(string system) => System = system;
+        public bool Patch(string system, int patchId, string sql)
+        {
+            Sql.Add(sql);
+            Numbers.Add(patchId);
+            _successful = patchId != failingPatch;
+            return _successful;
+        }
+        public bool Successful() => _successful;
+    }
+}

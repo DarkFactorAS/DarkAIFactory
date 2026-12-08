@@ -2,6 +2,7 @@ using AiAgent.Capabilities.Jira;
 using AiAgent.Capabilities.Builder;
 using AiAgent.Capabilities.Planning;
 using AiAgent.Capabilities.Review;
+using AiAgent.Capabilities.ScrumMaster;
 using AiAgent.Core;
 using AiAgent.GitHub;
 using AiAgent.Metrics;
@@ -13,7 +14,7 @@ using DFCommonLib.Utils;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using System.Runtime.InteropServices;
-using PlanningJiraClient = AiAgent.Providers.JiraClient;
+using AiAgent.Providers;
 
 if (args is ["--runner-server"])
 {
@@ -40,7 +41,7 @@ builder.Services.AddSingleton<IAgentCapability>(services =>
             new WorkflowLabelRepository(factory).Load("aiagent")),
         () => new ManagerProjectRepository(factory).GetProjects(),
         new AgentPlanRepository(factory),
-        settings => new BuilderJiraClient(settings),
+        _ => new BuilderTaskTracker(new TaskStore(factory)),
         (url, settings) => new GitHubCore(
             new GitRunner(settings.GitHubRepositoryToken), url, settings.GitHubRepositoryToken, pullRequests),
         new RunnerClient(),
@@ -73,13 +74,19 @@ var connectionFactory = host.Services.GetRequiredService<DFCommonLib.DataAccess.
 var agentRepository = new AgentRepository(connectionFactory);
 var runRecorder = host.Services.GetRequiredService<IAgentRunRecorder>();
 var pollSeconds = Math.Max(5, appSettings.PollIntervalSeconds);
-JiraCapabilityConfig LoadJiraConfig() => JiraCapabilityConfig.From(
-    new IntegrationSettingsRepository(connectionFactory).Load("aiagent", pollSeconds),
-    new WorkflowLabelRepository(connectionFactory).Load("aiagent"));
+var taskStore = new TaskStore(connectionFactory);
+// Tasks and their flow live in the database. Jira is an optional mirror: without Jira settings it does nothing.
 var jiraCapability = new JiraCapability(
-    LoadJiraConfig,
+    () => JiraCapabilityConfig.TryFrom(new IntegrationSettingsRepository(connectionFactory).Load("aiagent", pollSeconds)),
     config => new JiraClient(config),
-    new AgentTaskRepository(connectionFactory),
+    taskStore,
+    runRecorder);
+var scrumMasterCapability = new ScrumMasterCapability(
+    () => ScrumMasterConfig.From(
+        taskStore.GetSteps(),
+        new IntegrationSettingsRepository(connectionFactory).Load("aiagent", pollSeconds),
+        new WorkflowLabelRepository(connectionFactory).Load("aiagent")),
+    new DbTaskTracker(taskStore),
     new AgentPullRequestRepository(connectionFactory),
     new GitHubMergeChecker(),
     key => new ManagerProjectRepository(connectionFactory).GetProjects()
@@ -87,16 +94,20 @@ var jiraCapability = new JiraCapability(
         .Select(project => Uri.TryCreate(project.TargetRepositoryUrl, UriKind.Absolute, out var url) ? url : null)
         .FirstOrDefault(),
     runRecorder);
-JiraCapability.LogIntakeWarning(agentRepository, LoadJiraConfig);
+if (JiraCapabilityConfig.TryFrom(new IntegrationSettingsRepository(connectionFactory).Load("aiagent", pollSeconds)) is null)
+{
+    DFLogger.LogOutput(DFLogLevel.INFO, "Startup", "Jira is not configured; tasks are kept in the database only.");
+}
 using var runnerClient = new RunnerClient();
 var capabilities = host.Services.GetServices<IAgentCapability>().Append(new PlanningCapability(
     () => new IntegrationSettingsRepository(connectionFactory).Load("aiagent", pollSeconds),
     () => new WorkflowLabelRepository(connectionFactory).Load(PlanningCapability.AgentName),
     () => new ManagerProjectRepository(connectionFactory).GetProjects(),
     new AgentPlanRepository(connectionFactory),
-    settings => new PlanningJiraClient(settings.Jira),
+    _ => new PlanningTaskTracker(taskStore),
     new RunnerPlanningRunner(runnerClient, new AgentPullRequestRepository(connectionFactory)),
     runRecorder))
+    .Append(scrumMasterCapability)
     .Append(jiraCapability);
 var reviewSettings = new IntegrationSettingsRepository(connectionFactory).Load("aiagent", pollSeconds);
 if (string.IsNullOrWhiteSpace(reviewSettings.GitHub.GitHubRepositoryToken))
@@ -132,7 +143,7 @@ else
         new AgentReviewAttemptRepository(connectionFactory),
         new GitRunner(repositoryToken),
         runnerClient,
-        createJiraClient: () => new JiraClient(LoadJiraConfig()),
+        createTaskTracker: () => new DbTaskTracker(taskStore),
         recorder: runRecorder,
         plans: new AgentPlanRepository(connectionFactory)));
 }

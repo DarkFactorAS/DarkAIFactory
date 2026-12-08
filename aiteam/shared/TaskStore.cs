@@ -1,0 +1,788 @@
+using System.Data;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using DFCommonLib.DataAccess;
+
+namespace AiTeam.Tasks;
+
+/// <summary>
+/// Keys of the flow steps the agents rely on. The steps themselves (names, order, Jira status, automatic moves)
+/// are rows in <c>task_flow_steps</c>; these keys are seeded as system steps and cannot be deleted.
+/// </summary>
+public static class TaskFlowSteps
+{
+    public const string Backlog = "Backlog";
+    public const string ToDo = "ToDo";
+    public const string Selected = "Selected";
+    public const string InProgress = "InProgress";
+    public const string CodeReview = "CodeReview";
+    public const string InReview = "InReview";
+    public const string Done = "Done";
+}
+
+public static class TaskIssueTypes
+{
+    public const string Task = "Task";
+    public const string SubTask = "Sub-task";
+    public const string Epic = "Epic";
+
+    public static bool IsValid(string? value) => value is Task or SubTask or Epic;
+}
+
+public enum TaskStepCategory
+{
+    ToDo,
+    InProgress,
+    Done
+}
+
+/// <summary>When the ScrumMaster moves a task out of a step on its own.</summary>
+public enum TaskAutoAdvance
+{
+    /// <summary>The task has blockers and every blocker is in a Done step.</summary>
+    BlockersDone,
+
+    /// <summary>The task has tracked pull requests and every one of them is merged.</summary>
+    PullRequestsMerged
+}
+
+public sealed record TaskFlowStep(
+    string Key, string Name, string Description, int SortOrder, TaskStepCategory Category, bool IsInitial,
+    bool IsSystem, string? JiraStatus, string? AutoAdvanceTo, TaskAutoAdvance? AutoAdvanceWhen);
+
+public sealed record TaskFlag(string Key, string Name, string Description, bool IsSystem);
+
+/// <summary>A task that blocks another task, with its current flow step.</summary>
+public sealed record TaskBlocker(string Key, string StepKey);
+
+public sealed record WorkTask(
+    long Id, string Key, string ProjectKey, string Title, string Description, string StepKey, string IssueType,
+    string? ParentKey, int Priority, string? CorrelationId, string? JiraKey, string? JiraSyncedHash,
+    DateTime Created, DateTime Updated)
+{
+    public IReadOnlyList<string> Flags { get; init; } = [];
+    public IReadOnlyList<TaskBlocker> Blockers { get; init; } = [];
+    public bool IsSubTask => IssueType == TaskIssueTypes.SubTask;
+}
+
+public sealed record TaskComment(long Id, long TaskId, string Author, string Body, DateTime Created, bool JiraSynced);
+
+public sealed record NewWorkTask(
+    string ProjectKey, string Title, string Description, string? StepKey = null,
+    string IssueType = TaskIssueTypes.Task, string? ParentKey = null, string? CorrelationId = null, int Priority = 0);
+
+public enum TaskOrder
+{
+    PriorityThenCreated,
+    Created,
+    UpdatedAscending,
+    UpdatedDescending
+}
+
+/// <summary>Filter of <see cref="ITaskStore.Search"/>. Empty collections mean "no restriction".</summary>
+public sealed record TaskQuery(IReadOnlyCollection<string> ProjectKeys)
+{
+    public IReadOnlyCollection<string> Steps { get; init; } = [];
+    public IReadOnlyCollection<TaskStepCategory> Categories { get; init; } = [];
+    public IReadOnlyCollection<TaskStepCategory> ExcludedCategories { get; init; } = [];
+    public IReadOnlyCollection<string> RequiredFlags { get; init; } = [];
+    public IReadOnlyCollection<string> ExcludedFlags { get; init; } = [];
+    public bool ExcludeEpics { get; init; }
+    public TaskOrder Order { get; init; } = TaskOrder.Created;
+    public int? Limit { get; init; }
+
+    public static TaskQuery ForProject(string projectKey) => new([projectKey]);
+}
+
+/// <summary>The task system of record: tasks, their flow step, flags, comments and "blocks" links.</summary>
+public interface ITaskStore
+{
+    IReadOnlyList<TaskFlowStep> GetSteps();
+    IReadOnlyList<TaskFlag> GetFlags();
+    IReadOnlyList<WorkTask> Search(TaskQuery query);
+    WorkTask? Find(string key);
+    WorkTask? FindById(long id);
+    WorkTask? FindByCorrelation(string projectKey, string correlationId);
+    WorkTask Create(NewWorkTask task);
+    bool Update(string key, string title, string description);
+    bool Delete(string key);
+
+    /// <summary>Moves the task to a step given by key or name. Throws when the step or task does not exist.</summary>
+    string MoveTo(string key, string step);
+
+    bool AddFlag(string key, string flag);
+    bool RemoveFlag(string key, string flag);
+    int ClearFlags(string key);
+    void AddComment(string key, string author, string body);
+    IReadOnlyList<TaskComment> GetComments(string key, int? latest = null);
+    void Link(string blockerKey, string blockedKey);
+
+    IReadOnlyList<TaskComment> GetUnsyncedComments(long taskId);
+    IReadOnlySet<long> TasksWithUnsyncedComments(IReadOnlyCollection<string> projectKeys);
+    void MarkCommentSynced(long commentId);
+    bool SetJiraKey(long taskId, string jiraKey);
+    void SetJiraSyncedHash(long taskId, string hash);
+
+    void SaveStep(TaskFlowStep step);
+    bool DeleteStep(string key);
+    void SaveFlag(TaskFlag flag);
+    bool DeleteFlag(string key);
+}
+
+public static partial class TaskKeys
+{
+    [GeneratedRegex("^[A-Za-z][A-Za-z0-9_]*-[0-9]+$")]
+    private static partial Regex KeyPattern();
+
+    [GeneratedRegex("^[A-Za-z][A-Za-z0-9_]{0,63}$")]
+    private static partial Regex StepKeyPattern();
+
+    [GeneratedRegex("^[A-Za-z0-9_.-]{1,64}$")]
+    private static partial Regex FlagKeyPattern();
+
+    public static bool IsValid(string? key) => key is not null && KeyPattern().IsMatch(key);
+    public static bool IsValidStepKey(string? key) => key is not null && StepKeyPattern().IsMatch(key);
+    public static bool IsValidFlagKey(string? key) => key is not null && FlagKeyPattern().IsMatch(key);
+
+    public static string ProjectOf(string key)
+    {
+        var dash = key.LastIndexOf('-');
+        return dash > 0 ? key[..dash] : key;
+    }
+}
+
+/// <summary>
+/// Fingerprint of what the Jira mirror shows of a task, so it only writes to Jira after a change. Must match the
+/// SHA2(CONCAT_WS(CHAR(31), ...)) the TaskTracker migration stores for tasks that were already in Jira.
+/// </summary>
+public static class TaskMirrorHash
+{
+    public static string Compute(WorkTask task, string? jiraStatus) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\u001f',
+            task.Title, task.Description, jiraStatus ?? string.Empty,
+            string.Join(',', task.Flags.OrderBy(flag => flag, StringComparer.Ordinal))))));
+}
+
+public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskStore
+{
+    private const string Columns =
+        "t.`id`, t.`task_key`, t.`project_key`, t.`title`, t.`description`, t.`flow_step`, t.`issue_type`, " +
+        "p.`task_key`, t.`priority`, t.`correlation_id`, t.`jira_key`, t.`jira_synced_hash`, t.`created`, t.`updated`";
+
+    private const string From =
+        "FROM `agent_tasks` t LEFT JOIN `agent_tasks` p ON p.`id` = t.`parent_task_id`";
+
+    private const string StepColumns =
+        "`step_key`, `name`, `description`, `sort_order`, `category`, `is_initial`, `is_system`, `jira_status`, " +
+        "`auto_advance_to`, `auto_advance_when`";
+
+    public IReadOnlyList<TaskFlowStep> GetSteps()
+    {
+        using var command = connectionFactory.CreateCommand(
+            $"SELECT {StepColumns} FROM `task_flow_steps` ORDER BY `sort_order`, `step_key`");
+        using var reader = command.ExecuteReader();
+        var steps = new List<TaskFlowStep>();
+        while (reader.Read())
+        {
+            steps.Add(new TaskFlowStep(
+                reader.GetString(0), reader.GetString(1), reader.GetString(2), Convert.ToInt32(reader.GetValue(3)),
+                Enum.Parse<TaskStepCategory>(reader.GetString(4)), Convert.ToBoolean(reader.GetValue(5)),
+                Convert.ToBoolean(reader.GetValue(6)), NullableString(reader, 7), NullableString(reader, 8),
+                reader.IsDBNull(9) ? null : Enum.Parse<TaskAutoAdvance>(reader.GetString(9))));
+        }
+
+        return steps;
+    }
+
+    public IReadOnlyList<TaskFlag> GetFlags()
+    {
+        using var command = connectionFactory.CreateCommand(
+            "SELECT `flag_key`, `name`, `description`, `is_system` FROM `task_flags` ORDER BY `flag_key`");
+        using var reader = command.ExecuteReader();
+        var flags = new List<TaskFlag>();
+        while (reader.Read())
+        {
+            flags.Add(new TaskFlag(
+                reader.GetString(0), reader.GetString(1), reader.GetString(2), Convert.ToBoolean(reader.GetValue(3))));
+        }
+
+        return flags;
+    }
+
+    public IReadOnlyList<WorkTask> Search(TaskQuery query)
+    {
+        if (query.ProjectKeys.Count == 0)
+        {
+            return [];
+        }
+
+        var sql = new StringBuilder($"SELECT {Columns} {From} ");
+        var parameters = new List<(string Name, object Value)>();
+        sql.Append("WHERE t.`project_key` IN (").Append(AddList(parameters, "p", query.ProjectKeys)).Append(')');
+        if (query.Steps.Count > 0)
+        {
+            sql.Append(" AND t.`flow_step` IN (").Append(AddList(parameters, "s", query.Steps)).Append(')');
+        }
+
+        if (query.Categories.Count > 0)
+        {
+            sql.Append(" AND t.`flow_step` IN (SELECT `step_key` FROM `task_flow_steps` WHERE `category` IN (")
+                .Append(AddList(parameters, "c", query.Categories.Select(category => category.ToString()))).Append("))");
+        }
+
+        if (query.ExcludedCategories.Count > 0)
+        {
+            sql.Append(" AND t.`flow_step` NOT IN (SELECT `step_key` FROM `task_flow_steps` WHERE `category` IN (")
+                .Append(AddList(parameters, "xc", query.ExcludedCategories.Select(category => category.ToString()))).Append("))");
+        }
+
+        if (query.ExcludeEpics)
+        {
+            sql.Append(" AND t.`issue_type` <> 'Epic'");
+        }
+
+        var index = 0;
+        foreach (var flag in query.RequiredFlags.Distinct(StringComparer.Ordinal))
+        {
+            var name = $"@rf{index++}";
+            parameters.Add((name, flag));
+            sql.Append($" AND EXISTS (SELECT 1 FROM `agent_task_flags` f WHERE f.`task_id` = t.`id` AND f.`flag_key` = {name})");
+        }
+
+        if (query.ExcludedFlags.Count > 0)
+        {
+            sql.Append(" AND NOT EXISTS (SELECT 1 FROM `agent_task_flags` f WHERE f.`task_id` = t.`id` AND f.`flag_key` IN (")
+                .Append(AddList(parameters, "xf", query.ExcludedFlags.Distinct(StringComparer.Ordinal))).Append("))");
+        }
+
+        sql.Append(query.Order switch
+        {
+            TaskOrder.PriorityThenCreated => " ORDER BY t.`priority` DESC, t.`created` ASC, t.`id` ASC",
+            TaskOrder.UpdatedAscending => " ORDER BY t.`updated` ASC, t.`id` ASC",
+            TaskOrder.UpdatedDescending => " ORDER BY t.`updated` DESC, t.`task_key` ASC",
+            _ => " ORDER BY t.`created` ASC, t.`id` ASC"
+        });
+        if (query.Limit is { } limit)
+        {
+            sql.Append($" LIMIT {Math.Max(0, limit)}");
+        }
+
+        using var command = connectionFactory.CreateCommand(sql.ToString());
+        foreach (var (name, value) in parameters)
+        {
+            command.AddParameter(name, value);
+        }
+
+        return Enrich(ReadTasks(command));
+    }
+
+    public WorkTask? Find(string key)
+    {
+        using var command = connectionFactory.CreateCommand($"SELECT {Columns} {From} WHERE t.`task_key` = @key");
+        command.AddParameter("@key", key.Trim());
+        return Enrich(ReadTasks(command)).FirstOrDefault();
+    }
+
+    public WorkTask? FindById(long id)
+    {
+        using var command = connectionFactory.CreateCommand($"SELECT {Columns} {From} WHERE t.`id` = @id");
+        command.AddParameter("@id", id);
+        return Enrich(ReadTasks(command)).FirstOrDefault();
+    }
+
+    public WorkTask? FindByCorrelation(string projectKey, string correlationId)
+    {
+        using var command = connectionFactory.CreateCommand(
+            $"SELECT {Columns} {From} WHERE t.`project_key` = @project AND t.`correlation_id` = @correlation " +
+            "ORDER BY t.`id` LIMIT 1");
+        command.AddParameter("@project", projectKey.Trim());
+        command.AddParameter("@correlation", correlationId);
+        return Enrich(ReadTasks(command)).FirstOrDefault();
+    }
+
+    public WorkTask Create(NewWorkTask task)
+    {
+        var projectKey = task.ProjectKey.Trim().ToUpperInvariant();
+        if (!TaskKeys.IsValid($"{projectKey}-1"))
+        {
+            throw new InvalidOperationException($"'{task.ProjectKey}' is not a valid project key.");
+        }
+
+        if (!TaskIssueTypes.IsValid(task.IssueType))
+        {
+            throw new InvalidOperationException($"'{task.IssueType}' is not a valid issue type.");
+        }
+
+        long? parentId = null;
+        if (task.ParentKey is { Length: > 0 } parentKey)
+        {
+            parentId = (Find(parentKey) ?? throw new KeyNotFoundException($"Parent task {parentKey} does not exist.")).Id;
+        }
+
+        var step = task.StepKey is null ? null : ResolveStep(task.StepKey);
+        long id;
+        // The counter row is bumped and read in one transaction: the row lock is held until COMMIT, so two concurrent
+        // creates never get the same key.
+        using (var command = connectionFactory.CreateCommand(
+            """
+            START TRANSACTION;
+            INSERT INTO `task_key_counters` (`project_key`, `last_number`) VALUES (@project, 1)
+                ON DUPLICATE KEY UPDATE `last_number` = `last_number` + 1;
+            INSERT INTO `agent_tasks` (`task_key`, `project_key`, `title`, `description`, `status`, `flow_step`,
+                `issue_type`, `parent_task_id`, `priority`, `correlation_id`)
+            SELECT CONCAT(@project, '-', c.`last_number`), @project, @title, @description, 'Created',
+                COALESCE(@step, (SELECT `step_key` FROM `task_flow_steps` WHERE `is_initial` = TRUE
+                    ORDER BY `sort_order` LIMIT 1), 'Selected'),
+                @issue_type, @parent, @priority, @correlation
+            FROM `task_key_counters` c WHERE c.`project_key` = @project;
+            SELECT LAST_INSERT_ID();
+            COMMIT;
+            """))
+        {
+            command.AddParameter("@project", projectKey);
+            command.AddParameter("@title", task.Title.Trim());
+            command.AddParameter("@description", task.Description.Trim());
+            command.AddParameter("@step", (object?)step ?? DBNull.Value);
+            command.AddParameter("@issue_type", task.IssueType);
+            command.AddParameter("@parent", (object?)parentId ?? DBNull.Value);
+            command.AddParameter("@priority", task.Priority);
+            command.AddParameter("@correlation", (object?)task.CorrelationId ?? DBNull.Value);
+            using var reader = command.ExecuteReader();
+            do
+            {
+                if (reader.FieldCount > 0 && reader.Read())
+                {
+                    break;
+                }
+            }
+            while (reader.NextResult());
+
+            id = Convert.ToInt64(reader.GetValue(0));
+        }
+
+        return FindById(id) ?? throw new InvalidOperationException("Could not read back the created task.");
+    }
+
+    public bool Update(string key, string title, string description)
+    {
+        using var command = connectionFactory.CreateCommand(
+            "UPDATE `agent_tasks` SET `title` = @title, `description` = @description WHERE `task_key` = @key");
+        command.AddParameter("@title", title.Trim());
+        command.AddParameter("@description", description.Trim());
+        command.AddParameter("@key", key.Trim());
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    public bool Delete(string key)
+    {
+        using var command = connectionFactory.CreateCommand("DELETE FROM `agent_tasks` WHERE `task_key` = @key");
+        command.AddParameter("@key", key.Trim());
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    public string MoveTo(string key, string step)
+    {
+        var stepKey = ResolveStep(step);
+        using var command = connectionFactory.CreateCommand(
+            "UPDATE `agent_tasks` SET `flow_step` = @step, `updated` = CURRENT_TIMESTAMP WHERE `task_key` = @key");
+        command.AddParameter("@step", stepKey);
+        command.AddParameter("@key", key.Trim());
+        if (command.ExecuteNonQuery() == 0 && Find(key) is null)
+        {
+            throw new KeyNotFoundException($"Task {key} does not exist.");
+        }
+
+        return stepKey;
+    }
+
+    public bool AddFlag(string key, string flag)
+    {
+        flag = flag.Trim();
+        if (!TaskKeys.IsValidFlagKey(flag))
+        {
+            throw new InvalidOperationException($"'{flag}' is not a valid flag key.");
+        }
+
+        // Flags used by code but missing in task_flags (for example a renamed workflow label) are registered so the
+        // dashboard can list them; a human can give them a readable name later.
+        using (var register = connectionFactory.CreateCommand(
+            "INSERT IGNORE INTO `task_flags` (`flag_key`, `name`, `description`) VALUES (@flag, @flag, '')"))
+        {
+            register.AddParameter("@flag", flag);
+            register.ExecuteNonQuery();
+        }
+
+        using var command = connectionFactory.CreateCommand(
+            """
+            INSERT IGNORE INTO `agent_task_flags` (`task_id`, `flag_key`)
+            SELECT `id`, @flag FROM `agent_tasks` WHERE `task_key` = @key
+            """);
+        command.AddParameter("@flag", flag);
+        command.AddParameter("@key", key.Trim());
+        var added = command.ExecuteNonQuery() > 0;
+        if (added)
+        {
+            Touch(key);
+        }
+        else
+        {
+            RequireTask(key);
+        }
+
+        return added;
+    }
+
+    public bool RemoveFlag(string key, string flag)
+    {
+        using var command = connectionFactory.CreateCommand(
+            """
+            DELETE f FROM `agent_task_flags` f JOIN `agent_tasks` t ON t.`id` = f.`task_id`
+            WHERE t.`task_key` = @key AND f.`flag_key` = @flag
+            """);
+        command.AddParameter("@flag", flag.Trim());
+        command.AddParameter("@key", key.Trim());
+        var removed = command.ExecuteNonQuery() > 0;
+        if (removed)
+        {
+            Touch(key);
+        }
+
+        return removed;
+    }
+
+    public int ClearFlags(string key)
+    {
+        using var command = connectionFactory.CreateCommand(
+            """
+            DELETE f FROM `agent_task_flags` f JOIN `agent_tasks` t ON t.`id` = f.`task_id`
+            WHERE t.`task_key` = @key
+            """);
+        command.AddParameter("@key", key.Trim());
+        var removed = command.ExecuteNonQuery();
+        if (removed > 0)
+        {
+            Touch(key);
+        }
+
+        return removed;
+    }
+
+    public void AddComment(string key, string author, string body)
+    {
+        using var command = connectionFactory.CreateCommand(
+            """
+            INSERT INTO `agent_task_comments` (`task_id`, `author`, `body`)
+            SELECT `id`, @author, @body FROM `agent_tasks` WHERE `task_key` = @key
+            """);
+        command.AddParameter("@author", author);
+        command.AddParameter("@body", body);
+        command.AddParameter("@key", key.Trim());
+        if (command.ExecuteNonQuery() == 0)
+        {
+            throw new KeyNotFoundException($"Task {key} does not exist.");
+        }
+
+        Touch(key);
+    }
+
+    public IReadOnlyList<TaskComment> GetComments(string key, int? latest = null)
+    {
+        var limit = latest is { } count ? $" LIMIT {Math.Max(0, count)}" : string.Empty;
+        using var command = connectionFactory.CreateCommand(
+            $"""
+            SELECT c.`id`, c.`task_id`, c.`author`, c.`body`, c.`created_at`, c.`jira_synced`
+            FROM `agent_task_comments` c JOIN `agent_tasks` t ON t.`id` = c.`task_id`
+            WHERE t.`task_key` = @key
+            ORDER BY c.`id` {(latest is null ? "ASC" : "DESC")}{limit}
+            """);
+        command.AddParameter("@key", key.Trim());
+        return ReadComments(command);
+    }
+
+    public void Link(string blockerKey, string blockedKey)
+    {
+        using var command = connectionFactory.CreateCommand(
+            """
+            INSERT IGNORE INTO `agent_task_links` (`blocker_task_id`, `blocked_task_id`)
+            SELECT b.`id`, d.`id` FROM `agent_tasks` b JOIN `agent_tasks` d
+            WHERE b.`task_key` = @blocker AND d.`task_key` = @blocked AND b.`id` <> d.`id`
+            """);
+        command.AddParameter("@blocker", blockerKey.Trim());
+        command.AddParameter("@blocked", blockedKey.Trim());
+        if (command.ExecuteNonQuery() == 0 && (Find(blockerKey) is null || Find(blockedKey) is null))
+        {
+            throw new KeyNotFoundException($"Cannot link {blockerKey} to {blockedKey}: a task does not exist.");
+        }
+    }
+
+    public IReadOnlyList<TaskComment> GetUnsyncedComments(long taskId)
+    {
+        using var command = connectionFactory.CreateCommand(
+            """
+            SELECT `id`, `task_id`, `author`, `body`, `created_at`, `jira_synced`
+            FROM `agent_task_comments` WHERE `task_id` = @id AND `jira_synced` = FALSE ORDER BY `id`
+            """);
+        command.AddParameter("@id", taskId);
+        return ReadComments(command);
+    }
+
+    public IReadOnlySet<long> TasksWithUnsyncedComments(IReadOnlyCollection<string> projectKeys)
+    {
+        var ids = new HashSet<long>();
+        if (projectKeys.Count == 0)
+        {
+            return ids;
+        }
+
+        var parameters = new List<(string Name, object Value)>();
+        using var command = connectionFactory.CreateCommand(
+            $"""
+            SELECT DISTINCT c.`task_id` FROM `agent_task_comments` c JOIN `agent_tasks` t ON t.`id` = c.`task_id`
+            WHERE c.`jira_synced` = FALSE AND t.`project_key` IN ({AddList(parameters, "p", projectKeys)})
+            """);
+        foreach (var (name, value) in parameters)
+        {
+            command.AddParameter(name, value);
+        }
+
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            ids.Add(reader.GetInt64(0));
+        }
+
+        return ids;
+    }
+
+    public void MarkCommentSynced(long commentId)
+    {
+        using var command = connectionFactory.CreateCommand(
+            "UPDATE `agent_task_comments` SET `jira_synced` = TRUE WHERE `id` = @id");
+        command.AddParameter("@id", commentId);
+        command.ExecuteNonQuery();
+    }
+
+    public bool SetJiraKey(long taskId, string jiraKey)
+    {
+        using var command = connectionFactory.CreateCommand(
+            "UPDATE `agent_tasks` SET `jira_key` = @jira, `updated` = `updated` WHERE `id` = @id AND `jira_key` IS NULL");
+        command.AddParameter("@jira", jiraKey);
+        command.AddParameter("@id", taskId);
+        return command.ExecuteNonQuery() == 1;
+    }
+
+    public void SetJiraSyncedHash(long taskId, string hash)
+    {
+        // Keeps `updated`: syncing to Jira is not a change of the task.
+        using var command = connectionFactory.CreateCommand(
+            "UPDATE `agent_tasks` SET `jira_synced_hash` = @hash, `updated` = `updated` WHERE `id` = @id");
+        command.AddParameter("@hash", hash);
+        command.AddParameter("@id", taskId);
+        command.ExecuteNonQuery();
+    }
+
+    public void SaveStep(TaskFlowStep step)
+    {
+        using var command = connectionFactory.CreateCommand(
+            """
+            INSERT INTO `task_flow_steps` (`step_key`, `name`, `description`, `sort_order`, `category`, `is_initial`,
+                `jira_status`, `auto_advance_to`, `auto_advance_when`)
+            VALUES (@key, @name, @description, @sort, @category, @initial, @jira, @to, @when)
+            ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `description` = VALUES(`description`),
+                `sort_order` = VALUES(`sort_order`), `category` = VALUES(`category`), `is_initial` = VALUES(`is_initial`),
+                `jira_status` = VALUES(`jira_status`), `auto_advance_to` = VALUES(`auto_advance_to`),
+                `auto_advance_when` = VALUES(`auto_advance_when`)
+            """);
+        command.AddParameter("@key", step.Key);
+        command.AddParameter("@name", step.Name);
+        command.AddParameter("@description", step.Description);
+        command.AddParameter("@sort", step.SortOrder);
+        command.AddParameter("@category", step.Category.ToString());
+        command.AddParameter("@initial", step.IsInitial);
+        command.AddParameter("@jira", (object?)step.JiraStatus ?? DBNull.Value);
+        command.AddParameter("@to", (object?)step.AutoAdvanceTo ?? DBNull.Value);
+        command.AddParameter("@when", (object?)step.AutoAdvanceWhen?.ToString() ?? DBNull.Value);
+        command.ExecuteNonQuery();
+        if (step.IsInitial)
+        {
+            using var others = connectionFactory.CreateCommand(
+                "UPDATE `task_flow_steps` SET `is_initial` = FALSE WHERE `step_key` <> @key");
+            others.AddParameter("@key", step.Key);
+            others.ExecuteNonQuery();
+        }
+    }
+
+    public bool DeleteStep(string key)
+    {
+        using var command = connectionFactory.CreateCommand(
+            """
+            DELETE FROM `task_flow_steps` WHERE `step_key` = @key AND `is_system` = FALSE
+                AND NOT EXISTS (SELECT 1 FROM `agent_tasks` WHERE `flow_step` = @key)
+            """);
+        command.AddParameter("@key", key);
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    public void SaveFlag(TaskFlag flag)
+    {
+        using var command = connectionFactory.CreateCommand(
+            """
+            INSERT INTO `task_flags` (`flag_key`, `name`, `description`) VALUES (@key, @name, @description)
+            ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `description` = VALUES(`description`)
+            """);
+        command.AddParameter("@key", flag.Key);
+        command.AddParameter("@name", flag.Name);
+        command.AddParameter("@description", flag.Description);
+        command.ExecuteNonQuery();
+    }
+
+    public bool DeleteFlag(string key)
+    {
+        using var command = connectionFactory.CreateCommand(
+            """
+            DELETE FROM `task_flags` WHERE `flag_key` = @key AND `is_system` = FALSE
+                AND NOT EXISTS (SELECT 1 FROM `agent_task_flags` WHERE `flag_key` = @key)
+            """);
+        command.AddParameter("@key", key);
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>Returns the key of the step named by key or display name (case-insensitive).</summary>
+    private string ResolveStep(string step)
+    {
+        var trimmed = step.Trim();
+        var steps = GetSteps();
+        return (steps.FirstOrDefault(candidate => string.Equals(candidate.Key, trimmed, StringComparison.Ordinal))
+                ?? steps.FirstOrDefault(candidate => string.Equals(candidate.Key, trimmed, StringComparison.OrdinalIgnoreCase))
+                ?? steps.FirstOrDefault(candidate => string.Equals(candidate.Name, trimmed, StringComparison.OrdinalIgnoreCase)))
+            ?.Key ?? throw new InvalidOperationException($"Flow step '{step}' does not exist in task_flow_steps.");
+    }
+
+    private void Touch(string key)
+    {
+        using var command = connectionFactory.CreateCommand(
+            "UPDATE `agent_tasks` SET `updated` = CURRENT_TIMESTAMP WHERE `task_key` = @key");
+        command.AddParameter("@key", key.Trim());
+        command.ExecuteNonQuery();
+    }
+
+    private void RequireTask(string key)
+    {
+        if (Find(key) is null)
+        {
+            throw new KeyNotFoundException($"Task {key} does not exist.");
+        }
+    }
+
+    private static List<WorkTask> ReadTasks(IBluDbCommand command)
+    {
+        using var reader = command.ExecuteReader();
+        var tasks = new List<WorkTask>();
+        while (reader.Read())
+        {
+            tasks.Add(new WorkTask(
+                reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4),
+                reader.IsDBNull(5) ? TaskFlowSteps.Selected : reader.GetString(5), reader.GetString(6),
+                NullableString(reader, 7), Convert.ToInt32(reader.GetValue(8)), NullableString(reader, 9),
+                NullableString(reader, 10), NullableString(reader, 11), reader.GetDateTime(12), reader.GetDateTime(13)));
+        }
+
+        return tasks;
+    }
+
+    private static List<TaskComment> ReadComments(IBluDbCommand command)
+    {
+        using var reader = command.ExecuteReader();
+        var comments = new List<TaskComment>();
+        while (reader.Read())
+        {
+            comments.Add(new TaskComment(
+                reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3), reader.GetDateTime(4),
+                Convert.ToBoolean(reader.GetValue(5))));
+        }
+
+        return comments;
+    }
+
+    /// <summary>Loads flags and blockers of the tasks in two queries.</summary>
+    private IReadOnlyList<WorkTask> Enrich(List<WorkTask> tasks)
+    {
+        if (tasks.Count == 0)
+        {
+            return tasks;
+        }
+
+        var parameters = new List<(string Name, object Value)>();
+        var ids = AddList(parameters, "id", tasks.Select(task => (object)task.Id));
+        var flags = new Dictionary<long, List<string>>();
+        using (var command = connectionFactory.CreateCommand(
+            $"SELECT `task_id`, `flag_key` FROM `agent_task_flags` WHERE `task_id` IN ({ids}) ORDER BY `flag_key`"))
+        {
+            foreach (var (name, value) in parameters)
+            {
+                command.AddParameter(name, value);
+            }
+
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                var taskId = reader.GetInt64(0);
+                if (!flags.TryGetValue(taskId, out var list))
+                {
+                    flags[taskId] = list = [];
+                }
+
+                list.Add(reader.GetString(1));
+            }
+        }
+
+        var blockers = new Dictionary<long, List<TaskBlocker>>();
+        using (var command = connectionFactory.CreateCommand(
+            $"""
+            SELECT l.`blocked_task_id`, b.`task_key`, COALESCE(b.`flow_step`, 'Selected')
+            FROM `agent_task_links` l JOIN `agent_tasks` b ON b.`id` = l.`blocker_task_id`
+            WHERE l.`blocked_task_id` IN ({ids}) ORDER BY b.`task_key`
+            """))
+        {
+            foreach (var (name, value) in parameters)
+            {
+                command.AddParameter(name, value);
+            }
+
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                var taskId = reader.GetInt64(0);
+                if (!blockers.TryGetValue(taskId, out var list))
+                {
+                    blockers[taskId] = list = [];
+                }
+
+                list.Add(new TaskBlocker(reader.GetString(1), reader.GetString(2)));
+            }
+        }
+
+        return tasks.Select(task => task with
+        {
+            Flags = flags.TryGetValue(task.Id, out var taskFlags) ? taskFlags : [],
+            Blockers = blockers.TryGetValue(task.Id, out var taskBlockers) ? taskBlockers : []
+        }).ToList();
+    }
+
+    private static string AddList<T>(List<(string Name, object Value)> parameters, string prefix, IEnumerable<T> values)
+    {
+        var names = new List<string>();
+        foreach (var value in values)
+        {
+            var name = $"@{prefix}{names.Count}";
+            names.Add(name);
+            parameters.Add((name, value!));
+        }
+
+        return names.Count == 0 ? "NULL" : string.Join(", ", names);
+    }
+
+    private static string? NullableString(IDataRecord reader, int ordinal) =>
+        reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
+}

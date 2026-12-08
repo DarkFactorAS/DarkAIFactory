@@ -18,19 +18,21 @@ public sealed class BuilderCapabilityTests : IDisposable
         if (Directory.Exists(root)) Directory.Delete(root, true);
     }
 
-    private sealed class FakeJira(params BuilderIssue[] issues) : IBuilderJira
+    private sealed class FakeJira(params BuilderIssue[] issues) : IBuilderTasks
     {
         public List<string> Calls { get; } = [];
         public BuilderIssue? Refreshed { get; set; }
-        public Task<IReadOnlyList<BuilderIssue>> FindWorkAsync(string jql, CancellationToken ct)
-        { Calls.Add("find:" + jql); return Task.FromResult<IReadOnlyList<BuilderIssue>>(issues); }
+        public Task<IReadOnlyList<BuilderIssue>> FindWorkAsync(TaskQuery query, CancellationToken ct)
+        {
+            Calls.Add($"find:{string.Join(',', query.ProjectKeys)}|{string.Join(',', query.Steps)}|+{string.Join(',', query.RequiredFlags)}|-{string.Join(',', query.ExcludedFlags)}");
+            return Task.FromResult<IReadOnlyList<BuilderIssue>>(issues);
+        }
         public Task<BuilderIssue> GetIssueAsync(string key, CancellationToken ct)
         { Calls.Add("get"); var first = Calls.Count(c => c == "get") == 1; return Task.FromResult(first ? issues.First(i => i.Key == key) : Refreshed ?? issues.First(i => i.Key == key)); }
         public Task<IReadOnlyList<string>> GetCommentsAsync(string key, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<string>>([]);
         public Task AddLabelAsync(string key, string label, CancellationToken ct) { Calls.Add("label+:" + label); return Task.CompletedTask; }
         public Task RemoveLabelAsync(string key, string label, CancellationToken ct) { Calls.Add("label-:" + label); return Task.CompletedTask; }
-        public Task AssignAsync(string key, string account, CancellationToken ct) { Calls.Add("assign"); return Task.CompletedTask; }
         public Task AddCommentAsync(string key, string text, CancellationToken ct) { Calls.Add("comment:" + text); return Task.CompletedTask; }
         public Task TransitionToAsync(string key, string status, CancellationToken ct) { Calls.Add("transition:" + status); return Task.CompletedTask; }
         public void Dispose() { }
@@ -89,9 +91,9 @@ public sealed class BuilderCapabilityTests : IDisposable
     }
 
     private static BuilderSettings Settings() => new(
-        new Uri("https://x.atlassian.net"), "e", "t", "repo-token", "", "Selected for Development",
+        "repo-token", "", "Selected for Development",
         "aiagent-picked", "aiagent-failed", "aiagent-analyzed", "aiagent-ignored",
-        "In Progress", "In Review", "Done", "");
+        "In Progress", "In Review", "Done");
 
     private static BuilderIssue Issue(string summary = "Do it") =>
         new("DFAI-1", summary, "desc", "Selected for Development") { Labels = ["aiagent-analyzed"] };

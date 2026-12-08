@@ -2,24 +2,25 @@ using AiAgent.Core;
 using AiAgent.Repositories;
 using DFCommonLib.Logger;
 
-namespace AiAgent.Capabilities.Jira;
+namespace AiAgent.Capabilities.ScrumMaster;
 
-/// <summary>Moves In Review issues to Done once every agent_pull_requests row of the issue is merged.</summary>
+/// <summary>
+/// Moves tasks of one flow step to its <c>auto_advance_to</c> step (In Review → Done by default) once every
+/// agent_pull_requests row of the task is merged (<see cref="TaskAutoAdvance.PullRequestsMerged"/>).
+/// </summary>
 internal sealed class PullRequestCloser(
-    JiraCapabilityConfig configuration,
-    IJiraClient jira,
+    ITaskTracker jira,
     IAgentPullRequestRepository pullRequests,
     Func<AgentPullRequestRecord, CancellationToken, Task<bool>> isMerged,
     AiAgent.Metrics.RecordRun? record = null)
 {
     /// <summary>Issues without a stored pull request are left untouched. Returns the keys moved to Done.</summary>
     public async Task<IReadOnlyList<string>> CloseMergedAsync(
-        string jiraProjectKey, CancellationToken cancellationToken)
+        string projectKey, string sourceStep, string targetStep, CancellationToken cancellationToken,
+        IReadOnlySet<string>? skip = null)
     {
         var issues = await jira.SearchAsync(
-            $"project = \"{JiraQuery.EscapeJql(jiraProjectKey)}\" " +
-            $"AND status = \"{JiraQuery.EscapeJql(configuration.InReviewStatus)}\" ORDER BY created ASC",
-            cancellationToken);
+            TaskQuery.ForProject(projectKey) with { Steps = [sourceStep] }, cancellationToken);
         if (issues.Count == 0)
         {
             return [];
@@ -32,6 +33,11 @@ internal sealed class PullRequestCloser(
         foreach (var issue in issues)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (skip?.Contains(issue.Key) == true)
+            {
+                continue;
+            }
+
             if (issue.Labels.Contains(PullRequestTrackingRecovery.PendingLabel, StringComparer.OrdinalIgnoreCase))
             {
                 // Tracking recovery has not yet persisted every pull request URL; the stored set may be incomplete.
@@ -73,13 +79,13 @@ internal sealed class PullRequestCloser(
 
                 await (record ?? AiAgent.Metrics.NullAgentRunRecorder.Record)(issue.Key, async run =>
                 {
-                    await jira.TransitionToAsync(issue.Key, configuration.DoneStatus, cancellationToken);
+                    await jira.TransitionToAsync(issue.Key, targetStep, cancellationToken);
                     run.Succeed();
                 });
                 closed.Add(issue.Key);
                 AgentLog.LogOutput(
-                    DFLogLevel.INFO, "JiraCloser",
-                    $"Moved {issue.Key} to {configuration.DoneStatus}: all pull requests are merged.");
+                    DFLogLevel.INFO, "ScrumMaster",
+                    $"Moved {issue.Key} from {sourceStep} to {targetStep}: all pull requests are merged.");
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -88,7 +94,7 @@ internal sealed class PullRequestCloser(
             catch (Exception exception)
             {
                 AgentLog.LogOutput(
-                    DFLogLevel.ERROR, "JiraCloser", $"Could not check pull requests for {issue.Key}: {exception.Message}");
+                    DFLogLevel.ERROR, "ScrumMaster", $"Could not check pull requests for {issue.Key}: {exception.Message}");
             }
         }
 

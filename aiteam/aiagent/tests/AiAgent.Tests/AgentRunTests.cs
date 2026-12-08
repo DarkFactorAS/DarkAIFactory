@@ -362,34 +362,19 @@ public sealed class AgentRunTests
         Assert.Empty(repo.Finished);
     }
 
-    private static JiraCapabilityConfig JiraConfig() =>
-        JiraCapabilityConfig.From(
-            new IntegrationSettings
-            {
-                Jira = new JiraSettings
-                {
-                    JiraBaseUrl = "https://example.atlassian.net", JiraEmail = "a@b.c", JiraApiToken = "t",
-                    JiraIntakeEnabled = "True"
-                }
-            },
-            new WorkflowLabels("aiagent", new Dictionary<string, string>
-            {
-                ["PickupLabel"] = "aiagent-picked", ["FailureLabel"] = "aiagent-failed", ["IgnoredLabel"] = "aiagent-ignored"
-            }));
+    private static readonly JiraCapabilityConfig JiraConfig = new(new Uri("https://example.atlassian.net"), "a@b.c", "t");
 
     [Fact]
-    public async Task JiraIntakeRecordsSucceededRunPerTaskAndNothingWithoutWork()
+    public async Task JiraMirrorRecordsSucceededRunPerTaskAndNothingWithoutWork()
     {
         var repo = new FakeRunRepository();
-        var tasks = new FakeTasks();
-        var capability = new JiraCapability(
-            JiraConfig, _ => new FakeJira(), tasks, new FakePullRequests(), new FakeMerge([]),
-            _ => new Uri("https://github.com/o/r"), new AgentRunRecorder(repo));
+        var tasks = new InMemoryTaskStore();
+        var capability = new JiraCapability(() => JiraConfig, _ => new RecordingMirror(), tasks, new AgentRunRecorder(repo));
 
         await capability.RunCycleAsync(Context(), default);
         Assert.Empty(repo.Started);
 
-        tasks.Add("DFAI");
+        tasks.Add("DFAI-1");
         await capability.RunCycleAsync(Context(), default);
 
         Assert.Single(repo.Started);
@@ -398,37 +383,36 @@ public sealed class AgentRunTests
     }
 
     [Fact]
-    public async Task JiraIntakeRecordsFailedRunsUpToTheAttemptLimit()
+    public async Task JiraMirrorRecordsAFailedRunAndRetriesNextCycle()
     {
         var repo = new FakeRunRepository();
-        var tasks = new FakeTasks();
-        tasks.Add("DFAI");
+        var tasks = new InMemoryTaskStore();
+        tasks.Add("DFAI-1");
         var capability = new JiraCapability(
-            JiraConfig, _ => new FailingJira(), tasks, new FakePullRequests(), new FakeMerge([]),
-            _ => new Uri("https://github.com/o/r"), new AgentRunRecorder(repo));
+            () => JiraConfig, _ => new RecordingMirror { Fail = true }, tasks, new AgentRunRecorder(repo));
 
-        for (var i = 0; i < JiraCapabilityConfig.MaxIntakeAttempts; i++)
-        {
-            await capability.RunCycleAsync(Context(), default);
-        }
+        await capability.RunCycleAsync(Context(), default);
+        await capability.RunCycleAsync(Context(), default);
 
-        Assert.Equal(JiraCapabilityConfig.MaxIntakeAttempts, repo.Finished.Count);
+        Assert.Equal(2, repo.Finished.Count);
         Assert.All(repo.Finished.Values, finish => Assert.Equal(AgentRunOutcome.Failed, finish.Outcome));
-        Assert.Equal(AgentTaskStatus.Failed, tasks.Tasks[0].Status);
+        Assert.Null(tasks.Find("DFAI-1")!.JiraKey);
     }
 
-    private sealed class FailingJira : IJiraClient
+    private sealed class RecordingMirror : IJiraMirrorClient
     {
-        public Task<string> CreateIssueAsync(string projectKey, string title, string description, CancellationToken ct) =>
-            throw new InvalidOperationException("jira down");
-        public Task<IReadOnlyList<JiraIssue>> SearchAsync(string jql, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<JiraIssue>>([]);
-        public Task<JiraIssue> GetIssueAsync(string key, CancellationToken ct) => throw new NotSupportedException();
-        public Task<IReadOnlyList<string>> GetCommentsAsync(string key, CancellationToken ct) => throw new NotSupportedException();
-        public Task AddLabelAsync(string key, string label, CancellationToken ct) => Task.CompletedTask;
-        public Task RemoveLabelAsync(string key, string label, CancellationToken ct) => Task.CompletedTask;
-        public Task AssignAsync(string key, string accountId, CancellationToken ct) => Task.CompletedTask;
-        public Task AddCommentAsync(string key, string text, CancellationToken ct) => Task.CompletedTask;
-        public Task TransitionToAsync(string key, string status, CancellationToken ct) => Task.CompletedTask;
+        public bool Fail { get; init; }
+
+        public Task<string> CreateIssueAsync(
+            string projectKey, string title, string description, IReadOnlyCollection<string> labels, string? parentJiraKey,
+            CancellationToken ct) =>
+            Fail ? throw new InvalidOperationException("jira down") : Task.FromResult("JIRA-1");
+
+        public Task UpdateIssueAsync(
+            string issueKey, string title, string description, IReadOnlyCollection<string> labels, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task AddCommentAsync(string issueKey, string text, CancellationToken ct) => Task.CompletedTask;
+        public Task TransitionToAsync(string issueKey, string statusName, CancellationToken ct) => Task.CompletedTask;
     }
 }

@@ -46,19 +46,10 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
                 JiraBaseUrl = Read("shared", "Jira.JiraBaseUrl"),
                 JiraEmail = Read("shared", "Jira.JiraEmail"),
                 JiraApiToken = Read("shared", "Jira.JiraApiToken"),
-                JiraStatusName = Read("shared", "Jira.JiraStatusName"),
-                JiraInProgressStatus = Read("shared", "Jira.JiraInProgressStatus"),
-                JiraInReviewStatus = Read("shared", "Jira.JiraInReviewStatus"),
-                JiraAssigneeAccountId = Read("shared", "Jira.JiraAssigneeAccountId"),
-                JiraAnalysisOnlyStatus = ReadOptional("Jira.JiraAnalysisOnlyStatus", defaults.JiraAnalysisOnlyStatus),
-                JiraDoneStatus = ReadOptional("Jira.JiraDoneStatus", defaults.JiraDoneStatus),
                 JiraSubtaskIssueType = ReadOptional("Jira.JiraSubtaskIssueType", defaults.JiraSubtaskIssueType),
                 JiraAutoApproveSmallChanges = ReadOptional(
                     "Jira.JiraAutoApproveSmallChanges", defaults.JiraAutoApproveSmallChanges),
-                JiraTaskIssueType = ReadOptional("Jira.JiraTaskIssueType", defaults.JiraTaskIssueType),
-                JiraUnblockSourceStatuses = ReadOptional(
-                    "Jira.JiraUnblockSourceStatuses", defaults.JiraUnblockSourceStatuses),
-                JiraIntakeEnabled = ReadOptional("Jira.JiraIntakeEnabled", defaults.JiraIntakeEnabled)
+                JiraTaskIssueType = ReadOptional("Jira.JiraTaskIssueType", defaults.JiraTaskIssueType)
             },
             GitHub = new GitHubSettings
             {
