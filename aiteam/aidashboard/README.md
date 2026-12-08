@@ -129,7 +129,9 @@ are set. Without that, nothing below is shown and Jira is never called.
   with the 50 most recently updated open issues (`statusCategory != Done`) of the configured projects, read with the
   Jira API (read-only). `task` is the AI task connected through `agent_tasks.jira_key` (`key`, `title`, `step`,
   `stepName`) or null. Jira failures return 502 with a generic message; credentials are never returned or logged.
-  The **Jira issues** panel below Top 5 AI tasks (`jira-issues-panel`) shows them and polls every 30 seconds.
+  The **Jira issues** panel below Top 5 AI tasks (`jira-issues-panel`) shows them with a dotted border (to tell them
+  apart from AI task cards) and polls every 30 seconds. The chevron next to the title (`jira-issues-toggle`) collapses
+  and expands the list; the state is kept in `localStorage` (`aidashboard.jiraIssuesCollapsed`).
 - `POST /api/jira/issues/{jiraKey}/import` (login): creates an AI task from an issue without one: title (the summary,
   at most 255 characters), description as plain text, and the flow step whose Jira status matches the issue's status
   (else `Backlog`). 201 `{ taskKey, jiraKey, step }`, 409 when the issue already has an AI task, 404 when the issue or

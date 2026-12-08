@@ -4,6 +4,24 @@ import { useAuth } from "./auth.jsx";
 import { POLL_INTERVAL_MS, connectJiraIssue, importJiraIssue, jiraIssueUrl } from "./agentApi.js";
 import { request } from "./TaskEditor.jsx";
 
+export const JIRA_PANEL_COLLAPSED_STORAGE_KEY = "aidashboard.jiraIssuesCollapsed";
+
+function readStoredCollapsed() {
+  try {
+    return window.localStorage.getItem(JIRA_PANEL_COLLAPSED_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function storeCollapsed(collapsed) {
+  try {
+    window.localStorage.setItem(JIRA_PANEL_COLLAPSED_STORAGE_KEY, String(collapsed));
+  } catch {
+    // storage may be blocked; the collapse state then only lasts for this page
+  }
+}
+
 // The Jira site's base URL from /api/tasks/config, loaded once per page; null when Jira is not configured.
 let jiraBaseUrlPromise = null;
 export function useJiraBaseUrl() {
@@ -57,6 +75,13 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
   const [busy, setBusy] = useState(null);
   const [errors, setErrors] = useState({});
   const [choice, setChoice] = useState({});
+  // The list is hidden rather than unmounted, so a chosen "Connect to" task survives a collapse.
+  const [collapsed, setCollapsed] = useState(readStoredCollapsed);
+  const toggleCollapsed = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    storeCollapsed(next);
+  };
   const enabled = state.data?.enabled === true;
 
   useEffect(() => {
@@ -94,7 +119,32 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
   const issues = state.data?.issues ?? [];
   return (
     <section data-testid="jira-issues-panel" className="rounded-lg bg-white p-4 shadow dark:bg-slate-800">
-      <h2 className="mb-1 text-lg font-semibold">Jira issues ({issues.length})</h2>
+      <div className="mb-1 flex items-center gap-1">
+        <button
+          type="button"
+          onClick={toggleCollapsed}
+          aria-expanded={!collapsed}
+          aria-controls="jira-issues-body"
+          aria-label={collapsed ? "Expand Jira issues" : "Collapse Jira issues"}
+          data-testid="jira-issues-toggle"
+          className="rounded p-1 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
+        >
+          <svg
+            viewBox="0 0 20 20"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden="true"
+            className={`transition-transform ${collapsed ? "" : "rotate-180"}`}
+          >
+            <path d="M5 8l5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        <h2 className="text-lg font-semibold">Jira issues ({issues.length})</h2>
+      </div>
+      <div id="jira-issues-body" data-testid="jira-issues-body" hidden={collapsed}>
       <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
         Open issues in Jira and the AI task each one is connected to.
       </p>
@@ -112,7 +162,7 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
             <li
               key={issue.key}
               data-testid="jira-issue"
-              className="rounded border border-slate-200 p-2 text-sm dark:border-slate-700"
+              className="rounded border-2 border-dotted border-slate-300 p-2 text-sm dark:border-slate-600"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <a href={issue.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-sky-700 hover:underline dark:text-sky-400">
@@ -181,6 +231,7 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
           );
         })}
       </ul>
+      </div>
     </section>
   );
 }
