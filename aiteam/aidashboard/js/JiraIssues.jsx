@@ -6,11 +6,12 @@ import { request } from "./TaskEditor.jsx";
 
 export const JIRA_PANEL_COLLAPSED_STORAGE_KEY = "aidashboard.jiraIssuesCollapsed";
 
+// Collapsed by default: only an explicit "false" (the user expanded it) shows the list.
 function readStoredCollapsed() {
   try {
-    return window.localStorage.getItem(JIRA_PANEL_COLLAPSED_STORAGE_KEY) === "true";
+    return window.localStorage.getItem(JIRA_PANEL_COLLAPSED_STORAGE_KEY) !== "false";
   } catch {
-    return false;
+    return true;
   }
 }
 
