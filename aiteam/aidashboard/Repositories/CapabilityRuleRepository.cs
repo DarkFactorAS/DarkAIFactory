@@ -1,4 +1,5 @@
 using System.Data.Common;
+using AiTeam.Rules;
 using DFCommonLib.DataAccess;
 
 namespace AiDashboard.Rules;
@@ -10,7 +11,7 @@ public sealed record CapabilityRulesetView(
 
 public sealed record CapabilityRuleInput(string RuleKey, int SortOrder, string RuleText, bool Enabled);
 
-public enum RuleWriteStatus { Ok, NotFound, Duplicate, Mismatch }
+public enum RuleWriteStatus { Ok, NotFound, Duplicate, Mismatch, BudgetExceeded }
 
 public sealed record RuleReorderResult(RuleWriteStatus Status, IReadOnlyList<CapabilityRuleView>? Rules = null);
 
@@ -99,29 +100,20 @@ public sealed class CapabilityRuleRepository(IDbConnectionFactory connectionFact
 
     public RuleWriteResult Create(string ruleset, CapabilityRuleInput rule)
     {
-        if (!RulesetExists(ruleset))
-        {
-            return new(RuleWriteStatus.NotFound);
-        }
-
         try
         {
-            using (var command = connectionFactory.CreateCommand(
-                "INSERT INTO `capability_rules` (`ruleset`, `rule_key`, `sort_order`, `rule_text`, `enabled`) " +
-                "VALUES (@ruleset, @key, @order, @text, @enabled)"))
+            return WriteRule(ruleset, null, rule, (connection, transaction) =>
             {
-                command.AddParameter("@ruleset", ruleset);
-                AddRule(command, rule);
+                using var command = Command(connection, transaction,
+                    "INSERT INTO `capability_rules` (`ruleset`, `rule_key`, `sort_order`, `rule_text`, `enabled`) " +
+                    "VALUES (@ruleset, @key, @order, @text, @enabled)",
+                    ("@ruleset", ruleset), ("@key", rule.RuleKey), ("@order", rule.SortOrder),
+                    ("@text", rule.RuleText), ("@enabled", ToDbBool(rule.Enabled)));
                 command.ExecuteNonQuery();
-            }
-
-            // (ruleset, rule_key) is unique, so the new row is found by its key without relying on LAST_INSERT_ID()
-            // running on the same connection.
-            using var select = connectionFactory.CreateCommand(
-                "SELECT `id` FROM `capability_rules` WHERE `ruleset` = @ruleset AND `rule_key` = @key");
-            select.AddParameter("@ruleset", ruleset);
-            select.AddParameter("@key", rule.RuleKey);
-            return new(RuleWriteStatus.Ok, View(Convert.ToInt64(select.ExecuteScalar()), rule));
+                var id = Scalar(connection, transaction, "SELECT LAST_INSERT_ID()");
+                if (id <= 0) throw new InvalidOperationException("The inserted rule has no valid ID.");
+                return id;
+            });
         }
         catch (DbException ex) when (IsDuplicate(ex))
         {
@@ -131,25 +123,62 @@ public sealed class CapabilityRuleRepository(IDbConnectionFactory connectionFact
 
     public RuleWriteResult Update(long id, CapabilityRuleInput rule)
     {
-        if (!RuleExists(id))
+        using var lookup = connectionFactory.CreateCommand("SELECT `ruleset` FROM `capability_rules` WHERE `id` = @id");
+        lookup.AddParameter("@id", id);
+        if (lookup.ExecuteScalar() is not string ruleset)
         {
             return new(RuleWriteStatus.NotFound);
         }
 
         try
         {
-            using var command = connectionFactory.CreateCommand(
-                "UPDATE `capability_rules` SET `rule_key` = @key, `sort_order` = @order, `rule_text` = @text, " +
-                "`enabled` = @enabled WHERE `id` = @id");
-            AddRule(command, rule);
-            command.AddParameter("@id", id);
-            command.ExecuteNonQuery();
-            return new(RuleWriteStatus.Ok, View(id, rule));
+            return WriteRule(ruleset, id, rule, (connection, transaction) =>
+            {
+                using var command = Command(connection, transaction,
+                    "UPDATE `capability_rules` SET `rule_key` = @key, `sort_order` = @order, `rule_text` = @text, " +
+                    "`enabled` = @enabled WHERE `id` = @id",
+                    ("@key", rule.RuleKey), ("@order", rule.SortOrder), ("@text", rule.RuleText),
+                    ("@enabled", ToDbBool(rule.Enabled)), ("@id", id));
+                command.ExecuteNonQuery();
+                return id;
+            });
         }
         catch (DbException ex) when (IsDuplicate(ex))
         {
             return new(RuleWriteStatus.Duplicate);
         }
+    }
+
+    private RuleWriteResult WriteRule(string ruleset, long? replacingId, CapabilityRuleInput rule,
+        Func<System.Data.IDbConnection, System.Data.IDbTransaction, long> write)
+    {
+        using var connection = connectionFactory.CreateConnection();
+        if (connection.State != System.Data.ConnectionState.Open) connection.Open();
+        using var transaction = connection.BeginTransaction();
+        using (var locked = Command(connection, transaction,
+            "SELECT `name` FROM `capability_rulesets` WHERE `name` = @name FOR UPDATE", ("@name", ruleset)))
+        {
+            if (locked.ExecuteScalar() is not string) return new(RuleWriteStatus.NotFound);
+        }
+
+        var size = CapabilityRuleBudget.PromptBytes(rule.RuleText);
+        var found = replacingId is null;
+        using (var select = Command(connection, transaction,
+            "SELECT `id`, `rule_text` FROM `capability_rules` WHERE `ruleset` = @name FOR UPDATE", ("@name", ruleset)))
+        using (var reader = select.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                if (reader.GetInt64(0) == replacingId) found = true;
+                else size += CapabilityRuleBudget.PromptBytes(reader.GetString(1));
+            }
+        }
+
+        if (!found) return new(RuleWriteStatus.NotFound);
+        if (size > CapabilityRuleBudget.MaxPromptBytes) return new(RuleWriteStatus.BudgetExceeded);
+        var id = write(connection, transaction);
+        transaction.Commit();
+        return new(RuleWriteStatus.Ok, View(id, rule));
     }
 
     public bool SetRuleEnabled(long id, bool enabled)
@@ -275,14 +304,6 @@ public sealed class CapabilityRuleRepository(IDbConnectionFactory connectionFact
         using var command = connectionFactory.CreateCommand("SELECT COUNT(*) FROM `capability_rules` WHERE `id` = @id");
         command.AddParameter("@id", id);
         return Convert.ToInt64(command.ExecuteScalar()) > 0;
-    }
-
-    private static void AddRule(IBluDbCommand command, CapabilityRuleInput rule)
-    {
-        command.AddParameter("@key", rule.RuleKey);
-        command.AddParameter("@order", rule.SortOrder);
-        command.AddParameter("@text", rule.RuleText);
-        command.AddParameter("@enabled", ToDbBool(rule.Enabled));
     }
 
     // DFCommonLib's AddParameter(string, object) binds a bool as the VARCHAR 'True'/'False', which MariaDB rejects for the

@@ -1,4 +1,6 @@
 using System.Text;
+using AiTeam.Rules;
+using DFCommonLib.Logger;
 
 namespace AiAgent.Core;
 
@@ -41,7 +43,21 @@ public sealed class CapabilityRules
     /// </summary>
     public static void AppendRules(StringBuilder prompt, IEnumerable<string> guardrails, IEnumerable<string>? configured)
     {
-        var rules = guardrails.Concat(configured ?? []).Select(rule => rule.Trim()).Where(rule => rule.Length > 0).ToList();
+        var remaining = (long)CapabilityRuleBudget.MaxPromptBytes;
+        var bounded = new List<string>();
+        foreach (var rule in configured ?? [])
+        {
+            var size = CapabilityRuleBudget.PromptBytes(rule);
+            if (size > remaining)
+            {
+                AgentLog.LogOutput(DFLogLevel.WARNING, "CapabilityRules",
+                    "Configured rules exceed the prompt budget; remaining rules were omitted.");
+                break;
+            }
+            remaining -= size;
+            bounded.Add(rule);
+        }
+        var rules = guardrails.Concat(bounded).Select(rule => rule.Trim()).Where(rule => rule.Length > 0).ToList();
         if (rules.Count == 0)
         {
             return;

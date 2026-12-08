@@ -257,7 +257,9 @@ capability that sends more than one kind of prompt has one ruleset per prompt:
   rules cannot be read the cycle fails and is retried, so a prompt is never sent with its rules silently missing. An
   empty or disabled ruleset sends no tunable rules.
 - Rules are written as a `Rules:` list in the prompt, sorted by `sort_order` then `id`; a multi-line rule stays one
-  bullet.
+  bullet. The dashboard limits each ruleset to a 16 KiB UTF-8 prompt budget, including disabled rules and formatting.
+  If older or externally edited data exceeds this budget, the agent logs a warning and omits the remaining configured
+  rules; built-in guardrails are unaffected.
 - **Guardrails stay in code** and are always written first: untrusted-data handling, "modify only the allowed /
   conflicted files", no Git commands, no pushes or pull requests, no credentials. A database edit cannot remove
   them. So do the triage decision JSON contract and the per-issue sub-task branch lines.

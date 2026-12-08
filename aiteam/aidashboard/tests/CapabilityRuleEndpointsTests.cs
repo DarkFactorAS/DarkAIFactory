@@ -19,6 +19,7 @@ public sealed class CapabilityRuleEndpointsTests
         public List<(string Ruleset, CapabilityRuleView Rule)> Rules { get; } =
             [("Review.FixComments", new CapabilityRuleView(1, "smallest-change", 10, "Make the smallest change.", true))];
         public bool Throw { get; set; }
+        public bool BudgetExceeded { get; set; }
 
         public IReadOnlyList<CapabilityRulesetView> List() => Throw
             ? throw new InvalidOperationException("Table 'capability_rules' doesn't exist")
@@ -34,6 +35,7 @@ public sealed class CapabilityRuleEndpointsTests
 
         public RuleWriteResult Create(string ruleset, CapabilityRuleInput rule)
         {
+            if (BudgetExceeded) return new(RuleWriteStatus.BudgetExceeded);
             if (!Rulesets.ContainsKey(ruleset)) return new(RuleWriteStatus.NotFound);
             if (Rules.Any(r => r.Ruleset == ruleset && r.Rule.RuleKey == rule.RuleKey)) return new(RuleWriteStatus.Duplicate);
             var view = new CapabilityRuleView(Rules.Max(r => r.Rule.Id) + 1, rule.RuleKey, rule.SortOrder, rule.RuleText, rule.Enabled);
@@ -43,6 +45,7 @@ public sealed class CapabilityRuleEndpointsTests
 
         public RuleWriteResult Update(long id, CapabilityRuleInput rule)
         {
+            if (BudgetExceeded) return new(RuleWriteStatus.BudgetExceeded);
             var index = Rules.FindIndex(r => r.Rule.Id == id);
             if (index < 0) return new(RuleWriteStatus.NotFound);
             var view = new CapabilityRuleView(id, rule.RuleKey, rule.SortOrder, rule.RuleText, rule.Enabled);
@@ -208,6 +211,23 @@ public sealed class CapabilityRuleEndpointsTests
         var response = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/rules/1", true,
             Rule("key", new string('x', CapabilityRuleEndpoints.MaxRuleTextLength + 1))));
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task BudgetErrorIsReturnedForCreateAndUpdate()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        repo.BudgetExceeded = true;
+        foreach (var (method, url) in new[] {
+            (HttpMethod.Post, "/api/settings/rulesets/Review.FixComments/rules"),
+            (HttpMethod.Put, "/api/settings/rules/1") })
+        {
+            var response = await client.SendAsync(Send(method, url, true, Rule("key", "text")));
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains("prompt budget", await response.Content.ReadAsStringAsync());
+        }
     }
 
     [Fact]

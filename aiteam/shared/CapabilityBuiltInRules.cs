@@ -1,5 +1,14 @@
 namespace AiTeam.Rules;
 
+public static class CapabilityRuleBudget
+{
+    public const int MaxPromptBytes = 16 * 1024;
+
+    // Includes bullet/line ending overhead and continuation indentation on both Unix and Windows.
+    public static long PromptBytes(string text) =>
+        System.Text.Encoding.UTF8.GetByteCount(text) + 3L * text.Count(c => c is '\r' or '\n') + 4;
+}
+
 /// <summary>How a built-in rule takes effect.</summary>
 public enum BuiltInRuleKind
 {

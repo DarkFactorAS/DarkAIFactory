@@ -4,6 +4,7 @@ using AiAgent.Capabilities.Planning;
 using AiAgent.Capabilities.Review;
 using AiAgent.Core;
 using AiAgent.Providers;
+using AiTeam.Rules;
 
 namespace AiAgent.Tests;
 
@@ -37,6 +38,18 @@ public sealed class CapabilityRulesTests
         var prompt = new StringBuilder();
         CapabilityRules.AppendRules(prompt, [], null);
         Assert.Equal(string.Empty, prompt.ToString());
+    }
+
+    [Fact]
+    public void AppendRules_BoundsConfiguredRulesAndPreservesGuardrails()
+    {
+        var prompt = new StringBuilder();
+        var rule = new string('é', 4000);
+        CapabilityRules.AppendRules(prompt, ["guard"], [rule, rule, rule]);
+        var rendered = prompt.ToString();
+        Assert.Contains("- guard", rendered);
+        Assert.Equal(2, rendered.Split(rule).Length - 1);
+        Assert.True(Encoding.UTF8.GetByteCount(rendered) <= CapabilityRuleBudget.MaxPromptBytes + 100);
     }
 
     [Fact]

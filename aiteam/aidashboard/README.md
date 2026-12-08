@@ -453,7 +453,9 @@ editable here. aiagent picks the changes up on each agent's next cycle. Requires
   ruleText, enabled }`): the key is trimmed and lowercased and must be 1-64 lowercase letters, digits or hyphens; the text is
   trimmed with line endings normalised to `\n`, required, at most 4000 characters and without control characters other than
   newline and tab; `sortOrder` is 0-100000 (default 0) and `enabled` defaults to true. 400 on invalid input, 404 unknown
-  ruleset or rule, 409 when the key already exists in the ruleset. `DELETE /api/settings/rules/{id}` returns 204 or 404.
+  ruleset or rule, 409 when the key already exists in the ruleset. Each ruleset has a 16 KiB UTF-8 prompt budget,
+  including formatting overhead and disabled rules; writes exceeding it return 400 with a message shown in the editor.
+  `DELETE /api/settings/rules/{id}` returns 204 or 404.
 - `PUT /api/settings/rules/{id}/enabled` (login required, body `{ enabled }`) changes only the rule's `enabled` flag, so it
   cannot overwrite a concurrent edit of its text; 400 without `enabled`, 404 unknown rule.
 - `PUT /api/settings/rulesets/{name}/order` (login required, body `{ ruleIds }`) saves a new order in one transaction and

@@ -181,6 +181,7 @@ public static partial class CapabilityRuleEndpoints
         {
             RuleWriteStatus.NotFound => Results.NotFound(new { error = created ? "Ruleset not found." : "Rule not found." }),
             RuleWriteStatus.Duplicate => Results.Conflict(new { error = "A rule with this key already exists in the ruleset." }),
+            RuleWriteStatus.BudgetExceeded => Results.BadRequest(new { error = $"The ruleset exceeds its {CapabilityRuleBudget.MaxPromptBytes}-byte prompt budget (including disabled rules). Shorten or delete rules and try again." }),
             _ when created => Results.Created($"/api/settings/rules/{result.Rule!.Id}", result.Rule),
             _ => Results.Ok(result.Rule)
         };
