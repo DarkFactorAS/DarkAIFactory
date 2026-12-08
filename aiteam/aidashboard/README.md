@@ -140,6 +140,14 @@ on a failed card whose agent is working, Wont Fix is hidden even though Retry an
 Manual check: logged in, add `aiagent-failed` to an active issue; Retry, Wont Fix and Close appear; click Close: the issue moves to Done
 without `aiagent-wontfix`, gets the comment and leaves the card list. Logged out: no button. Check light and dark themes.
 
+`POST /api/tasks/{key}/start` (login required) moves an active issue whose status is `Backlog` (case-insensitive) to the configured
+`JiraStatusName` (default `Selected for Development`). 200 `{ key }`, 400 invalid key, 403 issue not active, 409 issue not in Backlog
+(also covers double clicks and stale cards), 502 Jira failure (generic error). Cards in Backlog show a blue **Start** button
+(`ai-task-start-button`) for logged-in users; the list reloads after the click. Backlog cards only appear when the status filter lets
+Backlog through (an empty list shows every non-Done status).
+Manual check: logged in, put an issue in Backlog, click Start within one 30 s poll and confirm the issue moves to "Selected for Development"
+in Jira. Logged out: no button. Check light and dark themes.
+
 `GET /api/tasks/config` also returns `approvalLabel`, `approvedLabel`, `mergeRequestedLabel`, `readyToMergeLabel` and `needsCloserLookLabel` (`aiagent-needs-closer-look`, set by the Review capability while any PR comment says "Needs a closer look"; the Merge button then shows a ⚠ "PR stated: Needs a closer look" warning but stays enabled), and returns the non-secret `projectKeys` from the `manager_projects` table and `projectKey` (the first one) used as the default by task creation.
 The New task form has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. The chosen project is shown as a badge in the pending task list (top of the Top 5 AI tasks panel) and cannot be changed when editing. `POST`/`PUT /api/agent-tasks` reject a `projectKey` that is not in `manager_projects` (400).
 AI labels: `GET /api/settings/ai-labels` returns `{ labels }`; `PUT /api/settings/ai-labels` (`labels`, login

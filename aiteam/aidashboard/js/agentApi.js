@@ -185,6 +185,9 @@ export const approveTask = (key) =>
 export const mergeTask = (key) =>
   request(`/api/tasks/${encodeURIComponent(key)}/merge`, { method: "POST" });
 
+export const startTask = (key) =>
+  request(`/api/tasks/${encodeURIComponent(key)}/start`, { method: "POST" });
+
 export const retryTask = (key) =>
   request(`/api/tasks/${encodeURIComponent(key)}/retry`, { method: "POST" });
 

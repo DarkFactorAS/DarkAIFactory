@@ -144,6 +144,7 @@ JiraMergeEndpoint.Map(app);
 JiraRetryEndpoint.Map(app);
 JiraWontFixEndpoint.Map(app);
 JiraCloseEndpoint.Map(app);
+JiraStartEndpoint.Map(app);
 DashboardSettingsEndpoints.Map(app);
 ManagerProjectEndpoints.Map(app);
 
