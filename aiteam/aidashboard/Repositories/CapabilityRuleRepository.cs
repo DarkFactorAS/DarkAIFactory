@@ -10,7 +10,9 @@ public sealed record CapabilityRulesetView(
 
 public sealed record CapabilityRuleInput(string RuleKey, int SortOrder, string RuleText, bool Enabled);
 
-public enum RuleWriteStatus { Ok, NotFound, Duplicate }
+public enum RuleWriteStatus { Ok, NotFound, Duplicate, Mismatch }
+
+public sealed record RuleReorderResult(RuleWriteStatus Status, IReadOnlyList<CapabilityRuleView>? Rules = null);
 
 public sealed record RuleWriteResult(RuleWriteStatus Status, CapabilityRuleView? Rule = null);
 
@@ -21,6 +23,13 @@ public interface ICapabilityRuleRepository
     RuleWriteResult Create(string ruleset, CapabilityRuleInput rule);
     RuleWriteResult Update(long id, CapabilityRuleInput rule);
     bool Delete(long id);
+
+    /// <summary>
+    /// Puts the rules of a ruleset in the given order and renumbers them 10, 20, 30, ... in one transaction.
+    /// <paramref name="ruleIds"/> must name every rule of the ruleset exactly once, otherwise nothing changes
+    /// (Mismatch: the list in the browser is stale).
+    /// </summary>
+    RuleReorderResult Reorder(string ruleset, IReadOnlyList<long> ruleIds);
 }
 
 /// <summary>
@@ -145,6 +154,93 @@ public sealed class CapabilityRuleRepository(IDbConnectionFactory connectionFact
         using var command = connectionFactory.CreateCommand("DELETE FROM `capability_rules` WHERE `id` = @id");
         command.AddParameter("@id", id);
         return command.ExecuteNonQuery() > 0;
+    }
+
+    public RuleReorderResult Reorder(string ruleset, IReadOnlyList<long> ruleIds)
+    {
+        using var connection = connectionFactory.CreateConnection();
+        if (connection.State != System.Data.ConnectionState.Open)
+        {
+            connection.Open();
+        }
+
+        using var transaction = connection.BeginTransaction();
+        try
+        {
+            if (Scalar(connection, transaction,
+                    "SELECT COUNT(*) FROM `capability_rulesets` WHERE `name` = @name", ("@name", ruleset)) == 0)
+            {
+                transaction.Rollback();
+                return new(RuleWriteStatus.NotFound);
+            }
+
+            // Lock the ruleset's rows so a concurrent add or delete cannot slip between the check and the update.
+            var current = new List<(long Id, string Key, string Text, bool Enabled)>();
+            using (var select = Command(connection, transaction,
+                "SELECT `id`, `rule_key`, `rule_text`, `enabled` FROM `capability_rules` WHERE `ruleset` = @name FOR UPDATE",
+                ("@name", ruleset)))
+            using (var reader = select.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    current.Add((reader.GetInt64(0), reader.GetString(1), reader.GetString(2),
+                        Convert.ToInt64(reader.GetValue(3)) != 0));
+                }
+            }
+
+            if (current.Count != ruleIds.Count || !current.Select(rule => rule.Id).ToHashSet().SetEquals(ruleIds))
+            {
+                transaction.Rollback();
+                return new(RuleWriteStatus.Mismatch);
+            }
+
+            var byId = current.ToDictionary(rule => rule.Id);
+            var result = new List<CapabilityRuleView>();
+            for (var index = 0; index < ruleIds.Count; index++)
+            {
+                var order = (index + 1) * 10;
+                using var update = Command(connection, transaction,
+                    "UPDATE `capability_rules` SET `sort_order` = @order WHERE `id` = @id",
+                    ("@order", order), ("@id", ruleIds[index]));
+                update.ExecuteNonQuery();
+                var rule = byId[ruleIds[index]];
+                result.Add(new CapabilityRuleView(rule.Id, rule.Key, order, rule.Text, rule.Enabled));
+            }
+
+            transaction.Commit();
+            return new(RuleWriteStatus.Ok, result);
+        }
+        catch
+        {
+            transaction.Rollback();
+            throw;
+        }
+    }
+
+    private static System.Data.IDbCommand Command(
+        System.Data.IDbConnection connection, System.Data.IDbTransaction transaction, string sql,
+        params (string Name, object Value)[] values)
+    {
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        foreach (var (name, value) in values)
+        {
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = name;
+            parameter.Value = value;
+            command.Parameters.Add(parameter);
+        }
+
+        return command;
+    }
+
+    private static long Scalar(
+        System.Data.IDbConnection connection, System.Data.IDbTransaction transaction, string sql,
+        params (string Name, object Value)[] values)
+    {
+        using var command = Command(connection, transaction, sql, values);
+        return Convert.ToInt64(command.ExecuteScalar());
     }
 
     private bool RulesetExists(string name)

@@ -4,6 +4,7 @@ import {
   createCapabilityRule,
   deleteCapabilityRule,
   getCapabilityRules,
+  reorderCapabilityRules,
   setRulesetEnabled,
   updateCapabilityRule,
 } from "./agentApi.js";
@@ -39,6 +40,38 @@ const emptyDraft = (rules) => ({
   ruleText: "",
   enabled: true,
 });
+
+// Moves the rule at fromIndex so it ends up at toIndex and renumbers the list 10, 20, 30, ... (the server does the same).
+export function moveRule(rules, fromIndex, toIndex) {
+  const next = [...rules];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next.map((rule, index) => ({ ...rule, sortOrder: (index + 1) * 10 }));
+}
+
+// Target index for a drop: dropSlot is the gap the rule was dropped into (0 = before the first rule, n = after the last).
+// Returns null when the drop would not change the order.
+export function dropTarget(fromIndex, dropSlot) {
+  const toIndex = dropSlot > fromIndex ? dropSlot - 1 : dropSlot;
+  return toIndex === fromIndex ? null : toIndex;
+}
+
+const DROP_LINE = "0 0 0 0 transparent";
+const dropShadow = (edge) =>
+  edge === "top" ? "0 -3px 0 0 #0ea5e9" : edge === "bottom" ? "0 3px 0 0 #0ea5e9" : DROP_LINE;
+
+function GripIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true">
+      <circle cx="9" cy="6" r="1.5" />
+      <circle cx="15" cy="6" r="1.5" />
+      <circle cx="9" cy="12" r="1.5" />
+      <circle cx="15" cy="12" r="1.5" />
+      <circle cx="9" cy="18" r="1.5" />
+      <circle cx="15" cy="18" r="1.5" />
+    </svg>
+  );
+}
 
 // Add or edit form for one rule. The parent saves; errors from the server are shown here.
 function RuleForm({ idPrefix, initial, submitLabel, onSubmit, onCancel }) {
@@ -141,7 +174,7 @@ function RuleForm({ idPrefix, initial, submitLabel, onSubmit, onCancel }) {
   );
 }
 
-function RuleItem({ rule, canEdit, busy, onSave, onDelete }) {
+function RuleItem({ rule, canEdit, busy, onSave, onDelete, drag }) {
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
@@ -165,10 +198,23 @@ function RuleItem({ rule, canEdit, busy, onSave, onDelete }) {
   return (
     <li
       data-testid={`rule-${rule.id}`}
-      className={`rounded border border-slate-200 dark:border-slate-700 p-2 text-sm ${rule.enabled ? "" : "opacity-60"}`}
+      draggable={drag.enabled}
+      onDragStart={drag.onDragStart}
+      onDragOver={drag.onDragOver}
+      onDrop={drag.onDrop}
+      onDragEnd={drag.onDragEnd}
+      style={{ boxShadow: dropShadow(drag.dropEdge) }}
+      className={`rounded border border-slate-200 dark:border-slate-700 p-2 text-sm ${
+        rule.enabled && !drag.dragging ? "" : drag.dragging ? "opacity-40" : "opacity-60"
+      } ${drag.enabled ? "cursor-grab active:cursor-grabbing" : ""}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+          {drag.enabled && (
+            <span title="Drag to reorder" className="text-slate-400 dark:text-slate-500">
+              <GripIcon />
+            </span>
+          )}
           <span className="font-mono">#{rule.sortOrder}</span>
           <span className="font-semibold text-slate-700 dark:text-slate-200">{rule.ruleKey}</span>
           {!rule.enabled && <span className="rounded bg-slate-200 dark:bg-slate-700 px-1">disabled</span>}
@@ -195,6 +241,26 @@ function RuleItem({ rule, canEdit, busy, onSave, onDelete }) {
               </>
             ) : (
               <>
+                <button
+                  type="button"
+                  disabled={busy || !drag.canMoveUp}
+                  className={buttonClass}
+                  aria-label={`Move ${rule.ruleKey} up`}
+                  title="Move up"
+                  onClick={drag.onMoveUp}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !drag.canMoveDown}
+                  className={buttonClass}
+                  aria-label={`Move ${rule.ruleKey} down`}
+                  title="Move down"
+                  onClick={drag.onMoveDown}
+                >
+                  ↓
+                </button>
                 <button
                   type="button"
                   disabled={busy}
@@ -252,6 +318,78 @@ function RulesetCard({ ruleset, canEdit, onChanged }) {
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  // Optimistic order shown while a reorder is saved; dropped when the reloaded rules arrive or the save fails.
+  const [pendingRules, setPendingRules] = useState(null);
+  const [draggedId, setDraggedId] = useState(null);
+  const [dropSlot, setDropSlot] = useState(null);
+  const rules = pendingRules ?? ruleset.rules;
+
+  useEffect(() => {
+    setPendingRules(null);
+  }, [ruleset.rules]);
+
+  async function saveOrder(fromIndex, toIndex) {
+    const next = moveRule(rules, fromIndex, toIndex);
+    setPendingRules(next);
+    setBusy(true);
+    setError(null);
+    try {
+      await reorderCapabilityRules(ruleset.name, next.map((rule) => rule.id));
+      onChanged();
+    } catch (e) {
+      // 409: another user changed the rules; reload so the list matches the database again.
+      setPendingRules(null);
+      setError(e.message);
+      if (e.status === 409) onChanged();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function clearDrag() {
+    setDraggedId(null);
+    setDropSlot(null);
+  }
+
+  const canDrag = canEdit && !busy && rules.length > 1;
+  const dragFor = (rule, index) => ({
+    enabled: canDrag,
+    dragging: draggedId === rule.id,
+    canMoveUp: index > 0,
+    canMoveDown: index < rules.length - 1,
+    onMoveUp: () => saveOrder(index, index - 1),
+    onMoveDown: () => saveOrder(index, index + 1),
+    dropEdge:
+      draggedId === null || dropSlot === null
+        ? null
+        : dropSlot === index
+          ? "top"
+          : dropSlot === rules.length && index === rules.length - 1
+            ? "bottom"
+            : null,
+    onDragStart: (event) => {
+      event.dataTransfer.effectAllowed = "move";
+      // Firefox only starts a drag when data is set.
+      event.dataTransfer.setData("text/plain", String(rule.id));
+      setDraggedId(rule.id);
+    },
+    onDragOver: (event) => {
+      if (draggedId === null) return; // not one of this ruleset's rules
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      const box = event.currentTarget.getBoundingClientRect();
+      setDropSlot(event.clientY < box.top + box.height / 2 ? index : index + 1);
+    },
+    onDrop: (event) => {
+      if (draggedId === null) return;
+      event.preventDefault();
+      const fromIndex = rules.findIndex((item) => item.id === draggedId);
+      const toIndex = fromIndex === -1 || dropSlot === null ? null : dropTarget(fromIndex, dropSlot);
+      clearDrag();
+      if (toIndex !== null) saveOrder(fromIndex, toIndex);
+    },
+    onDragEnd: clearDrag,
+  });
 
   // Runs a write that is not tied to a form (toggle, delete); form writes report their own errors.
   async function run(action) {
@@ -316,16 +454,22 @@ function RulesetCard({ ruleset, canEdit, onChanged }) {
       )}
       {expanded && (
         <div id={`ruleset-body-${ruleset.name.replace(/\W/g, "-")}`} className="mt-3">
-          {ruleset.rules.length === 0 ? (
+          {rules.length === 0 ? (
             <p className="text-xs text-slate-500 dark:text-slate-400">No rules.</p>
           ) : (
-            <ul className={`space-y-2 ${ruleset.enabled ? "" : "opacity-60"}`}>
-              {ruleset.rules.map((rule) => (
+            <ul
+              className={`space-y-2 ${ruleset.enabled ? "" : "opacity-60"}`}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setDropSlot(null);
+              }}
+            >
+              {rules.map((rule, index) => (
                 <RuleItem
                   key={rule.id}
                   rule={rule}
                   canEdit={canEdit}
                   busy={busy}
+                  drag={dragFor(rule, index)}
                   onSave={async (values) => {
                     await updateCapabilityRule(rule.id, values);
                     onChanged();
@@ -341,7 +485,7 @@ function RulesetCard({ ruleset, canEdit, onChanged }) {
                 <div className="rounded border border-sky-300 dark:border-sky-700 p-2">
                   <RuleForm
                     idPrefix={`new-rule-${ruleset.name.replace(/\W/g, "-")}`}
-                    initial={emptyDraft(ruleset.rules)}
+                    initial={emptyDraft(rules)}
                     submitLabel="Add rule"
                     onSubmit={async (values) => {
                       await createCapabilityRule(ruleset.name, values);

@@ -51,6 +51,19 @@ public sealed class CapabilityRuleEndpointsTests
         }
 
         public bool Delete(long id) => Rules.RemoveAll(r => r.Rule.Id == id) > 0;
+
+        public RuleReorderResult Reorder(string ruleset, IReadOnlyList<long> ruleIds)
+        {
+            if (!Rulesets.ContainsKey(ruleset)) return new(RuleWriteStatus.NotFound);
+            var current = Rules.Where(r => r.Ruleset == ruleset).ToList();
+            if (current.Count != ruleIds.Count || !current.Select(r => r.Rule.Id).ToHashSet().SetEquals(ruleIds))
+                return new(RuleWriteStatus.Mismatch);
+            var result = ruleIds.Select((id, index) =>
+                current.First(r => r.Rule.Id == id).Rule with { SortOrder = (index + 1) * 10 }).ToList();
+            Rules.RemoveAll(r => r.Ruleset == ruleset);
+            Rules.AddRange(result.Select(rule => (ruleset, rule)));
+            return new(RuleWriteStatus.Ok, result);
+        }
     }
 
     private static async Task<(WebApplication App, HttpClient Client, FakeRepository Repo)> StartAsync()
@@ -109,6 +122,7 @@ public sealed class CapabilityRuleEndpointsTests
     [InlineData("PUT", "/api/settings/rules/1")]
     [InlineData("DELETE", "/api/settings/rules/1")]
     [InlineData("PUT", "/api/settings/rulesets/Review.FixComments")]
+    [InlineData("PUT", "/api/settings/rulesets/Review.FixComments/order")]
     public async Task WritesWithoutSessionAreUnauthorized(string method, string url)
     {
         var (app, client, repo) = await StartAsync();
@@ -226,5 +240,58 @@ public sealed class CapabilityRuleEndpointsTests
         Assert.DoesNotContain("Review.New", repo.Rulesets.Keys);
         var missing = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/rulesets/Review.FixComments", true, new { }));
         Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+    }
+
+    private const string OrderUrl = "/api/settings/rulesets/Review.FixComments/order";
+
+    [Fact]
+    public async Task ReorderRenumbersTheRulesInTheGivenOrder()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        repo.Rules.Add(("Review.FixComments", new CapabilityRuleView(2, "second", 15, "Two.", true)));
+        repo.Rules.Add(("Review.FixComments", new CapabilityRuleView(3, "third", 99, "Three.", false)));
+
+        var response = await client.SendAsync(Send(HttpMethod.Put, OrderUrl, true, new { ruleIds = new[] { 3, 1, 2 } }));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal([3L, 1L, 2L], json.EnumerateArray().Select(r => r.GetProperty("id").GetInt64()));
+        Assert.Equal([10, 20, 30], json.EnumerateArray().Select(r => r.GetProperty("sortOrder").GetInt32()));
+        Assert.Equal(10, repo.Rules.Single(r => r.Rule.Id == 3).Rule.SortOrder);
+        Assert.False(repo.Rules.Single(r => r.Rule.Id == 3).Rule.Enabled);
+    }
+
+    [Fact]
+    public async Task ReorderWithStaleListIsConflictAndChangesNothing()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        repo.Rules.Add(("Review.FixComments", new CapabilityRuleView(2, "second", 20, "Two.", true)));
+
+        var missing = await client.SendAsync(Send(HttpMethod.Put, OrderUrl, true, new { ruleIds = new[] { 2 } }));
+        var unknown = await client.SendAsync(Send(HttpMethod.Put, OrderUrl, true, new { ruleIds = new[] { 2, 1, 7 } }));
+
+        Assert.Equal(HttpStatusCode.Conflict, missing.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, unknown.StatusCode);
+        Assert.Equal([10, 20], repo.Rules.Select(r => r.Rule.SortOrder));
+    }
+
+    [Fact]
+    public async Task ReorderValidatesTheRequest()
+    {
+        var (app, client, _) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.SendAsync(Send(HttpMethod.Put, OrderUrl, true, new { ruleIds = Array.Empty<long>() }))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.SendAsync(Send(HttpMethod.Put, OrderUrl, true, new { ruleIds = new[] { 1, 1 } }))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.SendAsync(Send(HttpMethod.Put, OrderUrl, true, new { }))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(Send(HttpMethod.Put,
+            "/api/settings/rulesets/Review.Other/order", true, new { ruleIds = new[] { 1 } }))).StatusCode);
     }
 }

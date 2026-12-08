@@ -271,3 +271,10 @@ export async function deleteCapabilityRule(id) {
     throw error;
   }
 }
+
+// Saves a drag-and-drop order; the server renumbers the rules 10, 20, 30, ... and returns them.
+export const reorderCapabilityRules = (ruleset, ruleIds) =>
+  request(`/api/settings/rulesets/${encodeURIComponent(ruleset)}/order`, {
+    method: "PUT",
+    body: JSON.stringify({ ruleIds }),
+  });

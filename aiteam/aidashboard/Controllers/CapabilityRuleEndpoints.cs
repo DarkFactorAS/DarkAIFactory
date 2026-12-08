@@ -8,6 +8,8 @@ public sealed record CapabilityRuleRequest(string? RuleKey, int? SortOrder, stri
 
 public sealed record CapabilityRulesetRequest(bool? Enabled);
 
+public sealed record CapabilityRuleOrderRequest(List<long>? RuleIds);
+
 /// <summary>
 /// Edits the aiAgent prompt rules (<c>capability_rules</c>) per ruleset. Listing is public (non-secret, like the
 /// projects); writes require a session. Rulesets are fixed by aiagent and can only be enabled or disabled. The
@@ -17,6 +19,7 @@ public static partial class CapabilityRuleEndpoints
 {
     public const int MaxRuleTextLength = 4000;
     public const int MaxSortOrder = 100_000;
+    public const int MaxRulesPerReorder = 500;
 
     [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,63}$")]
     private static partial Regex KeyPattern();
@@ -29,6 +32,7 @@ public static partial class CapabilityRuleEndpoints
         app.MapGet("/api/settings/rules", List);
         app.MapPut("/api/settings/rulesets/{name}", SetRulesetEnabled).RequireAuthorization();
         app.MapPost("/api/settings/rulesets/{name}/rules", Create).RequireAuthorization();
+        app.MapPut("/api/settings/rulesets/{name}/order", Reorder).RequireAuthorization();
         app.MapPut("/api/settings/rules/{id:long}", Update).RequireAuthorization();
         app.MapDelete("/api/settings/rules/{id:long}", Delete).RequireAuthorization();
     }
@@ -62,6 +66,41 @@ public static partial class CapabilityRuleEndpoints
 
         return Validate(request, out var rule) ??
             Run("Creating rule", () => ToResult(repository.Create(name, rule), created: true));
+    }
+
+    /// <summary>
+    /// Saves a drag-and-drop order: the rules get sort orders 10, 20, 30, ... in the order given. The list must name
+    /// every rule of the ruleset once; 409 when it does not (another user added or deleted a rule), so the page reloads.
+    /// </summary>
+    public static IResult Reorder(ICapabilityRuleRepository repository, string name, CapabilityRuleOrderRequest? request)
+    {
+        if (!RulesetPattern().IsMatch(name))
+        {
+            return RulesetNotFound();
+        }
+
+        var ids = request?.RuleIds;
+        if (ids is null || ids.Count == 0 || ids.Count > MaxRulesPerReorder || ids.Distinct().Count() != ids.Count)
+        {
+            return Results.BadRequest(new
+            {
+                error = $"ruleIds must list each rule of the ruleset once (1-{MaxRulesPerReorder} rules)."
+            });
+        }
+
+        return Run("Reordering rules", () =>
+        {
+            var result = repository.Reorder(name, ids);
+            return result.Status switch
+            {
+                RuleWriteStatus.NotFound => RulesetNotFound(),
+                RuleWriteStatus.Mismatch => Results.Conflict(new
+                {
+                    error = "The rules changed since the page was loaded; reload and try again."
+                }),
+                _ => Results.Ok(result.Rules)
+            };
+        });
     }
 
     public static IResult Update(ICapabilityRuleRepository repository, long id, CapabilityRuleRequest? request) =>
