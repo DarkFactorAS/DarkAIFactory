@@ -35,7 +35,7 @@ Scaffold for the new agent (DFAI-154, stage 1). It replaces the removed legacy a
 Claude Code login for the runner: `./login_claude.sh` (Windows: `login_claude.cmd`).
 
 Configuration is read from `aiteam/config/appsettings.<Environment>.json` (`PollIntervalSeconds`).
-CI: `.github/workflows/aiagent-ci-*.yml`; deploy: job `aiagent` in `aiteam-deploy.yml`.
+CI: `.github/workflows/aiagent-ci-docker.yml` and `.github/workflows/aiteam-ci-dotnet.yml`; deploy: job `aiagent` in `aiteam-deploy.yml`.
 
 ## Logging
 
