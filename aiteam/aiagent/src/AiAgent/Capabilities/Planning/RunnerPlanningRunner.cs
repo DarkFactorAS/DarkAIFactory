@@ -37,7 +37,8 @@ internal sealed class RunnerPlanningRunner(
                     context.Agent.LlmModel?.Trim() ?? string.Empty,
                     RunnerModes.Plan,
                     workspace,
-                    PromptComposer.Compose(context.Agent, PlanningPrompts.BuildTriagePrompt(issue)),
+                    PromptComposer.Compose(context.Agent, PlanningPrompts.BuildTriagePrompt(
+                        issue, context.Rules.For(CapabilityRulesets.PlanningTriage))),
                     CopilotToken: provider == "copilot" ? settings.GitHub.AgentGitHubToken : null),
                 cancellationToken);
             if (response.ExitCode != 0)

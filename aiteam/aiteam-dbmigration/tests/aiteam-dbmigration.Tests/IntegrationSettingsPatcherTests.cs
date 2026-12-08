@@ -125,7 +125,8 @@ public sealed class IntegrationSettingsPatcherTests
             ("LegacyAgentCleanup", 1), ("LegacyAgentCleanup", 2), ("LegacyAgentCleanup", 3),
             ("LegacyAgentCleanup", 4), ("LegacyAgentCleanup", 5), ("LegacyAgentCleanup", 6),
             ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8),
-            ("LlmModels", 1), ("LlmModels", 2)]);
+            ("LlmModels", 1), ("LlmModels", 2),
+            ("CapabilityRules", 1), ("CapabilityRules", 2), ("CapabilityRules", 3), ("CapabilityRules", 4)]);
 
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
         Assert.Empty(patcher.Executed);
@@ -266,7 +267,8 @@ public sealed class IntegrationSettingsPatcherTests
             ("LegacyAgentCleanup", 1), ("LegacyAgentCleanup", 2), ("LegacyAgentCleanup", 3),
             ("LegacyAgentCleanup", 4), ("LegacyAgentCleanup", 5), ("LegacyAgentCleanup", 6),
             ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8),
-            ("LlmModels", 1), ("LlmModels", 2)], patcher.Executed);
+            ("LlmModels", 1), ("LlmModels", 2),
+            ("CapabilityRules", 1), ("CapabilityRules", 2), ("CapabilityRules", 3), ("CapabilityRules", 4)], patcher.Executed);
 
         patcher.Executed.Clear();
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
@@ -311,7 +313,8 @@ public sealed class IntegrationSettingsPatcherTests
             ("LegacyAgentCleanup", 1), ("LegacyAgentCleanup", 2), ("LegacyAgentCleanup", 3),
             ("LegacyAgentCleanup", 4), ("LegacyAgentCleanup", 5), ("LegacyAgentCleanup", 6),
             ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8),
-            ("LlmModels", 1), ("LlmModels", 2)], patcher.Executed);
+            ("LlmModels", 1), ("LlmModels", 2),
+            ("CapabilityRules", 1), ("CapabilityRules", 2), ("CapabilityRules", 3), ("CapabilityRules", 4)], patcher.Executed);
         patcher.Executed.Clear();
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
         Assert.Empty(patcher.Executed);

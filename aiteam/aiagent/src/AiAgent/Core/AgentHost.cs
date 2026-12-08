@@ -16,7 +16,8 @@ public sealed class AgentHost(
     IAgentStatusWriter? statusWriter = null,
     TimeSpan? heartbeatInterval = null,
     IAgentOwnershipLock? ownership = null,
-    int maxAgents = int.MaxValue)
+    int maxAgents = int.MaxValue,
+    ICapabilityRuleRepository? rules = null)
 {
     private readonly IReadOnlyList<IAgentCapability> _capabilities = capabilities.ToList();
     private readonly Dictionary<long, (AgentLoop Loop, Task Task)> _loops = [];
@@ -109,7 +110,8 @@ public sealed class AgentHost(
             }
 
             _disabledWritten.Remove(agent.Id);
-            var loop = new AgentLoop(agent.Id, repository, _capabilities, claimLock, interval, statusWriter, heartbeatInterval);
+            var loop = new AgentLoop(
+                agent.Id, repository, _capabilities, claimLock, interval, statusWriter, heartbeatInterval, rules);
             _loops[agent.Id] = (loop, Task.Run(() => loop.RunAsync(cancellationToken), CancellationToken.None));
         }
 

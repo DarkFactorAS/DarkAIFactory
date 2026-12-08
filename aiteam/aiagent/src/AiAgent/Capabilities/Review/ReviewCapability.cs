@@ -174,7 +174,7 @@ public sealed class ReviewCapability(
                     var openRows = rows.Where(stored => stored.State == PullRequestState.Open).ToList();
                     var handler = new MergeRequestHandler(
                         options, client, gitRunner, new RunnerFixRunner(runnerClient, context.Agent, options, RunnerModes.Merge),
-                        pullRequests);
+                        pullRequests, context.Rules.For(CapabilityRulesets.ReviewMergeConflict));
                     MergeRequestResult? result = null;
                     await (recorder ?? AiAgent.Metrics.NullAgentRunRecorder.Instance)
                         .Bind(context, Kind)(issue.Key, async run =>
@@ -648,7 +648,8 @@ public sealed class ReviewCapability(
             // status fails the attempt.
             var flow = new ReviewFixFlow(
                 context.AgentId, runner, git, NoLocalCommands.Instance, attempts, client,
-                options.MaxAttempts, buildCommand: null, testCommand: null);
+                options.MaxAttempts, buildCommand: null, testCommand: null,
+                rules: context.Rules.For(CapabilityRulesets.ReviewFixComments));
             Log($"PR #{number}: fixing {comments.Count} comment(s) one at a time.");
             var result = await flow.RunAsync(pullRequest, branch, comments, workspace, cancellationToken, threadMembers);
             quarantineWorkspace = result.QuarantineWorkspace;
