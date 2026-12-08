@@ -58,9 +58,6 @@ jobs:
       # Written by aidashboard-deploy-config.yml (config_destination_path).
       config_path: aiteam/aidashboard
       image_name: ${{ needs.build-aidashboard-image.outputs.docker_image_name }}
-      # TEMPORARY: no automatic restart while the v1.9 deploy is being tested.
-      # Remove this line (default true = unless-stopped) once it is verified.
-      restart_automatically: false
     secrets: inherit
 
   # Only a published release, or a manual run choosing production, deploys to production.
@@ -80,7 +77,4 @@ jobs:
       # Written by aidashboard-deploy-config.yml (config_destination_path).
       config_path: aiteam/aidashboard
       image_name: ${{ needs.build-aidashboard-image.outputs.docker_image_name }}
-      # TEMPORARY: no automatic restart while the v1.9 deploy is being tested.
-      # Remove this line (default true = unless-stopped) once it is verified.
-      restart_automatically: false
     secrets: inherit

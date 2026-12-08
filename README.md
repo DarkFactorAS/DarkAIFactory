@@ -115,9 +115,9 @@ dashboard builds its image with `infrastructure-docker-build-image.yml` and
 runs it with `infrastructure-docker-deploy.yml` on the
 `self-hosted-<environment>` runner. A manual run deploys to the chosen
 environment (`staging` by default), and a
-published release deploys to `production`. For now the dashboard container is started
-with `restart_automatically: false` (no Docker restart policy) while this
-deploy is being tested; remove that line to go back to `unless-stopped`.
+published release deploys to `production`. The dashboard container uses the
+deployment workflow's default restart policy, `unless-stopped`. This is not
+Docker's own default, which is `no` when no restart policy is specified.
 
 Database migrations have their own manual workflow,
 [AI Team DB Migration - Deploy](.github/workflows/aiteam-dbmigration-deploy.yml),
