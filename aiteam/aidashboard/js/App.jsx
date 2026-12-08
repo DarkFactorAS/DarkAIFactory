@@ -348,14 +348,22 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
         <ul className="space-y-3">
           {items.map((task) => {
             const working = workingKeys.has(String(task.key).toLowerCase());
+            // Backlog tasks are not started yet: a dotted border sets them apart (darker, so the dots stay visible).
+            const backlog = task.statusKey === "Backlog";
             return (
             <li
               key={task.key}
               data-testid="ai-task-card"
               data-working={working ? "true" : "false"}
+              data-backlog={backlog ? "true" : "false"}
               className={
                 "rounded border-2 p-3 " +
-                (working ? "border-blue-600 ring-2 ring-blue-300" : "border-slate-200 dark:border-slate-700")
+                (backlog ? "border-dotted " : "") +
+                (working
+                  ? "border-blue-600 ring-2 ring-blue-300"
+                  : backlog
+                    ? "border-slate-400 dark:border-slate-500"
+                    : "border-slate-200 dark:border-slate-700")
               }
             >
               <div className="flex items-start justify-between gap-2">
