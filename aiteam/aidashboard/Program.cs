@@ -2,6 +2,7 @@ using System.Text.Json;
 using AiDashboard.Agents;
 using AiDashboard.Auth;
 using AiDashboard.Projects;
+using AiDashboard.Rules;
 using AiDashboard.Stats;
 using AiDashboard.Tasks;
 using AiTeam.Configuration;
@@ -51,6 +52,7 @@ builder.Services.AddScoped<IAgentMetricsRepository, AgentMetricsRepository>();
 builder.Services.AddScoped<ICompletedTaskRepository, CompletedTaskRepository>();
 builder.Services.AddScoped<IReviewCommentCountRepository, ReviewCommentCountRepository>();
 builder.Services.AddScoped<IManagerProjectRepository, ManagerProjectRepository>();
+builder.Services.AddScoped<ICapabilityRuleRepository, CapabilityRuleRepository>();
 builder.Services.AddHttpClient();
 builder.Services.AddScoped<IActiveAiTaskService>(services =>
 {
@@ -147,6 +149,7 @@ JiraCloseEndpoint.Map(app);
 JiraStartEndpoint.Map(app);
 DashboardSettingsEndpoints.Map(app);
 ManagerProjectEndpoints.Map(app);
+CapabilityRuleEndpoints.Map(app);
 
 // SPA fallback (public: the app shows its login page); unknown /api routes stay 404.
 app.MapFallback(context =>

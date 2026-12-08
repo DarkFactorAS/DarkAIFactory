@@ -422,7 +422,7 @@ Manual check (after `npm install && npm run build` and starting the dashboard):
 
 ## Left menu (DFAI-284)
 
-`js/SideMenu.jsx` adds a hardcoded left menu (Setup, Agents, Analytics) with a toggle between collapsed (icons only)
+`js/SideMenu.jsx` adds a hardcoded left menu (Setup, Agents, Rules, Analytics) with a toggle between collapsed (icons only)
 and expanded (icon + text). The state is stored in `localStorage` (`aidashboard.sideMenuExpanded`, default collapsed) and
 the menu is always collapsed below the `lg` breakpoint. Selecting Setup or Agents shows a blank placeholder page in place of the
 dashboard; Analytics (DFAI-287) shows the "Tasks solved per project" panel (pie chart, collapsible AI vs non-AI bar chart
@@ -431,6 +431,29 @@ and, when logged in, "Edit AI labels"), fetched when the page opens; selecting i
 Manual check: toggle the menu, click each entry, and check the light and dark themes.
 Manual check (DFAI-287): Analytics shows both charts, "Edit AI labels" only when logged in; the header has no
 bar-chart button or overlay; Setup and Agents stay blank; the title returns to the dashboard.
+
+## Capability rules page
+
+The **Rules** entry of the left menu (`js/RulesEditor.jsx`) lists the aiAgent prompt rulesets (`capability_rulesets`) with
+their rules (`capability_rules`), see [Capability prompt rules](../aiagent/README.md#capability-prompt-rules-capability_rules).
+Everyone can read them; when logged in, a ruleset can be enabled or disabled (a disabled ruleset sends no rules) and rules can be
+added, edited (key, order, multi-line text, enabled) and deleted (with a confirm step). Rulesets themselves cannot be created,
+renamed or deleted because aiagent looks them up by name. The security guardrails are built into aiagent and are not shown or
+editable here. aiagent picks the changes up on each agent's next cycle. Requires dbmigration `CapabilityRules`.
+
+- `GET /api/settings/rules` (public) returns `[{ name, capability, description, enabled, rules: [{ id, ruleKey, sortOrder,
+  ruleText, enabled }] }]`, rules ordered by `sortOrder` then `id`.
+- `PUT /api/settings/rulesets/{name}` (login required, body `{ enabled }`): 404 unknown ruleset, 400 without `enabled`.
+- `POST /api/settings/rulesets/{name}/rules`, `PUT /api/settings/rules/{id}` (login required, body `{ ruleKey, sortOrder,
+  ruleText, enabled }`): the key is trimmed and lowercased and must be 1-64 lowercase letters, digits or hyphens; the text is
+  trimmed with line endings normalised to `\n`, required, at most 4000 characters and without control characters other than
+  newline and tab; `sortOrder` is 0-100000 (default 0) and `enabled` defaults to true. 400 on invalid input, 404 unknown
+  ruleset or rule, 409 when the key already exists in the ruleset. `DELETE /api/settings/rules/{id}` returns 204 or 404.
+- Database errors return 500 with a generic message.
+
+Manual check: open Rules logged out (read-only, no buttons) and logged in; add a rule with an invalid key (error), a duplicate
+key (conflict message) and a valid one; edit a rule to multiple lines; disable a rule and a ruleset (dimmed); delete a rule;
+check the light and dark themes.
 
 ## Logging
 

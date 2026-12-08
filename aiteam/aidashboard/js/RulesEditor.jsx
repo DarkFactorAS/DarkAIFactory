@@ -1,0 +1,371 @@
+import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "./auth.jsx";
+import {
+  createCapabilityRule,
+  deleteCapabilityRule,
+  getCapabilityRules,
+  setRulesetEnabled,
+  updateCapabilityRule,
+} from "./agentApi.js";
+
+const KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const MAX_RULE_TEXT_LENGTH = 4000;
+const MAX_SORT_ORDER = 100000;
+
+// Client-side check matching the server rules. Returns an error message or null.
+export function validateRule({ ruleKey, sortOrder, ruleText }) {
+  if (!KEY_PATTERN.test(ruleKey.trim().toLowerCase())) {
+    return "The rule key must be 1-64 lowercase letters, digits or hyphens and start with a letter or digit.";
+  }
+  const text = ruleText.trim();
+  if (text.length === 0 || text.length > MAX_RULE_TEXT_LENGTH) {
+    return `The rule text is required (max ${MAX_RULE_TEXT_LENGTH} characters).`;
+  }
+  const order = Number(sortOrder);
+  if (!Number.isInteger(order) || order < 0 || order > MAX_SORT_ORDER) {
+    return `The sort order must be a whole number between 0 and ${MAX_SORT_ORDER}.`;
+  }
+  return null;
+}
+
+const inputClass = "w-full rounded border border-slate-300 dark:border-slate-600 dark:bg-slate-900 p-1 text-sm";
+const buttonClass = "rounded border border-slate-300 dark:border-slate-600 px-2 py-0.5 text-xs disabled:opacity-50";
+const primaryClass =
+  "rounded bg-slate-900 dark:bg-sky-700 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50";
+
+const emptyDraft = (rules) => ({
+  ruleKey: "",
+  sortOrder: String(rules.reduce((max, rule) => Math.max(max, rule.sortOrder), 0) + 10),
+  ruleText: "",
+  enabled: true,
+});
+
+// Add or edit form for one rule. The parent saves; errors from the server are shown here.
+function RuleForm({ idPrefix, initial, submitLabel, onSubmit, onCancel }) {
+  const [draft, setDraft] = useState(initial);
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const set = (field) => (event) =>
+    setDraft((current) => ({ ...current, [field]: field === "enabled" ? event.target.checked : event.target.value }));
+
+  async function submit(event) {
+    event.preventDefault();
+    const problem = validateRule(draft);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await onSubmit({
+        ruleKey: draft.ruleKey.trim().toLowerCase(),
+        sortOrder: Number(draft.sortOrder),
+        ruleText: draft.ruleText.trim(),
+        enabled: draft.enabled,
+      });
+    } catch (e) {
+      // A 401 is handled globally (auth.jsx opens the login form).
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-2" data-testid={`${idPrefix}-form`}>
+      <div className="grid grid-cols-[1fr_6rem] gap-2">
+        <div>
+          <label className="block text-xs font-semibold" htmlFor={`${idPrefix}-key`}>
+            Key
+          </label>
+          <input
+            id={`${idPrefix}-key`}
+            value={draft.ruleKey}
+            maxLength={64}
+            onChange={set("ruleKey")}
+            className={inputClass}
+            placeholder="my-rule"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold" htmlFor={`${idPrefix}-order`}>
+            Order
+          </label>
+          <input
+            id={`${idPrefix}-order`}
+            type="number"
+            min={0}
+            max={MAX_SORT_ORDER}
+            step={1}
+            value={draft.sortOrder}
+            onChange={set("sortOrder")}
+            className={inputClass}
+          />
+        </div>
+      </div>
+      <div>
+        <label className="block text-xs font-semibold" htmlFor={`${idPrefix}-text`}>
+          Rule
+        </label>
+        <textarea
+          id={`${idPrefix}-text`}
+          value={draft.ruleText}
+          rows={4}
+          maxLength={MAX_RULE_TEXT_LENGTH + 100}
+          onChange={set("ruleText")}
+          className={`${inputClass} font-mono`}
+        />
+        <p className="text-right text-xs text-slate-500 dark:text-slate-400">
+          {draft.ruleText.trim().length} / {MAX_RULE_TEXT_LENGTH}
+        </p>
+      </div>
+      <label className="flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={draft.enabled} onChange={set("enabled")} />
+        Enabled
+      </label>
+      {error && (
+        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+          {error}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <button type="submit" disabled={saving} className={primaryClass}>
+          {saving ? "Saving..." : submitLabel}
+        </button>
+        <button type="button" className={buttonClass} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function RuleItem({ rule, canEdit, busy, onSave, onDelete }) {
+  const [editing, setEditing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+
+  if (editing) {
+    return (
+      <li className="rounded border border-sky-300 dark:border-sky-700 p-2">
+        <RuleForm
+          idPrefix={`rule-${rule.id}`}
+          initial={{ ...rule, sortOrder: String(rule.sortOrder) }}
+          submitLabel="Save rule"
+          onSubmit={async (values) => {
+            await onSave(values);
+            setEditing(false);
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      </li>
+    );
+  }
+
+  return (
+    <li
+      data-testid={`rule-${rule.id}`}
+      className={`rounded border border-slate-200 dark:border-slate-700 p-2 text-sm ${rule.enabled ? "" : "opacity-60"}`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+          <span className="font-mono">#{rule.sortOrder}</span>
+          <span className="font-semibold text-slate-700 dark:text-slate-200">{rule.ruleKey}</span>
+          {!rule.enabled && <span className="rounded bg-slate-200 dark:bg-slate-700 px-1">disabled</span>}
+        </div>
+        {canEdit && (
+          <div className="flex items-center gap-1">
+            {confirming ? (
+              <>
+                <span className="text-xs">Delete {rule.ruleKey}?</span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={buttonClass}
+                  onClick={async () => {
+                    await onDelete();
+                    setConfirming(false);
+                  }}
+                >
+                  Confirm
+                </button>
+                <button type="button" className={buttonClass} onClick={() => setConfirming(false)}>
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={buttonClass}
+                  aria-label={`Edit ${rule.ruleKey}`}
+                  onClick={() => setEditing(true)}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={buttonClass}
+                  aria-label={`Delete ${rule.ruleKey}`}
+                  onClick={() => setConfirming(true)}
+                >
+                  Delete
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      <p className="mt-1 whitespace-pre-wrap break-words">{rule.ruleText}</p>
+    </li>
+  );
+}
+
+function RulesetCard({ ruleset, canEdit, onChanged }) {
+  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  // Runs a write that is not tied to a form (toggle, delete); form writes report their own errors.
+  async function run(action) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      onChanged();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section
+      data-testid={`ruleset-${ruleset.name}`}
+      className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900"
+    >
+      <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 className="font-semibold">
+            {ruleset.name}
+            <span className="ml-2 rounded bg-sky-100 px-1.5 py-0.5 text-xs font-normal text-sky-800 dark:bg-slate-700 dark:text-sky-300">
+              {ruleset.capability}
+            </span>
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{ruleset.description}</p>
+        </div>
+        <label className="flex items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={ruleset.enabled}
+            disabled={!canEdit || busy}
+            aria-label={`Ruleset ${ruleset.name} enabled`}
+            onChange={(e) => run(() => setRulesetEnabled(ruleset.name, e.target.checked))}
+          />
+          {ruleset.enabled ? "Enabled" : "Disabled (no rules sent)"}
+        </label>
+      </div>
+      {ruleset.rules.length === 0 ? (
+        <p className="text-xs text-slate-500 dark:text-slate-400">No rules.</p>
+      ) : (
+        <ul className={`space-y-2 ${ruleset.enabled ? "" : "opacity-60"}`}>
+          {ruleset.rules.map((rule) => (
+            <RuleItem
+              key={rule.id}
+              rule={rule}
+              canEdit={canEdit}
+              busy={busy}
+              onSave={async (values) => {
+                await updateCapabilityRule(rule.id, values);
+                onChanged();
+              }}
+              onDelete={() => run(() => deleteCapabilityRule(rule.id))}
+            />
+          ))}
+        </ul>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">
+          {error}
+        </p>
+      )}
+      {canEdit && (
+        <div className="mt-3">
+          {adding ? (
+            <div className="rounded border border-sky-300 dark:border-sky-700 p-2">
+              <RuleForm
+                idPrefix={`new-rule-${ruleset.name.replace(/\W/g, "-")}`}
+                initial={emptyDraft(ruleset.rules)}
+                submitLabel="Add rule"
+                onSubmit={async (values) => {
+                  await createCapabilityRule(ruleset.name, values);
+                  setAdding(false);
+                  onChanged();
+                }}
+                onCancel={() => setAdding(false)}
+              />
+            </div>
+          ) : (
+            <button type="button" className={buttonClass} onClick={() => setAdding(true)}>
+              Add rule
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// Page that lists the aiAgent prompt rulesets and edits their rules. Read-only unless logged in.
+export default function RulesEditor() {
+  const { canEdit } = useAuth();
+  const [rulesets, setRulesets] = useState(null);
+  const [error, setError] = useState(null);
+
+  const load = useCallback(() => {
+    getCapabilityRules()
+      .then((data) => {
+        setRulesets(Array.isArray(data) ? data : []);
+        setError(null);
+      })
+      .catch((e) => setError(e.message));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  return (
+    <div data-testid="rules-editor" className="mx-auto max-w-4xl space-y-4">
+      <div>
+        <h2 className="text-xl font-semibold">Capability rules</h2>
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          Rules the aiAgent capabilities send to the LLM, one ruleset per prompt. Enabled rules are sent in order
+          as a "Rules:" list; changes apply on each agent's next cycle. The security guardrails (untrusted input,
+          allowed files only, no Git commands or pushes, no credentials) are built into the agent, are always sent
+          first and cannot be edited here.
+        </p>
+        {!canEdit && (
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Read-only: log in to edit the rules.</p>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+          {error}
+        </p>
+      )}
+      {rulesets === null && !error && <p className="text-sm text-slate-500">Loading rules...</p>}
+      {rulesets?.length === 0 && (
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          No rulesets found. Run aiteam-dbmigration to create and seed them.
+        </p>
+      )}
+      {rulesets?.map((ruleset) => (
+        <RulesetCard key={ruleset.name} ruleset={ruleset} canEdit={canEdit} onChanged={load} />
+      ))}
+    </div>
+  );
+}
