@@ -216,3 +216,10 @@ exposing Adminer publicly.
 All app restores require the private DarkFactorAS feed, using `NUGET_USERNAME`
 and `NUGET_TOKEN`. Worker and manager Docker builds accept BuildKit secrets
 `nuget_username` and `nuget_token`; Compose and CI supply them.
+
+## Agent config deploy
+
+The agent (`aiteam/aiagent`) config is deployed by `.github/workflows/aiagent-deploy-config.yml`, the same way as the
+dashboard. Source files are `aiteam/aiagent/Config/appsettings.{staging,production}.json` with placeholder tokens only.
+It runs on `workflow_dispatch` (environment input) and on push to those files. See the
+[agent README](../aiagent/README.md).

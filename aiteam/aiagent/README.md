@@ -230,3 +230,12 @@ cases: a capability throws in `AgentLoop` (with the issue claimed by that run, i
 through the one helper `AgentContext.ReportError`. The message goes through `ErrorMessageSanitizer`: first line only, at
 most 300 characters, URLs, tokens and file paths removed. `ClearError` runs after a capability completes a cycle without
 reporting a failure. The dashboard hides errors older than 24 hours. Requires dbmigration `AgentTables` 19.
+
+## Config deploy (DFAI-299)
+
+`.github/workflows/aiagent-deploy-config.yml` deploys the agent config like the dashboard config deploy. It runs
+manually (`workflow_dispatch`, `environment` staging or production, default staging) and on push when the workflow or
+`aiteam/aiagent/Config/appsettings.*.json` changes. The tracked files contain placeholder tokens only
+(`DATABASE.SERVER`, `CONFIG.ISENCRYPTED`, ...); the reusable workflow
+(`DarkFactorAS/Infrastructure` `infrastructure-config-deploy.yml@v1.9`) fills them from environment secrets.
+`PollIntervalSeconds` and `AgentsPerInstance` (1-3) are plain values.

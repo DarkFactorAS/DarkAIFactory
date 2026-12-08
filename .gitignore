@@ -3,3 +3,5 @@
 **/obj/
 **/appsettings.*.json
 !aiteam/aiteam-dbmigration/ConfigTemplates/appsettings.*.json
+!aiteam/aiagent/Config/appsettings.*.json
+!aiteam/aidashboard/Config/appsettings.*.json
