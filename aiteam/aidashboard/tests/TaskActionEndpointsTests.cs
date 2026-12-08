@@ -42,13 +42,71 @@ public sealed class TaskActionEndpointsTests
         var (store, tasks) = Setup();
         store.Add("DFAI-1");
 
-        Assert.Equal(201, Status(await TaskActionEndpoints.AddComment(store, tasks, User, "DFAI-1", new(" hi "), None)));
-        Assert.Equal(400, Status(await TaskActionEndpoints.AddComment(store, tasks, User, "DFAI-1", new(" "), None)));
-        Assert.Equal(404, Status(await TaskActionEndpoints.AddComment(store, tasks, User, "OTH-1", new("x"), None)));
+        Assert.Equal(201, Status(await TaskActionEndpoints.AddComment(store, tasks, new FixedLabels(), User, "DFAI-1", new(" hi "), None)));
+        Assert.Equal(400, Status(await TaskActionEndpoints.AddComment(store, tasks, new FixedLabels(), User, "DFAI-1", new(" "), None)));
+        Assert.Equal(404, Status(await TaskActionEndpoints.AddComment(store, tasks, new FixedLabels(), User, "OTH-1", new("x"), None)));
 
         var comment = Assert.Single(store.GetComments("DFAI-1"));
-        Assert.Equal(("alice", "hi"), (comment.Author, comment.Body));
+        Assert.Equal(("alice", "hi", TaskCommentAuthor.User), (comment.Author, comment.Body, comment.AuthorType));
         Assert.Equal(200, Status(await TaskActionEndpoints.GetComments(store, tasks, "DFAI-1", None)));
+    }
+
+    [Fact]
+    public async Task Conversation_lists_all_comments_oldest_first_with_author_type_and_reply()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1");
+        var question = store.AddComment("DFAI-1", "Planner Pia", "Which database?");
+        await TaskActionEndpoints.AddComment(store, tasks, new FixedLabels(), User, "DFAI-1", new("MariaDB", question), None);
+
+        var result = await TaskActionEndpoints.GetConversation(store, tasks, "DFAI-1", None);
+
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        var items = json.EnumerateArray().ToList();
+        Assert.Equal(["Planner Pia", "alice"], items.Select(i => i.GetProperty("author").GetString()));
+        Assert.Equal(["Agent", "User"], items.Select(i => i.GetProperty("authorType").GetString()));
+        Assert.Equal(question, items[1].GetProperty("replyToId").GetInt64());
+        Assert.Equal(404, Status(await TaskActionEndpoints.GetConversation(store, tasks, "OTH-1", None)));
+    }
+
+    [Fact]
+    public async Task Reply_must_target_a_comment_of_the_same_task()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1");
+        store.Add("DFAI-2");
+        var other = store.AddComment("DFAI-2", "agent", "elsewhere");
+
+        Assert.Equal(400, Status(await TaskActionEndpoints.AddComment(store, tasks, new FixedLabels(), User, "DFAI-1", new("x", other), None)));
+        Assert.Empty(store.GetComments("DFAI-1"));
+    }
+
+    [Fact]
+    public async Task Answer_to_a_clarification_removes_the_flag_so_the_agent_continues()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1", TaskFlowSteps.Selected, Labels.ClarificationLabel, "aiagent-planned");
+        store.Add("DFAI-2", TaskFlowSteps.Selected, "aiagent-planned");
+
+        var answer = await TaskActionEndpoints.AddComment(store, tasks, new FixedLabels(), User, "DFAI-1", new("Use MariaDB"), None);
+        var plain = await TaskActionEndpoints.AddComment(store, tasks, new FixedLabels(), User, "DFAI-2", new("Note"), None);
+
+        Assert.Equal("True", ((IValueHttpResult)answer).Value!.GetType().GetProperty("resumed")!.GetValue(((IValueHttpResult)answer).Value)!.ToString());
+        Assert.DoesNotContain(Labels.ClarificationLabel, store.Find("DFAI-1")!.Flags);
+        Assert.Contains("aiagent-planned", store.Find("DFAI-1")!.Flags);
+        Assert.Equal("False", ((IValueHttpResult)plain).Value!.GetType().GetProperty("resumed")!.GetValue(((IValueHttpResult)plain).Value)!.ToString());
+    }
+
+    [Fact]
+    public async Task Dashboard_notes_are_system_comments()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1", TaskFlowSteps.Backlog);
+
+        await TaskActionEndpoints.Move(store, tasks, User, "DFAI-1", new("Done"), None);
+
+        Assert.Equal(TaskCommentAuthor.System, store.GetComments("DFAI-1").Single().AuthorType);
     }
 
     [Fact]

@@ -69,6 +69,7 @@ Existing migration systems and IDs are retained; new upgrades append patches:
 | `TaskTracker` | 9-16 | `task_key_counters` (seeded from every known key), task keys for existing rows (the Jira key, else the next number), flow step for existing rows (PRs all merged → `Done`, a PR open → `InReview`, Jira-linked → `Backlog`, else `Selected`), status `Created`, and the Jira mirror hash of Jira-linked rows so the mirror does not overwrite them |
 | `TaskTracker` | 17-19 | `agent_task_flags`, `agent_task_comments`, `agent_task_links` |
 | `TaskTracker` | 20-24 | Adds `ScrumMaster` to the capability ENUMs (`agent_capabilities`, `agent_status`, `agent_runs`, `capability_rulesets`) and gives every agent with the Jira capability a ScrumMaster row with the same enabled state |
+| `TaskTracker` | 25-26 | `agent_task_comments.author_type` (`Agent`, `User`, `System`) and `reply_to_id` (the answered comment, `ON DELETE SET NULL`); earlier dashboard notes become `System` |
 
 Existing databases reuse their migration history. Already applied patches are
 skipped; configured values, mappings and plans are preserved. Back up the database

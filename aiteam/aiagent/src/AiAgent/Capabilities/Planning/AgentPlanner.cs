@@ -182,6 +182,8 @@ internal sealed class AgentPlanner(
             }
             hasApprovalLabel = false;
             hasApprovedLabel = false;
+            // The conversation carries the answers to earlier clarification questions and other remarks of people.
+            issue = issue with { Conversation = await jira.GetConversationAsync(issue.Key, cancellationToken) };
             var plan = await generatePlan(issue, cancellationToken);
             if (string.IsNullOrWhiteSpace(plan))
             {

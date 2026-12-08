@@ -254,7 +254,17 @@ public static class TaskTrackerPatcher
             """
             INSERT IGNORE INTO `agent_capabilities` (`agent_id`, `capability`, `enabled`)
             SELECT `agent_id`, 'ScrumMaster', `enabled` FROM `agent_capabilities` WHERE `capability` = 'Jira'
+            """,
+            // Conversation: who wrote a comment (agent, person, system note) and which comment it answers.
             """
+            ALTER TABLE `agent_task_comments`
+                ADD COLUMN IF NOT EXISTS `author_type` ENUM('Agent', 'User', 'System') NOT NULL DEFAULT 'Agent' AFTER `author`,
+                ADD COLUMN IF NOT EXISTS `reply_to_id` BIGINT NULL AFTER `body`,
+                ADD FOREIGN KEY IF NOT EXISTS `fk_agent_task_comments_reply` (`reply_to_id`)
+                    REFERENCES `agent_task_comments` (`id`) ON DELETE SET NULL
+            """,
+            // Notes the dashboard wrote itself before the column existed.
+            "UPDATE `agent_task_comments` SET `author_type` = 'System' WHERE `author` = 'AI Dashboard'"
         ];
 
         for (var i = 0; i < patches.Length; i++)

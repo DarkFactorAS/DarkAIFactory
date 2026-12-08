@@ -2,9 +2,7 @@ import { Bar, BarChart, Cell, Legend, Pie, PieChart, ResponsiveContainer, Toolti
 import { useCallback, useEffect, useRef, useState } from "react";
 import useApiData from "./useApiData.js";
 import { NewTaskForm, request } from "./TaskEditor.jsx";
-import AddTextPanel from "./AddTextPanel.jsx";
-import TaskEditPanel from "./TaskEditPanel.jsx";
-import TaskHistory from "./TaskHistory.jsx";
+import TaskDetail from "./TaskDetail.jsx";
 import AgentSlots from "./AgentSlots.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
 import CompletedTasks from "./CompletedTasks.jsx";
@@ -247,13 +245,6 @@ function SolvedByProjectPanel({ labelsVersion, onLabelsSaved, resolvedTheme }) {
 
 const NEEDS_CLARIFICATION_LABEL = "aiagent-needs-clarification";
 
-function isTaskEditable(task, failureLabel, clarificationLabel) {
-  return (
-    hasLabelIgnoreCase(task.labels, failureLabel) ||
-    hasLabelIgnoreCase(task.labels, clarificationLabel || NEEDS_CLARIFICATION_LABEL)
-  );
-}
-
 function hasLabelIgnoreCase(labels, label) {
   if (!label) return false;
   const target = String(label).toLowerCase();
@@ -264,7 +255,8 @@ export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarific
 
 function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const { canEdit } = useAuth();
-  const [openKey, setOpenKey] = useState(null);
+  // The task shown in the task dialog (edit + conversation); it stays open even if the task leaves the list.
+  const [detailKey, setDetailKey] = useState(null);
   const [editingState, setEditing] = useState(false);
   // Without a login the panel is read-only: no status editor and no "add text" form on the cards.
   const editing = editingState && canEdit;
@@ -321,8 +313,6 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
       setMoving(null);
     }
   };
-  const [historyOpen, setHistoryOpen] = useState({});
-  const [editOpenKey, setEditOpenKey] = useState(null);
   const [approving, setApproving] = useState(null);
   const [approveError, setApproveError] = useState({});
   const approve = async (key) => {
@@ -409,23 +399,11 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
       setClosing(null);
     }
   };
-  useEffect(() => {
-    if (openKey && state.data && !state.data.some((task) => task.key === openKey)) {
-      setOpenKey(null);
-    }
-  }, [state.data, openKey]);
-  useEffect(() => {
-    if (
-      editOpenKey && state.data &&
-      !state.data.some((task) => task.key === editOpenKey && isTaskEditable(task, approvalLabels.failureLabel, approvalLabels.clarificationLabel))
-    ) {
-      setEditOpenKey(null);
-    }
-  }, [state.data, editOpenKey, approvalLabels.failureLabel, approvalLabels.clarificationLabel]);
   useReloadOn(labelsVersion, state.reload);
   useReloadOn(tasksVersion, state.reload);
   const workingKeys = workingIssueKeys(agentState.agents, agentState.nowMs);
   return (
+    <>
     <Panel
       title="Top 5 AI tasks"
       state={state}
@@ -472,7 +450,6 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
         <ul className="space-y-3">
           {items.map((task) => {
             const working = workingKeys.has(String(task.key).toLowerCase());
-            const canEditTask = canEdit && isTaskEditable(task, approvalLabels.failureLabel, approvalLabels.clarificationLabel);
             return (
             <li
               key={task.key}
@@ -486,11 +463,11 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
               <div className="flex items-start justify-between gap-2">
               <button
                 type="button"
-                aria-expanded={canEdit ? openKey === task.key : undefined}
-                disabled={!canEdit}
-                title={canEdit ? undefined : "Log in to add text to this task"}
-                onClick={() => setOpenKey(openKey === task.key ? null : task.key)}
-                className="block min-w-0 flex-1 text-left disabled:cursor-default"
+                data-testid="ai-task-open"
+                aria-haspopup="dialog"
+                title="Open the task and its conversation"
+                onClick={() => setDetailKey(task.key)}
+                className="block min-w-0 flex-1 text-left"
               >
               <div className="flex items-center justify-between gap-2">
                 <span className="min-w-0 break-words font-semibold">
@@ -534,47 +511,27 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                   />
                 ) : null;
               })()}
-              {canEditTask && (
-                <button
-                  type="button"
-                  data-testid="ai-task-edit-button"
-                  aria-label={`Edit ${task.key}`}
-                  aria-expanded={editOpenKey === task.key}
-                  onClick={() => setEditOpenKey(editOpenKey === task.key ? null : task.key)}
-                  className="shrink-0 rounded border px-2 py-0.5 text-sm"
-                >
-                  Edit
-                </button>
-              )}
               </div>
               <div className="mt-2 flex items-center gap-2">
                 <button
                   type="button"
-                  data-testid="ai-task-history-button"
-                  aria-expanded={!!historyOpen[task.key]}
-                  aria-label={`Comments for ${task.key}`}
-                  onClick={() => setHistoryOpen((prev) => ({ ...prev, [task.key]: !prev[task.key] }))}
+                  data-testid="ai-task-chat-button"
+                  aria-haspopup="dialog"
+                  aria-label={`Open ${task.key}: edit and conversation`}
+                  onClick={() => setDetailKey(task.key)}
                   className="rounded bg-slate-200 px-3 py-1 text-sm hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600"
                 >
-                  Comments
+                  {canEdit ? "Open / Edit / Chat" : "Open / Chat"}
                 </button>
+                {hasLabelIgnoreCase(task.labels, approvalLabels.clarificationLabel) && (
+                  <span className="text-xs font-semibold text-yellow-700 dark:text-yellow-300">Needs your answer</span>
+                )}
               </div>
-              {canEditTask && editOpenKey === task.key && (
-                <TaskEditPanel
-                  task={task}
-                  onClose={() => setEditOpenKey(null)}
-                  onSaved={() => {
-                    setEditOpenKey(null);
-                    state.reload();
-                  }}
-                />
-              )}
               {task.jiraKey && jiraBaseUrl && (
                 <div className="mt-1" data-testid="ai-task-jira">
                   <JiraLink baseUrl={jiraBaseUrl} jiraKey={task.jiraKey} />
                 </div>
               )}
-              {historyOpen[task.key] && <TaskHistory taskKey={task.key} />}
               {canEdit &&
                 (task.labels ?? []).includes(approvalLabels.approvalLabel) &&
                 !(task.labels ?? []).includes(approvalLabels.approvedLabel) && (
@@ -736,13 +693,14 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                   )}
                 </div>
               )}
-              {canEdit && openKey === task.key && <AddTextPanel task={task} onClose={() => setOpenKey(null)} />}
             </li>
             );
           })}
         </ul>
       )}
     </Panel>
+    {detailKey && <TaskDetail taskKey={detailKey} onClose={() => setDetailKey(null)} onChanged={state.reload} />}
+    </>
   );
 }
 

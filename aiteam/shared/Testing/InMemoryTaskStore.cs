@@ -133,11 +133,20 @@ public sealed class InMemoryTaskStore : ITaskStore
         return count;
     }
 
-    public void AddComment(string key, string author, string body)
+    public long AddComment(
+        string key, string author, string body, TaskCommentAuthor authorType = TaskCommentAuthor.Agent,
+        long? replyToId = null)
     {
         var row = RowOf(key) ?? throw new KeyNotFoundException(key);
-        _comments.Add(new TaskComment(_comments.Count + 1, row.Task.Id, author, body, Tick(), false));
+        var id = _comments.Count + 1;
+        var replyTo = _comments.Any(c => c.Id == replyToId && c.TaskId == row.Task.Id) ? replyToId : null;
+        _comments.Add(new TaskComment(id, row.Task.Id, author, body, Tick(), false)
+        {
+            AuthorType = authorType,
+            ReplyToId = replyTo
+        });
         Touch(row);
+        return id;
     }
 
     public IReadOnlyList<TaskComment> GetComments(string key, int? latest = null)

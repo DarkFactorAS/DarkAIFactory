@@ -5,7 +5,7 @@ using DFCommonLib.Logger;
 
 namespace AiDashboard.Tasks;
 
-public sealed record TaskCommentRequest(string? Text);
+public sealed record TaskCommentRequest(string? Text, long? ReplyToId = null);
 
 public sealed record TaskEditRequest(string? Summary, string? Description);
 
@@ -17,7 +17,8 @@ public sealed record ApprovalLabels(
     string MergeRequestedLabel = WorkflowApprovalLabelSource.DefaultMergeRequestedLabel,
     string ReadyToMergeLabel = WorkflowApprovalLabelSource.DefaultReadyToMergeLabel,
     string FailureLabel = WorkflowApprovalLabelSource.DefaultFailureLabel,
-    string NeedsCloserLookLabel = WorkflowApprovalLabelSource.DefaultNeedsCloserLookLabel);
+    string NeedsCloserLookLabel = WorkflowApprovalLabelSource.DefaultNeedsCloserLookLabel,
+    string ClarificationLabel = WorkflowApprovalLabelSource.DefaultClarificationLabel);
 
 public interface IApprovalLabelSource
 {
@@ -33,6 +34,7 @@ public sealed class WorkflowApprovalLabelSource(WorkflowLabelRepository reposito
     public const string DefaultReadyToMergeLabel = "aiagent-ready-to-merge";
     public const string DefaultFailureLabel = "aiagent-failed";
     public const string DefaultNeedsCloserLookLabel = "aiagent-needs-closer-look";
+    public const string DefaultClarificationLabel = "aiagent-needs-clarification";
 
     public ApprovalLabels Get()
     {
@@ -43,7 +45,8 @@ public sealed class WorkflowApprovalLabelSource(WorkflowLabelRepository reposito
             Pick(labels, "MergeRequestedLabel", DefaultMergeRequestedLabel),
             DefaultReadyToMergeLabel,
             Pick(labels, "FailureLabel", DefaultFailureLabel),
-            DefaultNeedsCloserLookLabel);
+            DefaultNeedsCloserLookLabel,
+            Pick(labels, "ClarificationLabel", DefaultClarificationLabel));
     }
 
     private static string Pick(WorkflowLabels labels, string key, string fallback)
@@ -85,6 +88,7 @@ public static class TaskActionEndpoints
     {
         app.MapGet("/api/tasks/config", Config);
         app.MapGet("/api/tasks/{key}/comments", GetComments);
+        app.MapGet("/api/tasks/{key}/conversation", GetConversation);
         app.MapPost("/api/tasks/{key}/comments", AddComment).RequireAuthorization();
         app.MapPut("/api/tasks/{key}", Edit).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/move", Move).RequireAuthorization();
@@ -116,6 +120,7 @@ public static class TaskActionEndpoints
                 readyToMergeLabel = labels.ReadyToMergeLabel,
                 failureLabel = labels.FailureLabel,
                 needsCloserLookLabel = labels.NeedsCloserLookLabel,
+                clarificationLabel = labels.ClarificationLabel,
                 steps = store.GetSteps().Select(step => new { key = step.Key, name = step.Name, category = step.Category.ToString() }),
                 flags = store.GetFlags().Select(flag => new { key = flag.Key, name = flag.Name }),
                 // Base URL of the Jira site for issue links; null when Jira is not configured. Never credentials.
@@ -134,6 +139,25 @@ public static class TaskActionEndpoints
                     body = comment.Body
                 })));
 
+    /// <summary>
+    /// The whole conversation of a task, oldest first: <c>[{ id, author, authorType (Agent, User, System), created, body,
+    /// replyToId }]</c>.
+    /// </summary>
+    public static Task<IResult> GetConversation(
+        ITaskStore store, IActiveAiTaskService tasks, string key, CancellationToken cancellationToken) =>
+        WithTaskAsync("TaskConversation", tasks, key, cancellationToken, task =>
+            Results.Ok(store.GetComments(task.Key).Select(ToDto)));
+
+    private static object ToDto(TaskComment comment) => new
+    {
+        id = comment.Id,
+        author = comment.Author,
+        authorType = comment.AuthorType.ToString(),
+        created = new DateTimeOffset(DateTime.SpecifyKind(comment.Created, DateTimeKind.Utc)),
+        body = comment.Body,
+        replyToId = comment.ReplyToId
+    };
+
     public static string? ValidateComment(string key, TaskCommentRequest? request)
     {
         if (!TaskKeys.IsValid(key))
@@ -146,17 +170,36 @@ public static class TaskActionEndpoints
             : null;
     }
 
+    /// <summary>
+    /// Adds a comment of the logged-in user, optionally as a reply to another comment of the task. When the task waits
+    /// for clarification (clarification flag), the comment is the answer: the flag is removed so the agent plans the
+    /// task again with the conversation (<c>resumed: true</c>).
+    /// </summary>
     public static Task<IResult> AddComment(
-        ITaskStore store, IActiveAiTaskService tasks, ClaimsPrincipal user, string key, TaskCommentRequest? request,
-        CancellationToken cancellationToken)
+        ITaskStore store, IActiveAiTaskService tasks, IApprovalLabelSource labelSource, ClaimsPrincipal user, string key,
+        TaskCommentRequest? request, CancellationToken cancellationToken)
     {
         var error = ValidateComment(key, request);
         return error is not null
             ? Task.FromResult(Results.BadRequest(new { error }))
             : WithTaskAsync("TaskComments", tasks, key, cancellationToken, task =>
             {
-                store.AddComment(task.Key, Author(user), request!.Text!.Trim());
-                return Results.Created($"/api/tasks/{task.Key}/comments", new { key = task.Key });
+                if (request!.ReplyToId is { } replyTo && store.GetComments(task.Key).All(comment => comment.Id != replyTo))
+                {
+                    return Results.BadRequest(new { error = "replyToId must be a comment of this task." });
+                }
+
+                var id = store.AddComment(task.Key, Author(user), request.Text!.Trim(), TaskCommentAuthor.User, request.ReplyToId);
+                var clarification = labelSource.Get().ClarificationLabel;
+                var resumed = Has(task, clarification) && store.RemoveFlag(task.Key, clarification);
+                var comment = store.GetComments(task.Key, 1).FirstOrDefault(c => c.Id == id);
+                return Results.Created($"/api/tasks/{task.Key}/conversation", new
+                {
+                    key = task.Key,
+                    id,
+                    resumed,
+                    comment = comment is null ? null : ToDto(comment)
+                });
             });
     }
 
@@ -216,7 +259,8 @@ public static class TaskActionEndpoints
             if (step.Key != task.StatusKey)
             {
                 store.MoveTo(task.Key, step.Key);
-                store.AddComment(task.Key, Author(user), $"Moved from {task.Status} to {step.Name} in the AI Dashboard.");
+                store.AddComment(task.Key, Author(user), $"Moved from {task.Status} to {step.Name} in the AI Dashboard.",
+                    TaskCommentAuthor.System);
             }
 
             return Results.Ok(new { key = task.Key, step = step.Key, name = step.Name });
@@ -284,7 +328,7 @@ public static class TaskActionEndpoints
             }
 
             store.ClearFlags(task.Key);
-            store.AddComment(task.Key, DashboardAuthor, RetryCommentText);
+            store.AddComment(task.Key, DashboardAuthor, RetryCommentText, TaskCommentAuthor.System);
             return Results.Ok(new { key = task.Key, commentAdded = true });
         });
 
@@ -295,7 +339,7 @@ public static class TaskActionEndpoints
         {
             store.AddFlag(task.Key, WontFixLabel);
             store.MoveTo(task.Key, TaskFlowSteps.Done);
-            store.AddComment(task.Key, DashboardAuthor, WontFixCommentText);
+            store.AddComment(task.Key, DashboardAuthor, WontFixCommentText, TaskCommentAuthor.System);
             return Results.Ok(new { key = task.Key, commentAdded = true });
         });
 
@@ -311,7 +355,7 @@ public static class TaskActionEndpoints
             }
 
             store.MoveTo(task.Key, TaskFlowSteps.Done);
-            store.AddComment(task.Key, DashboardAuthor, CloseCommentText);
+            store.AddComment(task.Key, DashboardAuthor, CloseCommentText, TaskCommentAuthor.System);
             return Results.Ok(new { key = task.Key, commentAdded = true });
         });
 

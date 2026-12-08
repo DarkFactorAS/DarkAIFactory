@@ -8,6 +8,7 @@ internal interface IPlanningTasks
     Task<IReadOnlyList<JiraIssue>> SearchAsync(TaskQuery query, CancellationToken cancellationToken);
     Task<JiraIssue> GetIssueAsync(string issueKey, CancellationToken cancellationToken);
     Task<IReadOnlyList<string>> GetCommentsAsync(string issueKey, CancellationToken cancellationToken);
+    Task<IReadOnlyList<TaskComment>> GetConversationAsync(string issueKey, CancellationToken cancellationToken);
     Task AddLabelAsync(string issueKey, string label, CancellationToken cancellationToken);
     Task RemoveLabelAsync(string issueKey, string label, CancellationToken cancellationToken);
     Task AddCommentAsync(string issueKey, string text, CancellationToken cancellationToken);
@@ -38,6 +39,9 @@ internal sealed class PlanningTaskTracker(ITaskStore store) : IPlanningTasks
 
     public Task<IReadOnlyList<string>> GetCommentsAsync(string issueKey, CancellationToken cancellationToken) =>
         _tracker.GetCommentsAsync(issueKey, cancellationToken);
+
+    public Task<IReadOnlyList<TaskComment>> GetConversationAsync(string issueKey, CancellationToken cancellationToken) =>
+        Task.FromResult(store.GetComments(issueKey));
 
     public Task AddLabelAsync(string issueKey, string label, CancellationToken cancellationToken) =>
         _tracker.AddLabelAsync(issueKey, label, cancellationToken);

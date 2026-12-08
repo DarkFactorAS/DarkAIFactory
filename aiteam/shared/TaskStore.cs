@@ -66,7 +66,23 @@ public sealed record WorkTask(
     public bool IsSubTask => IssueType == TaskIssueTypes.SubTask;
 }
 
-public sealed record TaskComment(long Id, long TaskId, string Author, string Body, DateTime Created, bool JiraSynced);
+/// <summary>Who wrote a comment: an AI agent, a person (dashboard user) or the system (automatic notes).</summary>
+public enum TaskCommentAuthor
+{
+    Agent,
+    User,
+    System
+}
+
+/// <summary>
+/// A comment of a task. Comments form the conversation between people and agents; <see cref="ReplyToId"/> is the
+/// comment this one answers (same task), if any.
+/// </summary>
+public sealed record TaskComment(long Id, long TaskId, string Author, string Body, DateTime Created, bool JiraSynced)
+{
+    public TaskCommentAuthor AuthorType { get; init; } = TaskCommentAuthor.Agent;
+    public long? ReplyToId { get; init; }
+}
 
 public sealed record NewWorkTask(
     string ProjectKey, string Title, string Description, string? StepKey = null,
@@ -114,7 +130,10 @@ public interface ITaskStore
     bool AddFlag(string key, string flag);
     bool RemoveFlag(string key, string flag);
     int ClearFlags(string key);
-    void AddComment(string key, string author, string body);
+    /// <summary>Adds a comment and returns its id. <paramref name="replyToId"/> must be a comment of the same task.</summary>
+    long AddComment(
+        string key, string author, string body, TaskCommentAuthor authorType = TaskCommentAuthor.Agent,
+        long? replyToId = null);
     IReadOnlyList<TaskComment> GetComments(string key, int? latest = null);
     void Link(string blockerKey, string blockedKey);
 
@@ -468,22 +487,37 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         return removed;
     }
 
-    public void AddComment(string key, string author, string body)
+    public long AddComment(
+        string key, string author, string body, TaskCommentAuthor authorType = TaskCommentAuthor.Agent,
+        long? replyToId = null)
     {
-        using var command = connectionFactory.CreateCommand(
+        // The reply target must belong to the same task; otherwise the comment is stored without it.
+        long id;
+        using (var command = connectionFactory.CreateCommand(
             """
-            INSERT INTO `agent_task_comments` (`task_id`, `author`, `body`)
-            SELECT `id`, @author, @body FROM `agent_tasks` WHERE `task_key` = @key
-            """);
-        command.AddParameter("@author", author);
-        command.AddParameter("@body", body);
-        command.AddParameter("@key", key.Trim());
-        if (command.ExecuteNonQuery() == 0)
+            INSERT INTO `agent_task_comments` (`task_id`, `author`, `body`, `author_type`, `reply_to_id`)
+            SELECT t.`id`, @author, @body, @author_type,
+                (SELECT r.`id` FROM `agent_task_comments` r WHERE r.`id` = @reply AND r.`task_id` = t.`id`)
+            FROM `agent_tasks` t WHERE t.`task_key` = @key;
+            SELECT IF(ROW_COUNT() = 1, LAST_INSERT_ID(), 0);
+            """))
+        {
+            command.AddParameter("@author", author);
+            command.AddParameter("@body", body);
+            command.AddParameter("@author_type", authorType.ToString());
+            command.AddParameter("@reply", (object?)replyToId ?? DBNull.Value);
+            command.AddParameter("@key", key.Trim());
+            using var reader = command.ExecuteReader();
+            id = reader.Read() ? Convert.ToInt64(reader.GetValue(0)) : 0;
+        }
+
+        if (id == 0)
         {
             throw new KeyNotFoundException($"Task {key} does not exist.");
         }
 
         Touch(key);
+        return id;
     }
 
     public IReadOnlyList<TaskComment> GetComments(string key, int? latest = null)
@@ -491,7 +525,8 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         var limit = latest is { } count ? $" LIMIT {Math.Max(0, count)}" : string.Empty;
         using var command = connectionFactory.CreateCommand(
             $"""
-            SELECT c.`id`, c.`task_id`, c.`author`, c.`body`, c.`created_at`, c.`jira_synced`
+            SELECT c.`id`, c.`task_id`, c.`author`, c.`body`, c.`created_at`, c.`jira_synced`, c.`author_type`,
+                c.`reply_to_id`
             FROM `agent_task_comments` c JOIN `agent_tasks` t ON t.`id` = c.`task_id`
             WHERE t.`task_key` = @key
             ORDER BY c.`id` {(latest is null ? "ASC" : "DESC")}{limit}
@@ -520,7 +555,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
     {
         using var command = connectionFactory.CreateCommand(
             """
-            SELECT `id`, `task_id`, `author`, `body`, `created_at`, `jira_synced`
+            SELECT `id`, `task_id`, `author`, `body`, `created_at`, `jira_synced`, `author_type`, `reply_to_id`
             FROM `agent_task_comments` WHERE `task_id` = @id AND `jira_synced` = FALSE ORDER BY `id`
             """);
         command.AddParameter("@id", taskId);
@@ -699,7 +734,11 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         {
             comments.Add(new TaskComment(
                 reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3), reader.GetDateTime(4),
-                Convert.ToBoolean(reader.GetValue(5))));
+                Convert.ToBoolean(reader.GetValue(5)))
+            {
+                AuthorType = Enum.TryParse<TaskCommentAuthor>(reader.GetString(6), out var type) ? type : TaskCommentAuthor.Agent,
+                ReplyToId = reader.IsDBNull(7) ? null : reader.GetInt64(7)
+            });
         }
 
         return comments;

@@ -89,12 +89,25 @@ dashboard carry the user name as author.
 - `GET /api/tasks/config`: `projectKey` (default for new tasks), `projectKeys`, the workflow flag keys that gate the
   card buttons (`approvalLabel`, `approvedLabel`, `mergeRequestedLabel`, `readyToMergeLabel`, `failureLabel`,
   `needsCloserLookLabel`), the flow `steps` (`key`, `name`, `category`) and the `flags` (`key`, `name`).
-- `GET /api/tasks/{key}/comments`: the 3 newest comments `[{ author, created, body }]`, newest first. Each card has a
-  **Comments** button (`ai-task-history-button`) that toggles them (`ai-task-history`); "No comments" when empty.
-- `POST /api/tasks/{key}/comments` (body `{ text }`, at most 10000 characters): adds a comment.
+- `GET /api/tasks/{key}/conversation`: every comment, oldest first, as `[{ id, author, authorType, created, body,
+  replyToId }]`. `authorType` is `Agent` (author = the agent's name), `User` (the logged-in user's name) or `System`
+  (notes the dashboard writes, e.g. "Moved from ... to ..."). `GET /api/tasks/{key}/comments` still returns the 3 newest.
+- `POST /api/tasks/{key}/comments` (body `{ text, replyToId? }`, at most 10000 characters): adds a comment of the user,
+  optionally as a reply to another comment of the same task (400 otherwise). When the task has the clarification flag
+  (`workflow_labels[aiagent, ClarificationLabel]`, default `aiagent-needs-clarification`) the comment is the answer:
+  the flag is removed and the planner plans the task again with the conversation. Returns 201
+  `{ key, id, resumed, comment }`.
 - `PUT /api/tasks/{key}` (body `{ summary, description }`): overwrites title and description (summary required, one
-  line, at most 255 characters; description optional, at most 32767). The card's **Edit** button (`ai-task-edit-button`)
-  opens the form (`ai-task-edit-form`).
+  line, at most 255 characters; description optional, at most 32767). Any task can be edited; a changed title or
+  description makes the planner plan it again.
+
+**Task dialog** (`js/TaskDetail.jsx`, `task-detail`): clicking a Top 5 card or its **Open / Edit / Chat** button
+(`ai-task-chat-button`) opens the task: key, step, Jira link, title and description (with **Edit** when logged in, form
+`ai-task-edit-form`) and the conversation as a chat (`task-chat`). Each line shows the author, date/time and text; agent
+messages are on the left (🤖), people on the right, system notes centred, and a reply shows the quoted comment. Logged in,
+each agent message has **Reply** (`chat-reply-button`) and a composer at the bottom sends comments (Ctrl/⌘+Enter). A card
+whose task waits for clarification shows "Needs your answer", and the dialog says the comment is sent as the answer. The
+conversation refreshes every 15 seconds; Escape or × closes the dialog. Logged out it is read-only.
 - `POST /api/tasks/{key}/move` (body `{ step }`, a step key or name): moves the task to any flow step and adds a comment
   "Moved from X to Y". Each card shows a **Move to** select (`ai-task-move-select`) for logged-in users.
 - `PUT|DELETE /api/tasks/{key}/flags/{flag}`: sets or removes a flag (an unknown flag key is registered).

@@ -160,6 +160,10 @@ parent, sub-tasks created with dependency links after approval, at most 10) and 
   SHA-256 of summary, description and repository URL). A stored plan is reused until the title or
   description changes. `human_gated` / `human_gated_reason` record that the issue ever needed approval or
   clarification (see Automatic merge); it is never reset.
+- The triage prompt contains the task's conversation (the newest 30 comments, each at most 2000 characters, with author
+  and time; comments of people are marked as such), so answers to clarification questions are used. A person's answer
+  in the dashboard removes the clarification flag, and the task is planned again with that answer.
+- Comments written by an agent carry the agent's name (`agent_task_comments.author`, `author_type = Agent`).
 - After the plan is posted as task comments the task gets the `aiagent-planned` and `aiagent-analyzed`
   flags (workflow_labels `PlannedLabel`/`AnalyzedLabel`); the Builder only takes tasks with `aiagent-analyzed`.
   Tasks with the `aiagent-picked`, `aiagent-failed` or `aiagent-ignored` flag are not planned. A planning

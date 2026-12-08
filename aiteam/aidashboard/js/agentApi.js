@@ -196,8 +196,8 @@ export const closeTask = (key) =>
 export const wontFixTask = (key) =>
   request(`/api/tasks/${encodeURIComponent(key)}/wontfix`, { method: "POST" });
 
-// Latest comments (newest first, at most 3) of an active AI task.
-export const getTaskComments = (key) => request(`/api/tasks/${encodeURIComponent(key)}/comments`);
+// The whole conversation of a task (oldest first).
+export const getTaskConversation = (key) => request(`/api/tasks/${encodeURIComponent(key)}/conversation`);
 
 export const getTeamName = () => request("/api/settings/team-name");
 

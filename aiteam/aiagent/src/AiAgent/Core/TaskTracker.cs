@@ -64,7 +64,8 @@ public sealed class DbTaskTracker(ITaskStore store, string author = DbTaskTracke
 
     public Task AddCommentAsync(string issueKey, string text, CancellationToken cancellationToken)
     {
-        store.AddComment(issueKey, author, text);
+        // Comments carry the name of the agent that writes them (the running agent's log scope), else the default.
+        store.AddComment(issueKey, AgentLog.Current is { Length: > 0 } name ? name : author, text, TaskCommentAuthor.Agent);
         return Task.CompletedTask;
     }
 

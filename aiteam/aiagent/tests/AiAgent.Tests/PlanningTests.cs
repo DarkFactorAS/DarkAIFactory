@@ -71,6 +71,11 @@ internal sealed class FakePlanningJira : IPlanningTasks
     public Task<JiraIssue> GetIssueAsync(string issueKey, CancellationToken cancellationToken) =>
         Task.FromResult(Issues[issueKey]);
 
+    public Dictionary<string, List<TaskComment>> Conversations { get; } = [];
+
+    public Task<IReadOnlyList<TaskComment>> GetConversationAsync(string issueKey, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<TaskComment>>(Conversations.GetValueOrDefault(issueKey) ?? []);
+
     public Task<IReadOnlyList<string>> GetCommentsAsync(string issueKey, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<string>>(Comments.GetValueOrDefault(issueKey) ?? []);
 
@@ -536,6 +541,34 @@ public sealed class PlanningTests
         await f.RunAsync();
         Assert.Contains("aiagent-analyzed", f.Jira.Issues["DFAI-1"].Labels);
         Assert.True(f.Plans.IsHumanGated("DFAI-1"));
+    }
+
+    [Fact]
+    public async Task AnsweredClarificationIsPlannedAgainWithTheConversation()
+    {
+        var f = new Fixture("""{"decision":"clarify","questions":["Which db?"]}""", true, Issue());
+        await f.RunAsync();
+        Assert.Single(f.Runner.Planned);
+
+        // Still waiting: the clarification flag is set, nothing is planned.
+        await f.RunAsync();
+        Assert.Single(f.Runner.Planned);
+
+        // The dashboard removes the flag when a person answers; the description stays the same.
+        var answer = new TaskComment(2, 1, "alice", "Use MariaDB", DateTime.UtcNow, false) { AuthorType = TaskCommentAuthor.User };
+        f.Jira.Conversations["DFAI-1"] = [answer];
+        f.Jira.Issues["DFAI-1"] = f.Jira.Issues["DFAI-1"] with { Labels = [] };
+        IReadOnlyList<TaskComment>? seen = null;
+        f.Runner.Respond = issue =>
+        {
+            seen = issue.Conversation;
+            return """{"decision":"small","plan":"P"}""";
+        };
+        await f.RunAsync();
+
+        Assert.Equal(2, f.Runner.Planned.Count);
+        Assert.Equal([answer], seen);
+        Assert.Contains("aiagent-analyzed", f.Jira.Issues["DFAI-1"].Labels);
     }
 
     [Fact]
