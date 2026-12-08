@@ -79,7 +79,12 @@ public sealed class AiDatabasePatcherTests
                 "patch:LegacyAgentCleanup:8", "successful",
                 "init:LlmModels",
                 "patch:LlmModels:1", "successful",
-                "patch:LlmModels:2", "successful"]);
+                "patch:LlmModels:2", "successful",
+                "init:CapabilityRules",
+                "patch:CapabilityRules:1", "successful",
+                "patch:CapabilityRules:2", "successful",
+                "patch:CapabilityRules:3", "successful",
+                "patch:CapabilityRules:4", "successful"]);
         }
 
         Assert.Equal(expectedCalls, dbPatcher.Calls);

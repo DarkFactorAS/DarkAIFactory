@@ -10,6 +10,8 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <InternalsVisibleTo Include="AiAgent.Tests" />
     <PackageReference Include="DarkFactor.Common.Lib" Version="1.6.6" />
+    <!-- Built-in rules shared with aidashboard, which shows them read-only. -->
+    <Compile Include="../../../shared/CapabilityBuiltInRules.cs" Link="Core/CapabilityBuiltInRules.cs" />
     <Content Include="../../../config/appsettings.*.json" Link="Config/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

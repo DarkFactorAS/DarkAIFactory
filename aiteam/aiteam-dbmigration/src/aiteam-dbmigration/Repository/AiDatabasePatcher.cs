@@ -82,6 +82,7 @@ public class AiDatabasePatcher : StartupDatabasePatcher
             && ReviewCommentAttemptsPatcher.Run(_dbPatcher)
             && AgentTablesPatcher.Run(_dbPatcher)
             && LegacyAgentCleanupPatcher.Run(_dbPatcher)
-            && LlmModelsPatcher.Run(_dbPatcher);
+            && LlmModelsPatcher.Run(_dbPatcher)
+            && CapabilityRulesPatcher.Run(_dbPatcher);
     }
 }

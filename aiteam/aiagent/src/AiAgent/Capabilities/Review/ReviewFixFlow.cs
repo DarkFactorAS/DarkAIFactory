@@ -37,7 +37,8 @@ public sealed class ReviewFixFlow(
     IReviewThreadResolver resolver,
     int maxAttempts,
     string? buildCommand,
-    string? testCommand)
+    string? testCommand,
+    IReadOnlyList<string>? rules = null)
 {
     private const string Category = "ReviewFix";
 
@@ -145,7 +146,7 @@ public sealed class ReviewFixFlow(
     {
         var number = pullRequest.PullRequest.PullRequestNumber;
         long[] ids = [comment.Id];
-        var prompt = ReviewPromptBuilder.Build([comment]);
+        var prompt = ReviewPromptBuilder.Build([comment], rules);
         if (Encoding.UTF8.GetByteCount(prompt) > ReviewPromptBuilder.MaxPromptLengthBytes)
         {
             return Fail(pullRequest, ids, attemptsUsed, "The review comment exceeds the maximum prompt size.", terminal: true);

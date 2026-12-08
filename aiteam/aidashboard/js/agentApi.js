@@ -236,3 +236,52 @@ export async function deleteProject(id) {
     throw error;
   }
 }
+
+// aiAgent prompt rules per ruleset (capability_rules). Listing is public; writes need a session.
+export const getCapabilityRules = () => request("/api/settings/rules");
+
+export const setRulesetEnabled = (name, enabled) =>
+  request(`/api/settings/rulesets/${encodeURIComponent(name)}`, {
+    method: "PUT",
+    body: JSON.stringify({ enabled }),
+  });
+
+export const createCapabilityRule = (ruleset, rule) =>
+  request(`/api/settings/rulesets/${encodeURIComponent(ruleset)}/rules`, {
+    method: "POST",
+    body: JSON.stringify(rule),
+  });
+
+export const updateCapabilityRule = (id, rule) =>
+  request(`/api/settings/rules/${id}`, { method: "PUT", body: JSON.stringify(rule) });
+
+// DELETE answers 204 (no body), which the shared request() helper cannot parse.
+export async function deleteCapabilityRule(id) {
+  const response = await apiFetch(`/api/settings/rules/${id}`, { method: "DELETE" });
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    try {
+      const body = await response.json();
+      if (body.error) message = body.error;
+    } catch {
+      // keep generic message
+    }
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
+  }
+}
+
+// Saves a drag-and-drop order; the server renumbers the rules 10, 20, 30, ... and returns them.
+export const reorderCapabilityRules = (ruleset, ruleIds) =>
+  request(`/api/settings/rulesets/${encodeURIComponent(ruleset)}/order`, {
+    method: "PUT",
+    body: JSON.stringify({ ruleIds }),
+  });
+
+// Read-only rules that stay in aiagent's code, grouped like the editable rulesets.
+export const getBuiltInRules = () => request("/api/settings/rules/built-in");
+
+// One-click on/off for a single rule; changes only its enabled flag.
+export const setCapabilityRuleEnabled = (id, enabled) =>
+  request(`/api/settings/rules/${id}/enabled`, { method: "PUT", body: JSON.stringify({ enabled }) });

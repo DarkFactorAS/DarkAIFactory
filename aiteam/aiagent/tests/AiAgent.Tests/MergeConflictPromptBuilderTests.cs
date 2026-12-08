@@ -20,11 +20,21 @@ public sealed class MergeConflictPromptBuilderTests
     [Fact]
     public void PromptRequiresKeepingBothSidesAndEditingOnlyConflictedFiles()
     {
-        var prompt = MergeConflictPromptBuilder.Build("K-1", "main", "head", ["a.cs"]);
-        Assert.Contains("intent of both sides", prompt);
+        var prompt = MergeConflictPromptBuilder.Build("K-1", "main", "head", ["a.cs"],
+            ["Keep the intent of both sides.", "Resolve every conflict marker."]);
+        Assert.Contains("- Keep the intent of both sides.", prompt);
         Assert.Contains("Edit ONLY the conflicted files", prompt);
-        Assert.Contains("conflict marker", prompt);
+        Assert.Contains("- Resolve every conflict marker.", prompt);
         Assert.Contains("no usable Git metadata", prompt);
+    }
+
+    [Fact]
+    public void GuardrailsAreSentWithoutConfiguredRules()
+    {
+        var prompt = MergeConflictPromptBuilder.Build("K-1", "main", "head", ["a.cs"]);
+        Assert.Contains("Edit ONLY the conflicted files", prompt);
+        Assert.Contains("no usable Git metadata", prompt);
+        Assert.DoesNotContain("intent of both sides", prompt);
     }
 
     [Fact]

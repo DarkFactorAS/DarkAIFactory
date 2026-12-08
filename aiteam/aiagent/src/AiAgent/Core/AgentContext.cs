@@ -5,12 +5,16 @@ public sealed class AgentContext(
     AgentDefinition agent,
     IReadOnlyCollection<string> projectKeys,
     IAgentClaimLock claimLock,
-    IAgentErrorSink? errorSink = null)
+    IAgentErrorSink? errorSink = null,
+    CapabilityRules? rules = null)
 {
     public AgentDefinition Agent { get; } = agent;
     public long AgentId => Agent.Id;
     public IReadOnlyCollection<string> ProjectKeys { get; } = projectKeys;
     public IAgentClaimLock ClaimLock { get; } = claimLock;
+
+    /// <summary>Prompt rules from the database, loaded at the start of the cycle.</summary>
+    public CapabilityRules Rules { get; } = rules ?? CapabilityRules.Empty;
 
     /// <summary>
     /// The one place capabilities report a failure for the dashboard error icon. Never throws and does nothing

@@ -18,6 +18,7 @@ import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, approveTask,
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
+import RulesEditor from "./RulesEditor.jsx";
 import SideMenu from "./SideMenu.jsx";
 import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
 
@@ -800,6 +801,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           {activePage === "analytics" && (
             <SolvedByProjectPanel labelsVersion={labelsVersion} onLabelsSaved={handleLabelsSaved} resolvedTheme={resolvedTheme} />
           )}
+          {activePage === "rules" && <RulesEditor />}
         </main>
       ) : (
       <main ref={mainRef} className="grid grid-cols-1 gap-6 p-6 xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">

@@ -51,7 +51,8 @@ public sealed class MergeRequestHandler(
     IMergeRequestGitHub github,
     IGitRunner gitRunner,
     IFixRunner mergeRunner,
-    IAgentPullRequestRepository? pullRequests = null)
+    IAgentPullRequestRepository? pullRequests = null,
+    IReadOnlyList<string>? rules = null)
 {
     private const string Category = "Review";
 
@@ -266,7 +267,8 @@ public sealed class MergeRequestHandler(
             if (conflicts.Count > 0)
             {
                 Log($"{prefix}: merging '{info.BaseBranch}' conflicts in {conflicts.Count} file(s); asking the runner to resolve them.");
-                var prompt = MergeConflictPromptBuilder.Build(issueKey, info.BaseBranch, info.HeadBranch, conflicts);
+                var prompt = MergeConflictPromptBuilder.Build(
+                    issueKey, info.BaseBranch, info.HeadBranch, conflicts, rules);
                 var baseline = await SnapshotWorkspaceAsync(workspace, cancellationToken);
                 try
                 {

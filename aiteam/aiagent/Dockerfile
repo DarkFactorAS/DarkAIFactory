@@ -22,6 +22,7 @@ RUN --mount=type=secret,id=nuget_username,env=NUGET_USERNAME \
     dotnet restore src/AiAgent/AiAgent.csproj
 COPY aiteam/aiagent/src/AiAgent/ src/AiAgent/
 COPY aiteam/config/ /config/
+COPY aiteam/shared/CapabilityBuiltInRules.cs /shared/
 RUN dotnet publish src/AiAgent/AiAgent.csproj --configuration Release --no-restore --output /app/publish
 
 FROM base AS agent-runtime

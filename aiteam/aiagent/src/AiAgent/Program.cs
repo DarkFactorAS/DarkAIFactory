@@ -149,7 +149,8 @@ var agentHost = new AgentHost(
     TimeSpan.FromSeconds(pollSeconds),
     new AgentStatusRepository(connectionFactory),
     ownership: new AgentOwnershipLock(connectionFactory),
-    maxAgents: agentsPerInstance);
+    maxAgents: agentsPerInstance,
+    rules: new CapabilityRuleRepository(connectionFactory));
 DFLogger.LogOutput(DFLogLevel.INFO, "Startup",
     $"This instance runs up to {agentsPerInstance} agent(s) not owned by another instance.");
 DFLogger.LogOutput(DFLogLevel.WARNING, "Startup",

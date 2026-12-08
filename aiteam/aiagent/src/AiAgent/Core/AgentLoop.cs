@@ -3,7 +3,7 @@ using DFCommonLib.Logger;
 namespace AiAgent.Core;
 
 /// <summary>
-/// Runs one agent. Every cycle reloads the agent row, its capabilities and projects, so edits in the
+/// Runs one agent. Every cycle reloads the agent row, its capabilities, projects and prompt rules, so edits in the
 /// database take effect on the next cycle without a restart. A disabled or deleted agent idles.
 /// <see cref="Stop"/> ends the loop between cycles; a capability run in progress is allowed to finish.
 /// </summary>
@@ -14,7 +14,8 @@ public sealed class AgentLoop(
     IAgentClaimLock claimLock,
     TimeSpan interval,
     IAgentStatusWriter? statusWriter = null,
-    TimeSpan? heartbeatInterval = null)
+    TimeSpan? heartbeatInterval = null,
+    ICapabilityRuleRepository? rules = null)
 {
     private readonly List<IAgentCapability> _capabilities =
         capabilities.OrderBy(capability => capability.Kind).ToList();
@@ -87,7 +88,9 @@ public sealed class AgentLoop(
         _lastName = agent.Name;
         using var nameScope = AgentLog.BeginScope(agent.Name);
         var enabled = repository.GetEnabledCapabilities(agentId);
-        var context = new AgentContext(agent, repository.GetProjectKeys(agentId), new StatusClaimLock(this, claimLock), new ErrorSink(this));
+        // A failed rules read fails the cycle (retried next cycle) instead of running prompts without their rules.
+        var context = new AgentContext(agent, repository.GetProjectKeys(agentId), new StatusClaimLock(this, claimLock),
+            new ErrorSink(this), rules?.Load());
         WriteStatus(AgentState.Idle, null, null);
         foreach (var capability in _capabilities.Where(capability => enabled.Contains(capability.Kind)))
         {

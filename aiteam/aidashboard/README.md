@@ -422,7 +422,7 @@ Manual check (after `npm install && npm run build` and starting the dashboard):
 
 ## Left menu (DFAI-284)
 
-`js/SideMenu.jsx` adds a hardcoded left menu (Setup, Agents, Analytics) with a toggle between collapsed (icons only)
+`js/SideMenu.jsx` adds a hardcoded left menu (Setup, Agents, Rules, Analytics) with a toggle between collapsed (icons only)
 and expanded (icon + text). The state is stored in `localStorage` (`aidashboard.sideMenuExpanded`, default collapsed) and
 the menu is always collapsed below the `lg` breakpoint. Selecting Setup or Agents shows a blank placeholder page in place of the
 dashboard; Analytics (DFAI-287) shows the "Tasks solved per project" panel (pie chart, collapsible AI vs non-AI bar chart
@@ -431,6 +431,50 @@ and, when logged in, "Edit AI labels"), fetched when the page opens; selecting i
 Manual check: toggle the menu, click each entry, and check the light and dark themes.
 Manual check (DFAI-287): Analytics shows both charts, "Edit AI labels" only when logged in; the header has no
 bar-chart button or overlay; Setup and Agents stay blank; the title returns to the dashboard.
+
+## Capability rules page
+
+The **Rules** entry of the left menu (`js/RulesEditor.jsx`) lists the aiAgent prompt rulesets (`capability_rulesets`) with
+their rules (`capability_rules`), see [Capability prompt rules](../aiagent/README.md#capability-prompt-rules-capability_rules).
+Each ruleset is a collapsible section, collapsed by default: the header shows the name, capability, rule count (and how
+many are disabled), description and the enabled switch; click the header to show the rules. A section stays open after a save.
+Everyone can read them; when logged in, a ruleset can be enabled or disabled (a disabled ruleset sends no rules) and rules can be
+added, edited (key, order, multi-line text, enabled) and deleted (with a confirm step). Each rule has an On/Off switch (read-only when logged out) that turns just that rule off without editing it; a disabled
+rule is dimmed, marked "disabled" and not sent. Logged in, rules can be reordered by dragging them (a blue line shows where the rule lands) or with the ↑/↓ buttons
+(keyboard); after a move the whole ruleset is renumbered 10, 20, 30, ... so the order numbers always match the list.
+Rulesets themselves cannot be created,
+renamed or deleted because aiagent looks them up by name. The security guardrails are built into aiagent and are not shown or
+editable here. aiagent picks the changes up on each agent's next cycle. Requires dbmigration `CapabilityRules`.
+
+- `GET /api/settings/rules` (public) returns `[{ name, capability, description, enabled, rules: [{ id, ruleKey, sortOrder,
+  ruleText, enabled }] }]`, rules ordered by `sortOrder` then `id`.
+- `PUT /api/settings/rulesets/{name}` (login required, body `{ enabled }`): 404 unknown ruleset, 400 without `enabled`.
+- `POST /api/settings/rulesets/{name}/rules`, `PUT /api/settings/rules/{id}` (login required, body `{ ruleKey, sortOrder,
+  ruleText, enabled }`): the key is trimmed and lowercased and must be 1-64 lowercase letters, digits or hyphens; the text is
+  trimmed with line endings normalised to `\n`, required, at most 4000 characters and without control characters other than
+  newline and tab; `sortOrder` is 0-100000 (default 0) and `enabled` defaults to true. 400 on invalid input, 404 unknown
+  ruleset or rule, 409 when the key already exists in the ruleset. Each ruleset has a 16 KiB UTF-8 prompt budget,
+  including formatting overhead and disabled rules; writes exceeding it return 400 with a message shown in the editor.
+  `DELETE /api/settings/rules/{id}` returns 204 or 404.
+- `PUT /api/settings/rules/{id}/enabled` (login required, body `{ enabled }`) changes only the rule's `enabled` flag, so it
+  cannot overwrite a concurrent edit of its text; 400 without `enabled`, 404 unknown rule.
+- `PUT /api/settings/rulesets/{name}/order` (login required, body `{ ruleIds }`) saves a new order in one transaction and
+  renumbers the rules 10, 20, 30, ...; returns the rules. `ruleIds` must list every rule of the ruleset exactly once (400 when
+  empty, duplicated or over 500; 409 when it does not match the ruleset, for example after another user added or deleted a
+  rule, and the page reloads); 404 unknown ruleset.
+- Database errors return 500 with a generic message.
+
+Below the editable rules, **Built into the agent** lists, read-only and grouped by the same rulesets (collapsible, collapsed by
+default, "Always on"), what stays in aiagent's code: guardrails (sent word for word), the fixed prompt format, text generated per
+task and checks enforced in code, each with a short explanation. `GET /api/settings/rules/built-in` (public, no database) returns
+`[{ name, capability, description, rules: [{ key, kind, text, explanation }] }]` from `aiteam/shared/CapabilityBuiltInRules.cs`,
+the same file aiagent builds its prompts from.
+
+Manual check: open Rules: every section is collapsed and shows its rule count; expand and collapse one (also with the
+keyboard); logged out it is read-only (no buttons), logged in it is editable; add a rule with an invalid key (error), a duplicate
+key (conflict message) and a valid one; edit a rule to multiple lines; turn a rule off and on with its switch (dimmed, header count changes) and disable a ruleset; delete a rule;
+drag a rule up and down (blue drop line, numbers become 10, 20, 30, ...) and use the ↑/↓ buttons; check the light and dark themes. Expand a built-in ruleset: it shows coloured kind badges and explanations and has no edit
+controls.
 
 ## Logging
 

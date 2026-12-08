@@ -204,7 +204,9 @@ internal sealed class BuilderCapability(
             }
 
             var result = await RunRunnerAsync(context, settings, RunnerModes.Implement, workspacePath,
-                PromptBuilder.BuildImplementationPrompt(issue, plan, baseBranch), cancellationToken);
+                PromptBuilder.BuildImplementationPrompt(
+                    issue, plan, baseBranch, context.Rules.For(CapabilityRulesets.BuilderImplement)),
+                cancellationToken);
             pushStarted = true;
             var push = await gitHub.CommitAndPushAsync(
                 workspacePath, branchName, issue.Key, issue.Summary, cancellationToken);

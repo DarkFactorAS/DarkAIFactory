@@ -44,9 +44,18 @@ function ChartIcon() {
   );
 }
 
+function RulesIcon() {
+  return (
+    <Svg>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M9 5h10M9 12h10M9 19h10M4.5 5h.01M4.5 12h.01M4.5 19h.01" />
+    </Svg>
+  );
+}
+
 export const MENU_ITEMS = [
   { id: "setup", label: "Setup", icon: CogIcon },
   { id: "agents", label: "Agents", icon: AgentsIcon },
+  { id: "rules", label: "Rules", icon: RulesIcon },
   { id: "analytics", label: "Analytics", icon: ChartIcon },
 ];
 
