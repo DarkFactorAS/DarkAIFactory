@@ -8,7 +8,8 @@ name: AiAgent - Deploy
 # deploy runs a single container without volumes, networks, extra env or a command.
 #
 # Database migrations are deployed separately by aiteam-dbmigration-deploy.yml. Run it
-# first when the schema changes.
+# first when the schema changes. The orchestrator config is deployed separately by
+# aiagent-deploy-config.yml; run it before the first deploy and when the templates change.
 #
 # One-time server setup per environment: log the runner in to Claude Code, storing the
 # login in the aiteam_aiagent_claude_config_<environment> volume (see "Log in to Claude
@@ -19,8 +20,8 @@ name: AiAgent - Deploy
 #   vars.AIAGENT_AGENTS_PER_INSTANCE  agents per container, 1-3 (default: AgentsPerInstance in config)
 #   vars.AIAGENT_RUNNER_MAX_JOBS      runner slots (default 3); keep >= instances x agents per instance
 #   vars.AIAGENT_AUTO_MERGE           "true" enables automatic merge of agent pull requests
-# Also used: vars.CONFIG_SERVER_PATH, secrets.NUGET_TOKEN, secrets/vars.NUGET_USERNAME,
-# secrets.CONFIG_ENCRYPTIONKEY and the database settings read by infrastructure-config-deploy.yml.
+# Also used: vars.CONFIG_SERVER_PATH, secrets.NUGET_TOKEN, secrets/vars.NUGET_USERNAME and
+# secrets.CONFIG_ENCRYPTIONKEY.
 
 permissions:
   contents: read
@@ -134,38 +135,9 @@ jobs:
           cache-from: type=gha,scope=aiagent
           cache-to: type=gha,mode=max,scope=aiagent
 
-  prepare-config:
-    name: Prepare aiagent config directory
-    needs: [build-images]
-    runs-on: self-hosted-${{ needs.build-images.outputs.environment }}
-    environment: ${{ needs.build-images.outputs.environment }}
-    env:
-      CONFIG_SERVER_PATH: ${{ vars.CONFIG_SERVER_PATH }}
-    steps:
-      - name: Create aiagent config directory
-        run: |
-          if [ -z "$CONFIG_SERVER_PATH" ]; then
-            echo "CONFIG_SERVER_PATH variable is not set."
-            exit 1
-          fi
-          mkdir -p "$CONFIG_SERVER_PATH/aiteam/aiagent"
-
-  # Only the orchestrator gets this config; the runner never sees database settings.
-  deploy-config:
-    name: Generate aiagent config
-    needs: [build-images, prepare-config]
-    permissions:
-      contents: read
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-config-deploy.yml@v1.9
-    with:
-      environment: ${{ needs.build-images.outputs.environment }}
-      config_source_path: aiteam/aiagent/ConfigTemplates
-      config_destination_path: aiteam/aiagent
-    secrets: inherit
-
   deploy:
     name: Deploy aiagent-runner and aiagent
-    needs: [build-images, deploy-config]
+    needs: [build-images]
     runs-on: self-hosted-${{ needs.build-images.outputs.environment }}
     environment: ${{ needs.build-images.outputs.environment }}
     timeout-minutes: 15
@@ -193,6 +165,11 @@ jobs:
           fi
           if [ -z "$CONFIG_SERVER_PATH" ]; then
             echo "CONFIG_SERVER_PATH variable is not set."
+            exit 1
+          fi
+          CONFIG_FILE="$CONFIG_PATH/appsettings.$DEPLOY_ENVIRONMENT.json"
+          if [ ! -f "$CONFIG_FILE" ]; then
+            echo "$CONFIG_FILE does not exist. Run aiagent-deploy-config.yml for $DEPLOY_ENVIRONMENT first."
             exit 1
           fi
           if [ -z "$ORCHESTRATOR_IMAGE" ] || [ -z "$RUNNER_IMAGE" ]; then

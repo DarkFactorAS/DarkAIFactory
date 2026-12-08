@@ -1,0 +1,69 @@
+#
+# Deploy the aiagent orchestrator configuration.
+#
+# Writes appsettings.<environment>.json from aiteam/aiagent/ConfigTemplates to
+# ${CONFIG_SERVER_PATH}/aiteam/aiagent, which aiagent-deploy.yml mounts read-only at
+# /app/Config in the orchestrators only (the runner never sees database settings).
+# Run this before the first aiagent deploy to an environment, and restart the
+# orchestrators (rerun aiagent-deploy.yml) after a config change.
+#
+# Uses vars.CONFIG_SERVER_PATH, the database variables and secrets and
+# secrets.CONFIG_ENCRYPTIONKEY (optional) read by infrastructure-config-deploy.yml.
+#
+
+name: AiAgent - Deploy Config
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy to
+        required: true
+        default: staging
+        type: choice
+        options:
+          - staging
+          - production
+
+  # A changed template on master is deployed to staging.
+  push:
+    branches:
+      - master
+    paths:
+      - .github/workflows/aiagent-deploy-config.yml
+      - aiteam/aiagent/ConfigTemplates/appsettings.*.json
+
+concurrency:
+  group: aiagent-deploy-config
+  cancel-in-progress: false
+
+jobs:
+  prepare-config:
+    name: Prepare aiagent config directory
+    runs-on: self-hosted-${{ inputs.environment == 'production' && 'production' || 'staging' }}
+    environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
+    env:
+      CONFIG_SERVER_PATH: ${{ vars.CONFIG_SERVER_PATH }}
+    steps:
+      - name: Create aiagent config directory
+        run: |
+          if [ -z "$CONFIG_SERVER_PATH" ]; then
+            echo "CONFIG_SERVER_PATH variable is not set."
+            exit 1
+          fi
+          mkdir -p "$CONFIG_SERVER_PATH/aiteam/aiagent"
+
+  deploy:
+    name: Generate aiagent config
+    needs: [prepare-config]
+    permissions:
+      contents: read
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-config-deploy.yml@v1.9
+    with:
+      environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
+      config_source_path: aiteam/aiagent/ConfigTemplates
+      config_destination_path: aiteam/aiagent
+    secrets: inherit

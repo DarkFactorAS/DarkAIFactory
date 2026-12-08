@@ -45,10 +45,15 @@ when the schema changes. The workflow:
 
 1. Builds the `runner` and `orchestrator` targets and pushes them to GHCR as
    `aiagent-runner-image` and `aiagent-image`, tagged with the commit SHA and `latest`.
-2. Writes `appsettings.<environment>.json` from `ConfigTemplates/` to `$CONFIG_SERVER_PATH/aiteam/aiagent`
-   (database settings from the environment's variables and secrets, like dbmigration).
+2. Checks that `$CONFIG_SERVER_PATH/aiteam/aiagent/appsettings.<environment>.json` exists.
 3. Stops the old containers (orchestrators first, found by the `darkfactor.aiagent.*` labels), starts
    `aiagent-runner-<environment>` and waits for `/health`, then starts `aiagent-<environment>-1..N`.
+
+The config is deployed by its own workflow, `aiagent-deploy-config.yml` (manual run per environment; a change to
+`ConfigTemplates/` on `master` deploys to `staging`). It writes `appsettings.<environment>.json` from
+`ConfigTemplates/` to `$CONFIG_SERVER_PATH/aiteam/aiagent`, with database settings from the environment's
+variables and secrets, like dbmigration. Run it before the first deploy to an environment; after a config change,
+rerun `aiagent-deploy.yml` so the orchestrators load it.
 
 Per environment it uses the network `aiagent-<environment>` (the runner has the alias `aiagent-runner`) and
 the volumes `aiteam_aiagent_workspaces_<environment>` and `aiteam_aiagent_claude_config_<environment>`.
