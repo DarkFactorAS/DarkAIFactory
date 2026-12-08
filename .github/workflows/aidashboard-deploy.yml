@@ -6,13 +6,6 @@ permissions:
 on:
   release:
     types: [published]
-  pull_request:
-    paths:
-      - .github/workflows/aidashboard-deploy.yml
-      - aiteam/aidashboard/**
-      - aiteam/shared/**
-    types: [closed]
-    branches: ["master", "main"]
   workflow_dispatch:
     inputs:
       environment:
