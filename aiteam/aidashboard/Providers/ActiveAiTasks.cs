@@ -17,8 +17,12 @@ public sealed record ActiveAiTask(string Key, string Summary, string Status, str
 
 public interface IActiveAiTaskService
 {
-    /// <summary>The newest tasks of the configured projects that are not in a Done step (at most <c>MaxTasks</c>).</summary>
-    Task<IReadOnlyList<ActiveAiTask>> GetActiveAsync(CancellationToken cancellationToken);
+    /// <summary>
+    /// The newest tasks of the configured projects that are not in a Done step (at most <c>MaxTasks</c>), leaving out
+    /// the <paramref name="excludedProjects"/> (the dashboard's project filter).
+    /// </summary>
+    Task<IReadOnlyList<ActiveAiTask>> GetActiveAsync(
+        CancellationToken cancellationToken, IReadOnlyCollection<string>? excludedProjects = null);
 
     /// <summary>A task of the configured projects in any step, or null when it does not exist or is out of scope.</summary>
     Task<ActiveAiTask?> FindAsync(string key, CancellationToken cancellationToken);
@@ -32,9 +36,12 @@ public sealed class ActiveAiTaskService(
 {
     public const int MaxTasks = 5;
 
-    public Task<IReadOnlyList<ActiveAiTask>> GetActiveAsync(CancellationToken cancellationToken)
+    public Task<IReadOnlyList<ActiveAiTask>> GetActiveAsync(
+        CancellationToken cancellationToken, IReadOnlyCollection<string>? excludedProjects = null)
     {
-        var keys = projectKeys();
+        var keys = projectKeys()
+            .Where(key => excludedProjects is null || !excludedProjects.Contains(key, StringComparer.OrdinalIgnoreCase))
+            .ToList();
         if (keys.Count == 0)
         {
             return Task.FromResult<IReadOnlyList<ActiveAiTask>>([]);

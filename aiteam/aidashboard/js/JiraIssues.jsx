@@ -3,6 +3,7 @@ import useApiData from "./useApiData.js";
 import { useAuth } from "./auth.jsx";
 import { POLL_INTERVAL_MS, connectJiraIssue, importJiraIssue, jiraIssueUrl } from "./agentApi.js";
 import { request } from "./TaskEditor.jsx";
+import ProjectFilter, { useHiddenProjects } from "./ProjectFilter.jsx";
 
 export const JIRA_PANEL_COLLAPSED_STORAGE_KEY = "aidashboard.jiraIssuesCollapsed";
 
@@ -24,24 +25,6 @@ function storeCollapsed(collapsed) {
 }
 
 export const JIRA_HIDDEN_PROJECTS_STORAGE_KEY = "aidashboard.jiraHiddenProjects";
-
-// Projects switched off in the filter. Stored as the hidden ones, so a new project is shown by default.
-function readStoredHiddenProjects() {
-  try {
-    const value = JSON.parse(window.localStorage.getItem(JIRA_HIDDEN_PROJECTS_STORAGE_KEY) ?? "[]");
-    return Array.isArray(value) ? value.filter((key) => typeof key === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function storeHiddenProjects(keys) {
-  try {
-    window.localStorage.setItem(JIRA_HIDDEN_PROJECTS_STORAGE_KEY, JSON.stringify(keys));
-  } catch {
-    // storage may be blocked; the filter then only lasts for this page
-  }
-}
 
 export function jiraProjectOf(key) {
   const text = String(key);
@@ -104,14 +87,7 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
   const [choice, setChoice] = useState({});
   // The list is hidden rather than unmounted, so a chosen "Connect to" task survives a collapse.
   const [collapsed, setCollapsed] = useState(readStoredCollapsed);
-  const [hiddenProjects, setHiddenProjects] = useState(readStoredHiddenProjects);
-  const toggleProject = (project) => {
-    const next = hiddenProjects.includes(project)
-      ? hiddenProjects.filter((key) => key !== project)
-      : [...hiddenProjects, project];
-    setHiddenProjects(next);
-    storeHiddenProjects(next);
-  };
+  const [hiddenProjects, toggleProject] = useHiddenProjects(JIRA_HIDDEN_PROJECTS_STORAGE_KEY);
   const toggleCollapsed = () => {
     const next = !collapsed;
     setCollapsed(next);
@@ -198,31 +174,14 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
           Unable to load Jira issues: {state.error}
         </p>
       )}
-      {projects.length > 1 && (
-        <div role="group" aria-label="Filter Jira issues by project" data-testid="jira-project-filter" className="mb-3 flex flex-wrap gap-1">
-          {projects.map((project) => {
-            const shown = !hiddenProjects.includes(project);
-            return (
-              <button
-                key={project}
-                type="button"
-                aria-pressed={shown}
-                data-testid="jira-project-toggle"
-                title={shown ? `Hide ${project} issues` : `Show ${project} issues`}
-                onClick={() => toggleProject(project)}
-                className={
-                  "rounded-full border px-2 py-0.5 text-xs font-semibold " +
-                  (shown
-                    ? "border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-700"
-                    : "border-slate-300 bg-white text-slate-500 line-through dark:border-slate-600 dark:bg-slate-900 dark:text-slate-400")
-                }
-              >
-                {project} ({projectCounts.get(project)})
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <ProjectFilter
+        projects={projects}
+        hidden={hiddenProjects}
+        onToggle={toggleProject}
+        counts={projectCounts}
+        label="Filter Jira issues by project"
+        testId="jira-project"
+      />
       {enabled && allIssues.length === 0 && <p className="text-sm text-slate-500 dark:text-slate-400">No open Jira issues.</p>}
       {allIssues.length > 0 && issues.length === 0 && (
         <p className="text-sm text-slate-500 dark:text-slate-400">All projects are filtered out.</p>

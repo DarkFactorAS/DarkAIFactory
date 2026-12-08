@@ -110,6 +110,10 @@ whose task waits for clarification shows "Needs your answer", and the dialog say
 conversation refreshes every 15 seconds; Escape or × closes the dialog. Logged out it is read-only.
 All task actions live in the dialog (`task-actions`, logged in, hidden while editing), not on the cards: the **Move to**
 select and the Start, Approve, Merge, Retry, Close and Wont Fix buttons described below, each shown only when it applies.
+With two or more projects, project toggles (`ai-task-project-toggle`, `aria-pressed`) above the Top 5 cards filter the
+list. Switched-off projects are sent as `GET /api/tasks/active-ai?exclude=A,B` and left out on the server, so the panel
+still shows up to 5 tasks of the other projects. All projects are on by default; the switched-off ones are kept in
+`localStorage` (`aidashboard.aiTaskHiddenProjects`). The Jira issues panel uses the same toggles (`js/ProjectFilter.jsx`).
 The cards only show the task, its badges and the **Open / Edit / Chat** button. Cards of tasks in the `Backlog` step have a dotted
 border (`data-backlog="true"`).
 - `POST /api/tasks/{key}/move` (body `{ step }`, a step key or name): moves the task to any flow step and adds a comment

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import useApiData from "./useApiData.js";
 import { NewTaskForm, request } from "./TaskEditor.jsx";
 import TaskDetail from "./TaskDetail.jsx";
+import ProjectFilter, { useHiddenProjects } from "./ProjectFilter.jsx";
 import AgentSlots from "./AgentSlots.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
 import CompletedTasks from "./CompletedTasks.jsx";
@@ -253,6 +254,8 @@ function hasLabelIgnoreCase(labels, label) {
 
 export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarification", "aiagent-ready-to-merge"];
 
+export const AI_TASK_HIDDEN_PROJECTS_STORAGE_KEY = "aidashboard.aiTaskHiddenProjects";
+
 function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const { canEdit } = useAuth();
   // The task shown in the task dialog (edit + conversation); it stays open even if the task leaves the list.
@@ -260,7 +263,13 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const [editingState, setEditing] = useState(false);
   // Without a login the panel is read-only: no status editor and no "add text" form on the cards.
   const editing = editingState && canEdit;
-  const state = useApiData("/api/tasks/active-ai", { pollMs: POLL_INTERVAL_MS });
+  // Project filter: switched-off projects are left out on the server, so the list still shows up to 5 tasks.
+  const [hiddenProjects, toggleProject] = useHiddenProjects(AI_TASK_HIDDEN_PROJECTS_STORAGE_KEY);
+  const [projectKeys, setProjectKeys] = useState([]);
+  const activeUrl =
+    "/api/tasks/active-ai" +
+    (hiddenProjects.length > 0 ? `?exclude=${encodeURIComponent(hiddenProjects.join(","))}` : "");
+  const state = useApiData(activeUrl, { pollMs: POLL_INTERVAL_MS });
   // Labels shown as badges on the cards (Dashboard.CardLabels); empty or unavailable means the defaults.
   const [cardLabels, setCardLabels] = useState(DEFAULT_CARD_BADGE_LABELS);
   const loadCardLabels = () =>
@@ -285,6 +294,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
     request("/api/tasks/config")
       .then((data) => {
         setJiraBaseUrl(data.jiraBaseUrl ?? null);
+        setProjectKeys(Array.isArray(data.projectKeys) ? data.projectKeys.map((k) => String(k).toUpperCase()) : []);
         setApprovalLabels((prev) => ({
           approvalLabel: data.approvalLabel || prev.approvalLabel,
           approvedLabel: data.approvedLabel || prev.approvedLabel,
@@ -304,8 +314,17 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
     <>
     <Panel
       title="Top 5 AI tasks"
+      before={
+        <ProjectFilter
+          projects={[...projectKeys].sort()}
+          hidden={hiddenProjects}
+          onToggle={toggleProject}
+          label="Filter AI tasks by project"
+          testId="ai-task-project"
+        />
+      }
       state={state}
-      emptyText="No active AI tasks."
+      emptyText={hiddenProjects.length > 0 ? "No active AI tasks in the selected projects." : "No active AI tasks."}
       extra={
         editing && (
           <>

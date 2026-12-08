@@ -104,11 +104,15 @@ AuthEndpoints.Map(app);
 
 app.MapGet("/api/tasks/active-ai", async (
     IActiveAiTaskService service, IReviewCommentCountRepository reviewCounts, IntegrationSettings settings,
-    CancellationToken cancellationToken) =>
+    CancellationToken cancellationToken, string? exclude = null) =>
 {
     try
     {
-        var tasks = await service.GetActiveAsync(cancellationToken);
+        // ?exclude=A,B: projects switched off in the panel's project filter.
+        var excluded = string.IsNullOrWhiteSpace(exclude)
+            ? null
+            : exclude.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var tasks = await service.GetActiveAsync(cancellationToken, excluded);
         return Results.Ok(ActiveAiTaskReviewCounts.Enrich(tasks, TaskFlowSteps.InReview, reviewCounts));
     }
     catch (Exception ex) when (

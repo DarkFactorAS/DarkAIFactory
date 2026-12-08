@@ -61,6 +61,29 @@ public sealed class ActiveAiTaskServiceTests
     }
 
     [Fact]
+    public async Task Excluded_projects_are_left_out_and_the_list_is_still_filled_up_to_five()
+    {
+        var store = new InMemoryTaskStore();
+        for (var i = 1; i <= 5; i++)
+        {
+            store.Add($"DFAI-{i}");
+        }
+
+        for (var i = 1; i <= 6; i++)
+        {
+            store.Add($"OTH-{i}");
+        }
+
+        var service = Service(store, null, "DFAI", "OTH");
+
+        var tasks = await service.GetActiveAsync(CancellationToken.None, ["oth"]);
+        Assert.Equal(5, tasks.Count);
+        Assert.All(tasks, t => Assert.Equal("DFAI", t.ProjectKey));
+        Assert.Empty(await service.GetActiveAsync(CancellationToken.None, ["DFAI", "OTH"]));
+        Assert.Equal(5, (await service.GetActiveAsync(CancellationToken.None)).Count(t => t.ProjectKey == "OTH"));
+    }
+
+    [Fact]
     public async Task Without_projects_nothing_is_returned()
     {
         var store = new InMemoryTaskStore();
