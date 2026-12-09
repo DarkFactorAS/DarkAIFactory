@@ -617,8 +617,8 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} />
         </div>
         <div className="space-y-6">
-          <CompletedTasks />
           <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion((v) => v + 1)} />
+          <CompletedTasks />
         </div>
       </main>
       )}
