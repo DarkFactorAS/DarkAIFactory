@@ -12,7 +12,7 @@ public sealed class TaskTrackerPatcherTests
         Assert.True(TaskTrackerPatcher.Run(patcher));
 
         Assert.Equal("TaskTracker", patcher.System);
-        Assert.Equal(Enumerable.Range(1, 26), patcher.Numbers);
+        Assert.Equal(Enumerable.Range(1, 27), patcher.Numbers);
         Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `task_flow_steps`"));
         Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `task_flags`"));
         Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `agent_task_flags`"));
@@ -55,6 +55,18 @@ public sealed class TaskTrackerPatcherTests
                  })
         {
             Assert.Contains(TaskTrackerPatcher.Flags, flag => flag.Key == label && flag.Name.Length > 0);
+        }
+
+        [Fact]
+        public void Patcher_GatesExistingJiraTasksUntilTheirLabelsAreImported()
+        {
+            var patcher = new RecordingPatcher(0);
+
+            Assert.True(TaskTrackerPatcher.Run(patcher));
+
+            var labelSyncPatch = patcher.Sql[26];
+            Assert.Contains("ADD COLUMN IF NOT EXISTS `jira_labels_synced` BOOLEAN NOT NULL DEFAULT TRUE", labelSyncPatch);
+            Assert.Contains("UPDATE `agent_tasks` SET `jira_labels_synced` = FALSE WHERE `jira_key` IS NOT NULL", labelSyncPatch);
         }
     }
 

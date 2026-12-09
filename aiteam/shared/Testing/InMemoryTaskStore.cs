@@ -35,9 +35,18 @@ public sealed class InMemoryTaskStore : ITaskStore
         var project = TaskKeys.ProjectOf(key);
         var number = long.Parse(key[(key.LastIndexOf('-') + 1)..]);
         _counters[project] = Math.Max(_counters.GetValueOrDefault(project), number);
+        var created = Tick();
+        var updated = Tick();
         var row = new Row
         {
-            Task = new WorkTask(_rows.Count + 1, key, project, "s", "d", step, TaskIssueTypes.Task, null, 0, null, null, null, Tick(), Tick())
+            Task = new WorkTask(
+                _rows.Count + 1, key, project, "s", "d", step, TaskIssueTypes.Task, null, 0, null, null, null, created, updated)
+            {
+                JiraLabelsSynced = true,
+                CompletedAt = Steps.FirstOrDefault(candidate => candidate.Key == step)?.Category == TaskStepCategory.Done
+                    ? updated
+                    : null
+            }
         };
         row.Flags.UnionWith(flags);
         _rows.Add(row);
@@ -57,12 +66,14 @@ public sealed class InMemoryTaskStore : ITaskStore
             (query.ExcludedCategories.Count == 0 || !query.ExcludedCategories.Contains(categories.GetValueOrDefault(task.StepKey))) &&
             (!query.ExcludeEpics || task.IssueType != TaskIssueTypes.Epic) &&
             query.RequiredFlags.All(flag => task.Flags.Contains(flag)) &&
+            (!query.RequireJiraLabelsSynced || task.JiraLabelsSynced) &&
             !query.ExcludedFlags.Any(flag => task.Flags.Contains(flag)));
         result = query.Order switch
         {
             TaskOrder.PriorityThenCreated => result.OrderByDescending(task => task.Priority).ThenBy(task => task.Created).ThenBy(task => task.Id),
             TaskOrder.UpdatedAscending => result.OrderBy(task => task.Updated).ThenBy(task => task.Id),
             TaskOrder.UpdatedDescending => result.OrderByDescending(task => task.Updated).ThenBy(task => task.Key),
+            TaskOrder.CompletedDescending => result.OrderByDescending(task => task.CompletedAt ?? DateTime.MinValue).ThenBy(task => task.Key),
             _ => result.OrderBy(task => task.Created).ThenBy(task => task.Id)
         };
         return (query.Limit is { } limit ? result.Take(limit) : result).ToList();
@@ -75,18 +86,45 @@ public sealed class InMemoryTaskStore : ITaskStore
         _rows.Select(Materialize).FirstOrDefault(task =>
             string.Equals(task.ProjectKey, projectKey, StringComparison.OrdinalIgnoreCase) && task.CorrelationId == correlationId);
 
-    public WorkTask Create(NewWorkTask task)
+    public WorkTask Create(NewWorkTask task) => CreateCore(task, null);
+
+    public WorkTask CreateLinkedToJira(NewWorkTask task, string jiraKey)
+    {
+        if (string.IsNullOrWhiteSpace(jiraKey))
+        {
+            throw new InvalidOperationException("A Jira key is required to link a task.");
+        }
+
+        return CreateCore(task, jiraKey.Trim());
+    }
+
+    private WorkTask CreateCore(NewWorkTask task, string? jiraKey)
     {
         var project = task.ProjectKey.ToUpperInvariant();
         var number = _counters[project] = _counters.GetValueOrDefault(project) + 1;
         var parent = task.ParentKey is null ? null : RowOf(task.ParentKey) ?? throw new KeyNotFoundException(task.ParentKey);
         var step = task.StepKey is null ? Steps.First(candidate => candidate.IsInitial).Key : Resolve(task.StepKey);
+        var created = Tick();
+        var updated = Tick();
         var row = new Row
         {
-            Task = new WorkTask(_rows.Count + 1, $"{project}-{number}", project, task.Title, task.Description, step,
-                task.IssueType, null, task.Priority, task.CorrelationId, null, null, Tick(), Tick()),
+            Task = new WorkTask(
+                _rows.Count + 1, $"{project}-{number}", project, task.Title, task.Description, step,
+                task.IssueType, null, task.Priority, task.CorrelationId, jiraKey, null, created, updated)
+            {
+                JiraLabelsSynced = jiraKey is null,
+                CompletedAt = Steps.FirstOrDefault(candidate => candidate.Key == step)?.Category == TaskStepCategory.Done
+                    ? updated
+                    : null
+            },
             ParentId = parent?.Task.Id
         };
+        if (jiraKey is not null)
+        {
+            var jiraStatus = Steps.FirstOrDefault(candidate => candidate.Key == step)?.JiraStatus;
+            row.Task = row.Task with { JiraSyncedHash = TaskMirrorHash.Compute(row.Task, jiraStatus) };
+        }
+
         _rows.Add(row);
         return Materialize(row);
     }
@@ -104,7 +142,15 @@ public sealed class InMemoryTaskStore : ITaskStore
     {
         var row = RowOf(key) ?? throw new KeyNotFoundException(key);
         var stepKey = Resolve(step);
-        row.Task = row.Task with { StepKey = stepKey, Updated = Tick() };
+        var wasDone = Steps.FirstOrDefault(candidate => candidate.Key == row.Task.StepKey)?.Category == TaskStepCategory.Done;
+        var isDone = Steps.FirstOrDefault(candidate => candidate.Key == stepKey)?.Category == TaskStepCategory.Done;
+        var updated = Tick();
+        row.Task = row.Task with
+        {
+            StepKey = stepKey,
+            Updated = updated,
+            CompletedAt = !isDone ? null : wasDone ? row.Task.CompletedAt : updated
+        };
         Moves.Add((key, stepKey));
         return stepKey;
     }
@@ -180,10 +226,61 @@ public sealed class InMemoryTaskStore : ITaskStore
         return true;
     }
 
+    public bool SetJiraKeyPendingLabelSync(long taskId, string jiraKey, string? jiraSyncedHash)
+    {
+        var row = _rows.FirstOrDefault(candidate => candidate.Task.Id == taskId);
+        if (row is null || row.Task.JiraKey is not null) return false;
+        row.Task = row.Task with
+        {
+            JiraKey = jiraKey,
+            JiraSyncedHash = jiraSyncedHash,
+            JiraLabelsSynced = false
+        };
+        return true;
+    }
+
     public void SetJiraSyncedHash(long taskId, string hash)
     {
         var row = _rows.First(candidate => candidate.Task.Id == taskId);
-        row.Task = row.Task with { JiraSyncedHash = hash };
+        if (row.Task.JiraLabelsSynced)
+        {
+            row.Task = row.Task with { JiraSyncedHash = hash };
+        }
+    }
+
+    public void ReconcileJiraFlagsAndSync(
+        WorkTask expectedTask, IReadOnlyCollection<string> labels, string? jiraSyncedHash)
+    {
+        var flags = labels.Select(label => label.Trim()).Distinct(StringComparer.Ordinal).ToArray();
+        if (flags.Any(flag => !TaskKeys.IsValidFlagKey(flag)))
+        {
+            throw new InvalidOperationException("Jira labels must be valid task flag keys before they can be imported.");
+        }
+
+        var row = _rows.FirstOrDefault(candidate => candidate.Task.Id == expectedTask.Id)
+            ?? throw new KeyNotFoundException($"Task {expectedTask.Id} does not exist.");
+        var current = Materialize(row);
+        if (current.JiraLabelsSynced || current.JiraKey != expectedTask.JiraKey ||
+            current.JiraSyncedHash != expectedTask.JiraSyncedHash || current.Title != expectedTask.Title ||
+            current.Description != expectedTask.Description || current.StepKey != expectedTask.StepKey ||
+            current.Updated != expectedTask.Updated || !current.Flags.SequenceEqual(expectedTask.Flags))
+        {
+            return;
+        }
+
+        row.Flags.UnionWith(flags);
+        foreach (var flag in flags.Where(flag => Flags.All(existing => existing.Key != flag)))
+        {
+            Flags.Add(new TaskFlag(flag, flag, "", false));
+        }
+        row.Task = row.Task with { JiraSyncedHash = jiraSyncedHash, JiraLabelsSynced = true };
+    }
+
+    public void MarkJiraLabelsPending(long taskId)
+    {
+        var row = _rows.FirstOrDefault(candidate => candidate.Task.Id == taskId)
+            ?? throw new KeyNotFoundException($"Task {taskId} does not exist.");
+        row.Task = row.Task with { JiraLabelsSynced = false };
     }
 
     public void SaveStep(TaskFlowStep step)
@@ -229,6 +326,9 @@ public sealed class InMemoryTaskStore : ITaskStore
         Flags = row.Flags.OrderBy(flag => flag, StringComparer.Ordinal).ToList(),
         Blockers = _links.Where(link => link.Blocked == row.Task.Id)
             .Select(link => _rows.First(blocker => blocker.Task.Id == link.Blocker).Task)
-            .Select(blocker => new TaskBlocker(blocker.Key, blocker.StepKey)).OrderBy(blocker => blocker.Key).ToList()
+            .Select(blocker => new TaskBlocker(
+                blocker.Key, blocker.StepKey,
+                Steps.FirstOrDefault(step => step.Key == blocker.StepKey)?.Category))
+            .OrderBy(blocker => blocker.Key).ToList()
     };
 }

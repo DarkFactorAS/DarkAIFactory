@@ -5,10 +5,10 @@ using DFCommonLib.Logger;
 namespace AiAgent.Capabilities.Jira;
 
 /// <summary>
-/// Jira capability: an optional, one-way mirror of the agent's tasks to Jira. It only updates Jira: it creates the
-/// Jira issue of a task (a sub-task under the parent's issue), keeps summary, description, labels (the task flags) and
-/// status (the flow step's <c>jira_status</c>) in step, and posts new task comments. It never reads work from Jira and
-/// never changes a task. Without Jira settings (base URL, email, API token) it does nothing.
+/// Jira capability: an optional mirror of the agent's tasks to Jira. It creates new Jira issues, keeps summary,
+/// description, labels (the task flags) and status (the flow step's <c>jira_status</c>) in step, and posts new task
+/// comments. Existing Jira labels are imported once before a migrated task is enabled for local processing.
+/// Without Jira settings (base URL, email, API token) it does nothing.
 /// </summary>
 public sealed class JiraCapability(
     Func<JiraCapabilityConfig?> loadConfig,
@@ -40,7 +40,7 @@ public sealed class JiraCapability(
         var jiraStatuses = store.GetSteps().ToDictionary(step => step.Key, step => step.JiraStatus, StringComparer.Ordinal);
         var withComments = store.TasksWithUnsyncedComments(context.ProjectKeys);
         var pending = store.Search(new TaskQuery(context.ProjectKeys) { Order = TaskOrder.UpdatedAscending })
-            .Where(task => task.JiraKey is null || withComments.Contains(task.Id) ||
+            .Where(task => !task.JiraLabelsSynced || task.JiraKey is null || withComments.Contains(task.Id) ||
                 task.JiraSyncedHash != TaskMirrorHash.Compute(task, jiraStatuses.GetValueOrDefault(task.StepKey)))
             .Take(JiraCapabilityConfig.MaxTasksPerCycle)
             .ToList();
@@ -107,8 +107,33 @@ public sealed class JiraCapability(
         }
 
         var jiraStatus = jiraStatuses.GetValueOrDefault(task.StepKey);
-        var hash = TaskMirrorHash.Compute(task, jiraStatus);
         var jiraKey = task.JiraKey;
+        if (!task.JiraLabelsSynced)
+        {
+            if (jiraKey is null)
+            {
+                return false;
+            }
+
+            var labelsNotYetImportedHash = TaskMirrorHash.Compute(task with { Flags = [] }, jiraStatus);
+            var hasUnchangedMigrationBaseline = string.Equals(
+                task.JiraSyncedHash, labelsNotYetImportedHash, StringComparison.Ordinal);
+            var jiraLabels = (await jira.GetLabelsAsync(jiraKey, cancellationToken))
+                .Select(label => label.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            var mergedFlags = task.Flags.Concat(jiraLabels).Distinct(StringComparer.Ordinal).ToArray();
+            var importedLabelsHash = TaskMirrorHash.Compute(task with { Flags = mergedFlags }, jiraStatus);
+            store.ReconcileJiraFlagsAndSync(
+                task, jiraLabels, hasUnchangedMigrationBaseline ? importedLabelsHash : task.JiraSyncedHash);
+            task = store.FindById(task.Id);
+            if (task is null || !task.JiraLabelsSynced)
+            {
+                return false;
+            }
+        }
+
+        var hash = TaskMirrorHash.Compute(task, jiraStatus);
         if (jiraKey is null)
         {
             string? parentJiraKey = null;

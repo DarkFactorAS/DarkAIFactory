@@ -134,6 +134,7 @@ public sealed class AgentTaskEndpointsTests
         public WorkTask? FindById(long id) => throw Fail();
         public WorkTask? FindByCorrelation(string projectKey, string correlationId) => throw Fail();
         public WorkTask Create(NewWorkTask task) => throw Fail();
+        public WorkTask CreateLinkedToJira(NewWorkTask task, string jiraKey) => throw Fail();
         public bool Update(string key, string title, string description) => throw Fail();
         public bool Delete(string key) => throw Fail();
         public string MoveTo(string key, string step) => throw Fail();
@@ -147,7 +148,9 @@ public sealed class AgentTaskEndpointsTests
         public IReadOnlySet<long> TasksWithUnsyncedComments(IReadOnlyCollection<string> projectKeys) => throw Fail();
         public void MarkCommentSynced(long commentId) => throw Fail();
         public bool SetJiraKey(long taskId, string jiraKey) => throw Fail();
+        public bool SetJiraKeyPendingLabelSync(long taskId, string jiraKey, string? jiraSyncedHash) => throw Fail();
         public void SetJiraSyncedHash(long taskId, string hash) => throw Fail();
+        public void ReconcileJiraFlagsAndSync(WorkTask expectedTask, IReadOnlyCollection<string> labels, string? jiraSyncedHash) => throw Fail();
         public void SaveStep(TaskFlowStep step) => throw Fail();
         public bool DeleteStep(string key) => throw Fail();
         public void SaveFlag(TaskFlag flag) => throw Fail();

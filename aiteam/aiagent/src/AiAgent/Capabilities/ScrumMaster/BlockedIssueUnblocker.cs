@@ -15,7 +15,12 @@ internal sealed class BlockedIssueUnblocker(
         IReadOnlySet<string>? skip = null)
     {
         var issues = await tasks.SearchAsync(
-            TaskQuery.ForProject(projectKey) with { Steps = [sourceStep], ExcludeEpics = true },
+            TaskQuery.ForProject(projectKey) with
+            {
+                Steps = [sourceStep],
+                ExcludeEpics = true,
+                RequireJiraLabelsSynced = true
+            },
             cancellationToken);
         var moved = new List<string>();
         foreach (var issue in issues)
@@ -25,7 +30,7 @@ internal sealed class BlockedIssueUnblocker(
                 issue.Blockers.Count == 0 ||
                 issue.Labels.Contains(configuration.IgnoredLabel) ||
                 issue.Labels.Contains(configuration.FailureLabel) ||
-                JiraWorkflowRules.OpenBlockers(issue.Blockers, configuration.DoneStep).Count > 0)
+                JiraWorkflowRules.OpenBlockersByCategory(issue.Blockers).Count > 0)
             {
                 continue;
             }
@@ -40,7 +45,7 @@ internal sealed class BlockedIssueUnblocker(
                 moved.Add(issue.Key);
                 AgentLog.LogOutput(
                     DFLogLevel.INFO, "ScrumMaster",
-                    $"Moved {issue.Key} from {sourceStep} to {targetStep}: all blocking tasks are {configuration.DoneStep}.");
+                    $"Moved {issue.Key} from {sourceStep} to {targetStep}: all blocking tasks are in a Done-category step.");
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace AiAgent.Core;
 
 /// <summary>A task that blocks another task ("blocks" link) and its current flow step.</summary>
-internal sealed record JiraBlocker(string Key, string StatusName);
+internal sealed record JiraBlocker(string Key, string StatusName, TaskStepCategory? Category = null);
 
 /// <summary>Workflow rules shared by the capabilities.</summary>
 internal static partial class JiraWorkflowRules
@@ -21,6 +21,10 @@ internal static partial class JiraWorkflowRules
         blockers
             .Where(blocker => !string.Equals(blocker.StatusName, doneStatus, StringComparison.OrdinalIgnoreCase))
             .ToArray();
+
+    /// <summary>Returns blockers whose flow step is not in the Done category; unknown categories count as open.</summary>
+    public static IReadOnlyList<JiraBlocker> OpenBlockersByCategory(IEnumerable<JiraBlocker> blockers) =>
+        blockers.Where(blocker => blocker.Category != TaskStepCategory.Done).ToArray();
 
     public static string DescribeBlockers(IEnumerable<JiraBlocker> blockers) =>
         string.Join(", ", blockers.Select(blocker =>

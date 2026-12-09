@@ -77,6 +77,7 @@ internal sealed record PlanningConfiguration(
             Steps = [TaskFlowSteps.Selected],
             ExcludeEpics = true,
             ExcludedFlags = [failed, picked, ignored],
+            RequireJiraLabelsSynced = true,
             Order = TaskOrder.PriorityThenCreated
         };
 

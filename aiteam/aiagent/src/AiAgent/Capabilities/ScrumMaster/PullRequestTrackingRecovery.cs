@@ -21,7 +21,12 @@ internal sealed class PullRequestTrackingRecovery(
     public async Task RecoverAsync(string projectKey, CancellationToken cancellationToken)
     {
         var issues = await jira.SearchAsync(
-            TaskQuery.ForProject(projectKey) with { RequiredFlags = [PendingLabel], Order = TaskOrder.UpdatedAscending },
+            TaskQuery.ForProject(projectKey) with
+            {
+                RequiredFlags = [PendingLabel],
+                RequireJiraLabelsSynced = true,
+                Order = TaskOrder.UpdatedAscending
+            },
             cancellationToken);
         var repository = resolveRepository(projectKey);
         foreach (var issue in issues)

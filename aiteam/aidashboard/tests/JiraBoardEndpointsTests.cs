@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using AiDashboard.Jira;
 using AiTeam.Configuration;
@@ -23,6 +24,27 @@ public sealed class JiraBoardEndpointsTests
             Error is not null ? throw Error : Task.FromResult(issues.FirstOrDefault(i => i.Key == key));
     }
 
+    public class TrackingTaskStoreProxy : DispatchProxy
+    {
+        public ITaskStore Inner { get; set; } = null!;
+        public List<string> Writes { get; } = [];
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod is null)
+            {
+                throw new InvalidOperationException("The task store method is missing.");
+            }
+
+            if (targetMethod.Name is "Create" or "CreateLinkedToJira" or "SetJiraKey" or "SetJiraSyncedHash")
+            {
+                Writes.Add(targetMethod.Name);
+            }
+
+            return targetMethod.Invoke(Inner, args);
+        }
+    }
+
     private static IntegrationSettings Configured() => new()
     {
         Jira = new JiraConnectionSettings
@@ -44,6 +66,7 @@ public sealed class JiraBoardEndpointsTests
     [InlineData("https://x.atlassian.net", "", "t", false)]
     [InlineData("https://x.atlassian.net", "a@b.c", "", false)]
     [InlineData("http://x.atlassian.net", "a@b.c", "t", false)]
+    [InlineData("https://" + "user" + "@" + "x.atlassian.net/", "a@b.c", "t", false)]
     [InlineData("not a url", "a@b.c", "t", false)]
     [InlineData("https://x.atlassian.net/", "a@b.c", "t", true)]
     public void Jira_is_configured_only_with_https_url_email_and_token(string url, string email, string token, bool expected)
@@ -110,11 +133,27 @@ public sealed class JiraBoardEndpointsTests
         var task = store.Find(Json(result).GetProperty("taskKey").GetString()!)!;
         Assert.Equal(("Fix login", "Line one\nLine two", TaskFlowSteps.InProgress, "DFAI-55"),
             (task.Title, task.Description, task.StepKey, task.JiraKey));
+        Assert.False(task.JiraLabelsSynced);
         var jiraStatus = store.GetSteps().Single(s => s.Key == task.StepKey).JiraStatus;
         Assert.Equal(TaskMirrorHash.Compute(task, jiraStatus), task.JiraSyncedHash);
 
         var again = await JiraBoardEndpoints.ImportAsync(Configured(), jira, store, AgentTaskEndpointsTests.Projects, "DFAI-55", None);
         Assert.Equal(409, Status(again));
+    }
+
+    [Fact]
+    public async Task Import_uses_one_atomic_store_write_to_create_and_link_the_task()
+    {
+        var store = DispatchProxy.Create<ITaskStore, TrackingTaskStoreProxy>();
+        var tracker = (TrackingTaskStoreProxy)(object)store;
+        tracker.Inner = new InMemoryTaskStore();
+        var jira = new FakeJira(Issue("DFAI-57"));
+
+        var result = await JiraBoardEndpoints.ImportAsync(
+            Configured(), jira, store, AgentTaskEndpointsTests.Projects, "DFAI-57", None);
+
+        Assert.Equal(201, Status(result));
+        Assert.Equal(["CreateLinkedToJira"], tracker.Writes);
     }
 
     [Fact]
@@ -144,13 +183,29 @@ public sealed class JiraBoardEndpointsTests
         Assert.Equal(200, Status(await JiraBoardEndpoints.ConnectAsync(Configured(), jira, store, projects, "DFAI-200", new("DFAI-1"), None)));
         var task = store.Find("DFAI-1")!;
         Assert.Equal("DFAI-200", task.JiraKey);
-        Assert.Equal(TaskMirrorHash.Compute(task, store.GetSteps().Single(s => s.Key == task.StepKey).JiraStatus), task.JiraSyncedHash);
+        Assert.False(task.JiraLabelsSynced);
+        Assert.Equal(TaskMirrorHash.Compute(task with { Flags = [] },
+            store.GetSteps().Single(s => s.Key == task.StepKey).JiraStatus), task.JiraSyncedHash);
 
         // The task already has a Jira issue, and the Jira issue already has a task.
         Assert.Equal(409, Status(await JiraBoardEndpoints.ConnectAsync(Configured(), jira, store, projects, "DFAI-201", new("DFAI-1"), None)));
         Assert.Equal(409, Status(await JiraBoardEndpoints.ConnectAsync(Configured(), jira, store, projects, "DFAI-200", new("DFAI-2"), None)));
         Assert.Equal(404, Status(await JiraBoardEndpoints.ConnectAsync(Configured(), jira, store, projects, "DFAI-201", new("DFAI-9"), None)));
         Assert.Equal(400, Status(await JiraBoardEndpoints.ConnectAsync(Configured(), jira, store, projects, "DFAI-201", new(null), None)));
+    }
+
+    [Fact]
+    public async Task Connect_rejects_a_task_from_a_different_project()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1");
+        var jira = new FakeJira(Issue("OTHER-200"));
+
+        var result = await JiraBoardEndpoints.ConnectAsync(
+            Configured(), jira, store, AgentTaskEndpointsTests.Projects, "OTHER-200", new("DFAI-1"), None);
+
+        Assert.Equal(400, Status(result));
+        Assert.Null(store.Find("DFAI-1")!.JiraKey);
     }
 
     [Fact]

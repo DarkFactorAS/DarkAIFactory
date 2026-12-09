@@ -6,7 +6,10 @@ using System.Text.Json.Nodes;
 
 namespace AiAgent.Capabilities.Jira;
 
-/// <summary>The Jira writes of the mirror. Jira is never read for work; only the status is read to skip a no-op transition.</summary>
+/// <summary>
+/// The Jira mirror writes task state to Jira and reads existing labels once when migrating a Jira-backed task into the
+/// local task tracker. Jira is never read to discover work.
+/// </summary>
 public interface IJiraMirrorClient
 {
     /// <summary>Creates a Jira issue (a sub-task when <paramref name="parentJiraKey"/> is set) and returns its key.</summary>
@@ -17,6 +20,9 @@ public interface IJiraMirrorClient
     /// <summary>Overwrites summary, description and labels.</summary>
     Task UpdateIssueAsync(
         string issueKey, string title, string description, IReadOnlyCollection<string> labels, CancellationToken cancellationToken);
+
+    /// <summary>Reads the current labels of an existing Jira issue before its local task is enabled for processing.</summary>
+    Task<IReadOnlyList<string>> GetLabelsAsync(string issueKey, CancellationToken cancellationToken);
 
     Task AddCommentAsync(string issueKey, string text, CancellationToken cancellationToken);
     Task TransitionToAsync(string issueKey, string statusName, CancellationToken cancellationToken);
@@ -86,6 +92,35 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
         using var response = await _httpClient.PutAsJsonAsync(
             $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}", body, cancellationToken);
         response.EnsureSuccessStatusCode();
+    }
+
+    public async Task<IReadOnlyList<string>> GetLabelsAsync(string issueKey, CancellationToken cancellationToken)
+    {
+        using var response = await _httpClient.GetAsync(
+            $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}?fields=labels", cancellationToken);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+        if (!document.RootElement.TryGetProperty("fields", out var fields) ||
+            fields.ValueKind != JsonValueKind.Object ||
+            !fields.TryGetProperty("labels", out var labels) ||
+            labels.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidDataException($"Jira issue {issueKey} did not return a labels array.");
+        }
+
+        var result = new List<string>();
+        foreach (var label in labels.EnumerateArray())
+        {
+            if (label.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(label.GetString()))
+            {
+                throw new InvalidDataException($"Jira issue {issueKey} returned an invalid label.");
+            }
+
+            result.Add(label.GetString()!.Trim());
+        }
+
+        return result.Distinct(StringComparer.Ordinal).ToList();
     }
 
     public async Task AddCommentAsync(string issueKey, string text, CancellationToken cancellationToken)

@@ -338,7 +338,11 @@ internal sealed class AgentPlanner(
     public async Task ReportExcludedIssuesAsync(string jiraProjectKey, CancellationToken cancellationToken)
     {
         var issues = await jira.SearchAsync(
-            TaskQuery.ForProject(jiraProjectKey) with { Steps = [configuration.SelectedStatus] },
+            TaskQuery.ForProject(jiraProjectKey) with
+            {
+                Steps = [configuration.SelectedStatus],
+                RequireJiraLabelsSynced = true
+            },
             cancellationToken);
         foreach (var issue in issues)
         {

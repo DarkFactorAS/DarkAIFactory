@@ -97,9 +97,9 @@ public static class JiraBoardEndpoints
                            ?? steps.FirstOrDefault(s => s.Key == TaskFlowSteps.Backlog)
                            ?? steps.First(s => s.IsInitial);
                 var title = issue.Summary.Trim() is { Length: > 0 } summary ? summary : issue.Key;
-                var task = store.Create(new NewWorkTask(
-                    projectKey, title.Length > MaxTitleLength ? title[..MaxTitleLength] : title, issue.Description, step.Key));
-                Link(store, task, issue.Key, step);
+                var task = store.CreateLinkedToJira(new NewWorkTask(
+                    projectKey, title.Length > MaxTitleLength ? title[..MaxTitleLength] : title, issue.Description, step.Key),
+                    issue.Key);
                 return Results.Created($"/api/agent-tasks/{task.Key}", new { taskKey = task.Key, jiraKey = issue.Key, step = step.Key });
             }
             finally
@@ -118,7 +118,7 @@ public static class JiraBoardEndpoints
             return Task.FromResult(Results.BadRequest(new { error = "taskKey must be a valid task key." }));
         }
 
-        return WithIssueAsync(settings, jira, projects, jiraKey, cancellationToken, async (issue, _) =>
+        return WithIssueAsync(settings, jira, projects, jiraKey, cancellationToken, async (issue, issueProjectKey) =>
         {
             await LinkLock.WaitAsync(cancellationToken);
             try
@@ -128,6 +128,11 @@ public static class JiraBoardEndpoints
                     !projectKeys.Contains(task.ProjectKey, StringComparer.OrdinalIgnoreCase))
                 {
                     return Results.NotFound(new { error = "The AI task does not exist." });
+                }
+
+                if (!string.Equals(task.ProjectKey, issueProjectKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    return Results.BadRequest(new { error = "The Jira issue and AI task must belong to the same project." });
                 }
 
                 if (task.JiraKey is not null)
@@ -152,15 +157,14 @@ public static class JiraBoardEndpoints
 
     public static string BrowseUrl(string baseUrl, string key) => $"{baseUrl}/browse/{Uri.EscapeDataString(key)}";
 
-    // Marks the task as synced with its current state so the mirror leaves the Jira issue alone until the task changes.
+    // Connecting an existing task must import Jira's labels before mirroring can write local flags back to Jira.
     private static void Link(ITaskStore store, WorkTask task, string jiraKey, TaskFlowStep? step)
     {
-        if (!store.SetJiraKey(task.Id, jiraKey))
+        var baselineHash = TaskMirrorHash.Compute(task with { Flags = [] }, step?.JiraStatus);
+        if (!store.SetJiraKeyPendingLabelSync(task.Id, jiraKey, baselineHash))
         {
             throw new InvalidOperationException("The task was connected to another Jira issue meanwhile.");
         }
-
-        store.SetJiraSyncedHash(task.Id, TaskMirrorHash.Compute(task, step?.JiraStatus));
     }
 
     private static Dictionary<string, WorkTask> LinkedTasks(ITaskStore store, IReadOnlyCollection<string> projectKeys) =>

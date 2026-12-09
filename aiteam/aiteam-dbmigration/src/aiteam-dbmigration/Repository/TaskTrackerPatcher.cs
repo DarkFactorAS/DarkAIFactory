@@ -264,7 +264,13 @@ public static class TaskTrackerPatcher
                     REFERENCES `agent_task_comments` (`id`) ON DELETE SET NULL
             """,
             // Notes the dashboard wrote itself before the column existed.
-            "UPDATE `agent_task_comments` SET `author_type` = 'System' WHERE `author` = 'AI Dashboard'"
+            "UPDATE `agent_task_comments` SET `author_type` = 'System' WHERE `author` = 'AI Dashboard'",
+            // Legacy Jira-backed tasks must import their Jira labels before any local capability can process them.
+            """
+            ALTER TABLE `agent_tasks`
+                ADD COLUMN IF NOT EXISTS `jira_labels_synced` BOOLEAN NOT NULL DEFAULT TRUE AFTER `jira_synced_hash`;
+            UPDATE `agent_tasks` SET `jira_labels_synced` = FALSE WHERE `jira_key` IS NOT NULL
+            """
         ];
 
         for (var i = 0; i < patches.Length; i++)

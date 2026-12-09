@@ -53,8 +53,8 @@ public sealed record TaskFlowStep(
 
 public sealed record TaskFlag(string Key, string Name, string Description, bool IsSystem);
 
-/// <summary>A task that blocks another task, with its current flow step.</summary>
-public sealed record TaskBlocker(string Key, string StepKey);
+/// <summary>A task that blocks another task, with its current flow step and category.</summary>
+public sealed record TaskBlocker(string Key, string StepKey, TaskStepCategory? Category = null);
 
 public sealed record WorkTask(
     long Id, string Key, string ProjectKey, string Title, string Description, string StepKey, string IssueType,
@@ -63,6 +63,8 @@ public sealed record WorkTask(
 {
     public IReadOnlyList<string> Flags { get; init; } = [];
     public IReadOnlyList<TaskBlocker> Blockers { get; init; } = [];
+    public bool JiraLabelsSynced { get; init; } = true;
+    public DateTime? CompletedAt { get; init; }
     public bool IsSubTask => IssueType == TaskIssueTypes.SubTask;
 }
 
@@ -93,7 +95,8 @@ public enum TaskOrder
     PriorityThenCreated,
     Created,
     UpdatedAscending,
-    UpdatedDescending
+    UpdatedDescending,
+    CompletedDescending
 }
 
 /// <summary>Filter of <see cref="ITaskStore.Search"/>. Empty collections mean "no restriction".</summary>
@@ -104,6 +107,8 @@ public sealed record TaskQuery(IReadOnlyCollection<string> ProjectKeys)
     public IReadOnlyCollection<TaskStepCategory> ExcludedCategories { get; init; } = [];
     public IReadOnlyCollection<string> RequiredFlags { get; init; } = [];
     public IReadOnlyCollection<string> ExcludedFlags { get; init; } = [];
+    /// <summary>Excludes Jira-backed tasks until their existing issue labels have been imported into local flags.</summary>
+    public bool RequireJiraLabelsSynced { get; init; }
     public bool ExcludeEpics { get; init; }
     public TaskOrder Order { get; init; } = TaskOrder.Created;
     public int? Limit { get; init; }
@@ -121,6 +126,8 @@ public interface ITaskStore
     WorkTask? FindById(long id);
     WorkTask? FindByCorrelation(string projectKey, string correlationId);
     WorkTask Create(NewWorkTask task);
+    /// <summary>Creates a task and its Jira link in the same transaction so the mirror never sees an unlinked import.</summary>
+    WorkTask CreateLinkedToJira(NewWorkTask task, string jiraKey);
     bool Update(string key, string title, string description);
     bool Delete(string key);
 
@@ -141,7 +148,11 @@ public interface ITaskStore
     IReadOnlySet<long> TasksWithUnsyncedComments(IReadOnlyCollection<string> projectKeys);
     void MarkCommentSynced(long commentId);
     bool SetJiraKey(long taskId, string jiraKey);
+    /// <summary>Links an existing Jira issue while keeping the task gated until its labels are reconciled.</summary>
+    bool SetJiraKeyPendingLabelSync(long taskId, string jiraKey, string? jiraSyncedHash);
     void SetJiraSyncedHash(long taskId, string hash);
+    /// <summary>Replaces local flags and sets the Jira sync hash and label-sync gate in one transaction.</summary>
+    void ReconcileJiraFlagsAndSync(WorkTask expectedTask, IReadOnlyCollection<string> labels, string? jiraSyncedHash);
 
     void SaveStep(TaskFlowStep step);
     bool DeleteStep(string key);
@@ -187,7 +198,8 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
 {
     private const string Columns =
         "t.`id`, t.`task_key`, t.`project_key`, t.`title`, t.`description`, t.`flow_step`, t.`issue_type`, " +
-        "p.`task_key`, t.`priority`, t.`correlation_id`, t.`jira_key`, t.`jira_synced_hash`, t.`created`, t.`updated`";
+        "p.`task_key`, t.`priority`, t.`correlation_id`, t.`jira_key`, t.`jira_synced_hash`, t.`created`, t.`updated`, " +
+        "t.`jira_labels_synced`, t.`completed_at`";
 
     private const string From =
         "FROM `agent_tasks` t LEFT JOIN `agent_tasks` p ON p.`id` = t.`parent_task_id`";
@@ -261,6 +273,11 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             sql.Append(" AND t.`issue_type` <> 'Epic'");
         }
 
+        if (query.RequireJiraLabelsSynced)
+        {
+            sql.Append(" AND t.`jira_labels_synced` = TRUE");
+        }
+
         var index = 0;
         foreach (var flag in query.RequiredFlags.Distinct(StringComparer.Ordinal))
         {
@@ -280,6 +297,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             TaskOrder.PriorityThenCreated => " ORDER BY t.`priority` DESC, t.`created` ASC, t.`id` ASC",
             TaskOrder.UpdatedAscending => " ORDER BY t.`updated` ASC, t.`id` ASC",
             TaskOrder.UpdatedDescending => " ORDER BY t.`updated` DESC, t.`task_key` ASC",
+            TaskOrder.CompletedDescending => " ORDER BY t.`completed_at` DESC, t.`task_key` ASC",
             _ => " ORDER BY t.`created` ASC, t.`id` ASC"
         });
         if (query.Limit is { } limit)
@@ -320,7 +338,19 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         return Enrich(ReadTasks(command)).FirstOrDefault();
     }
 
-    public WorkTask Create(NewWorkTask task)
+    public WorkTask Create(NewWorkTask task) => CreateCore(task, null);
+
+    public WorkTask CreateLinkedToJira(NewWorkTask task, string jiraKey)
+    {
+        if (string.IsNullOrWhiteSpace(jiraKey))
+        {
+            throw new InvalidOperationException("A Jira key is required to link a task.");
+        }
+
+        return CreateCore(task, jiraKey.Trim());
+    }
+
+    private WorkTask CreateCore(NewWorkTask task, string? jiraKey)
     {
         var projectKey = task.ProjectKey.Trim().ToUpperInvariant();
         if (!TaskKeys.IsValid($"{projectKey}-1"))
@@ -340,6 +370,19 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         }
 
         var step = task.StepKey is null ? null : ResolveStep(task.StepKey);
+        var title = task.Title.Trim();
+        var description = task.Description.Trim();
+        string? jiraSyncedHash = null;
+        if (jiraKey is not null)
+        {
+            var linkedStep = GetSteps().FirstOrDefault(candidate => candidate.Key == step)
+                              ?? throw new InvalidOperationException("A Jira-linked task must have a valid flow step.");
+            var taskForHash = new WorkTask(
+                0, string.Empty, projectKey, title, description, linkedStep.Key, task.IssueType, null, task.Priority,
+                task.CorrelationId, jiraKey, null, default, default);
+            jiraSyncedHash = TaskMirrorHash.Compute(taskForHash, linkedStep.JiraStatus);
+        }
+
         long id;
         // The counter row is bumped and read in one transaction: the row lock is held until COMMIT, so two concurrent
         // creates never get the same key.
@@ -349,24 +392,35 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             INSERT INTO `task_key_counters` (`project_key`, `last_number`) VALUES (@project, 1)
                 ON DUPLICATE KEY UPDATE `last_number` = `last_number` + 1;
             INSERT INTO `agent_tasks` (`task_key`, `project_key`, `title`, `description`, `status`, `flow_step`,
-                `issue_type`, `parent_task_id`, `priority`, `correlation_id`)
+                `issue_type`, `parent_task_id`, `priority`, `correlation_id`, `jira_key`, `jira_synced_hash`,
+                `jira_labels_synced`, `completed_at`)
             SELECT CONCAT(@project, '-', c.`last_number`), @project, @title, @description, 'Created',
                 COALESCE(@step, (SELECT `step_key` FROM `task_flow_steps` WHERE `is_initial` = TRUE
                     ORDER BY `sort_order` LIMIT 1), 'Selected'),
-                @issue_type, @parent, @priority, @correlation
-            FROM `task_key_counters` c WHERE c.`project_key` = @project;
+                @issue_type, @parent, @priority, @correlation, @jira, @jira_hash,
+                CASE WHEN @jira IS NULL THEN TRUE ELSE FALSE END,
+                CASE WHEN selected_step.`category` = 'Done' THEN CURRENT_TIMESTAMP ELSE NULL END
+            FROM `task_key_counters` c
+            LEFT JOIN `task_flow_steps` selected_step
+                ON selected_step.`step_key` = COALESCE(@step, (
+                    SELECT `step_key` FROM `task_flow_steps` WHERE `is_initial` = TRUE
+                    ORDER BY `sort_order` LIMIT 1
+                ), 'Selected')
+            WHERE c.`project_key` = @project;
             SELECT LAST_INSERT_ID();
             COMMIT;
             """))
         {
             command.AddParameter("@project", projectKey);
-            command.AddParameter("@title", task.Title.Trim());
-            command.AddParameter("@description", task.Description.Trim());
+            command.AddParameter("@title", title);
+            command.AddParameter("@description", description);
             command.AddParameter("@step", (object?)step ?? DBNull.Value);
             command.AddParameter("@issue_type", task.IssueType);
             command.AddParameter("@parent", (object?)parentId ?? DBNull.Value);
             command.AddParameter("@priority", task.Priority);
             command.AddParameter("@correlation", (object?)task.CorrelationId ?? DBNull.Value);
+            command.AddParameter("@jira", (object?)jiraKey ?? DBNull.Value);
+            command.AddParameter("@jira_hash", (object?)jiraSyncedHash ?? DBNull.Value);
             using var reader = command.ExecuteReader();
             do
             {
@@ -404,7 +458,19 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
     {
         var stepKey = ResolveStep(step);
         using var command = connectionFactory.CreateCommand(
-            "UPDATE `agent_tasks` SET `flow_step` = @step, `updated` = CURRENT_TIMESTAMP WHERE `task_key` = @key");
+            """
+            UPDATE `agent_tasks` t
+            JOIN `task_flow_steps` target ON target.`step_key` = @step
+            LEFT JOIN `task_flow_steps` source_step ON source_step.`step_key` = t.`flow_step`
+            SET t.`flow_step` = @step, t.`updated` = CURRENT_TIMESTAMP,
+                t.`completed_at` = CASE
+                    WHEN target.`category` = 'Done' AND COALESCE(source_step.`category`, 'ToDo') <> 'Done'
+                        THEN CURRENT_TIMESTAMP
+                    WHEN target.`category` <> 'Done' THEN NULL
+                    ELSE t.`completed_at`
+                END
+            WHERE t.`task_key` = @key
+            """);
         command.AddParameter("@step", stepKey);
         command.AddParameter("@key", key.Trim());
         if (command.ExecuteNonQuery() == 0 && Find(key) is null)
@@ -607,11 +673,163 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         return command.ExecuteNonQuery() == 1;
     }
 
+    public bool SetJiraKeyPendingLabelSync(long taskId, string jiraKey, string? jiraSyncedHash)
+    {
+        using var command = connectionFactory.CreateCommand(
+            "UPDATE `agent_tasks` SET `jira_key` = @jira, `jira_synced_hash` = @hash, " +
+            "`jira_labels_synced` = FALSE, `updated` = `updated` WHERE `id` = @id AND `jira_key` IS NULL");
+        command.AddParameter("@jira", jiraKey);
+        command.AddParameter("@hash", (object?)jiraSyncedHash ?? DBNull.Value);
+        command.AddParameter("@id", taskId);
+        return command.ExecuteNonQuery() == 1;
+    }
+
+    public void ReconcileJiraFlagsAndSync(
+        WorkTask expectedTask, IReadOnlyCollection<string> labels, string? jiraSyncedHash)
+    {
+        var flags = labels.Select(label => label.Trim()).Distinct(StringComparer.Ordinal).ToArray();
+        if (flags.Any(flag => !TaskKeys.IsValidFlagKey(flag)))
+        {
+            throw new InvalidOperationException("Jira labels must be valid task flag keys before they can be imported.");
+        }
+
+        if (expectedTask.JiraKey is null)
+        {
+            throw new InvalidOperationException("Only a Jira-backed task can reconcile Jira labels.");
+        }
+
+        using var connection = connectionFactory.CreateConnection();
+        if (connection.State != ConnectionState.Open)
+        {
+            connection.Open();
+        }
+
+        using var transaction = connection.BeginTransaction();
+        try
+        {
+            List<string> currentFlags;
+            bool snapshotIsCurrent;
+            using (var read = CreateTransactionCommand(
+                """
+                SELECT t.`title`, t.`description`, t.`flow_step`, t.`jira_key`, t.`jira_synced_hash`,
+                    t.`updated`, t.`jira_labels_synced`, f.`flag_key`
+                FROM `agent_tasks` t LEFT JOIN `agent_task_flags` f ON f.`task_id` = t.`id`
+                WHERE t.`id` = @id
+                ORDER BY f.`flag_key`
+                FOR UPDATE
+                """,
+                connection, transaction, ("@id", (object)expectedTask.Id)))
+            {
+                using var reader = read.ExecuteReader();
+                currentFlags = [];
+                var found = false;
+                var unchanged = false;
+                while (reader.Read())
+                {
+                    if (!found)
+                    {
+                        found = true;
+                        unchanged = reader.GetString(0) == expectedTask.Title &&
+                            reader.GetString(1) == expectedTask.Description &&
+                            reader.GetString(2) == expectedTask.StepKey &&
+                            NullableString(reader, 3) == expectedTask.JiraKey &&
+                            NullableString(reader, 4) == expectedTask.JiraSyncedHash &&
+                            reader.GetDateTime(5) == expectedTask.Updated &&
+                            !Convert.ToBoolean(reader.GetValue(6));
+                    }
+
+                    if (!reader.IsDBNull(7))
+                    {
+                        currentFlags.Add(reader.GetString(7));
+                    }
+                }
+
+                snapshotIsCurrent = found && unchanged &&
+                    currentFlags.SequenceEqual(expectedTask.Flags.OrderBy(flag => flag, StringComparer.Ordinal));
+            }
+
+            if (!snapshotIsCurrent)
+            {
+                transaction.Rollback();
+                return;
+            }
+
+            if (flags.Length > 0)
+            {
+                var registerParameters = flags.Select((flag, index) => ($"@flag{index}", (object)flag)).ToArray();
+                using (var register = CreateTransactionCommand(
+                    "INSERT IGNORE INTO `task_flags` (`flag_key`, `name`, `description`) VALUES " +
+                    string.Join(", ", flags.Select((_, index) => $"(@flag{index}, @flag{index}, '')")),
+                    connection, transaction, registerParameters))
+                {
+                    register.ExecuteNonQuery();
+                }
+
+                var addParameters = new List<(string Name, object Value)> { ("@task", expectedTask.Id) };
+                addParameters.AddRange(registerParameters);
+                using (var add = CreateTransactionCommand(
+                    "INSERT IGNORE INTO `agent_task_flags` (`task_id`, `flag_key`) VALUES " +
+                    string.Join(", ", flags.Select((_, index) => $"(@task, @flag{index})")),
+                    connection, transaction, addParameters.ToArray()))
+                {
+                    add.ExecuteNonQuery();
+                }
+            }
+
+            using (var update = CreateTransactionCommand(
+                """
+                UPDATE `agent_tasks`
+                SET `jira_synced_hash` = @hash, `jira_labels_synced` = TRUE, `updated` = `updated`
+                WHERE `id` = @id AND `jira_labels_synced` = FALSE
+                """,
+                connection, transaction,
+                ("@hash", (object?)jiraSyncedHash ?? DBNull.Value),
+                ("@id", expectedTask.Id)))
+            {
+                update.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+        catch
+        {
+            try
+            {
+                transaction.Rollback();
+            }
+            catch
+            {
+                // Preserve the reconciliation error if the connection itself has failed.
+            }
+
+            throw;
+        }
+    }
+
+    private static IDbCommand CreateTransactionCommand(
+        string sql, IDbConnection connection, IDbTransaction transaction,
+        params (string Name, object Value)[] parameters)
+    {
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+        {
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = name;
+            parameter.Value = value;
+            command.Parameters.Add(parameter);
+        }
+
+        return command;
+    }
+
     public void SetJiraSyncedHash(long taskId, string hash)
     {
         // Keeps `updated`: syncing to Jira is not a change of the task.
         using var command = connectionFactory.CreateCommand(
-            "UPDATE `agent_tasks` SET `jira_synced_hash` = @hash, `updated` = `updated` WHERE `id` = @id");
+            "UPDATE `agent_tasks` SET `jira_synced_hash` = @hash, `updated` = `updated` " +
+            "WHERE `id` = @id AND `jira_labels_synced` = TRUE");
         command.AddParameter("@hash", hash);
         command.AddParameter("@id", taskId);
         command.ExecuteNonQuery();
@@ -720,7 +938,11 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4),
                 reader.IsDBNull(5) ? TaskFlowSteps.Selected : reader.GetString(5), reader.GetString(6),
                 NullableString(reader, 7), Convert.ToInt32(reader.GetValue(8)), NullableString(reader, 9),
-                NullableString(reader, 10), NullableString(reader, 11), reader.GetDateTime(12), reader.GetDateTime(13)));
+                NullableString(reader, 10), NullableString(reader, 11), reader.GetDateTime(12), reader.GetDateTime(13))
+            {
+                JiraLabelsSynced = Convert.ToBoolean(reader.GetValue(14)),
+                CompletedAt = reader.IsDBNull(15) ? null : reader.GetDateTime(15)
+            });
         }
 
         return tasks;
@@ -779,8 +1001,9 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         var blockers = new Dictionary<long, List<TaskBlocker>>();
         using (var command = connectionFactory.CreateCommand(
             $"""
-            SELECT l.`blocked_task_id`, b.`task_key`, COALESCE(b.`flow_step`, 'Selected')
+            SELECT l.`blocked_task_id`, b.`task_key`, COALESCE(b.`flow_step`, 'Selected'), s.`category`
             FROM `agent_task_links` l JOIN `agent_tasks` b ON b.`id` = l.`blocker_task_id`
+            LEFT JOIN `task_flow_steps` s ON s.`step_key` = b.`flow_step`
             WHERE l.`blocked_task_id` IN ({ids}) ORDER BY b.`task_key`
             """))
         {
@@ -798,7 +1021,9 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                     blockers[taskId] = list = [];
                 }
 
-                list.Add(new TaskBlocker(reader.GetString(1), reader.GetString(2)));
+                list.Add(new TaskBlocker(
+                    reader.GetString(1), reader.GetString(2),
+                    reader.IsDBNull(3) ? null : Enum.Parse<TaskStepCategory>(reader.GetString(3))));
             }
         }
 

@@ -20,7 +20,12 @@ internal sealed class PullRequestCloser(
         IReadOnlySet<string>? skip = null)
     {
         var issues = await jira.SearchAsync(
-            TaskQuery.ForProject(projectKey) with { Steps = [sourceStep] }, cancellationToken);
+            TaskQuery.ForProject(projectKey) with
+            {
+                Steps = [sourceStep],
+                RequireJiraLabelsSynced = true
+            },
+            cancellationToken);
         if (issues.Count == 0)
         {
             return [];

@@ -71,6 +71,7 @@ internal sealed class BuilderCapability(
             ExcludeEpics = true,
             RequiredFlags = [settings.AnalyzedLabel],
             ExcludedFlags = [settings.PickupLabel],
+            RequireJiraLabelsSynced = true,
             Order = TaskOrder.PriorityThenCreated
         };
 

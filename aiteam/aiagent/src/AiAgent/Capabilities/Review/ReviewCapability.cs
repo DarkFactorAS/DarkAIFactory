@@ -156,6 +156,7 @@ public sealed class ReviewCapability(
                 new TaskQuery(context.ProjectKeys)
                 {
                     RequiredFlags = [options.MergeRequestedLabel],
+                    RequireJiraLabelsSynced = true,
                     Order = TaskOrder.UpdatedAscending
                 },
                 cancellationToken);

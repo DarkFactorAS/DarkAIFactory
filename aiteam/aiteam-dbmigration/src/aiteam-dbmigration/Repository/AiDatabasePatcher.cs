@@ -84,6 +84,7 @@ public class AiDatabasePatcher : StartupDatabasePatcher
             && LegacyAgentCleanupPatcher.Run(_dbPatcher)
             && LlmModelsPatcher.Run(_dbPatcher)
             && CapabilityRulesPatcher.Run(_dbPatcher)
-            && TaskTrackerPatcher.Run(_dbPatcher);
+            && TaskTrackerPatcher.Run(_dbPatcher)
+            && TaskCompletionPatcher.Run(_dbPatcher);
     }
 }

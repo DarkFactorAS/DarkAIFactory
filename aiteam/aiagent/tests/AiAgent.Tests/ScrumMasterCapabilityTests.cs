@@ -159,6 +159,28 @@ public sealed class ScrumMasterCapabilityTests
     }
 
     [Fact]
+    public async Task UnblocksWhenBlockerIsInAnyDoneCategoryStep()
+    {
+        var store = new InMemoryTaskStore();
+        store.SaveStep(store.Steps.Single(step => step.Key == TaskFlowSteps.Done) with
+        {
+            Category = TaskStepCategory.InProgress
+        });
+        store.SaveStep(new TaskFlowStep(
+            "Verified", "Verified", "", 80, TaskStepCategory.Done, false, false, null, null, null));
+        store.Add("DFAI-1", TaskFlowSteps.ToDo);
+        store.Add("DFAI-2", "Verified");
+        store.Add("DFAI-3", TaskFlowSteps.ToDo);
+        store.Add("DFAI-4", TaskFlowSteps.Done);
+        store.Link("DFAI-2", "DFAI-1");
+        store.Link("DFAI-4", "DFAI-3");
+
+        await Capability(store, new FakePullRequests()).RunCycleAsync(Context("DFAI"), default);
+
+        Assert.Equal([("DFAI-1", TaskFlowSteps.Selected)], store.Moves);
+    }
+
+    [Fact]
     public async Task FollowsTheAutomaticMovesDefinedInTheFlow()
     {
         var store = new InMemoryTaskStore();

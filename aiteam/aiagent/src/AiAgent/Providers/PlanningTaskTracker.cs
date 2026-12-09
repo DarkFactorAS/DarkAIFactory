@@ -83,7 +83,8 @@ internal sealed class PlanningTaskTracker(ITaskStore store) : IPlanningTasks
         {
             UpdatedAt = task.Updated.ToString("O"),
             Labels = task.Flags,
-            Blockers = task.Blockers.Select(blocker => new JiraBlocker(blocker.Key, blocker.StepKey)).ToArray(),
+            Blockers = task.Blockers.Select(blocker =>
+                new JiraBlocker(blocker.Key, blocker.StepKey, blocker.Category)).ToArray(),
             ParentKey = task.IsSubTask ? task.ParentKey : null,
             IssueTypeName = task.IssueType
         };

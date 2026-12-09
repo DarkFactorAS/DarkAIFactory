@@ -412,6 +412,9 @@ public sealed class AgentRunTests
             string issueKey, string title, string description, IReadOnlyCollection<string> labels, CancellationToken ct) =>
             Task.CompletedTask;
 
+        public Task<IReadOnlyList<string>> GetLabelsAsync(string issueKey, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<string>>([]);
+
         public Task AddCommentAsync(string issueKey, string text, CancellationToken ct) => Task.CompletedTask;
         public Task TransitionToAsync(string issueKey, string statusName, CancellationToken ct) => Task.CompletedTask;
     }

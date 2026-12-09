@@ -18,13 +18,13 @@ public sealed record DoneIssue(
 
 public interface IDoneTaskSource
 {
-    // Done tasks of the given projects, newest first (by the time they last changed).
+    // Done tasks of the given projects, newest first by completion time.
     Task<IReadOnlyList<DoneIssue>> GetRecentDoneIssuesAsync(
         IReadOnlyCollection<string> projectKeys, int maxResults, CancellationToken cancellationToken,
         TimeSpan? window = null);
 }
 
-/// <summary>Done tasks from the task store. A task's completion time is its last update in a Done step.</summary>
+/// <summary>Done tasks from the task store, ordered and filtered by when they entered a Done step.</summary>
 public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null) : IDoneTaskSource
 {
     public Task<IReadOnlyList<DoneIssue>> GetRecentDoneIssuesAsync(
@@ -40,14 +40,15 @@ public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null)
         var tasks = store.Search(new TaskQuery(projectKeys)
         {
             Categories = [TaskStepCategory.Done],
-            Order = TaskOrder.UpdatedDescending,
+            Order = TaskOrder.CompletedDescending,
             Limit = maxResults
         });
         return Task.FromResult<IReadOnlyList<DoneIssue>>(tasks
+            .Where(task => task.CompletedAt is not null)
             .Select(task => new DoneIssue(
-                task.Key, task.Title, new DateTimeOffset(DateTime.SpecifyKind(task.Updated, DateTimeKind.Utc)),
-                task.Flags.Contains(TaskActionEndpoints.WontFixLabel, StringComparer.OrdinalIgnoreCase),
-                task.JiraKey))
+                task.Key, task.Title,
+                new DateTimeOffset(DateTime.SpecifyKind(task.CompletedAt!.Value, DateTimeKind.Utc)),
+                task.Flags.Contains(TaskActionEndpoints.WontFixLabel, StringComparer.OrdinalIgnoreCase), task.JiraKey))
             .Where(issue => issue.CompletedAt >= since)
             .ToList());
     }

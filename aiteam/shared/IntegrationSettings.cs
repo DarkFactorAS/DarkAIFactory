@@ -11,7 +11,8 @@ public sealed class IntegrationSettings
 
 /// <summary>
 /// The optional Jira connection (shared settings <c>Jira.JiraBaseUrl</c>, <c>Jira.JiraEmail</c>,
-/// <c>Jira.JiraApiToken</c>). Jira is used only when all three are set and the base URL is an absolute https URL.
+/// <c>Jira.JiraApiToken</c>). Jira is used only when all three are set and the base URL is an absolute https URL
+/// without embedded credentials.
 /// </summary>
 public sealed class JiraConnectionSettings
 {
@@ -21,7 +22,8 @@ public sealed class JiraConnectionSettings
 
     public bool IsConfigured =>
         Email.Length > 0 && ApiToken.Length > 0 &&
-        Uri.TryCreate(BaseUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
+        Uri.TryCreate(BaseUrl, UriKind.Absolute, out var uri) &&
+        uri.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(uri.UserInfo);
 
     /// <summary>The base URL without a trailing slash, or null when Jira is not configured. Never a secret.</summary>
     public string? PublicBaseUrl => IsConfigured ? BaseUrl.TrimEnd('/') : null;

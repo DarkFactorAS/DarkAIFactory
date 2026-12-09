@@ -102,6 +102,60 @@ public sealed class CompletedTasksTests
     }
 
     [Fact]
+    public async Task Done_source_orders_and_reports_the_time_tasks_entered_a_done_step()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1", TaskFlowSteps.InProgress);
+        store.MoveTo("DFAI-1", TaskFlowSteps.Done);
+        var firstCompletedAt = store.Find("DFAI-1")!.CompletedAt;
+
+        store.Add("DFAI-2", TaskFlowSteps.InProgress);
+        store.MoveTo("DFAI-2", TaskFlowSteps.Done);
+        store.Update("DFAI-1", "Updated after completion", "d");
+
+        var issues = await new TaskDoneSource(store).GetRecentDoneIssuesAsync(["DFAI"], 50, CancellationToken.None);
+
+        Assert.Equal(["DFAI-2", "DFAI-1"], issues.Select(issue => issue.Key));
+        Assert.Equal(new DateTimeOffset(firstCompletedAt!.Value), issues[1].CompletedAt);
+    }
+
+    [Fact]
+    public void Moving_out_of_done_clears_completion_and_reentry_records_a_new_time()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1", TaskFlowSteps.Done);
+        var firstCompletedAt = store.Find("DFAI-1")!.CompletedAt;
+
+        store.MoveTo("DFAI-1", TaskFlowSteps.InProgress);
+        Assert.Null(store.Find("DFAI-1")!.CompletedAt);
+
+        store.MoveTo("DFAI-1", TaskFlowSteps.Done);
+        var secondCompletedAt = store.Find("DFAI-1")!.CompletedAt;
+        Assert.NotNull(secondCompletedAt);
+        Assert.True(secondCompletedAt!.Value > firstCompletedAt!.Value);
+    }
+
+    [Fact]
+    public void Creating_done_tasks_records_completion_for_explicit_default_and_jira_import_steps()
+    {
+        var store = new InMemoryTaskStore();
+        store.SaveStep(store.Steps.Single(step => step.Key == TaskFlowSteps.Selected) with
+        {
+            Category = TaskStepCategory.Done,
+            IsInitial = true
+        });
+
+        var explicitDone = store.Create(new NewWorkTask("DFAI", "Explicit", "d", TaskFlowSteps.Done));
+        var defaultDone = store.Create(new NewWorkTask("DFAI", "Default", "d"));
+        var importedDone = store.CreateLinkedToJira(
+            new NewWorkTask("DFAI", "Imported", "d", TaskFlowSteps.Done), "JIRA-1");
+
+        Assert.NotNull(explicitDone.CompletedAt);
+        Assert.NotNull(defaultDone.CompletedAt);
+        Assert.NotNull(importedDone.CompletedAt);
+    }
+
+    [Fact]
     public async Task Invalid_range_returns_400_without_loading_tasks()
     {
         var done = new FakeDone(Issues(1));

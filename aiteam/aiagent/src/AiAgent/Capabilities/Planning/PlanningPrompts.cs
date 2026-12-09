@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using AiAgent.Core;
 using AiAgent.Providers;
@@ -115,15 +116,19 @@ internal static class PlanningPrompts
         foreach (var comment in comments)
         {
             var who = comment.AuthorType == TaskCommentAuthor.User ? "person" : comment.AuthorType == TaskCommentAuthor.System ? "system" : "agent";
+            var author = EscapeConversationValue(comment.Author);
             var body = comment.Body.Trim();
             if (body.Length > MaxConversationCommentLength)
             {
                 body = body[..MaxConversationCommentLength] + " [truncated]";
             }
 
-            prompt.AppendLine($"[{comment.Created:yyyy-MM-dd HH:mm} UTC] {who} {comment.Author}: {body}");
+            prompt.AppendLine($"[{comment.Created:yyyy-MM-dd HH:mm} UTC] {who} {author}: {EscapeConversationValue(body)}");
         }
 
         prompt.AppendLine("</conversation>");
     }
+
+    private static string EscapeConversationValue(string value) =>
+        WebUtility.HtmlEncode(value);
 }

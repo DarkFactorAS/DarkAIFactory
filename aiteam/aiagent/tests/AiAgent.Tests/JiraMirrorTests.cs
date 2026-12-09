@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http;
+using System.Text;
 using AiAgent.Capabilities.Jira;
 using AiAgent.Core;
 
@@ -15,6 +18,8 @@ public sealed class JiraMirrorTests
     {
         public List<string> Calls { get; } = [];
         public bool Fail { get; set; }
+        public IReadOnlyList<string> JiraLabels { get; set; } = [];
+        public Action? OnGetLabels { get; set; }
         private int _next;
 
         public Task<string> CreateIssueAsync(
@@ -33,6 +38,13 @@ public sealed class JiraMirrorTests
             return Task.CompletedTask;
         }
 
+        public Task<IReadOnlyList<string>> GetLabelsAsync(string issueKey, CancellationToken cancellationToken)
+        {
+            Calls.Add($"labels:{issueKey}");
+            OnGetLabels?.Invoke();
+            return Task.FromResult(JiraLabels);
+        }
+
         public Task AddCommentAsync(string issueKey, string text, CancellationToken cancellationToken)
         {
             Calls.Add($"comment:{issueKey}:{text}");
@@ -44,6 +56,88 @@ public sealed class JiraMirrorTests
             Calls.Add($"status:{issueKey}:{statusName}");
             return Task.CompletedTask;
         }
+    }
+
+    [Fact]
+    public async Task ExistingJiraLabelsAreReconciledBeforeTheTaskIsEnabledAndMarkedSynced()
+    {
+        var store = new InMemoryTaskStore();
+        var task = store.Add("DFAI-1", TaskFlowSteps.Backlog, "stale-local-flag");
+        Assert.True(store.SetJiraKey(task.Id, "JIRA-1"));
+        store.SetJiraSyncedHash(task.Id, TaskMirrorHash.Compute(task with { Flags = [] }, "Backlog"));
+        store.MarkJiraLabelsPending(task.Id);
+        var mirror = new FakeMirror { JiraLabels = ["aiagent-ignored", "customer-visible"] };
+        Assert.Empty(store.Search(new TaskQuery(["DFAI"]) { RequireJiraLabelsSynced = true }));
+
+        await new JiraCapability(() => Config, _ => mirror, store).RunCycleAsync(Context(), default);
+
+        var reconciled = store.Find("DFAI-1")!;
+        Assert.Equal(["aiagent-ignored", "customer-visible", "stale-local-flag"], reconciled.Flags);
+        Assert.True(reconciled.JiraLabelsSynced);
+        Assert.Equal(TaskMirrorHash.Compute(reconciled, "Backlog"), reconciled.JiraSyncedHash);
+        Assert.Equal(["labels:JIRA-1"], mirror.Calls);
+        Assert.Contains(
+            store.Search(new TaskQuery(["DFAI"]) { RequireJiraLabelsSynced = true }),
+            candidate => candidate.Key == "DFAI-1");
+    }
+
+    [Fact]
+    public async Task InvalidJiraLabelLeavesTheTaskGatedAndDoesNotMarkItSynced()
+    {
+        var store = new InMemoryTaskStore();
+        var task = store.Add("DFAI-1", TaskFlowSteps.Backlog, "existing");
+        Assert.True(store.SetJiraKey(task.Id, "JIRA-1"));
+        store.MarkJiraLabelsPending(task.Id);
+        var mirror = new FakeMirror { JiraLabels = ["not a valid flag"] };
+
+        await new JiraCapability(() => Config, _ => mirror, store).RunCycleAsync(Context(), default);
+
+        Assert.Equal(["existing"], store.Find("DFAI-1")!.Flags);
+        Assert.False(store.Find("DFAI-1")!.JiraLabelsSynced);
+        Assert.Empty(store.Search(new TaskQuery(["DFAI"]) { RequireJiraLabelsSynced = true }));
+        Assert.Equal(["labels:JIRA-1"], mirror.Calls);
+    }
+
+    [Fact]
+    public async Task ConcurrentLocalFlagChangeDuringJiraFetchKeepsTaskGatedForRetry()
+    {
+        var store = new InMemoryTaskStore();
+        var task = store.Add("DFAI-1", TaskFlowSteps.Backlog, "existing");
+        Assert.True(store.SetJiraKey(task.Id, "JIRA-1"));
+        store.MarkJiraLabelsPending(task.Id);
+        var mirror = new FakeMirror
+        {
+            JiraLabels = ["from-jira"],
+            OnGetLabels = () => store.AddFlag("DFAI-1", "added-during-fetch")
+        };
+
+        await new JiraCapability(() => Config, _ => mirror, store).RunCycleAsync(Context(), default);
+
+        var current = store.Find("DFAI-1")!;
+        Assert.False(current.JiraLabelsSynced);
+        Assert.Equal(["added-during-fetch", "existing"], current.Flags);
+        Assert.Empty(store.Search(new TaskQuery(["DFAI"]) { RequireJiraLabelsSynced = true }));
+        Assert.Equal(["labels:JIRA-1"], mirror.Calls);
+    }
+
+    [Fact]
+    public async Task JiraClientReadsLabelsUsingTheIssueLabelsField()
+    {
+        var handler = new StaticResponseHandler("""{"fields":{"labels":["aiagent-ignored","external"]}}""");
+        using var client = new JiraClient(Config, handler);
+
+        var labels = await client.GetLabelsAsync("DFAI-1", default);
+
+        Assert.Equal(["aiagent-ignored", "external"], labels);
+        Assert.Equal("/rest/api/3/issue/DFAI-1?fields=labels", handler.RequestUri!.PathAndQuery);
+    }
+
+    [Fact]
+    public async Task JiraClientRejectsMalformedLabelsInsteadOfTreatingThemAsEmpty()
+    {
+        using var client = new JiraClient(Config, new StaticResponseHandler("""{"fields":{"labels":"malformed"}}"""));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => client.GetLabelsAsync("DFAI-1", default));
     }
 
     [Fact]
@@ -162,5 +256,19 @@ public sealed class JiraMirrorTests
         var task = store.Find("DFAI-1")!;
         Assert.Null(task.JiraKey);
         Assert.Equal(TaskFlowSteps.Selected, task.StepKey);
+    }
+
+    private sealed class StaticResponseHandler(string body) : HttpMessageHandler
+    {
+        public Uri? RequestUri { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            RequestUri = request.RequestUri;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            });
+        }
     }
 }
