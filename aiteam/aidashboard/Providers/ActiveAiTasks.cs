@@ -1,198 +1,99 @@
-using System.Net.Http.Headers;
-using System.Text;
-using System.Text.Json;
 using AiTeam.Configuration;
+using AiTeam.Tasks;
 
+/// <summary>
+/// A task as the dashboard shows it. <see cref="Status"/> is the readable flow step name, <see cref="StatusKey"/> the
+/// step key; <see cref="Labels"/> are the flag keys and <see cref="FlagNames"/> their readable names.
+/// </summary>
 public sealed record ActiveAiTask(string Key, string Summary, string Status, string Description,
-    IReadOnlyList<string> Labels, int? ReviewResolved = null, int? ReviewTotal = null);
+    IReadOnlyList<string> Labels, int? ReviewResolved = null, int? ReviewTotal = null)
+{
+    public string StatusKey { get; init; } = string.Empty;
+    public IReadOnlyList<string> FlagNames { get; init; } = [];
+    public string? JiraKey { get; init; }
+    public string? ParentKey { get; init; }
+    public string ProjectKey => TaskKeys.ProjectOf(Key);
+}
 
 public interface IActiveAiTaskService
 {
-    Task<IReadOnlyList<ActiveAiTask>> GetActiveAsync(CancellationToken cancellationToken);
+    /// <summary>
+    /// The newest tasks of the configured projects that are not in a Done step (at most <c>MaxTasks</c>), leaving out
+    /// the <paramref name="excludedProjects"/> (the dashboard's project filter).
+    /// </summary>
+    Task<IReadOnlyList<ActiveAiTask>> GetActiveAsync(
+        CancellationToken cancellationToken, IReadOnlyCollection<string>? excludedProjects = null);
+
+    /// <summary>A task of the configured projects in any step, or null when it does not exist or is out of scope.</summary>
+    Task<ActiveAiTask?> FindAsync(string key, CancellationToken cancellationToken);
 }
 
-// Returns at most 5 issues of the manager_projects Jira projects, regardless of labels, filtered only by
-// status (Dashboard.ActiveStatuses; empty = every non-Done status), ordered by most recently
-// updated first (ties broken by issue key ascending).
-public sealed class ActiveAiTaskService : IActiveAiTaskService, IDisposable
+// Reads the tasks from the task store: at most 5 tasks of the configured projects, filtered only by flow step
+// (Dashboard.ActiveStatuses, step keys or names; empty = every step that is not in the Done category), ordered by most
+// recently updated first (ties broken by task key ascending).
+public sealed class ActiveAiTaskService(
+    ITaskStore store, IntegrationSettings settings, Func<IReadOnlyList<string>> projectKeys) : IActiveAiTaskService
 {
     public const int MaxTasks = 5;
 
-    private readonly IntegrationSettings _settings;
-    private readonly HttpClient _httpClient;
-    private readonly Func<IReadOnlyList<string>> _projectKeys;
-
-    public ActiveAiTaskService(
-        IntegrationSettings settings, HttpClient httpClient, Func<IReadOnlyList<string>> projectKeys)
+    public Task<IReadOnlyList<ActiveAiTask>> GetActiveAsync(
+        CancellationToken cancellationToken, IReadOnlyCollection<string>? excludedProjects = null)
     {
-        _settings = settings;
-        _projectKeys = projectKeys;
-        _httpClient = httpClient;
-        if (Uri.TryCreate(settings.Jira.JiraBaseUrl, UriKind.Absolute, out var baseUrl))
+        var keys = projectKeys()
+            .Where(key => excludedProjects is null || !excludedProjects.Contains(key, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+        if (keys.Count == 0)
         {
-            _httpClient.BaseAddress = baseUrl;
+            return Task.FromResult<IReadOnlyList<ActiveAiTask>>([]);
         }
 
-        var credentials = Convert.ToBase64String(
-            Encoding.UTF8.GetBytes($"{settings.Jira.JiraEmail}:{settings.Jira.JiraApiToken}"));
-        _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", credentials);
-        _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("DarkFactor-AiDashboard/1.0");
+        var steps = store.GetSteps();
+        var configured = settings.Dashboard.ActiveStatuses;
+        var allowed = steps
+            .Where(step => configured.Any(status =>
+                string.Equals(status.Trim(), step.Key, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(status.Trim(), step.Name, StringComparison.OrdinalIgnoreCase)))
+            .Select(step => step.Key)
+            .ToList();
+        if (configured.Count > 0 && allowed.Count == 0)
+        {
+            return Task.FromResult<IReadOnlyList<ActiveAiTask>>([]);
+        }
+
+        var tasks = store.Search(new TaskQuery(keys)
+        {
+            Steps = allowed,
+            ExcludedCategories = [TaskStepCategory.Done],
+            Order = TaskOrder.UpdatedDescending,
+            Limit = MaxTasks
+        });
+        var flags = FlagNames();
+        return Task.FromResult<IReadOnlyList<ActiveAiTask>>(tasks.Select(task => Map(task, steps, flags)).ToList());
     }
 
-    public static string BuildJql(IEnumerable<string> projectKeys, string doneStatus, IEnumerable<string>? statuses = null)
+    public Task<ActiveAiTask?> FindAsync(string key, CancellationToken cancellationToken)
     {
-        var statusList = (statuses ?? []).ToArray();
-        var statusClause = statusList.Length > 0
-            ? $"AND status in ({string.Join(", ", statusList.Select(s => $"\"{JiraQuery.EscapeJql(s)}\""))}) "
-            : string.Empty;
-        var projects = string.Join(", ", projectKeys.Select(key => $"\"{JiraQuery.EscapeJql(key)}\""));
-        return $"project in ({projects}) " +
-               $"AND status != \"{JiraQuery.EscapeJql(doneStatus)}\" AND statusCategory != Done " + statusClause +
-               "ORDER BY updated DESC, key ASC";
+        if (!TaskKeys.IsValid(key) || store.Find(key) is not { } task ||
+            !projectKeys().Contains(task.ProjectKey, StringComparer.OrdinalIgnoreCase))
+        {
+            return Task.FromResult<ActiveAiTask?>(null);
+        }
+
+        return Task.FromResult<ActiveAiTask?>(Map(task, store.GetSteps(), FlagNames()));
     }
 
-    public async Task<IReadOnlyList<ActiveAiTask>> GetActiveAsync(CancellationToken cancellationToken)
-    {
-        var doneStatus = _settings.Jira.JiraDoneStatus;
-        var statuses = _settings.Dashboard.ActiveStatuses;
-        var projectKeys = _projectKeys();
-        if (projectKeys.Count == 0)
+    private Dictionary<string, string> FlagNames() =>
+        store.GetFlags().ToDictionary(flag => flag.Key, flag => flag.Name, StringComparer.Ordinal);
+
+    internal static ActiveAiTask Map(
+        WorkTask task, IReadOnlyList<TaskFlowStep> steps, IReadOnlyDictionary<string, string> flagNames) =>
+        new(task.Key, task.Title,
+            steps.FirstOrDefault(step => step.Key == task.StepKey)?.Name ?? task.StepKey,
+            task.Description, task.Flags)
         {
-            return [];
-        }
-
-        var jql = BuildJql(projectKeys, doneStatus, statuses);
-
-        using var response = await _httpClient.GetAsync(
-            $"/rest/api/3/search/jql?jql={Uri.EscapeDataString(jql)}" +
-            $"&fields=summary,description,status,updated,labels&maxResults={MaxTasks}",
-            cancellationToken);
-        response.EnsureSuccessStatusCode();
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-
-        var issues = new List<(ActiveAiTask Task, string Updated)>();
-        foreach (var issue in document.RootElement.GetProperty("issues").EnumerateArray())
-        {
-            var fields = issue.GetProperty("fields");
-            var status = fields.TryGetProperty("status", out var statusElement)
-                ? ReadString(statusElement, "name")
-                : string.Empty;
-            var labels = fields.TryGetProperty("labels", out var labelsElement) &&
-                         labelsElement.ValueKind == JsonValueKind.Array
-                ? labelsElement.EnumerateArray().Select(label => label.GetString() ?? string.Empty).ToArray()
-                : [];
-            if (string.Equals(status, doneStatus, StringComparison.OrdinalIgnoreCase) ||
-                (statuses.Count > 0 && !statuses.Contains(status, StringComparer.OrdinalIgnoreCase)))
-            {
-                continue;
-            }
-
-            issues.Add((
-                new ActiveAiTask(
-                    ReadString(issue, "key"),
-                    ReadString(fields, "summary"),
-                    status,
-                    ReadDescription(fields),
-                    labels),
-                ReadString(fields, "updated")));
-        }
-
-        return issues
-            .OrderByDescending(item => ParseUpdated(item.Updated))
-            .ThenBy(item => item.Task.Key, StringComparer.Ordinal)
-            .Select(item => item.Task)
-            .Take(MaxTasks)
-            .ToArray();
-    }
-
-    public void Dispose() => _httpClient.Dispose();
-
-    private static DateTimeOffset ParseUpdated(string value) =>
-        DateTimeOffset.TryParse(value, out var parsed) ? parsed : DateTimeOffset.MinValue;
-
-    private static string ReadString(JsonElement parent, string propertyName) =>
-        parent.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String
-            ? property.GetString() ?? string.Empty
-            : string.Empty;
-
-    private static string ReadDescription(JsonElement fields)
-    {
-        if (!fields.TryGetProperty("description", out var description))
-        {
-            return string.Empty;
-        }
-
-        if (description.ValueKind == JsonValueKind.String)
-        {
-            return description.GetString() ?? string.Empty;
-        }
-
-        var text = new StringBuilder();
-        AppendAdfText(description, text);
-        return string.Join(
-            Environment.NewLine,
-            text.ToString().Split('\n').Select(line => line.TrimEnd()).Where(line => line.Length > 0));
-    }
-
-    private static void AppendAdfText(JsonElement element, StringBuilder output)
-    {
-        if (element.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var child in element.EnumerateArray())
-            {
-                AppendAdfText(child, output);
-            }
-
-            return;
-        }
-
-        if (element.ValueKind != JsonValueKind.Object)
-        {
-            return;
-        }
-
-        var type = ReadString(element, "type");
-        if (type == "text")
-        {
-            output.Append(ReadString(element, "text"));
-            return;
-        }
-
-        if (type == "hardBreak")
-        {
-            output.Append('\n');
-            return;
-        }
-
-        if (type is "inlineCard" or "blockCard" or "embedCard")
-        {
-            if (element.TryGetProperty("attrs", out var attributes))
-            {
-                output.Append(ReadString(attributes, "url"));
-            }
-
-            if (type is "blockCard" or "embedCard")
-            {
-                output.Append('\n');
-            }
-
-            return;
-        }
-
-        if (element.TryGetProperty("content", out var content))
-        {
-            if (type == "listItem")
-            {
-                output.Append("- ");
-            }
-
-            AppendAdfText(content, output);
-            if (type is "paragraph" or "heading" or "listItem" or "codeBlock" or "blockquote")
-            {
-                output.Append('\n');
-            }
-        }
-    }
+            StatusKey = task.StepKey,
+            FlagNames = task.Flags.Select(flag => flagNames.GetValueOrDefault(flag, flag)).ToList(),
+            JiraKey = task.JiraKey,
+            ParentKey = task.ParentKey
+        };
 }

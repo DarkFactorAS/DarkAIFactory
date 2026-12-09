@@ -10,6 +10,9 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.*" />
     <PackageReference Include="xunit" Version="2.*" />
     <Using Include="Xunit" />
+    <Using Include="AiTeam.Tasks" />
+    <Using Include="AiTeam.Tasks.Testing" />
+    <Compile Include="../../../shared/Testing/InMemoryTaskStore.cs" Link="InMemoryTaskStore.cs" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.*" />
   </ItemGroup>
   <ItemGroup>

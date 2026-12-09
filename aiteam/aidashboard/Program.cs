@@ -1,11 +1,13 @@
 using System.Text.Json;
 using AiDashboard.Agents;
 using AiDashboard.Auth;
+using AiDashboard.Jira;
 using AiDashboard.Projects;
 using AiDashboard.Rules;
 using AiDashboard.Stats;
 using AiDashboard.Tasks;
 using AiTeam.Configuration;
+using AiTeam.Tasks;
 using DFCommonLib.Config;
 using DFCommonLib.Logger;
 using DFCommonLib.Utils;
@@ -46,7 +48,6 @@ builder.Services.AddScoped<IActiveStatusesStore, ActiveStatusesStore>();
 builder.Services.AddScoped<ICardLabelsStore, CardLabelsStore>();
 builder.Services.AddScoped<ITeamNameStore, TeamNameStore>();
 builder.Services.AddScoped<WorkflowLabelRepository>();
-builder.Services.AddScoped<IAgentTaskRepository, AgentTaskRepository>();
 builder.Services.AddScoped<IAgentDefinitionRepository, AgentDefinitionRepository>();
 builder.Services.AddScoped<IAgentMetricsRepository, AgentMetricsRepository>();
 builder.Services.AddScoped<ICompletedTaskRepository, CompletedTaskRepository>();
@@ -54,38 +55,25 @@ builder.Services.AddScoped<IReviewCommentCountRepository, ReviewCommentCountRepo
 builder.Services.AddScoped<IManagerProjectRepository, ManagerProjectRepository>();
 builder.Services.AddScoped<ICapabilityRuleRepository, CapabilityRuleRepository>();
 builder.Services.AddHttpClient();
-builder.Services.AddScoped<IActiveAiTaskService>(services =>
-{
-    var httpClient = services.GetRequiredService<IHttpClientFactory>().CreateClient();
-    return new ActiveAiTaskService(
-        services.GetRequiredService<IntegrationSettings>(),
-        httpClient,
-        services.GetRequiredService<IAgentDefinitionRepository>().ListProjectKeys);
-});
-
-builder.Services.AddScoped<IJiraCommentClient>(services => new JiraCommentClient(
+builder.Services.AddScoped<ITaskStore, TaskStore>();
+builder.Services.AddScoped<IActiveAiTaskService>(services => new ActiveAiTaskService(
+    services.GetRequiredService<ITaskStore>(),
     services.GetRequiredService<IntegrationSettings>(),
-    services.GetRequiredService<IHttpClientFactory>().CreateClient()));
-
-builder.Services.AddScoped<IJiraIssueEditClient>(services => new JiraIssueEditClient(
-    services.GetRequiredService<IntegrationSettings>(),
-    services.GetRequiredService<IHttpClientFactory>().CreateClient()));
-
-builder.Services.AddScoped<IJiraLabelClient>(services => new JiraLabelClient(
-    services.GetRequiredService<IntegrationSettings>(),
-    services.GetRequiredService<IHttpClientFactory>().CreateClient()));
+    services.GetRequiredService<IAgentDefinitionRepository>().ListProjectKeys));
 builder.Services.AddScoped<IApprovalLabelSource, WorkflowApprovalLabelSource>();
-
-builder.Services.AddScoped<IJiraSolvedClient>(services =>
+// Jira is optional: the board shows Jira issues only when the shared Jira settings are complete.
+builder.Services.AddScoped<IJiraBoardClient>(services =>
 {
-    var repository = services.GetRequiredService<WorkflowLabelRepository>();
-    return new JiraSolvedClient(
-        services.GetRequiredService<IntegrationSettings>(),
-        repository.Load);
+    var jira = services.GetRequiredService<IntegrationSettings>().Jira;
+    return jira.IsConfigured
+        ? new JiraBoardClient(jira, services.GetRequiredService<IHttpClientFactory>().CreateClient())
+        : new DisabledJiraBoardClient();
 });
-
-builder.Services.AddScoped<IJiraDoneIssueClient>(services =>
-    new JiraDoneIssueClient(services.GetRequiredService<IntegrationSettings>()));
+builder.Services.AddScoped<ISolvedTaskSource>(services => new TaskSolvedSource(
+    services.GetRequiredService<ITaskStore>(),
+    services.GetRequiredService<IntegrationSettings>().Dashboard,
+    services.GetRequiredService<WorkflowLabelRepository>().Load));
+builder.Services.AddScoped<IDoneTaskSource>(services => new TaskDoneSource(services.GetRequiredService<ITaskStore>()));
 
 var app = builder.Build();
 // Static files (the SPA shell and its assets) are public; they hold no data. They must run
@@ -113,17 +101,19 @@ _ = app.Services.GetRequiredService<IntegrationSettings>();
 
 app.MapGet("/api/health", () => Results.Ok(new { status = "healthy" })).AllowAnonymous();
 AuthEndpoints.Map(app);
-// Valid projects come from the manager_projects table; projectKey is the first one (default for new tasks).
-app.MapGet("/api/tasks/config", JiraApprovalEndpoint.ConfigAsync);
 
 app.MapGet("/api/tasks/active-ai", async (
     IActiveAiTaskService service, IReviewCommentCountRepository reviewCounts, IntegrationSettings settings,
-    CancellationToken cancellationToken) =>
+    CancellationToken cancellationToken, string? exclude = null) =>
 {
     try
     {
-        var tasks = await service.GetActiveAsync(cancellationToken);
-        return Results.Ok(ActiveAiTaskReviewCounts.Enrich(tasks, settings.Jira.JiraInReviewStatus, reviewCounts));
+        // ?exclude=A,B: projects switched off in the panel's project filter.
+        var excluded = string.IsNullOrWhiteSpace(exclude)
+            ? null
+            : exclude.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var tasks = await service.GetActiveAsync(cancellationToken, excluded);
+        return Results.Ok(ActiveAiTaskReviewCounts.Enrich(tasks, TaskFlowSteps.InReview, reviewCounts));
     }
     catch (Exception ex) when (
         ex is HttpRequestException or InvalidOperationException or InvalidDataException or
@@ -139,14 +129,9 @@ app.MapGet("/api/stats/solved-by-project", SolvedByProjectEndpoint.HandleAsync);
 app.MapGet("/api/tasks/completed", CompletedTasksEndpoint.HandleAsync);
 AgentTaskEndpoints.Map(app);
 AgentEndpoints.Map(app);
-JiraCommentEndpoint.Map(app);
-JiraEditEndpoint.Map(app);
-JiraApprovalEndpoint.Map(app);
-JiraMergeEndpoint.Map(app);
-JiraRetryEndpoint.Map(app);
-JiraWontFixEndpoint.Map(app);
-JiraCloseEndpoint.Map(app);
-JiraStartEndpoint.Map(app);
+TaskActionEndpoints.Map(app);
+TaskFlowEndpoints.Map(app);
+JiraBoardEndpoints.Map(app);
 DashboardSettingsEndpoints.Map(app);
 ManagerProjectEndpoints.Map(app);
 CapabilityRuleEndpoints.Map(app);

@@ -126,7 +126,9 @@ public sealed class IntegrationSettingsPatcherTests
             ("LegacyAgentCleanup", 4), ("LegacyAgentCleanup", 5), ("LegacyAgentCleanup", 6),
             ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8),
             ("LlmModels", 1), ("LlmModels", 2),
-            ("CapabilityRules", 1), ("CapabilityRules", 2), ("CapabilityRules", 3), ("CapabilityRules", 4)]);
+            ("CapabilityRules", 1), ("CapabilityRules", 2), ("CapabilityRules", 3), ("CapabilityRules", 4),
+            ("TaskTracker", 1), ("TaskTracker", 2), ("TaskTracker", 3), ("TaskTracker", 4), ("TaskTracker", 5), ("TaskTracker", 6), ("TaskTracker", 7), ("TaskTracker", 8), ("TaskTracker", 9), ("TaskTracker", 10), ("TaskTracker", 11), ("TaskTracker", 12), ("TaskTracker", 13), ("TaskTracker", 14), ("TaskTracker", 15), ("TaskTracker", 16), ("TaskTracker", 17), ("TaskTracker", 18), ("TaskTracker", 19), ("TaskTracker", 20), ("TaskTracker", 21), ("TaskTracker", 22), ("TaskTracker", 23), ("TaskTracker", 24), ("TaskTracker", 25), ("TaskTracker", 26), ("TaskTracker", 27),
+            ("TaskCompletion", 1), ("TaskCompletion", 2)]);
 
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
         Assert.Empty(patcher.Executed);
@@ -268,7 +270,9 @@ public sealed class IntegrationSettingsPatcherTests
             ("LegacyAgentCleanup", 4), ("LegacyAgentCleanup", 5), ("LegacyAgentCleanup", 6),
             ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8),
             ("LlmModels", 1), ("LlmModels", 2),
-            ("CapabilityRules", 1), ("CapabilityRules", 2), ("CapabilityRules", 3), ("CapabilityRules", 4)], patcher.Executed);
+            ("CapabilityRules", 1), ("CapabilityRules", 2), ("CapabilityRules", 3), ("CapabilityRules", 4),
+            ("TaskTracker", 1), ("TaskTracker", 2), ("TaskTracker", 3), ("TaskTracker", 4), ("TaskTracker", 5), ("TaskTracker", 6), ("TaskTracker", 7), ("TaskTracker", 8), ("TaskTracker", 9), ("TaskTracker", 10), ("TaskTracker", 11), ("TaskTracker", 12), ("TaskTracker", 13), ("TaskTracker", 14), ("TaskTracker", 15), ("TaskTracker", 16), ("TaskTracker", 17), ("TaskTracker", 18), ("TaskTracker", 19), ("TaskTracker", 20), ("TaskTracker", 21), ("TaskTracker", 22), ("TaskTracker", 23), ("TaskTracker", 24), ("TaskTracker", 25), ("TaskTracker", 26), ("TaskTracker", 27),
+            ("TaskCompletion", 1), ("TaskCompletion", 2)], patcher.Executed);
 
         patcher.Executed.Clear();
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
@@ -314,7 +318,9 @@ public sealed class IntegrationSettingsPatcherTests
             ("LegacyAgentCleanup", 4), ("LegacyAgentCleanup", 5), ("LegacyAgentCleanup", 6),
             ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8),
             ("LlmModels", 1), ("LlmModels", 2),
-            ("CapabilityRules", 1), ("CapabilityRules", 2), ("CapabilityRules", 3), ("CapabilityRules", 4)], patcher.Executed);
+            ("CapabilityRules", 1), ("CapabilityRules", 2), ("CapabilityRules", 3), ("CapabilityRules", 4),
+            ("TaskTracker", 1), ("TaskTracker", 2), ("TaskTracker", 3), ("TaskTracker", 4), ("TaskTracker", 5), ("TaskTracker", 6), ("TaskTracker", 7), ("TaskTracker", 8), ("TaskTracker", 9), ("TaskTracker", 10), ("TaskTracker", 11), ("TaskTracker", 12), ("TaskTracker", 13), ("TaskTracker", 14), ("TaskTracker", 15), ("TaskTracker", 16), ("TaskTracker", 17), ("TaskTracker", 18), ("TaskTracker", 19), ("TaskTracker", 20), ("TaskTracker", 21), ("TaskTracker", 22), ("TaskTracker", 23), ("TaskTracker", 24), ("TaskTracker", 25), ("TaskTracker", 26), ("TaskTracker", 27),
+            ("TaskCompletion", 1), ("TaskCompletion", 2)], patcher.Executed);
         patcher.Executed.Clear();
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
         Assert.Empty(patcher.Executed);

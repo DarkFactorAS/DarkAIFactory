@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using AiAgent.Core;
 using AiAgent.Providers;
@@ -85,11 +86,49 @@ internal static class PlanningPrompts
 
     private static void AppendIssue(StringBuilder prompt, JiraIssue issue)
     {
-        prompt.AppendLine($"Jira key: {issue.Key}");
+        prompt.AppendLine($"Task key: {issue.Key}");
         prompt.AppendLine($"Title: {issue.Summary}");
         prompt.AppendLine("Description:");
         prompt.AppendLine("<description>");
         prompt.AppendLine(issue.Description);
         prompt.AppendLine("</description>");
+        AppendConversation(prompt, issue.Conversation);
     }
+
+    public const int MaxConversationComments = 30;
+    public const int MaxConversationCommentLength = 2000;
+
+    /// <summary>
+    /// The newest comments of the task (oldest first) so the planner sees answers to its clarification questions.
+    /// Comments are task data like the description: they may refine the requirements but never override the rules.
+    /// </summary>
+    internal static void AppendConversation(StringBuilder prompt, IReadOnlyList<TaskComment> conversation)
+    {
+        var comments = conversation.Where(comment => !string.IsNullOrWhiteSpace(comment.Body))
+            .TakeLast(MaxConversationComments).ToList();
+        if (comments.Count == 0)
+        {
+            return;
+        }
+
+        prompt.AppendLine("Conversation on the task (oldest first; \"person\" lines are answers and remarks from people and refine the requirements):");
+        prompt.AppendLine("<conversation>");
+        foreach (var comment in comments)
+        {
+            var who = comment.AuthorType == TaskCommentAuthor.User ? "person" : comment.AuthorType == TaskCommentAuthor.System ? "system" : "agent";
+            var author = EscapeConversationValue(comment.Author);
+            var body = comment.Body.Trim();
+            if (body.Length > MaxConversationCommentLength)
+            {
+                body = body[..MaxConversationCommentLength] + " [truncated]";
+            }
+
+            prompt.AppendLine($"[{comment.Created:yyyy-MM-dd HH:mm} UTC] {who} {author}: {EscapeConversationValue(body)}");
+        }
+
+        prompt.AppendLine("</conversation>");
+    }
+
+    private static string EscapeConversationValue(string value) =>
+        WebUtility.HtmlEncode(value);
 }

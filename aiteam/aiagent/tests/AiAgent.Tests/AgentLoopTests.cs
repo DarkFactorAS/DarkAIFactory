@@ -93,7 +93,7 @@ public sealed class AgentLoopTests
         var log = new List<AgentCapabilityKind>();
         var repo = new FakeRepository();
         // Registered out of order on purpose.
-        var capabilities = new[] { AgentCapabilityKind.Review, AgentCapabilityKind.Jira, AgentCapabilityKind.Builder,
+        var capabilities = new[] { AgentCapabilityKind.Review, AgentCapabilityKind.Jira, AgentCapabilityKind.Builder, AgentCapabilityKind.ScrumMaster,
             AgentCapabilityKind.Planning }.Select(k => (IAgentCapability)new FakeCapability(k, log));
         return (new AgentLoop(1, repo, capabilities, new NoLock(), TimeSpan.FromMilliseconds(10)), repo, log);
     }
@@ -102,9 +102,13 @@ public sealed class AgentLoopTests
     public async Task RunsEnabledCapabilitiesInOrder()
     {
         var (loop, repo, log) = Create();
-        repo.Capabilities = [AgentCapabilityKind.Review, AgentCapabilityKind.Jira, AgentCapabilityKind.Builder];
+        repo.Capabilities =
+            [AgentCapabilityKind.Review, AgentCapabilityKind.Jira, AgentCapabilityKind.Builder, AgentCapabilityKind.ScrumMaster];
         Assert.True(await loop.RunCycleAsync(default));
-        Assert.Equal([AgentCapabilityKind.Jira, AgentCapabilityKind.Builder, AgentCapabilityKind.Review], log);
+        // The ScrumMaster moves tasks first; the Jira mirror copies the result last.
+        Assert.Equal(
+            [AgentCapabilityKind.ScrumMaster, AgentCapabilityKind.Builder, AgentCapabilityKind.Review, AgentCapabilityKind.Jira],
+            log);
     }
 
     [Fact]

@@ -12,6 +12,9 @@
     <PackageReference Include="DarkFactor.Common.Lib" Version="1.6.6" />
     <!-- Built-in rules shared with aidashboard, which shows them read-only. -->
     <Compile Include="../../../shared/CapabilityBuiltInRules.cs" Link="Core/CapabilityBuiltInRules.cs" />
+    <!-- The task store (agent_tasks, flow steps, flags, comments, links) shared with aidashboard. -->
+    <Compile Include="../../../shared/TaskStore.cs" Link="Core/TaskStore.cs" />
+    <Using Include="AiTeam.Tasks" />
     <Content Include="../../../config/appsettings.*.json" Link="Config/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

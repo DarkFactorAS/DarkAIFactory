@@ -1,10 +1,15 @@
 namespace AiAgent.Core;
 
-/// <summary>Capabilities of an agent, declared in execution order (Jira → Planning → Builder → Review).</summary>
+/// <summary>
+/// Capabilities of an agent, declared in execution order: the ScrumMaster moves tasks between flow steps first,
+/// then Planning, Builder and Review work on them, and the optional Jira mirror copies the result to Jira last.
+/// The database stores the names, so the order can change without a migration.
+/// </summary>
 public enum AgentCapabilityKind
 {
-    Jira = 0,
+    ScrumMaster = 0,
     Planning = 1,
     Builder = 2,
-    Review = 3
+    Review = 3,
+    Jira = 4
 }

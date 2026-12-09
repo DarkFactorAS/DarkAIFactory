@@ -8,23 +8,18 @@ public sealed class IntegrationSettings
     public int PollIntervalSeconds { get; set; } = 30;
 }
 
+/// <summary>
+/// Settings of the optional Jira mirror. Without base URL, email or API token Jira is not used at all. The Jira status of
+/// each flow step is <c>task_flow_steps.jira_status</c>, not a setting.
+/// </summary>
 public sealed class JiraSettings
 {
     public string JiraBaseUrl { get; set; } = string.Empty;
     public string JiraEmail { get; set; } = string.Empty;
     public string JiraApiToken { get; set; } = string.Empty;
-    public string JiraStatusName { get; set; } = "Selected for Development";
-    public string JiraInProgressStatus { get; set; } = "In Progress";
-    public string JiraInReviewStatus { get; set; } = "In Review";
-    public string JiraAssigneeAccountId { get; set; } = string.Empty;
-    public string JiraAnalysisOnlyStatus { get; set; } = "Code Review";
-    public string JiraDoneStatus { get; set; } = "Done";
     public string JiraSubtaskIssueType { get; set; } = "Sub-task";
     public string JiraAutoApproveSmallChanges { get; set; } = "true";
     public string JiraTaskIssueType { get; set; } = "Task";
-    /// <summary>Comma-separated statuses an issue must be in to be moved to the selected status once unblocked.</summary>
-    public string JiraUnblockSourceStatuses { get; set; } = "To Do,Backlog";
-    public string JiraIntakeEnabled { get; set; } = "true";
 }
 
 public sealed class GitHubSettings

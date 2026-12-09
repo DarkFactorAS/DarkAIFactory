@@ -23,12 +23,13 @@ internal sealed class FakePlanRepository : IAgentPlanRepository
     public bool? IsHumanGated(string jiraKey) => Plans.ContainsKey(jiraKey) ? Gated.ContainsKey(jiraKey) : null;
 }
 
-internal sealed class FakePlanningJira : IPlanningJira
+internal sealed class FakePlanningJira : IPlanningTasks
 {
     public Dictionary<string, JiraIssue> Issues { get; } = [];
     public Dictionary<string, List<string>> Comments { get; } = [];
     public List<string> Transitions { get; } = [];
-    public List<string> Queries { get; } = [];
+    public List<TaskQuery> Queries { get; } = [];
+    private const string CorrelationPrefix = "test-correlation-";
     private int _nextSubtask = 100;
 
     public List<string> CreatedTasks { get; } = [];
@@ -36,13 +37,12 @@ internal sealed class FakePlanningJira : IPlanningJira
     public int? FailCreateTaskAttempt { get; set; }
     private int _createTaskAttempts;
 
-    public Task<IReadOnlyList<JiraIssue>> SearchAsync(string jql, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<JiraIssue>> SearchAsync(TaskQuery query, CancellationToken cancellationToken)
     {
-        Queries.Add(jql);
-        // Like Jira, a status filter only returns issues in that status.
+        Queries.Add(query);
+        // Like the task store, a step filter only returns tasks in that step.
         return Task.FromResult<IReadOnlyList<JiraIssue>>(Issues.Values
-            .Where(issue => !jql.Contains("status = ", StringComparison.Ordinal) ||
-                jql.Contains($"status = \"{issue.StatusName}\"", StringComparison.Ordinal))
+            .Where(issue => query.Steps.Count == 0 || query.Steps.Contains(issue.StatusName))
             .ToList());
     }
 
@@ -55,9 +55,9 @@ internal sealed class FakePlanningJira : IPlanningJira
         }
 
         var key = $"{projectKey}-{_nextSubtask++}";
-        Issues[key] = new JiraIssue(key, summary, description, "To Do")
+        Issues[key] = new JiraIssue(key, summary, description, "ToDo")
         {
-            UpdatedAt = "u", Labels = [JiraClient.TaskCorrelationLabelPrefix + correlationId]
+            UpdatedAt = "u", Labels = [CorrelationPrefix + correlationId]
         };
         CreatedTasks.Add(key);
         return Task.FromResult(key);
@@ -66,10 +66,15 @@ internal sealed class FakePlanningJira : IPlanningJira
     public Task<string?> FindTaskByCorrelationIdAsync(
         string projectKey, string correlationId, CancellationToken cancellationToken) =>
         Task.FromResult(Issues.Values
-            .FirstOrDefault(issue => issue.Labels.Contains(JiraClient.TaskCorrelationLabelPrefix + correlationId))?.Key);
+            .FirstOrDefault(issue => issue.Labels.Contains(CorrelationPrefix + correlationId))?.Key);
 
     public Task<JiraIssue> GetIssueAsync(string issueKey, CancellationToken cancellationToken) =>
         Task.FromResult(Issues[issueKey]);
+
+    public Dictionary<string, List<TaskComment>> Conversations { get; } = [];
+
+    public Task<IReadOnlyList<TaskComment>> GetConversationAsync(string issueKey, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<TaskComment>>(Conversations.GetValueOrDefault(issueKey) ?? []);
 
     public Task<IReadOnlyList<string>> GetCommentsAsync(string issueKey, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<string>>(Comments.GetValueOrDefault(issueKey) ?? []);
@@ -114,7 +119,7 @@ internal sealed class FakePlanningJira : IPlanningJira
         string parentKey, string summary, string description, CancellationToken cancellationToken)
     {
         var key = $"DFAI-{_nextSubtask++}";
-        Issues[key] = new JiraIssue(key, summary, description, "Selected for Development")
+        Issues[key] = new JiraIssue(key, summary, description, "Selected")
         {
             ParentKey = parentKey, UpdatedAt = "u"
         };
@@ -179,7 +184,7 @@ public sealed class PlanningTests
     };
 
     private static JiraIssue Issue(string key = "DFAI-1", params string[] labels) =>
-        new(key, "Add feature", "Do the thing", "Selected for Development")
+        new(key, "Add feature", "Do the thing", "Selected")
         {
             UpdatedAt = "2026-01-01", Labels = labels
         };
@@ -335,7 +340,7 @@ public sealed class PlanningTests
     {
         var f = new Fixture("""{"decision":"analysis_only","analysis":"It is fine."}""", true, Issue());
         await f.RunAsync();
-        Assert.Contains("DFAI-1->Code Review", f.Jira.Transitions);
+        Assert.Contains("DFAI-1->CodeReview", f.Jira.Transitions);
         Assert.Contains(f.Jira.Comments["DFAI-1"], c => c.Contains("It is fine."));
         Assert.DoesNotContain("aiagent-analyzed", f.Jira.Issues["DFAI-1"].Labels);
     }
@@ -414,7 +419,7 @@ public sealed class PlanningTests
         await f.RunAsync();
 
         Assert.Single(f.Jira.CreatedTasks);
-        Assert.Equal("Selected for Development", f.Jira.Issues["DFAI-1"].StatusName);
+        Assert.Equal("Selected", f.Jira.Issues["DFAI-1"].StatusName);
         Assert.Contains("aiagent-failed", f.Jira.Issues["DFAI-1"].Labels);
 
         await f.Jira.RemoveLabelAsync("DFAI-1", "aiagent-failed", default);
@@ -539,6 +544,34 @@ public sealed class PlanningTests
     }
 
     [Fact]
+    public async Task AnsweredClarificationIsPlannedAgainWithTheConversation()
+    {
+        var f = new Fixture("""{"decision":"clarify","questions":["Which db?"]}""", true, Issue());
+        await f.RunAsync();
+        Assert.Single(f.Runner.Planned);
+
+        // Still waiting: the clarification flag is set, nothing is planned.
+        await f.RunAsync();
+        Assert.Single(f.Runner.Planned);
+
+        // The dashboard removes the flag when a person answers; the description stays the same.
+        var answer = new TaskComment(2, 1, "alice", "Use MariaDB", DateTime.UtcNow, false) { AuthorType = TaskCommentAuthor.User };
+        f.Jira.Conversations["DFAI-1"] = [answer];
+        f.Jira.Issues["DFAI-1"] = f.Jira.Issues["DFAI-1"] with { Labels = [] };
+        IReadOnlyList<TaskComment>? seen = null;
+        f.Runner.Respond = issue =>
+        {
+            seen = issue.Conversation;
+            return """{"decision":"small","plan":"P"}""";
+        };
+        await f.RunAsync();
+
+        Assert.Equal(2, f.Runner.Planned.Count);
+        Assert.Equal([answer], seen);
+        Assert.Contains("aiagent-analyzed", f.Jira.Issues["DFAI-1"].Labels);
+    }
+
+    [Fact]
     public async Task SplitAndItsSubtasksAreHumanGated()
     {
         var f = new Fixture(SplitPlan, true, Issue());
@@ -579,12 +612,14 @@ public sealed class PlanningTests
     {
         var f = new Fixture("""{"decision":"small","plan":"P"}""", true, Issue());
         await f.RunAsync();
-        var jql = f.Jira.Queries.First(q => q.Contains("ORDER BY priority"));
-        Assert.Contains("project = \"DFAI\"", jql);
-        Assert.Contains("aiagent-failed", jql);
-        Assert.Contains("aiagent-picked", jql);
-        Assert.Contains("aiagent-ignored", jql);
-        Assert.DoesNotContain(f.Jira.Queries, q => q.Contains("OTHER"));
+        var query = f.Jira.Queries.First(q => q.Order == TaskOrder.PriorityThenCreated);
+        Assert.Equal(["DFAI"], query.ProjectKeys);
+        Assert.Equal([TaskFlowSteps.Selected], query.Steps);
+        Assert.True(query.ExcludeEpics);
+        Assert.Contains("aiagent-failed", query.ExcludedFlags);
+        Assert.Contains("aiagent-picked", query.ExcludedFlags);
+        Assert.Contains("aiagent-ignored", query.ExcludedFlags);
+        Assert.DoesNotContain(f.Jira.Queries, q => q.ProjectKeys.Contains("OTHER"));
     }
 
     [Fact]

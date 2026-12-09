@@ -2,27 +2,31 @@ namespace AiTeam.Configuration;
 
 public sealed class IntegrationSettings
 {
-    public JiraSettings Jira { get; set; } = new();
+    public JiraConnectionSettings Jira { get; set; } = new();
     public GitHubSettings GitHub { get; set; } = new();
     public ClaudeSettings Claude { get; set; } = new();
     public DashboardSettings Dashboard { get; set; } = new();
     public int PollIntervalSeconds { get; set; } = 30;
 }
 
-public sealed class JiraSettings
+/// <summary>
+/// The optional Jira connection (shared settings <c>Jira.JiraBaseUrl</c>, <c>Jira.JiraEmail</c>,
+/// <c>Jira.JiraApiToken</c>). Jira is used only when all three are set and the base URL is an absolute https URL
+/// without embedded credentials.
+/// </summary>
+public sealed class JiraConnectionSettings
 {
-    public string JiraBaseUrl { get; set; } = string.Empty;
-    public string JiraEmail { get; set; } = string.Empty;
-    public string JiraApiToken { get; set; } = string.Empty;
-    public string JiraStatusName { get; set; } = "Selected for Development";
-    public string JiraInProgressStatus { get; set; } = "In Progress";
-    public string JiraInReviewStatus { get; set; } = "In Review";
-    public string JiraAssigneeAccountId { get; set; } = string.Empty;
-    public string JiraAnalysisOnlyStatus { get; set; } = "Code Review";
-    public string JiraDoneStatus { get; set; } = "Done";
-    public string JiraSubtaskIssueType { get; set; } = "Sub-task";
-    public string JiraTaskIssueType { get; set; } = "Task";
-    public string JiraAutoApproveSmallChanges { get; set; } = "true";
+    public string BaseUrl { get; set; } = string.Empty;
+    public string Email { get; set; } = string.Empty;
+    public string ApiToken { get; set; } = string.Empty;
+
+    public bool IsConfigured =>
+        Email.Length > 0 && ApiToken.Length > 0 &&
+        Uri.TryCreate(BaseUrl, UriKind.Absolute, out var uri) &&
+        uri.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(uri.UserInfo);
+
+    /// <summary>The base URL without a trailing slash, or null when Jira is not configured. Never a secret.</summary>
+    public string? PublicBaseUrl => IsConfigured ? BaseUrl.TrimEnd('/') : null;
 }
 
 public sealed class GitHubSettings
@@ -41,7 +45,7 @@ public sealed class ClaudeSettings
 
 public sealed class DashboardSettings
 {
-    // Jira labels that mark an issue as handled by AI. Empty means: fall back to the workflow labels.
+    // Flags that mark a task as handled by AI. Empty means: fall back to the workflow labels.
     // Replaceable at runtime (dashboard editor); readers get an immutable snapshot per access.
     private volatile IReadOnlyList<string> _aiLabels = [];
 

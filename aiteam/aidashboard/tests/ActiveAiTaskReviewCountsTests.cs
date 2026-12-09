@@ -12,7 +12,7 @@ public class ActiveAiTaskReviewCountsTests
             f(k).ToDictionary(p => p.Key, p => (p.Value.Item1, p.Value.Item2));
     }
 
-    private static ActiveAiTask T(string key, string status) => new(key, "s", status, "", []);
+    private static ActiveAiTask T(string key, string step) => new(key, "s", step, "", []) { StatusKey = step };
 
     [Fact]
     public void SetsCountsOnlyForInReviewWithTotal()

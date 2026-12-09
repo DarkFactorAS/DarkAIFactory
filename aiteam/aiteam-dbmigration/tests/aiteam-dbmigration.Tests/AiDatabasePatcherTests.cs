@@ -5,6 +5,8 @@ namespace dbmigration.Tests;
 
 public sealed class AiDatabasePatcherTests
 {
+    private const int TaskTrackerPatchCount = 27;
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -84,7 +86,15 @@ public sealed class AiDatabasePatcherTests
                 "patch:CapabilityRules:1", "successful",
                 "patch:CapabilityRules:2", "successful",
                 "patch:CapabilityRules:3", "successful",
-                "patch:CapabilityRules:4", "successful"]);
+                "patch:CapabilityRules:4", "successful",
+                "init:TaskTracker"]);
+            expectedCalls.AddRange(Enumerable.Range(1, TaskTrackerPatchCount)
+                .SelectMany(number => new[] { $"patch:TaskTracker:{number}", "successful" }));
+            expectedCalls.AddRange([
+                "init:TaskCompletion",
+                "patch:TaskCompletion:1", "successful",
+                "patch:TaskCompletion:2", "successful"
+            ]);
         }
 
         Assert.Equal(expectedCalls, dbPatcher.Calls);

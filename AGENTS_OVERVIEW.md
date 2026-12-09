@@ -10,15 +10,18 @@ removed; `aiagent` replaces them.
 ## 1. The pipeline at a glance
 
 ```
- aidashboard ──(agent_tasks: New)──► aiagent (Jira capability: Jira issue, "Selected for Development")
-   ──► Planning (plan in agent_plans + label aiagent-analyzed)
-   ──► Builder (branch + PR, Jira "In Review")
+ aidashboard ──(agent_tasks, step "Selected")──► aiagent
+   ──► Planning (plan in agent_plans + flag aiagent-analyzed)
+   ──► Builder (branch + PR, step "In Review")
    ──► Review (fixes unresolved PR review comments)
+   ──► ScrumMaster (moves tasks between flow steps, e.g. In Review → Done when the PRs are merged)
+   ··► Jira (optional one-way mirror of the tasks to Jira)
 ```
 
 All services share one MariaDB database. `aiteam-dbmigration` creates and upgrades the
 schema before any other service starts. Work is handed over through database
-tables and Jira labels/statuses.
+tables: tasks, their flow step (`task_flow_steps`) and flags (`task_flags`, the former Jira labels). Jira is
+optional; without Jira settings everything works from the database.
 
 | Service | Folder | Kind | Uses an LLM? | Writes code? |
 | --- | --- | --- | --- | --- |
@@ -28,22 +31,21 @@ tables and Jira labels/statuses.
 | shared | `aiteam/shared` | Source files compiled into aidashboard (settings, labels, repositories) | – | – |
 
 See [aiteam/aiagent/README.md](aiteam/aiagent/README.md) for the capabilities
-(Jira, Planning, Builder, Review), configuration and the runner sandbox.
+(ScrumMaster, Planning, Builder, Review, Jira), the task flow, configuration and the runner sandbox.
 
 ---
 
 ## 2. Supporting services
 
 - **aidashboard:** ASP.NET Core API with a React/Tailwind frontend.
-  - Reads Jira for the active AI tasks and the solved-by-project statistics
-    (AI vs. non-AI).
-  - Manages `agent_tasks` (CRUD, plus a PATCH that only works while a task is
-    still `New`). This is the entry point for aiagent's Jira capability.
-  - Its only Jira write is `POST /api/tasks/{key}/comments`. The dashboard is
-    read-only without a login: reads (GET) are public, while every write,
-    including this one, requires a logged-in DarkFactor account (login via the
-    account server, DFAI-214). The comment endpoint only accepts issues in the
-    active AI list.
+  - Reads the tasks from the database for the active AI tasks, the completed tasks
+    and the solved-by-project statistics (AI vs. non-AI). When Jira is configured
+    it also shows the open Jira issues (read-only) connected to the AI tasks, and
+    can import a Jira issue as an AI task or connect it to an existing one.
+  - Creates and edits tasks, moves them between flow steps, sets flags, adds
+    comments and edits the flow steps and flags (Flow page). The dashboard is
+    read-only without a login: reads (GET) are public, while every write
+    requires a logged-in DarkFactor account (login via the account server, DFAI-214).
 - **dbmigration:** creates and upgrades all tables (`manager_projects`,
   `settings`, `workflow_labels`, `agent_tasks`, `agent_*`, …) and seeds the
   default settings and labels. Other services do not create tables.

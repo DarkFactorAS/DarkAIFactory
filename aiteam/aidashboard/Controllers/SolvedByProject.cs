@@ -1,8 +1,6 @@
-using System.Net.Http.Headers;
-using System.Text;
-using System.Text.Json;
 using AiDashboard.Agents;
 using AiTeam.Configuration;
+using AiTeam.Tasks;
 using DFCommonLib.Logger;
 
 namespace AiDashboard.Stats;
@@ -11,15 +9,16 @@ public sealed record SolvedByProject(string Project, int SolvedCount, int AiCoun
 
 public sealed record SolvedIssue(string ProjectKey, bool IsAi);
 
-public interface IJiraSolvedClient
+public interface ISolvedTaskSource
 {
-    // Project key and AI flag (configured pickup or analyzed label) of every issue whose status category is Done.
+    // Project key and AI flag (configured AI flags, else the pickup/analyzed/planned flags) of every task in a Done step.
     Task<IReadOnlyList<SolvedIssue>> GetSolvedIssuesAsync(IReadOnlyCollection<string> projectKeys, CancellationToken cancellationToken);
 }
 
-public sealed class JiraSolvedClient : IJiraSolvedClient, IDisposable
+/// <summary>Solved tasks from the task store: tasks whose flow step is in the Done category.</summary>
+public sealed class TaskSolvedSource(ITaskStore store, DashboardSettings dashboard, Func<string, WorkflowLabels> loadLabels)
+    : ISolvedTaskSource
 {
-    public const string SolvedJql = "statusCategory = Done";
     private static readonly (string Agent, string CodeKey)[] AiWorkLabelKeys =
     [
         ("aiagent", "PickupLabel"),
@@ -27,117 +26,42 @@ public sealed class JiraSolvedClient : IJiraSolvedClient, IDisposable
         ("aiagent", "PlannedLabel")
     ];
 
-    private readonly Func<string, WorkflowLabels> _loadLabels;
-    private readonly DashboardSettings _dashboard;
-    private readonly IntegrationSettings _settings;
-    private readonly HttpMessageHandler? _handler;
-    private HttpClient? _httpClient;
-
-    // The constructor must not throw: it runs during minimal-API parameter binding, outside the endpoint's
-    // try/catch, so a bad Jira configuration would surface as a 500. The HTTP client is built on first use.
-    public JiraSolvedClient(
-        IntegrationSettings settings,
-        Func<string, WorkflowLabels> loadLabels,
-        HttpMessageHandler? handler = null)
-    {
-        _settings = settings;
-        _loadLabels = loadLabels;
-        _dashboard = settings.Dashboard;
-        _handler = handler;
-    }
-
-    private HttpClient GetHttpClient()
-    {
-        if (_httpClient is not null)
-        {
-            return _httpClient;
-        }
-
-        var jira = _settings.Jira;
-        var client = _handler is null ? new HttpClient() : new HttpClient(_handler);
-        try
-        {
-            client.BaseAddress = new Uri(jira.JiraBaseUrl);
-            var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{jira.JiraEmail}:{jira.JiraApiToken}"));
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", credentials);
-            client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("DarkFactor-Dashboard/1.0");
-        }
-        catch
-        {
-            client.Dispose();
-            throw;
-        }
-
-        return _httpClient = client;
-    }
-
-    public async Task<IReadOnlyList<SolvedIssue>> GetSolvedIssuesAsync(
+    public Task<IReadOnlyList<SolvedIssue>> GetSolvedIssuesAsync(
         IReadOnlyCollection<string> projectKeys, CancellationToken cancellationToken)
     {
         if (projectKeys.Count == 0)
         {
-            return [];
+            return Task.FromResult<IReadOnlyList<SolvedIssue>>([]);
         }
 
-        var issues = new List<SolvedIssue>();
-        var configuredAiLabels = _dashboard.AiLabels;
-        var aiLabels = configuredAiLabels.Count > 0
-            ? configuredAiLabels.ToHashSet(StringComparer.Ordinal)
-            : AiWorkLabelKeys
-                .Select(item => _loadLabels(item.Agent).Get(item.CodeKey))
+        var aiLabels = dashboard.AiLabels.Count > 0
+            ? dashboard.AiLabels.ToHashSet(StringComparer.Ordinal)
+            : AiWorkLabelKeys.Select(item => TryGet(loadLabels(item.Agent), item.CodeKey))
+                .OfType<string>()
                 .ToHashSet(StringComparer.Ordinal);
-        var query = $"jql={Uri.EscapeDataString(BuildJql(projectKeys))}&fields=project,labels&maxResults=100";
-        string? nextPageToken = null;
-        do
-        {
-            var pageQuery = string.IsNullOrEmpty(nextPageToken)
-                ? query
-                : $"{query}&nextPageToken={Uri.EscapeDataString(nextPageToken)}";
-            using var response = await GetHttpClient().GetAsync($"/rest/api/3/search/jql?{pageQuery}", cancellationToken);
-            response.EnsureSuccessStatusCode();
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            foreach (var issue in document.RootElement.GetProperty("issues").EnumerateArray())
-            {
-                var fields = issue.GetProperty("fields");
-                var key = fields.GetProperty("project").GetProperty("key").GetString();
-                if (!string.IsNullOrEmpty(key))
-                {
-                    issues.Add(new SolvedIssue(key, HasAiLabel(fields, aiLabels)));
-                }
-            }
-
-            nextPageToken = document.RootElement.TryGetProperty("nextPageToken", out var token)
-                ? token.GetString()
-                : null;
-        }
-        while (!string.IsNullOrEmpty(nextPageToken));
-
-        return issues;
+        var tasks = store.Search(new TaskQuery(projectKeys) { Categories = [TaskStepCategory.Done] });
+        return Task.FromResult<IReadOnlyList<SolvedIssue>>(tasks
+            .Select(task => new SolvedIssue(task.ProjectKey, task.Flags.Any(aiLabels.Contains)))
+            .ToList());
     }
 
-    public static string BuildJql(IEnumerable<string> projectKeys)
+    private static string? TryGet(WorkflowLabels labels, string codeKey)
     {
-        var quoted = projectKeys
-            .Select(key => "\"" + key.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"");
-        return $"{SolvedJql} AND project in ({string.Join(", ", quoted)})";
+        try
+        {
+            return labels.Get(codeKey);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
-
-    private static bool HasAiLabel(JsonElement fields, IReadOnlySet<string> aiLabels) =>
-        fields.TryGetProperty("labels", out var labels)
-        && labels.ValueKind == JsonValueKind.Array
-        && labels.EnumerateArray().Any(label =>
-            label.ValueKind == JsonValueKind.String
-            && aiLabels.Contains(label.GetString() ?? ""));
-
-    public void Dispose() => _httpClient?.Dispose();
 }
 
 public static class SolvedByProjectEndpoint
 {
     public static async Task<IResult> HandleAsync(
-        IJiraSolvedClient client, IAgentDefinitionRepository repository, CancellationToken cancellationToken)
+        ISolvedTaskSource client, IAgentDefinitionRepository repository, CancellationToken cancellationToken)
     {
         try
         {
@@ -158,9 +82,9 @@ public static class SolvedByProjectEndpoint
         {
             // Log only the exception type; messages and URLs could carry credential material.
             DFLogger.LogOutput(DFLogLevel.ERROR, "SolvedByProject",
-                $"Failed to load solved issues from Jira ({ex.GetType().Name}).");
+                $"Failed to load solved tasks ({ex.GetType().Name}).");
             return Results.Json(
-                new { error = "Unable to load solved issue statistics from Jira." },
+                new { error = "Unable to load solved task statistics." },
                 statusCode: StatusCodes.Status502BadGateway);
         }
     }

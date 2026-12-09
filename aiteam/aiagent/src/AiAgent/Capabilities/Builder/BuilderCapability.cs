@@ -9,14 +9,14 @@ using DFCommonLib.Logger;
 namespace AiAgent.Capabilities.Builder;
 
 /// <summary>
-/// Implements planned Jira issues: plan gate, claim, branch, runner in 'implement' mode (build and test),
-/// pull request through the GitHub core, Jira 'In Review', and failure recovery.
+/// Implements planned tasks: plan gate, claim, branch, runner in 'implement' mode (build and test),
+/// pull request through the GitHub core, flow step In Review, and failure recovery.
 /// </summary>
 internal sealed class BuilderCapability(
     Func<BuilderSettings> loadSettings,
     Func<IReadOnlyList<ManagerProject>> loadProjects,
     IAgentPlanRepository plans,
-    Func<BuilderSettings, IBuilderJira> jiraFactory,
+    Func<BuilderSettings, IBuilderTasks> jiraFactory,
     Func<Uri, BuilderSettings, GitHubCore> gitHubFactory,
     IRunnerClient runner,
     string workspaceRoot,
@@ -39,12 +39,12 @@ internal sealed class BuilderCapability(
             IReadOnlyList<BuilderIssue> candidates;
             try
             {
-                candidates = await jira.FindWorkAsync(BuildJql(settings, project.JiraProjectKey), cancellationToken);
+                candidates = await jira.FindWorkAsync(BuildQuery(settings, project.JiraProjectKey), cancellationToken);
             }
             catch (Exception exception) when (
                 !cancellationToken.IsCancellationRequested && exception is HttpRequestException or OperationCanceledException)
             {
-                AgentLog.LogOutput(DFLogLevel.ERROR, Log, $"Jira polling failed for {project.JiraProjectKey}: {exception.Message}. Retrying next cycle.");
+                AgentLog.LogOutput(DFLogLevel.ERROR, Log, $"Task polling failed for {project.JiraProjectKey}: {exception.Message}. Retrying next cycle.");
                 continue;
             }
 
@@ -64,16 +64,19 @@ internal sealed class BuilderCapability(
         }
     }
 
-    internal static string BuildJql(BuilderSettings settings, string projectKey)
-    {
-        var jql = $"project = \"{JiraQuery.EscapeJql(projectKey)}\" AND status = \"{JiraQuery.EscapeJql(settings.JiraStatusName)}\" " +
-                  $"AND issuetype != Epic AND labels in (\"{JiraQuery.EscapeJql(settings.AnalyzedLabel)}\") " +
-                  "ORDER BY priority DESC, created ASC";
-        return JiraQuery.AddPickupLabelExclusion(jql, settings.PickupLabel);
-    }
+    internal static TaskQuery BuildQuery(BuilderSettings settings, string projectKey) =>
+        TaskQuery.ForProject(projectKey) with
+        {
+            Steps = [settings.SelectedStatus],
+            ExcludeEpics = true,
+            RequiredFlags = [settings.AnalyzedLabel],
+            ExcludedFlags = [settings.PickupLabel],
+            RequireJiraLabelsSynced = true,
+            Order = TaskOrder.PriorityThenCreated
+        };
 
     private async Task ProcessAsync(
-        AgentContext context, BuilderSettings settings, ManagerProject project, IBuilderJira jira,
+        AgentContext context, BuilderSettings settings, ManagerProject project, IBuilderTasks jira,
         BuilderIssue candidate, CancellationToken cancellationToken)
     {
         // Claim before refreshing so eligibility is validated against state no other worker can change under us.
@@ -154,7 +157,7 @@ internal sealed class BuilderCapability(
     }
 
     private static Task IgnoreAsync(
-        AgentContext context, IBuilderJira jira, BuilderIssue issue, string reason, CancellationToken cancellationToken)
+        AgentContext context, IBuilderTasks jira, BuilderIssue issue, string reason, CancellationToken cancellationToken)
     {
         AgentLog.LogOutput(DFLogLevel.WARNING, Log, $"Skipping {issue.Key}: {reason}");
         return IgnoredTaskNotifier.NotifyAsync(
@@ -163,7 +166,7 @@ internal sealed class BuilderCapability(
     }
 
     private async Task ImplementAsync(
-        AgentContext context, BuilderSettings settings, Uri repositoryUrl, IBuilderJira jira, BuilderIssue issue,
+        AgentContext context, BuilderSettings settings, Uri repositoryUrl, IBuilderTasks jira, BuilderIssue issue,
         AgentPlan storedPlan, AiAgent.Metrics.IAgentRun run, CancellationToken cancellationToken)
     {
         string? workspacePath = null;
@@ -178,11 +181,6 @@ internal sealed class BuilderCapability(
         try
         {
             await jira.AddLabelAsync(issue.Key, settings.PickupLabel, cancellationToken);
-            await TryAsync(issue.Key, "assign",
-                () => string.IsNullOrEmpty(settings.AssigneeAccountId)
-                    ? Task.CompletedTask
-                    : jira.AssignAsync(issue.Key, settings.AssigneeAccountId, cancellationToken),
-                jira, cancellationToken);
             inProgressAttempted = true;
             inProgressCompleted = await TryAsync(issue.Key, $"move to \"{settings.InProgressStatus}\"",
                 () => jira.TransitionToAsync(issue.Key, settings.InProgressStatus, cancellationToken),
@@ -296,7 +294,7 @@ internal sealed class BuilderCapability(
     /// protection) and gets a failure report with recovery instructions. Returns true when the issue was released.
     /// </summary>
     private static async Task<bool> RecoverFromShutdownAsync(
-        BuilderSettings settings, IBuilderJira jira, BuilderIssue issue, bool pushStarted, string? pushedBranch,
+        BuilderSettings settings, IBuilderTasks jira, BuilderIssue issue, bool pushStarted, string? pushedBranch,
         string? branchName, string? workspacePath, string? pullRequestUrl, bool inProgressAttempted,
         bool resultCommentPosted)
     {
@@ -330,7 +328,7 @@ internal sealed class BuilderCapability(
     }
 
     internal const string RequirementsChangedMessage =
-        "The Jira requirements changed after pickup. Refresh the plan before retrying implementation.";
+        "The task requirements changed after pickup. Refresh the plan before retrying implementation.";
 
     private async Task<string> RunRunnerAsync(
         AgentContext context, BuilderSettings settings, string mode, string workspace, string prompt,
@@ -355,9 +353,9 @@ internal sealed class BuilderCapability(
                 $"The runner failed in '{mode}' mode with exit code {response.ExitCode}: {PromptBuilder.LimitForComment(response.Output)}");
     }
 
-    /// <summary>Runs a non-critical Jira step; failures are logged and commented, never thrown.</summary>
+    /// <summary>Runs a non-critical task step; failures are logged and commented, never thrown.</summary>
     private static async Task<bool> TryAsync(
-        string key, string action, Func<Task> step, IBuilderJira jira, CancellationToken cancellationToken)
+        string key, string action, Func<Task> step, IBuilderTasks jira, CancellationToken cancellationToken)
     {
         try
         {
@@ -385,7 +383,7 @@ internal sealed class BuilderCapability(
 
     /// <summary>Undoes the pickup (label and status) when the runner had no free slot.</summary>
     private static async Task ReleaseAsync(
-        BuilderSettings settings, IBuilderJira jira, BuilderIssue issue, bool inProgressCompleted,
+        BuilderSettings settings, IBuilderTasks jira, BuilderIssue issue, bool inProgressCompleted,
         CancellationToken cancellationToken)
     {
         var labelRemoved = false;
@@ -422,7 +420,7 @@ internal sealed class BuilderCapability(
             catch (Exception notificationException) when (!cancellationToken.IsCancellationRequested)
             {
                 AgentLog.LogOutput(DFLogLevel.ERROR, Log,
-                    $"Could not report the incomplete release of {issue.Key} to Jira: {notificationException.Message}. " +
+                    $"Could not report the incomplete release of {issue.Key} on the task: {notificationException.Message}. " +
                     $"Move it back to {issue.StatusName} manually.");
             }
         }
@@ -470,13 +468,13 @@ internal sealed class BuilderCapability(
     }
 
     private static async Task ReportFailureAsync(
-        BuilderSettings settings, IBuilderJira jira, BuilderIssue issue, Exception exception,
+        BuilderSettings settings, IBuilderTasks jira, BuilderIssue issue, Exception exception,
         string? pushedBranch, string? branchName, string? workspacePath, string? pullRequestUrl,
         bool inProgressAttempted, bool resultCommentPosted, CancellationToken cancellationToken)
     {
         var statusRestored = false;
         var requirementsChanged = exception is InvalidOperationException &&
-            exception.Message.StartsWith("The Jira requirements changed after pickup.", StringComparison.Ordinal);
+            exception.Message.StartsWith("The task requirements changed after pickup.", StringComparison.Ordinal);
         var needsRestore = inProgressAttempted && issue.StatusName.Length > 0 &&
             !string.Equals(issue.StatusName, settings.InProgressStatus, StringComparison.OrdinalIgnoreCase);
         if (pushedBranch is null && needsRestore)
@@ -500,10 +498,10 @@ internal sealed class BuilderCapability(
             if (pushedBranch is not null)
             {
                 recovery = pullRequestUrl is null
-                    ? $"The changes were already pushed to `{pushedBranch}`. Create or locate a pull request for this branch, post its URL to Jira, and move the issue to \"{settings.InReviewStatus}\". Do not rerun the implementation."
+                    ? $"The changes were already pushed to `{pushedBranch}`. Create or locate a pull request for this branch, post its URL as a task comment, and move the issue to \"{settings.InReviewStatus}\". Do not rerun the implementation."
                     : resultCommentPosted
-                        ? $"The pull request is {pullRequestUrl} and its result is posted to Jira. Retry moving the issue to \"{settings.InReviewStatus}\" without rerunning the implementation."
-                        : $"The pull request is {pullRequestUrl}. Post its URL and the implementation result to Jira, then move the issue to \"{settings.InReviewStatus}\". Do not rerun the implementation.";
+                        ? $"The pull request is {pullRequestUrl} and its result is posted on the task. Retry moving the issue to \"{settings.InReviewStatus}\" without rerunning the implementation."
+                        : $"The pull request is {pullRequestUrl}. Post its URL and the implementation result as a task comment, then move the issue to \"{settings.InReviewStatus}\". Do not rerun the implementation.";
             }
             else
             {
@@ -533,7 +531,7 @@ internal sealed class BuilderCapability(
         catch (Exception notificationException) when (!cancellationToken.IsCancellationRequested)
         {
             AgentLog.LogOutput(DFLogLevel.ERROR, Log,
-                $"Could not report the failure for {issue.Key} to Jira: {notificationException.Message}. " +
+                $"Could not report the failure for {issue.Key} on the task: {notificationException.Message}. " +
                 $"Pushed branch: {pushedBranch ?? "none"}; local branch: {branchName ?? "none"}.");
         }
     }

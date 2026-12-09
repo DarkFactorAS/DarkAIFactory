@@ -1,5 +1,3 @@
-using AiAgent.Core;
-using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
@@ -8,7 +6,29 @@ using System.Text.Json.Nodes;
 
 namespace AiAgent.Capabilities.Jira;
 
-public sealed class JiraClient : IJiraClient, IDisposable
+/// <summary>
+/// The Jira mirror writes task state to Jira and reads existing labels once when migrating a Jira-backed task into the
+/// local task tracker. Jira is never read to discover work.
+/// </summary>
+public interface IJiraMirrorClient
+{
+    /// <summary>Creates a Jira issue (a sub-task when <paramref name="parentJiraKey"/> is set) and returns its key.</summary>
+    Task<string> CreateIssueAsync(
+        string projectKey, string title, string description, IReadOnlyCollection<string> labels, string? parentJiraKey,
+        CancellationToken cancellationToken);
+
+    /// <summary>Overwrites summary, description and labels.</summary>
+    Task UpdateIssueAsync(
+        string issueKey, string title, string description, IReadOnlyCollection<string> labels, CancellationToken cancellationToken);
+
+    /// <summary>Reads the current labels of an existing Jira issue before its local task is enabled for processing.</summary>
+    Task<IReadOnlyList<string>> GetLabelsAsync(string issueKey, CancellationToken cancellationToken);
+
+    Task AddCommentAsync(string issueKey, string text, CancellationToken cancellationToken);
+    Task TransitionToAsync(string issueKey, string statusName, CancellationToken cancellationToken);
+}
+
+public sealed class JiraClient : IJiraMirrorClient, IDisposable
 {
     private readonly JiraCapabilityConfig _configuration;
     private readonly HttpClient _httpClient;
@@ -25,120 +45,28 @@ public sealed class JiraClient : IJiraClient, IDisposable
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("DarkFactor-AiAgent/1.0");
     }
 
-    public async Task<IReadOnlyList<JiraIssue>> SearchAsync(string jql, CancellationToken cancellationToken)
-    {
-        var query =
-            $"jql={Uri.EscapeDataString(jql)}" +
-            $"&fields=summary,description,status,updated,labels,{JiraWorkflowRules.RelationFields}&maxResults=20";
-        var issues = new List<JiraIssue>();
-        string? nextPageToken = null;
-        do
-        {
-            var pageQuery = string.IsNullOrEmpty(nextPageToken)
-                ? query
-                : $"{query}&nextPageToken={Uri.EscapeDataString(nextPageToken)}";
-            using var response = await _httpClient.GetAsync(
-                $"/rest/api/3/search/jql?{pageQuery}",
-                cancellationToken);
-            response.EnsureSuccessStatusCode();
-
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            foreach (var issue in document.RootElement.GetProperty("issues").EnumerateArray())
-            {
-                issues.Add(ReadIssue(issue));
-            }
-
-            nextPageToken = document.RootElement.TryGetProperty("nextPageToken", out var token)
-                ? token.GetString()
-                : null;
-        }
-        while (!string.IsNullOrEmpty(nextPageToken));
-
-        return issues;
-    }
-
-    public async Task<JiraIssue> GetIssueAsync(string issueKey, CancellationToken cancellationToken)
-    {
-        using var response = await _httpClient.GetAsync(
-            $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}?fields=summary,description,status,updated,labels,{JiraWorkflowRules.RelationFields}",
-            cancellationToken);
-        response.EnsureSuccessStatusCode();
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-        return ReadIssue(document.RootElement);
-    }
-
-    public async Task<IReadOnlyList<string>> GetCommentsAsync(string issueKey, CancellationToken cancellationToken)
-    {
-        var comments = new List<string>();
-        var startAt = 0;
-        while (true)
-        {
-            using var response = await _httpClient.GetAsync(
-                $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}/comment?startAt={startAt}&maxResults=100",
-                cancellationToken);
-            response.EnsureSuccessStatusCode();
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            var root = document.RootElement;
-            var page = root.GetProperty("comments");
-            var count = page.GetArrayLength();
-            foreach (var comment in page.EnumerateArray())
-            {
-                comments.Add(ReadAdfText(comment, "body"));
-            }
-
-            var isLast = root.TryGetProperty("isLast", out var last) && last.ValueKind == JsonValueKind.True;
-            int? totalCount = root.TryGetProperty("total", out var total) && total.TryGetInt32(out var parsedTotal)
-                ? parsedTotal
-                : null;
-            if (count == 0 || isLast ||
-                (totalCount.HasValue && startAt + count >= totalCount.Value) ||
-                (!totalCount.HasValue && count < 100))
-            {
-                break;
-            }
-
-            startAt += count;
-        }
-
-        return comments;
-    }
-
-    private static JiraIssue ReadIssue(JsonElement issue)
-    {
-        var fields = issue.GetProperty("fields");
-        return new JiraIssue(
-            issue.GetProperty("key").GetString() ?? throw new InvalidDataException("A Jira result has no issue key."),
-            ReadString(fields, "summary"), ReadAdfText(fields, "description"),
-            fields.TryGetProperty("status", out var status) ? ReadString(status, "name") : string.Empty)
-        {
-            UpdatedAt = ReadString(fields, "updated"),
-            Labels = fields.TryGetProperty("labels", out var labels) && labels.ValueKind == JsonValueKind.Array
-                ? labels.EnumerateArray().Select(label => label.GetString()
-                    ?? throw new InvalidDataException("A Jira label is null.")).ToArray()
-                : [],
-            Blockers = JiraWorkflowRules.ReadBlockers(fields),
-            ParentKey = JiraWorkflowRules.ReadSubtaskParentKey(fields),
-            IssueTypeName = fields.TryGetProperty("issuetype", out var issueType) ? ReadString(issueType, "name") : string.Empty
-        };
-    }
-
     public async Task<string> CreateIssueAsync(
-        string projectKey, string title, string description, CancellationToken cancellationToken)
+        string projectKey, string title, string description, IReadOnlyCollection<string> labels, string? parentJiraKey,
+        CancellationToken cancellationToken)
     {
-        var body = new JsonObject
+        var fields = new JsonObject
         {
-            ["fields"] = new JsonObject
+            ["project"] = new JsonObject { ["key"] = projectKey },
+            ["issuetype"] = new JsonObject
             {
-                ["project"] = new JsonObject { ["key"] = projectKey },
-                ["issuetype"] = new JsonObject { ["name"] = _configuration.TaskIssueType },
-                ["summary"] = title,
-                ["description"] = CreateAdfDocument(description)
-            }
+                ["name"] = parentJiraKey is null ? _configuration.TaskIssueType : _configuration.SubtaskIssueType
+            },
+            ["summary"] = title,
+            ["description"] = CreateAdfDocument(description),
+            ["labels"] = new JsonArray(labels.Select(label => (JsonNode)JsonValue.Create(label)!).ToArray())
         };
-        using var response = await _httpClient.PostAsJsonAsync("/rest/api/3/issue", body, cancellationToken);
+        if (parentJiraKey is not null)
+        {
+            fields["parent"] = new JsonObject { ["key"] = parentJiraKey };
+        }
+
+        using var response = await _httpClient.PostAsJsonAsync(
+            "/rest/api/3/issue", new JsonObject { ["fields"] = fields }, cancellationToken);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
@@ -148,62 +76,51 @@ public sealed class JiraClient : IJiraClient, IDisposable
             : throw new InvalidDataException("Jira did not return a key for the created issue.");
     }
 
-    public async Task AddLabelAsync(string issueKey, string label, CancellationToken cancellationToken)
+    public async Task UpdateIssueAsync(
+        string issueKey, string title, string description, IReadOnlyCollection<string> labels,
+        CancellationToken cancellationToken)
     {
-        var body = new
+        var body = new JsonObject
         {
-            update = new
+            ["fields"] = new JsonObject
             {
-                labels = new[] { new { add = label } }
+                ["summary"] = title,
+                ["description"] = CreateAdfDocument(description),
+                ["labels"] = new JsonArray(labels.Select(label => (JsonNode)JsonValue.Create(label)!).ToArray())
             }
         };
         using var response = await _httpClient.PutAsJsonAsync(
-            $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}",
-            body,
-            cancellationToken);
+            $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}", body, cancellationToken);
         response.EnsureSuccessStatusCode();
     }
 
-    public async Task RemoveLabelAsync(string issueKey, string label, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<string>> GetLabelsAsync(string issueKey, CancellationToken cancellationToken)
     {
-        var body = new
+        using var response = await _httpClient.GetAsync(
+            $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}?fields=labels", cancellationToken);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+        if (!document.RootElement.TryGetProperty("fields", out var fields) ||
+            fields.ValueKind != JsonValueKind.Object ||
+            !fields.TryGetProperty("labels", out var labels) ||
+            labels.ValueKind != JsonValueKind.Array)
         {
-            update = new
+            throw new InvalidDataException($"Jira issue {issueKey} did not return a labels array.");
+        }
+
+        var result = new List<string>();
+        foreach (var label in labels.EnumerateArray())
+        {
+            if (label.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(label.GetString()))
             {
-                labels = new[] { new { remove = label } }
+                throw new InvalidDataException($"Jira issue {issueKey} returned an invalid label.");
             }
-        };
-        using var response = await _httpClient.PutAsJsonAsync(
-            $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}",
-            body,
-            cancellationToken);
-        response.EnsureSuccessStatusCode();
-    }
 
-    public async Task AssignAsync(string issueKey, string accountId, CancellationToken cancellationToken)
-    {
-        using var response = await _httpClient.PutAsJsonAsync(
-            $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}/assignee",
-            new { accountId },
-            cancellationToken);
-        if (response.IsSuccessStatusCode)
-        {
-            return;
+            result.Add(label.GetString()!.Trim());
         }
 
-        var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
-        if (errorBody.Length > 500)
-        {
-            errorBody = errorBody[..500];
-        }
-
-        var hint = response.StatusCode == HttpStatusCode.NotFound
-            ? " The account ID may be invalid or not assignable in this project (it must be a Jira accountId, not an email or username)."
-            : string.Empty;
-        throw new HttpRequestException(
-            $"Jira returned {(int)response.StatusCode} ({response.StatusCode}) when assigning {issueKey} to account '{accountId}'.{hint} Response: {errorBody}",
-            null,
-            response.StatusCode);
+        return result.Distinct(StringComparer.Ordinal).ToList();
     }
 
     public async Task AddCommentAsync(string issueKey, string text, CancellationToken cancellationToken)
@@ -255,8 +172,8 @@ public sealed class JiraClient : IJiraClient, IDisposable
         var transitionId = destinationTransitionId ?? nameTransitionId;
         if (string.IsNullOrEmpty(transitionId))
         {
-            var current = await GetIssueAsync(issueKey, cancellationToken);
-            if (string.Equals(current.StatusName, statusName, StringComparison.OrdinalIgnoreCase))
+            var current = await GetStatusAsync(issueKey, cancellationToken);
+            if (string.Equals(current, statusName, StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
@@ -273,102 +190,25 @@ public sealed class JiraClient : IJiraClient, IDisposable
 
     public void Dispose() => _httpClient.Dispose();
 
-    private static string ReadString(JsonElement parent, string propertyName) =>
-        parent.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String
-            ? property.GetString() ?? string.Empty
+    private async Task<string> GetStatusAsync(string issueKey, CancellationToken cancellationToken)
+    {
+        using var response = await _httpClient.GetAsync(
+            $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}?fields=status", cancellationToken);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+        return document.RootElement.TryGetProperty("fields", out var fields) &&
+            fields.TryGetProperty("status", out var status)
+            ? ReadString(status, "name")
             : string.Empty;
-
-    private static string ReadAdfText(JsonElement parent, string propertyName)
-    {
-        if (!parent.TryGetProperty(propertyName, out var description) ||
-            description.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-        {
-            return string.Empty;
-        }
-
-        var text = new StringBuilder();
-        AppendAdfText(description, text);
-        return string.Join(
-            Environment.NewLine,
-            text.ToString().Split('\n').Select(line => line.TrimEnd()).Where(line => line.Length > 0));
     }
 
-    private static void AppendAdfText(JsonElement element, StringBuilder output)
-    {
-        if (element.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var child in element.EnumerateArray())
-            {
-                AppendAdfText(child, output);
-            }
-
-            return;
-        }
-
-        if (element.ValueKind != JsonValueKind.Object)
-        {
-            return;
-        }
-
-        var type = ReadString(element, "type");
-        if (type == "text")
-        {
-            output.Append(ReadString(element, "text"));
-            if (element.TryGetProperty("marks", out var marks) && marks.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var mark in marks.EnumerateArray())
-                {
-                    if (ReadString(mark, "type") == "link" &&
-                        mark.TryGetProperty("attrs", out var attributes))
-                    {
-                        var href = ReadString(attributes, "href");
-                        if (href.Length > 0)
-                        {
-                            output.Append(" (").Append(href).Append(')');
-                        }
-                    }
-                }
-            }
-
-            return;
-        }
-
-        if (type == "hardBreak")
-        {
-            output.Append('\n');
-            return;
-        }
-
-        if (type is "inlineCard" or "blockCard" or "embedCard")
-        {
-            if (element.TryGetProperty("attrs", out var attributes))
-            {
-                output.Append(ReadString(attributes, "url"));
-            }
-
-            if (type is "blockCard" or "embedCard")
-            {
-                output.Append('\n');
-            }
-
-            return;
-        }
-
-        if (element.TryGetProperty("content", out var content))
-        {
-            if (type == "listItem")
-            {
-                output.Append("- ");
-            }
-
-            AppendAdfText(content, output);
-        }
-
-        if (type is "paragraph" or "heading" or "listItem" or "codeBlock")
-        {
-            output.Append('\n');
-        }
-    }
+    private static string ReadString(JsonElement parent, string propertyName) =>
+        parent.ValueKind == JsonValueKind.Object &&
+        parent.TryGetProperty(propertyName, out var value) &&
+        value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? string.Empty
+            : string.Empty;
 
     internal static JsonObject CreateAdfDocument(string text)
     {

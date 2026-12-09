@@ -1,10 +1,9 @@
 import { Bar, BarChart, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import useApiData from "./useApiData.js";
-import { NewTaskForm, PendingTasksList, usePendingTasks, request } from "./TaskEditor.jsx";
-import AddTextPanel from "./AddTextPanel.jsx";
-import TaskEditPanel from "./TaskEditPanel.jsx";
-import TaskHistory from "./TaskHistory.jsx";
+import { NewTaskForm, request } from "./TaskEditor.jsx";
+import TaskDetail from "./TaskDetail.jsx";
+import ProjectFilter, { useHiddenProjects } from "./ProjectFilter.jsx";
 import AgentSlots from "./AgentSlots.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
 import CompletedTasks from "./CompletedTasks.jsx";
@@ -14,11 +13,13 @@ import AiLabelsEditor from "./AiLabelsEditor.jsx";
 import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
-import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, approveTask, closeTask, errorLines, getCardLabels, listAgents, mergeTask, retryTask, startTask, wontFixTask, workingIssueKeys } from "./agentApi.js";
+import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, workingIssueKeys } from "./agentApi.js";
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
 import RulesEditor from "./RulesEditor.jsx";
+import FlowEditor from "./FlowEditor.jsx";
+import JiraIssuesPanel, { JiraLink } from "./JiraIssues.jsx";
 import SideMenu from "./SideMenu.jsx";
 import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
 
@@ -245,13 +246,6 @@ function SolvedByProjectPanel({ labelsVersion, onLabelsSaved, resolvedTheme }) {
 
 const NEEDS_CLARIFICATION_LABEL = "aiagent-needs-clarification";
 
-function isTaskEditable(task, failureLabel, clarificationLabel) {
-  return (
-    hasLabelIgnoreCase(task.labels, failureLabel) ||
-    hasLabelIgnoreCase(task.labels, clarificationLabel || NEEDS_CLARIFICATION_LABEL)
-  );
-}
-
 function hasLabelIgnoreCase(labels, label) {
   if (!label) return false;
   const target = String(label).toLowerCase();
@@ -260,13 +254,22 @@ function hasLabelIgnoreCase(labels, label) {
 
 export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarification", "aiagent-ready-to-merge"];
 
-function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
+export const AI_TASK_HIDDEN_PROJECTS_STORAGE_KEY = "aidashboard.aiTaskHiddenProjects";
+
+function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const { canEdit } = useAuth();
-  const [openKey, setOpenKey] = useState(null);
+  // The task shown in the task dialog (edit + conversation); it stays open even if the task leaves the list.
+  const [detailKey, setDetailKey] = useState(null);
   const [editingState, setEditing] = useState(false);
   // Without a login the panel is read-only: no status editor and no "add text" form on the cards.
   const editing = editingState && canEdit;
-  const state = useApiData("/api/tasks/active-ai", { pollMs: POLL_INTERVAL_MS });
+  // Project filter: switched-off projects are left out on the server, so the list still shows up to 5 tasks.
+  const [hiddenProjects, toggleProject] = useHiddenProjects(AI_TASK_HIDDEN_PROJECTS_STORAGE_KEY);
+  const [projectKeys, setProjectKeys] = useState([]);
+  const activeUrl =
+    "/api/tasks/active-ai" +
+    (hiddenProjects.length > 0 ? `?exclude=${encodeURIComponent(hiddenProjects.join(","))}` : "");
+  const state = useApiData(activeUrl, { pollMs: POLL_INTERVAL_MS });
   // Labels shown as badges on the cards (Dashboard.CardLabels); empty or unavailable means the defaults.
   const [cardLabels, setCardLabels] = useState(DEFAULT_CARD_BADGE_LABELS);
   const loadCardLabels = () =>
@@ -286,9 +289,12 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
     needsCloserLookLabel: "aiagent-needs-closer-look",
     clarificationLabel: NEEDS_CLARIFICATION_LABEL,
   });
+  const [jiraBaseUrl, setJiraBaseUrl] = useState(null);
   useEffect(() => {
     request("/api/tasks/config")
-      .then((data) =>
+      .then((data) => {
+        setJiraBaseUrl(data.jiraBaseUrl ?? null);
+        setProjectKeys(Array.isArray(data.projectKeys) ? data.projectKeys.map((k) => String(k).toUpperCase()) : []);
         setApprovalLabels((prev) => ({
           approvalLabel: data.approvalLabel || prev.approvalLabel,
           approvedLabel: data.approvedLabel || prev.approvedLabel,
@@ -297,119 +303,28 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
           failureLabel: data.failureLabel || prev.failureLabel,
           needsCloserLookLabel: data.needsCloserLookLabel || prev.needsCloserLookLabel,
           clarificationLabel: data.clarificationLabel || prev.clarificationLabel,
-        })),
-      )
+        }));
+      })
       .catch(() => {});
   }, []);
-  const [historyOpen, setHistoryOpen] = useState({});
-  const [editOpenKey, setEditOpenKey] = useState(null);
-  const [approving, setApproving] = useState(null);
-  const [approveError, setApproveError] = useState({});
-  const approve = async (key) => {
-    setApproving(key);
-    setApproveError((prev) => ({ ...prev, [key]: null }));
-    try {
-      await approveTask(key);
-      state.reload();
-    } catch (err) {
-      setApproveError((prev) => ({ ...prev, [key]: err.message || "Approval failed" }));
-    } finally {
-      setApproving(null);
-    }
-  };
-  const [merging, setMerging] = useState(null);
-  const [mergeRequested, setMergeRequested] = useState({});
-  const [mergeError, setMergeError] = useState({});
-  const merge = async (key) => {
-    setMerging(key);
-    setMergeError((prev) => ({ ...prev, [key]: null }));
-    try {
-      await mergeTask(key);
-      setMergeRequested((prev) => ({ ...prev, [key]: true }));
-      state.reload();
-    } catch (err) {
-      setMergeError((prev) => ({ ...prev, [key]: err.message || "Merge request failed" }));
-    } finally {
-      setMerging(null);
-    }
-  };
-  const [starting, setStarting] = useState(null);
-  const [startError, setStartError] = useState({});
-  const start = async (key) => {
-    setStarting(key);
-    setStartError((prev) => ({ ...prev, [key]: null }));
-    try {
-      await startTask(key);
-      state.reload();
-    } catch (err) {
-      setStartError((prev) => ({ ...prev, [key]: err.message || "Start failed" }));
-    } finally {
-      setStarting(null);
-    }
-  };
-  const [retrying, setRetrying] = useState(null);
-  const [retryError, setRetryError] = useState({});
-  const retry = async (key) => {
-    setRetrying(key);
-    setRetryError((prev) => ({ ...prev, [key]: null }));
-    try {
-      await retryTask(key);
-      state.reload();
-    } catch (err) {
-      setRetryError((prev) => ({ ...prev, [key]: err.message || "Retry failed" }));
-    } finally {
-      setRetrying(null);
-    }
-  };
-  const [wontFixing, setWontFixing] = useState(null);
-  const [wontFixError, setWontFixError] = useState({});
-  const wontFix = async (key) => {
-    setWontFixing(key);
-    setWontFixError((prev) => ({ ...prev, [key]: null }));
-    try {
-      await wontFixTask(key);
-      state.reload();
-    } catch (err) {
-      setWontFixError((prev) => ({ ...prev, [key]: err.message || "Wont Fix failed" }));
-    } finally {
-      setWontFixing(null);
-    }
-  };
-  const [closing, setClosing] = useState(null);
-  const [closeError, setCloseError] = useState({});
-  const close = async (key) => {
-    setClosing(key);
-    setCloseError((prev) => ({ ...prev, [key]: null }));
-    try {
-      await closeTask(key);
-      state.reload();
-    } catch (err) {
-      setCloseError((prev) => ({ ...prev, [key]: err.message || "Close failed" }));
-    } finally {
-      setClosing(null);
-    }
-  };
-  useEffect(() => {
-    if (openKey && state.data && !state.data.some((task) => task.key === openKey)) {
-      setOpenKey(null);
-    }
-  }, [state.data, openKey]);
-  useEffect(() => {
-    if (
-      editOpenKey && state.data &&
-      !state.data.some((task) => task.key === editOpenKey && isTaskEditable(task, approvalLabels.failureLabel, approvalLabels.clarificationLabel))
-    ) {
-      setEditOpenKey(null);
-    }
-  }, [state.data, editOpenKey, approvalLabels.failureLabel, approvalLabels.clarificationLabel]);
   useReloadOn(labelsVersion, state.reload);
+  useReloadOn(tasksVersion, state.reload);
   const workingKeys = workingIssueKeys(agentState.agents, agentState.nowMs);
   return (
+    <>
     <Panel
       title="Top 5 AI tasks"
+      before={
+        <ProjectFilter
+          projects={[...projectKeys].sort()}
+          hidden={hiddenProjects}
+          onToggle={toggleProject}
+          label="Filter AI tasks by project"
+          testId="ai-task-project"
+        />
+      }
       state={state}
-      emptyText="No active AI tasks."
-      before={<PendingTasksList {...pendingTasks} />}
+      emptyText={hiddenProjects.length > 0 ? "No active AI tasks in the selected projects." : "No active AI tasks."}
       extra={
         editing && (
           <>
@@ -452,31 +367,46 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
         <ul className="space-y-3">
           {items.map((task) => {
             const working = workingKeys.has(String(task.key).toLowerCase());
-            const canEditTask = canEdit && isTaskEditable(task, approvalLabels.failureLabel, approvalLabels.clarificationLabel);
+            // Backlog tasks are not started yet: a dotted border sets them apart (darker, so the dots stay visible).
+            const backlog = task.statusKey === "Backlog";
             return (
             <li
               key={task.key}
               data-testid="ai-task-card"
               data-working={working ? "true" : "false"}
+              data-backlog={backlog ? "true" : "false"}
               className={
                 "rounded border-2 p-3 " +
-                (working ? "border-blue-600 ring-2 ring-blue-300" : "border-slate-200 dark:border-slate-700")
+                (backlog ? "border-dotted " : "") +
+                (working
+                  ? "border-blue-600 ring-2 ring-blue-300"
+                  : backlog
+                    ? "border-slate-400 dark:border-slate-500"
+                    : "border-slate-200 dark:border-slate-700")
               }
             >
               <div className="flex items-start justify-between gap-2">
-              <button
-                type="button"
-                aria-expanded={canEdit ? openKey === task.key : undefined}
-                disabled={!canEdit}
-                title={canEdit ? undefined : "Log in to add text to this task"}
-                onClick={() => setOpenKey(openKey === task.key ? null : task.key)}
-                className="block min-w-0 flex-1 text-left disabled:cursor-default"
-              >
-              <div className="flex items-center justify-between gap-2">
-                <span className="min-w-0 break-words font-semibold">
-                  {task.key}
-                  {working && <span className="sr-only"> (being worked on)</span>}
-                </span>
+              <div className="min-w-0 flex-1">
+              <div className="flex items-start justify-between gap-2">
+                {/* Key with the Jira link under it. The link is outside the open buttons (no link inside a button). */}
+                <div className="flex min-w-0 flex-col items-start gap-1">
+                  <button
+                    type="button"
+                    data-testid="ai-task-key"
+                    aria-haspopup="dialog"
+                    title="Open the task and its conversation"
+                    onClick={() => setDetailKey(task.key)}
+                    className="min-w-0 break-words text-left font-semibold hover:underline"
+                  >
+                    {task.key}
+                    {working && <span className="sr-only"> (being worked on)</span>}
+                  </button>
+                  {task.jiraKey && jiraBaseUrl && (
+                    <span data-testid="ai-task-jira">
+                      <JiraLink baseUrl={jiraBaseUrl} jiraKey={task.jiraKey} />
+                    </span>
+                  )}
+                </div>
                 <span className="flex flex-wrap items-center justify-end gap-1">
                   {cardLabels.filter((l) => (task.labels ?? []).includes(l)).map((l) => (
                     <span
@@ -497,13 +427,23 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                   </span>
                 </span>
               </div>
-              <p className="mt-1 break-words text-sm">{task.summary}</p>
-              {task.description && (
-                <p className="mt-1 line-clamp-3 whitespace-pre-line text-xs text-slate-500 dark:text-slate-400">
-                  {task.description}
-                </p>
-              )}
+              <button
+                type="button"
+                data-testid="ai-task-open"
+                aria-haspopup="dialog"
+                aria-label={`Open ${task.key}: ${task.summary}`}
+                title="Open the task and its conversation"
+                onClick={() => setDetailKey(task.key)}
+                className="mt-1 block w-full text-left"
+              >
+                <p className="break-words text-sm">{task.summary}</p>
+                {task.description && (
+                  <p className="mt-1 line-clamp-3 whitespace-pre-line text-xs text-slate-500 dark:text-slate-400">
+                    {task.description}
+                  </p>
+                )}
               </button>
+              </div>
               {(() => {
                 const failing = agentsWithErrorForIssue(agentState.agents, task.key, agentState.nowMs);
                 return failing.length > 0 ? (
@@ -514,188 +454,42 @@ function ActiveAiTasksPanel({ labelsVersion, agentState, pendingTasks }) {
                   />
                 ) : null;
               })()}
-              {canEditTask && (
-                <button
-                  type="button"
-                  data-testid="ai-task-edit-button"
-                  aria-label={`Edit ${task.key}`}
-                  aria-expanded={editOpenKey === task.key}
-                  onClick={() => setEditOpenKey(editOpenKey === task.key ? null : task.key)}
-                  className="shrink-0 rounded border px-2 py-0.5 text-sm"
-                >
-                  Edit
-                </button>
-              )}
               </div>
               <div className="mt-2 flex items-center gap-2">
                 <button
                   type="button"
-                  data-testid="ai-task-history-button"
-                  aria-expanded={!!historyOpen[task.key]}
-                  aria-label={`Comments for ${task.key}`}
-                  onClick={() => setHistoryOpen((prev) => ({ ...prev, [task.key]: !prev[task.key] }))}
+                  data-testid="ai-task-chat-button"
+                  aria-haspopup="dialog"
+                  aria-label={`Open ${task.key}: edit and conversation`}
+                  onClick={() => setDetailKey(task.key)}
                   className="rounded bg-slate-200 px-3 py-1 text-sm hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600"
                 >
-                  Comments
+                  {canEdit ? "Open / Edit / Chat" : "Open / Chat"}
                 </button>
-              </div>
-              {canEditTask && editOpenKey === task.key && (
-                <TaskEditPanel
-                  task={task}
-                  onClose={() => setEditOpenKey(null)}
-                  onSaved={() => {
-                    setEditOpenKey(null);
-                    state.reload();
-                  }}
-                />
-              )}
-              {historyOpen[task.key] && <TaskHistory taskKey={task.key} />}
-              {canEdit &&
-                (task.labels ?? []).includes(approvalLabels.approvalLabel) &&
-                !(task.labels ?? []).includes(approvalLabels.approvedLabel) && (
-                  <div className="mt-2">
-                    <button
-                      type="button"
-                      data-testid="ai-task-approve-button"
-                      aria-label={`Approve ${task.key}`}
-                      disabled={approving === task.key}
-                      onClick={() => approve(task.key)}
-                      className="rounded bg-green-600 px-3 py-1 text-sm text-white hover:bg-green-700 disabled:opacity-50 dark:bg-green-700 dark:hover:bg-green-600"
-                    >
-                      {approving === task.key ? "Approving..." : "Approve"}
-                    </button>
-                    {approveError[task.key] && (
-                      <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
-                        {approveError[task.key]}
-                      </p>
-                    )}
-                  </div>
+                {hasLabelIgnoreCase(task.labels, approvalLabels.clarificationLabel) && (
+                  <span className="text-xs font-semibold text-yellow-700 dark:text-yellow-300">Needs your answer</span>
                 )}
-              {canEdit &&
-                (task.labels ?? []).includes(approvalLabels.readyToMergeLabel) &&
-                !hasLabelIgnoreCase(task.labels, approvalLabels.failureLabel) &&
-                (((task.labels ?? []).includes(approvalLabels.mergeRequestedLabel) || mergeRequested[task.key]) ? (
-                  <p data-testid="ai-task-merge-requested" className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-                    Merge requested
-                  </p>
-                ) : (
-                  <div className="mt-2">
-                    <button
-                      type="button"
-                      data-testid="ai-task-merge-button"
-                      aria-label={`Merge ${task.key}`}
-                      disabled={merging === task.key}
-                      onClick={() => merge(task.key)}
-                      className="rounded bg-purple-600 px-3 py-1 text-sm text-white hover:bg-purple-700 disabled:opacity-50 dark:bg-purple-700 dark:hover:bg-purple-600"
-                    >
-                      {merging === task.key ? "Requesting merge..." : "Merge"}
-                    </button>
-                    {(task.labels ?? []).includes(approvalLabels.needsCloserLookLabel) && (
-                      <span
-                        data-testid="ai-task-closer-look-warning"
-                        role="img"
-                        title="PR stated: Needs a closer look"
-                        aria-label="PR stated: Needs a closer look"
-                        className="ml-2 cursor-help text-amber-500 dark:text-amber-400"
-                      >
-                        ⚠
-                      </span>
-                    )}
-                    {mergeError[task.key] && (
-                      <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
-                        {mergeError[task.key]}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              {canEdit && (task.status ?? "").trim().toLowerCase() === "backlog" && (
-                <div className="mt-2">
-                  <button
-                    type="button"
-                    data-testid="ai-task-start-button"
-                    aria-label={`Start ${task.key}`}
-                    disabled={starting === task.key}
-                    onClick={() => start(task.key)}
-                    className="rounded bg-blue-600 px-3 py-1 text-sm text-white hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-700 dark:hover:bg-blue-600"
-                  >
-                    {starting === task.key ? "Starting..." : "Start"}
-                  </button>
-                  {startError[task.key] && (
-                    <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
-                      {startError[task.key]}
-                    </p>
-                  )}
-                </div>
-              )}
-              {canEdit && (
-                <div className="mt-2">
-                  {hasLabelIgnoreCase(task.labels, approvalLabels.failureLabel) && (
-                    <button
-                      type="button"
-                      data-testid="ai-task-retry-button"
-                      aria-label={`Retry ${task.key}`}
-                      disabled={retrying === task.key || wontFixing === task.key || closing === task.key}
-                      onClick={() => retry(task.key)}
-                      className="mr-2 rounded bg-red-600 px-3 py-1 text-sm text-white hover:bg-red-700 disabled:opacity-50 dark:bg-red-700 dark:hover:bg-red-600"
-                    >
-                      {retrying === task.key ? "Retrying..." : "Retry"}
-                    </button>
-                  )}
-                  {!working && (
-                    <button
-                      type="button"
-                      data-testid="ai-task-wontfix-button"
-                      aria-label={`Won't fix ${task.key}`}
-                      disabled={retrying === task.key || wontFixing === task.key || closing === task.key}
-                      onClick={() => wontFix(task.key)}
-                      className="rounded bg-green-600 px-3 py-1 text-sm text-white hover:bg-green-700 disabled:opacity-50 dark:bg-green-700 dark:hover:bg-green-600"
-                    >
-                      {wontFixing === task.key ? "Closing..." : "Wont Fix"}
-                    </button>
-                  )}
-                  {hasLabelIgnoreCase(task.labels, approvalLabels.failureLabel) && (
-                    <>
-                  <button
-                    type="button"
-                    data-testid="ai-task-close-button"
-                    aria-label={`Close ${task.key}`}
-                    disabled={retrying === task.key || wontFixing === task.key || closing === task.key}
-                    onClick={() => close(task.key)}
-                    className="ml-2 rounded bg-gray-600 px-3 py-1 text-sm text-white hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-700 dark:hover:bg-gray-600"
-                  >
-                    {closing === task.key ? "Closing..." : "Close"}
-                  </button>
-                  {closeError[task.key] && (
-                    <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
-                      {closeError[task.key]}
-                    </p>
-                  )}
-                  {retryError[task.key] && (
-                    <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
-                      {retryError[task.key]}
-                    </p>
-                  )}
-                    </>
-                  )}
-                  {wontFixError[task.key] && (
-                    <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
-                      {wontFixError[task.key]}
-                    </p>
-                  )}
-                </div>
-              )}
-              {canEdit && openKey === task.key && <AddTextPanel task={task} onClose={() => setOpenKey(null)} />}
+              </div>
             </li>
             );
           })}
         </ul>
       )}
     </Panel>
+    {detailKey && (
+      <TaskDetail
+        taskKey={detailKey}
+        working={workingKeys.has(String(detailKey).toLowerCase())}
+        onClose={() => setDetailKey(null)}
+        onChanged={state.reload}
+      />
+    )}
+    </>
   );
 }
 
 function Dashboard({ theme, resolvedTheme, setTheme }) {
-  const pendingTasks = usePendingTasks();
+  const [tasksVersion, setTasksVersion] = useState(0);
   const { title } = useTeamName();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [agentState, setAgentState] = useState(() => ({
@@ -802,6 +596,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
             <SolvedByProjectPanel labelsVersion={labelsVersion} onLabelsSaved={handleLabelsSaved} resolvedTheme={resolvedTheme} />
           )}
           {activePage === "rules" && <RulesEditor />}
+          {activePage === "flow" && <FlowEditor />}
         </main>
       ) : (
       <main ref={mainRef} className="grid grid-cols-1 gap-6 p-6 xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">
@@ -813,10 +608,13 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         />
         <div className="space-y-6">
           <ModelOrbs agents={agentState.agents} nowMs={agentState.nowMs} />
-          <NewTaskForm onCreated={pendingTasks.reload} />
+          <NewTaskForm onCreated={() => setTasksVersion((v) => v + 1)} />
           <CompletedTasks />
         </div>
-        <ActiveAiTasksPanel labelsVersion={labelsVersion} agentState={agentState} pendingTasks={pendingTasks} />
+        <div className="space-y-6">
+          <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} />
+          <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion((v) => v + 1)} />
+        </div>
       </main>
       )}
       </div>

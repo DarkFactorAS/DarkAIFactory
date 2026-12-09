@@ -5,22 +5,25 @@ header titled "DarkAIFactory - <team name>" (default team name "AI Team workflow
 "DarkAIFactoy" typo from DFAI-30 was fixed in DFAI-49), centred. It also exposes `GET /api/health`,
 `GET /api/tasks/active-ai`, and `GET /api/stats/solved-by-project`, which
 returns `[{"project": "DFAI", "solvedCount": 3, "aiCount": 1, "nonAiCount": 2}]`
-counting Jira issues in the Done status category per project (limited to the projects builders pick up: `agent_projects` of enabled, non-deleted agents with the Builder capability, joined to `manager_projects`; all `manager_projects` when no agents are defined), split into `aiCount` (issues carrying a configured AI workflow pickup or analyzed label) and `nonAiCount` (the remaining issues, without an AI label). The endpoint returns 502 with a generic error if Jira fails or its base URL is missing/invalid;
-credentials are never logged.
+counting the tasks in a Done flow step per project (limited to the projects builders pick up: `agent_projects` of enabled, non-deleted agents with the Builder capability, joined to `manager_projects`; all `manager_projects` when no agents are defined), split into `aiCount` (tasks carrying a configured AI flag, else the pickup, analyzed or planned flag) and `nonAiCount` (the remaining tasks). A database failure returns 502 with a generic error.
 
-`GET /api/tasks/active-ai` returns at most 5 Jira issues (`key`, `summary`,
-`status`, `description`, `labels`) in the configured project. Labels are not used as a filter;
-the only filter is the configured active statuses (`Dashboard.ActiveStatuses`, set through the
-cogwheel; an empty list means every non-Done status). Ordering is most recently
+All task data comes from the task store in the database (`agent_tasks`, `task_flow_steps`, `task_flags`, comments and
+links; see the [aiagent README](../aiagent/README.md#tasks-flow-and-flags-database)). The dashboard never writes to Jira;
+when Jira is configured, the aiagent Jira capability mirrors the changes made here. See [Jira on the board](#jira-on-the-board).
+
+`GET /api/tasks/active-ai` returns at most 5 tasks (`key`, `summary`, `status` (readable step name), `statusKey`,
+`description`, `labels` (flag keys), `flagNames`, `jiraKey`, `parentKey`) of the configured projects. Flags are not
+used as a filter; the only filter is the configured active statuses (`Dashboard.ActiveStatuses`, step keys or names,
+set through the cogwheel; an empty list means every step that is not in the Done category). Ordering is most recently
 updated first, ties broken by key.
 The dashboard's "Top 5 AI tasks" panel polls this endpoint every 30 seconds
 (background refreshes keep the current list; a failed poll keeps the last list
 and shows the error).
-Jira failures return 502. Tests: `dotnet test aiteam/aidashboard/tests/aidashboard.Tests.csproj`.
+Tests: `dotnet test aiteam/aidashboard/tests/aidashboard.Tests.csproj`.
 
 The frontend sources live in `aiteam/aidashboard` (`package.json`,
 `vite.config.js`, `index.html`) with the JavaScript/JSX sources in `js/`
-(`main.jsx`, `App.jsx`, `TaskEditor.jsx` (New task form in the centre; pending tasks listed at the top of the Top 5 AI tasks panel), `AddTextPanel.jsx`, `useApiData.js`) and the
+(`main.jsx`, `App.jsx`, `TaskEditor.jsx` (New task form in the centre), `FlowEditor.jsx` (Flow page), `AddTextPanel.jsx`, `useApiData.js`) and the
 stylesheets in `css/` (`index.css`). The Dockerfile builds them
 (`npm install && npm run build`) and copies the output to `/app/wwwroot`, which
 ASP.NET Core serves as static files with an SPA fallback to `index.html`
@@ -72,84 +75,117 @@ The app does not create tables or run migrations. Run the standalone
 [dbmigration](../aiteam-dbmigration/README.md) executable against the same database
 before starting this app, including in separate deployments.
 
-On startup, the app loads all shared Jira/GitHub values and its own
-`GitHub.GitHubRepositoryToken` row through the same loader as both agents.
-Missing rows fail startup.
-Settings are available server-side via DI, never returned by the blank page.
-The app makes read-only Jira calls for `/api/tasks/active-ai` and
-`/api/stats/solved-by-project`, plus writes: `POST /api/tasks/{key}/approve` (see below), `PUT /api/tasks/{key}` (see below) and `POST /api/tasks/{key}/comments` (`text`) appends the text
-as a new Jira comment on that issue (the comment endpoint never changes the description; 400 on invalid input,
-502 if Jira fails or times out); its GitHub token can remain empty.
-Like every write endpoint, comment submissions require a logged-in session (see [Login](#login)).
-Only issues currently returned by the active AI task list in the configured
-Jira projects are authorized (403 otherwise).
-`GET /api/tasks/{key}/comments` (public, like the card description) returns the 3 newest Jira comments of an
-active issue as `[{ author, created, body }]`, newest first, with the body converted to plain text (400 invalid key,
-403 not active, 502 on Jira failure). Each "Top 5 AI tasks" card has a **Comments** button
-(`ai-task-history-button`) that loads and toggles these comments (`ai-task-history`); "No comments" is shown when empty.
-`PUT /api/tasks/{key}` (login required, body `{ summary, description }`) overwrites the Jira summary and description of an
-active issue (the same authorization as comments) and returns `200 { key }`; it changes nothing else (no comment, labels or
-status). 400 for an invalid key or input (summary required, trimmed, one line, at most 255 characters; description optional, at most
-32767 characters), 403 when the issue is not active, 502 with a generic message when Jira fails or times out. The description is sent
-as plain text (one ADF paragraph per line), so rich Jira formatting (lists, code blocks, links, headings) is lost on save; the
-form says so. Each card has an **Edit** button (`ai-task-edit-button`) at the top right, styled like the pending-task Edit button, shown only when logged in and the task has the failure label (`aiagent-failed`) or `aiagent-needs-clarification`; it opens a
-form (`ai-task-edit-form`) with the title and description, and Save closes it and reloads the list.
-Manual check (edit): log in, click Edit on an active task, change the title and description, save, confirm in Jira and
-that the card refreshes; check the validation errors (empty or too long title), logged out (no button), and the light and dark themes.
-Manual check: add comments to an active issue, click Comments and see the latest 3 newest first; an issue
-without comments shows "No comments"; it works logged out; check the light and dark themes.
-`POST /api/tasks/{key}/approve` (login required) adds the approved label (`workflow_labels[aiagent, ApprovedLabel]`,
-default `aiagent-approved`) to an active issue that has the approval label (`ApprovalLabel`, default
-`aiagent-awaiting-approval`) so the agent continues; it changes only the labels field and the agent removes both labels.
-400 invalid key, 403 issue not active, 409 no approval label, 502 Jira failure; 200 without a Jira call if already approved.
-Any logged-in user may approve. The "Top 5 AI tasks" cards show an **Approve** button for logged-in users when the issue has
-the approval label and not the approved label.
-Manual check: add `aiagent-awaiting-approval` to an active issue; logged in, the button appears within one 30 s poll;
-click it: the issue gets `aiagent-approved` and, after the agent runs, both labels are removed. Logged out: no button.
-Check light and dark themes. Tip: add `aiagent-awaiting-approval` to the card badge labels to see it on the card.
-`POST /api/tasks/{key}/merge` (login required) requests the merge of a ready pull request by adding the merge-requested label
-(`workflow_labels[aiagent, MergeRequestedLabel]`, default `aiagent-merge-requested`) to an active issue that has the
-`aiagent-ready-to-merge` label (also set by the Review capability on reviewer approval, "Approval recommended") and not the `aiagent-failed` label (`FailureLabel`). 400 invalid key, 403 issue not active,
-409 not ready to merge or failed, 502 Jira failure (generic error); 200 without a Jira call if the label is already present.
-The dashboard never calls GitHub. The "Top 5 AI tasks" cards show a **Merge** button for logged-in users when the issue has the
-ready-to-merge label and neither the merge-requested nor the failed label; after the click (or when the label is present) the
-card shows "Merge requested". A 401 opens the login form as for Approve.
-Manual check: add `aiagent-ready-to-merge` to an active issue; logged in, the Merge button appears within one 30 s poll; click it:
-the issue gets `aiagent-merge-requested` and the card shows "Merge requested". Logged out: no button. Adding `aiagent-failed`
-hides it. Check light and dark themes.
-`POST /api/tasks/{key}/retry` (login required) clears **all** labels on an active issue that has the `aiagent-failed` label
-(`workflow_labels[aiagent, FailureLabel]`) by setting the Jira `labels` field to an empty array; this also removes non-AI labels
-and any `aiagent-pr-tracking-pending` label. After the labels are cleared it also adds a Jira comment saying the next attempt
-starts on a fresh branch created from the parent branch (or the default branch); if only the comment fails the response is still 200
-with `commentAdded: false`. 400 invalid key, 403 issue not active, 409 issue has no failure label, 502 Jira
-failure (generic error). The "Active AI tasks" cards show a red **Retry** button for logged-in users when the issue has the failure label.
-Manual check: logged in, add `aiagent-failed` to an active issue; the red Retry button appears; click it: all labels are removed
-in Jira, the issue has a new comment saying the next attempt starts on a fresh branch from the parent branch, and the card refreshes without the button. Logged out: no button. Check light and dark themes.
-`POST /api/tasks/{key}/wontfix` (login required) closes an active issue (failed or not): it adds the Jira label
-`aiagent-wontfix` (existing labels are kept), then transitions the issue to the configured Done status (`JiraDoneStatus`, default `Done`),
-then adds a best-effort comment (if only the comment fails the response is still 200 with `commentAdded: false`). 400 invalid key,
-403 issue not active, 502 Jira failure (generic error; the call can be repeated). The cards show a green
-**Wont Fix** button for logged-in users, hidden while an agent is actively working on that issue (Retry and Close still only appear on failed issues).
-Manual check: logged in, the green Wont Fix button appears on every active card except those where an agent is actively working (Retry and Close only with `aiagent-failed`);
-on a failed card whose agent is working, Wont Fix is hidden even though Retry and Close are shown; once the agent is no longer working the button appears again. Click Wont Fix: the issue gets
-`aiagent-wontfix`, moves to Done and leaves the card list. Logged out: no button. Check light and dark themes. aiagent only picks up non-Done issues.
-`POST /api/tasks/{key}/close` (login required) moves an active issue that has the `aiagent-failed` label to the configured Done status
-(`JiraDoneStatus`, default `Done`) without adding the `aiagent-wontfix` label (existing labels are kept), then adds a best-effort comment
-"Closed from the AI Dashboard." (if only the comment fails the response is still 200 with `commentAdded: false`). 400 invalid key,
-403 issue not active, 409 issue has no failure label, 502 Jira failure (generic error). The cards show a gray **Close** button next to Wont Fix.
-Manual check: logged in, add `aiagent-failed` to an active issue; Retry, Wont Fix and Close appear; click Close: the issue moves to Done
-without `aiagent-wontfix`, gets the comment and leaves the card list. Logged out: no button. Check light and dark themes.
+On startup, the app loads the shared GitHub values and its own settings rows through the same loader as the agents.
+The optional shared Jira settings (`Jira.JiraBaseUrl`, `Jira.JiraEmail`, `Jira.JiraApiToken`) are read too; missing
+rows are fine. Settings are available server-side via DI, never returned by the blank page (only the Jira base URL is
+returned, for issue links).
 
-`POST /api/tasks/{key}/start` (login required) moves an active issue whose status is `Backlog` (case-insensitive) to the configured
-`JiraStatusName` (default `Selected for Development`). 200 `{ key }`, 400 invalid key, 403 issue not active, 409 issue not in Backlog
-(also covers double clicks and stale cards), 502 Jira failure (generic error). Cards in Backlog show a blue **Start** button
-(`ai-task-start-button`) for logged-in users; the list reloads after the click. Backlog cards only appear when the status filter lets
-Backlog through (an empty list shows every non-Done status).
-Manual check: logged in, put an issue in Backlog, click Start within one 30 s poll and confirm the issue moves to "Selected for Development"
-in Jira. Logged out: no button. Check light and dark themes.
+### Task actions
+
+Reads are public; every write requires a logged-in session (see [Login](#login)). Only tasks of the configured
+projects are found (404 otherwise, also for unknown keys); an invalid key returns 400. Comments written from the
+dashboard carry the user name as author.
+
+- `GET /api/tasks/config`: `projectKey` (default for new tasks), `projectKeys`, the workflow flag keys that gate the
+  card buttons (`approvalLabel`, `approvedLabel`, `mergeRequestedLabel`, `readyToMergeLabel`, `failureLabel`,
+  `needsCloserLookLabel`), the flow `steps` (`key`, `name`, `category`) and the `flags` (`key`, `name`).
+- `GET /api/tasks/{key}/conversation`: every comment, oldest first, as `[{ id, author, authorType, created, body,
+  replyToId }]`. `authorType` is `Agent` (author = the agent's name), `User` (the logged-in user's name) or `System`
+  (notes the dashboard writes, e.g. "Moved from ... to ..."). `GET /api/tasks/{key}/comments` still returns the 3 newest.
+- `POST /api/tasks/{key}/comments` (body `{ text, replyToId? }`, at most 10000 characters): adds a comment of the user,
+  optionally as a reply to another comment of the same task (400 otherwise). When the task has the clarification flag
+  (`workflow_labels[aiagent, ClarificationLabel]`, default `aiagent-needs-clarification`) the comment is the answer:
+  the flag is removed and the planner plans the task again with the conversation. Returns 201
+  `{ key, id, resumed, comment }`.
+- `PUT /api/tasks/{key}` (body `{ summary, description }`): overwrites title and description (summary required, one
+  line, at most 255 characters; description optional, at most 32767). Any task can be edited; a changed title or
+  description makes the planner plan it again.
+
+**Task dialog** (`js/TaskDetail.jsx`, `task-detail`): clicking a Top 5 card or its **Open / Edit / Chat** button
+(`ai-task-chat-button`) opens the task: key, step, Jira link, title and description (with **Edit** when logged in, form
+`ai-task-edit-form`) and the conversation as a chat (`task-chat`). Each line shows the author, date/time and text; agent
+messages are on the left (🤖), people on the right, system notes centred, and a reply shows the quoted comment. Logged in,
+each agent message has **Reply** (`chat-reply-button`) and a composer at the bottom sends comments (Ctrl/⌘+Enter). A card
+whose task waits for clarification shows "Needs your answer", and the dialog says the comment is sent as the answer. The
+conversation refreshes every 15 seconds; Escape or × closes the dialog. Logged out it is read-only.
+All task actions live in the dialog (`task-actions`, logged in, hidden while editing), not on the cards: the **Move to**
+select and the Start, Approve, Merge, Retry, Close and Wont Fix buttons described below, each shown only when it applies.
+With two or more projects, project toggles (`ai-task-project-toggle`, `aria-pressed`) above the Top 5 cards filter the
+list. Switched-off projects are sent as `GET /api/tasks/active-ai?exclude=A,B` and left out on the server, so the panel
+still shows up to 5 tasks of the other projects. All projects are on by default; the switched-off ones are kept in
+`localStorage` (`aidashboard.aiTaskHiddenProjects`). The Jira issues panel uses the same toggles (`js/ProjectFilter.jsx`).
+The cards only show the task, its badges and the **Open / Edit / Chat** button. Cards of tasks in the `Backlog` step have a dotted
+border (`data-backlog="true"`).
+- `POST /api/tasks/{key}/move` (body `{ step }`, a step key or name): moves the task to any flow step and adds a comment
+  "Moved from X to Y". The task dialog has a **Move to** select (`ai-task-move-select`).
+- `PUT|DELETE /api/tasks/{key}/flags/{flag}`: sets or removes a flag (an unknown flag key is registered).
+- `POST /api/tasks/{key}/approve`: adds the approved flag (`workflow_labels[aiagent, ApprovedLabel]`, default
+  `aiagent-approved`) to a task with the approval flag (`ApprovalLabel`, default `aiagent-awaiting-approval`); 409
+  otherwise. The dialog shows **Approve** when the task has the approval flag and not the approved flag.
+- `POST /api/tasks/{key}/merge`: adds the merge-requested flag (default `aiagent-merge-requested`) to a task with
+  `aiagent-ready-to-merge` and without `aiagent-failed`; 409 otherwise. The Review capability performs the merge; the
+  dashboard never calls GitHub. The dialog shows **Merge** (with ⚠ when the PR needs a closer look), then "Merge requested".
+- `POST /api/tasks/{key}/retry`: clears **all** flags of a task with the failure flag (409 otherwise) and adds a comment
+  saying the next attempt starts on a fresh branch. The dialog shows a red **Retry** button on failed tasks.
+- `POST /api/tasks/{key}/wontfix`: adds `aiagent-wontfix`, moves the task to `Done` and adds a comment. The green
+  **Wont Fix** button is hidden while an agent is working on the task.
+- `POST /api/tasks/{key}/close`: moves a failed task to `Done` without `aiagent-wontfix` and adds a comment; 409 when it
+  has no failure flag. The dialog shows a gray **Close** button on failed tasks.
+- `POST /api/tasks/{key}/start`: moves a task in `Backlog` to `Selected`; 409 when it is not in Backlog. The dialog
+  shows a blue **Start** button (`ai-task-start-button`) for Backlog tasks.
+
+Manual check: log in, create a task, see it on the Top 5 card list; open it and use Edit, the chat, Move to, Start (in
+Backlog), Wont Fix; add `aiagent-failed` via `PUT /api/tasks/{key}/flags/aiagent-failed` and check Retry and Close. Logged out:
+the dialog has no buttons and no Move select. Check light and dark themes.
+
+### Jira on the board
+
+Jira counts as configured when `Jira.JiraBaseUrl` is an absolute https URL and `Jira.JiraEmail` and `Jira.JiraApiToken`
+are set. Without that, nothing below is shown and Jira is never called.
+
+- `GET /api/tasks/config` returns `jiraBaseUrl` (null when not configured). Top 5 cards (directly under the task key)
+  and completed task rows of tasks with a Jira issue show a **Jira KEY** link (`jira-link`) that opens the issue in a new tab; `/api/tasks/active-ai`
+  and `/api/tasks/completed` return `jiraKey`.
+- `GET /api/jira/issues` (public): `{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task }] }`
+  with the 50 most recently updated open issues (`statusCategory != Done`) of the configured projects, read with the
+  Jira API (read-only). `task` is the AI task connected through `agent_tasks.jira_key` (`key`, `title`, `step`,
+  `stepName`) or null. Jira failures return 502 with a generic message; credentials are never returned or logged.
+  The **Jira issues** panel below Top 5 AI tasks (`jira-issues-panel`) shows them with a dotted border (to tell them
+  apart from AI task cards) and polls every 30 seconds. The chevron next to the title (`jira-issues-toggle`) collapses
+  and expands the list; it starts collapsed, and the state is kept in `localStorage` (`aidashboard.jiraIssuesCollapsed`).
+  With issues from more than one project, a row of project toggles (`jira-project-toggle`, `aria-pressed`, with the
+  issue count) filters the list; all projects are on by default, switched-off projects are struck through, and the title
+  shows "shown of total". The switched-off projects are kept in `localStorage` (`aidashboard.jiraHiddenProjects`), so a
+  new project shows up by default.
+- `POST /api/jira/issues/{jiraKey}/import` (login): creates an AI task from an issue without one: title (the summary,
+  at most 255 characters), description as plain text, and the flow step whose Jira status matches the issue's status
+  (else `Backlog`). 201 `{ taskKey, jiraKey, step }`, 409 when the issue already has an AI task, 404 when the issue or
+  its project is unknown or Jira is not configured.
+- `POST /api/jira/issues/{jiraKey}/connect` (login, body `{ taskKey }`): connects an existing AI task without a Jira
+  issue to an issue without an AI task. 409 when either side is already connected, 404 for an unknown task.
+  The panel offers **Import as AI task** and a **Connect to AI task...** select (open tasks of the same project).
+
+Import and connect only change the database: the task gets the Jira key and is marked as synced with its current
+state, so the aiagent mirror does not overwrite the Jira issue right away. From the next change of the task (title,
+description, flags or step) the mirror updates the issue from the task, and comments of a connected task that were never
+synced are posted to the issue. One dashboard instance serializes import and connect, so an issue is not connected twice.
+
+### Flow and flags
+
+The **Flow** page (side menu) edits the flow steps and flags:
+
+- `GET /api/flow/steps` (public): `[{ key, name, description, sortOrder, category, isInitial, isSystem, jiraStatus,
+  autoAdvanceTo, autoAdvanceWhen }]` in flow order.
+- `PUT /api/flow/steps/{key}` (login): creates or updates a step. The key starts with a letter (letters, digits, `_`,
+  at most 64). `category` is `ToDo`, `InProgress` or `Done` (fixed for system steps); `autoAdvanceTo` and
+  `autoAdvanceWhen` (`BlockersDone`, `PullRequestsMerged`) are set together and name another step. Making a step
+  initial clears the flag on the others; the initial step cannot be un-set (make another step initial instead).
+- `DELETE /api/flow/steps/{key}` (login): 409 for system steps and steps that still hold tasks.
+- `GET /api/flow/flags` (public), `PUT /api/flow/flags/{key}` (login, body `{ name, description }`), `DELETE
+  /api/flow/flags/{key}` (login; 409 for system flags and flags still set on a task).
 
 `GET /api/tasks/config` also returns `approvalLabel`, `approvedLabel`, `mergeRequestedLabel`, `readyToMergeLabel` and `needsCloserLookLabel` (`aiagent-needs-closer-look`, set by the Review capability while any PR comment says "Needs a closer look"; the Merge button then shows a ⚠ "PR stated: Needs a closer look" warning but stays enabled), and returns the non-secret `projectKeys` from the `manager_projects` table and `projectKey` (the first one) used as the default by task creation.
-The New task form has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. The chosen project is shown as a badge in the pending task list (top of the Top 5 AI tasks panel) and cannot be changed when editing. `POST`/`PUT /api/agent-tasks` reject a `projectKey` that is not in `manager_projects` (400).
+The New task form has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. A created task enters the flow at the initial step and appears in the Top 5 AI tasks panel. `POST /api/agent-tasks` rejects a `projectKey` that is not in `manager_projects` (400).
 AI labels: `GET /api/settings/ai-labels` returns `{ labels }`; `PUT /api/settings/ai-labels` (`labels`, login
 required, 401 otherwise) validates (max 20 labels, 1-255 chars, no whitespace or commas; 400 otherwise), writes
 only `settings[aidashboard, Dashboard.AiLabels]` and updates the running app immediately, no restart needed. An empty
@@ -196,13 +232,11 @@ Manual check (cogwheel): open the cogwheel, save `In Progress` and the list narr
 an empty value restores all non-Done statuses; saving with an expired session opens the login page; the list survives a reload.
 See the configuration guide for migrating existing credentials into the database.
 
-Task API (table `agent_tasks`, created only by dbmigration): `GET /api/agent-tasks[?status=]`,
-`GET /api/agent-tasks/{id}`, `POST /api/agent-tasks` (`projectKey`, `title`, `description`;
-created as `New`) and `PUT /api/agent-tasks/{id}` (also `status` New/Created/Failed and
-optional `jiraKey`). Invalid input returns 400, unknown ids 404.
-The dashboard editor instead uses `PATCH /api/agent-tasks/{id}` (`title`, `description`),
-which atomically edits only tasks still in `New` status, preserves workflow fields,
-and returns 409 if the task has progressed.
+Task API (table `agent_tasks`, created only by dbmigration): `GET /api/agent-tasks[?step=&project=]` (newest first, at
+most 200, configured projects only), `GET /api/agent-tasks/{key}`, `POST /api/agent-tasks` (login; `projectKey`,
+`title`, `description`, optional `step`; returns 201 with the new key, e.g. `DFAI-13`, created in the initial step
+unless `step` is given) and `PUT`/`PATCH /api/agent-tasks/{key}` (login; `title`, `description`). Invalid input returns
+400, unknown keys 404.
 
 Dashboard columns (DFAI-263): on `lg` screens the grid is `minmax(20rem,1fr) 2fr minmax(20rem,1fr)`, so the agents column and the Top 5 AI tasks column both autosize (at least 20rem, no fixed width).
 
@@ -213,7 +247,7 @@ rows: `llmProvider`, `name`, `model`, `isDefault`). The editor's Model dropdown 
 provider; the default row is selected for agents without a model and is saved as `llmModel: null`. Create and
 update reject a model not listed for the provider, except the agent's current model. It polls every 30 s (the aiAgent default poll
 interval). A card shows Disabled when not enabled (the card has no Enabled checkbox; enable or disable an agent via Edit -> Enabled -> Save), otherwise Offline when there is no status or the heartbeat is
-older than 90 s (3 polls), else Idle / the Jira key (or Running without a key) / Error. Idle shows no badge. The capability chips sit in the header row next to the agent name, before the badge. The Disabled badge is yellow and the Offline badge is red; the other statuses keep the neutral badge. While Running (and not Offline) — i.e. only while the capability holds an issue claim and is working on it, not merely triggered or polling — the capability chip matching `status.currentCapability` is highlighted (added if not enabled), the Jira key badge of that working card gets the same blue highlight, and the whole card gets a highlighted blue border (`data-working="true"`); Disabled, Offline, Idle and Error cards keep the normal border. `heartbeatAt` is treated as UTC (the heartbeat
+older than 90 s (3 polls), else Idle / the task key (or Running without a key) / Error. Idle shows no badge. The capability chips sit in the header row next to the agent name, before the badge. The Disabled badge is yellow and the Offline badge is red; the other statuses keep the neutral badge. While Running (and not Offline) — i.e. only while the capability holds an issue claim and is working on it, not merely triggered or polling — the capability chip matching `status.currentCapability` is highlighted (added if not enabled), the Jira key badge of that working card gets the same blue highlight, and the whole card gets a highlighted blue border (`data-working="true"`); Disabled, Offline, Idle and Error cards keep the normal border. `heartbeatAt` is treated as UTC (the heartbeat
 writer must store UTC); "now" comes from the response `Date` header.
 
 Model status orbs (`js/ModelOrbs.jsx`, `js/Orb.jsx`, DFAI-246) sit in the centre column directly above the New task
@@ -228,8 +262,7 @@ backdrop instead of below the agent list. Close it with the × button, a backdro
 unsaved input. Save and Delete close it too, and the 30 s poll does not reset it.
 There is no frontend test runner; API tests are in `tests/AgentEndpointsTests.cs`.
 
-Review comment counter (DFAI-270): when a Top 5 AI tasks card is in the configured In Review status
-(`Jira.JiraInReviewStatus`, case-insensitive), its status badge shows `solved/total`, e.g. "In Review 2/5". The counts are read
+Review comment counter (DFAI-270): when a Top 5 AI tasks card is in the `InReview` flow step, its status badge shows `solved/total`, e.g. "In Review 2/5". The counts are read
 from the `agent_review_attempts` rows (solved = `status = 'Resolved'`) of all `agent_pull_requests` of the issue; nothing is shown
 when there are no tracked comments or the lookup fails. `/api/tasks/active-ai` returns them as `reviewResolved`/`reviewTotal`.
 
@@ -238,14 +271,14 @@ enabled agent with a fresh heartbeat is Running on that issue in the Planning, B
 capability (agents are polled every 30 seconds).
 
 Top 5 AI tasks cards show a yellow badge (text = label name) next to the status for each configured
-Jira label (`Dashboard.CardLabels`; default `ai-approved`, `aiagent-needs-clarification` and
+flag (`Dashboard.CardLabels`; default `ai-approved`, `aiagent-needs-clarification` and
 `aiagent-ready-to-merge` when empty) that is on the issue (exact match,
 `data-testid="ai-task-label-badge"`). The Review capability adds the `aiagent-ready-to-merge` label only after the
 pull request has at least one review comment and all review threads are resolved, or when the reviewer's latest
 review after the last non-merge commit contains the approval phrase ("Approval recommended", configurable via
 `ApprovalPhrase`) and nothing is unresolved or failed. It removes the label when
 unresolved or failed review work remains, and while the agent is fixing review comments.
-Manual check: add `ai-approved` to an active AI issue in Jira and confirm the yellow badge appears within one
+Manual check: set the `ai-approved` flag on an active task (`PUT /api/tasks/{key}/flags/ai-approved`) and confirm the yellow badge appears within one
 30-second poll and disappears when removed; repeat with `aiagent-needs-clarification` and
 `aiagent-ready-to-merge`; check light and dark themes.
 
@@ -329,8 +362,6 @@ The connection is read from the standard DarkFactor `AppSettings` configuration 
 `DarkFactor.Common.Lib` is published to the private `DarkFactor` NuGet feed, which must be configured
 for restore to succeed.
 
-The list of tasks not yet sent to Jira (`status=New`), shown at the top of the Top 5 AI tasks panel, refreshes every
-30 seconds, so tasks created in Jira disappear without a page reload; an open edit form keeps its input across refreshes.
 
 ## AI vs non-AI details
 
@@ -377,39 +408,37 @@ The JS bundle is built with `npm install && npm run build` in `aiteam/aidashboar
 
 ## Completed tasks
 
-`GET /api/tasks/completed` (public read, no login) returns the most recently completed Jira issues that AI agents
+`GET /api/tasks/completed` (public read, no login) returns the most recently completed tasks that AI agents
 touched: `[{"key", "summary", "completedAt", "costUsd", "aiDurationMs", "wallClockMs", "agents": [...], "wontFix"}]`.
-A red "Wont Fix" label is shown right after the Jira key when the issue carries the `aiagent-wontfix` label (`wontFix: true`).
+A red "Wont Fix" label is shown right after the task key when the task carries the `aiagent-wontfix` flag (`wontFix: true`).
 Optional query parameter `range`: `last24Hours` (default) or `last7Days`; any other value (including the former `allTime`) returns 400.
 The section header has its own "24h" / "7d" toggle (local state, not persisted, default "24h"); it is independent of
 the "All" / "7d" toggle of the Agents box.
 The header shows the count of listed tasks for the selected range, e.g. "Completed tasks (3)" (`data-testid="completed-tasks-count"`); it is hidden while loading or on error.
 The "Completed tasks" section sits directly below the New task form and refreshes on the 30 s poll.
-Each row shows the Jira key followed by the issue title, trimmed and capped at 20 characters with "..." appended when
+Each row shows the task key followed by the task title, trimmed and capped at 20 characters with "..." appended when
 it was cut (`truncateTitle` in `js/CompletedTasks.jsx`); the full title stays in the tooltip.
 
 Selection and field semantics:
 
-- A completed issue is one in the Done status category (`statusCategory = Done`) of the builder projects (the same
-  project set as "Tasks solved per project"). Only issues with at least one `agent_runs` row are listed, so
-  human-only tasks are left out.
-- Jira is queried for the 50 newest Done issues (`ORDER BY resolutiondate DESC, updated DESC`) inside the window:
-  `resolutiondate >= -24h` for `last24Hours`, `resolutiondate >= -7d` for `last7Days` (server constants; issues without
-  a resolution date fall back to `updated`). Candidates older than the window (24 hours / 7 days before UTC now) are
-  also dropped, and every remaining issue with runs is returned (up to the 50 candidates), newest first.
-  `completedAt` is the resolution date (updated date when missing).
+- A completed task is one in a flow step of the Done category, in the builder projects (the same project set as
+  "Tasks solved per project"). Only tasks with at least one `agent_runs` row are listed, so human-only tasks are left
+  out.
+- The 50 most recently updated Done tasks are candidates; those updated before the window (24 hours / 7 days before
+  UTC now) are dropped, and every remaining task with runs is returned, newest first. `completedAt` is the time the
+  task last changed (normally the move to Done).
 - `costUsd` is the sum of `agent_runs.cost_usd` over every run of the issue, across all capabilities. A value no run
   reported is `null` (shown as "N/A", never $0); when only some runs reported a cost the partial sum is returned.
 - `aiDurationMs` is the sum of `agent_runs.llm_duration_ms` (shown as h/m/s, "N/A" when null). `wallClockMs` is the
   sum of `finished_at - started_at` over finished runs; it is shown only in the row's tooltip.
 - `agents` are the distinct `agent_definitions.name` values of the runs, sorted ordinally. Soft-deleted agents are
   included because they still touched the task.
-- Jira failures return 502 and database failures 500, both with a generic message; credentials and exception
+- Task store failures return 502 and run lookup failures 500, both with a generic message; credentials and exception
   messages are never returned or logged.
 - No schema change: it is a read-only query on `agent_runs`, which has no index on `issue_key`. That is acceptable for
   the small set of keys queried; an index would need its own dbmigration task.
 
-Code: `Controllers/CompletedTasks.cs` (Jira client and endpoint), `Repositories/CompletedTaskRepository.cs`,
+Code: `Controllers/CompletedTasks.cs` (Done task source and endpoint), `Repositories/CompletedTaskRepository.cs`,
 `js/CompletedTasks.jsx`. Tests: `tests/CompletedTasksTests.cs`.
 
 Manual check (after `npm install && npm run build` and starting the dashboard):

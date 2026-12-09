@@ -30,31 +30,21 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
                 ? value
                 : throw new InvalidOperationException($"Required database setting settings[{scope}, {name}] is missing.");
 
-        var defaults = new JiraSettings();
-        string ReadOptional(string name, string defaultValue) =>
-            values.TryGetValue(("shared", name), out var value) ? value : defaultValue;
-
         string ReadClientOptional(string name) =>
             values.TryGetValue((client, name), out var value) ? value : string.Empty;
+
+        string ReadSharedOptional(string name) =>
+            values.TryGetValue(("shared", name), out var value) ? value.Trim() : string.Empty;
 
         return new IntegrationSettings
         {
             PollIntervalSeconds = pollIntervalSeconds,
-            Jira = new JiraSettings
+            // Optional: without these rows (or with empty values) Jira is not shown.
+            Jira = new JiraConnectionSettings
             {
-                JiraBaseUrl = Read("shared", "Jira.JiraBaseUrl"),
-                JiraEmail = Read("shared", "Jira.JiraEmail"),
-                JiraApiToken = Read("shared", "Jira.JiraApiToken"),
-                JiraStatusName = Read("shared", "Jira.JiraStatusName"),
-                JiraInProgressStatus = Read("shared", "Jira.JiraInProgressStatus"),
-                JiraInReviewStatus = Read("shared", "Jira.JiraInReviewStatus"),
-                JiraAssigneeAccountId = Read("shared", "Jira.JiraAssigneeAccountId"),
-                JiraAnalysisOnlyStatus = ReadOptional("Jira.JiraAnalysisOnlyStatus", defaults.JiraAnalysisOnlyStatus),
-                JiraDoneStatus = ReadOptional("Jira.JiraDoneStatus", defaults.JiraDoneStatus),
-                JiraSubtaskIssueType = ReadOptional("Jira.JiraSubtaskIssueType", defaults.JiraSubtaskIssueType),
-                JiraTaskIssueType = ReadOptional("Jira.JiraTaskIssueType", defaults.JiraTaskIssueType),
-                JiraAutoApproveSmallChanges = ReadOptional(
-                    "Jira.JiraAutoApproveSmallChanges", defaults.JiraAutoApproveSmallChanges)
+                BaseUrl = ReadSharedOptional("Jira.JiraBaseUrl"),
+                Email = ReadSharedOptional("Jira.JiraEmail"),
+                ApiToken = ReadSharedOptional("Jira.JiraApiToken")
             },
             GitHub = new GitHubSettings
             {

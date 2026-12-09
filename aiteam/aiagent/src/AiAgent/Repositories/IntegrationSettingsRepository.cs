@@ -43,22 +43,14 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
             PollIntervalSeconds = pollIntervalSeconds,
             Jira = new JiraSettings
             {
-                JiraBaseUrl = Read("shared", "Jira.JiraBaseUrl"),
-                JiraEmail = Read("shared", "Jira.JiraEmail"),
-                JiraApiToken = Read("shared", "Jira.JiraApiToken"),
-                JiraStatusName = Read("shared", "Jira.JiraStatusName"),
-                JiraInProgressStatus = Read("shared", "Jira.JiraInProgressStatus"),
-                JiraInReviewStatus = Read("shared", "Jira.JiraInReviewStatus"),
-                JiraAssigneeAccountId = Read("shared", "Jira.JiraAssigneeAccountId"),
-                JiraAnalysisOnlyStatus = ReadOptional("Jira.JiraAnalysisOnlyStatus", defaults.JiraAnalysisOnlyStatus),
-                JiraDoneStatus = ReadOptional("Jira.JiraDoneStatus", defaults.JiraDoneStatus),
+                // Jira is optional: without these rows (or with empty values) the Jira mirror stays off.
+                JiraBaseUrl = ReadOptional("Jira.JiraBaseUrl", string.Empty),
+                JiraEmail = ReadOptional("Jira.JiraEmail", string.Empty),
+                JiraApiToken = ReadOptional("Jira.JiraApiToken", string.Empty),
                 JiraSubtaskIssueType = ReadOptional("Jira.JiraSubtaskIssueType", defaults.JiraSubtaskIssueType),
                 JiraAutoApproveSmallChanges = ReadOptional(
                     "Jira.JiraAutoApproveSmallChanges", defaults.JiraAutoApproveSmallChanges),
-                JiraTaskIssueType = ReadOptional("Jira.JiraTaskIssueType", defaults.JiraTaskIssueType),
-                JiraUnblockSourceStatuses = ReadOptional(
-                    "Jira.JiraUnblockSourceStatuses", defaults.JiraUnblockSourceStatuses),
-                JiraIntakeEnabled = ReadOptional("Jira.JiraIntakeEnabled", defaults.JiraIntakeEnabled)
+                JiraTaskIssueType = ReadOptional("Jira.JiraTaskIssueType", defaults.JiraTaskIssueType)
             },
             GitHub = new GitHubSettings
             {
