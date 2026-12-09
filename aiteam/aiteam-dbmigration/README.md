@@ -68,6 +68,8 @@ Existing migration systems and IDs are retained; new upgrades append patches:
 | `TaskTracker` | 6-8 | `agent_tasks`: `task_key`, `flow_step`, `issue_type`, `parent_task_id`, `priority`, `correlation_id`, `jira_synced_hash`, MEDIUMTEXT description; drops the old status check; unique task key and indexes |
 | `TaskTracker` | 9-16 | `task_key_counters` (seeded from every known key), task keys for existing rows (the Jira key, else the next number), flow step for existing rows (PRs all merged → `Done`, a PR open → `InReview`, Jira-linked → `Backlog`, else `Selected`), status `Created`, and the Jira mirror hash of Jira-linked rows so the mirror does not overwrite them |
 | `TaskTracker` | 17-19 | `agent_task_flags`, `agent_task_comments`, `agent_task_links` |
+| `MergeCapability` | 1-4 | Adds `Merge` to the capability ENUMs of `agent_capabilities`, `agent_status`, `agent_runs` and `capability_rulesets` (runs last, after `TaskTracker` redefines them) |
+| `MergeCapability` | 5-6 | Renames the ruleset `Review.MergeConflict` to `Merge.MergeConflict` (capability `Merge`; the rules follow through `ON UPDATE CASCADE`, edits survive) and enables `Merge` for every agent that has `Review`, with the same enabled state; run before deploying the new aiagent |
 | `TaskTracker` | 20-24 | Adds `ScrumMaster` to the capability ENUMs (`agent_capabilities`, `agent_status`, `agent_runs`, `capability_rulesets`) and gives every agent with the Jira capability a ScrumMaster row with the same enabled state |
 | `TaskTracker` | 25-26 | `agent_task_comments.author_type` (`Agent`, `User`, `System`) and `reply_to_id` (the answered comment, `ON DELETE SET NULL`); earlier dashboard notes become `System` |
 

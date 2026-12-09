@@ -18,7 +18,7 @@ public sealed class CapabilityRulesTests
     {
         var rules = Rules(CapabilityRulesets.ReviewFixComments, "one", "two");
         Assert.Equal(["one", "two"], rules.For("review.fixcomments"));
-        Assert.Empty(rules.For(CapabilityRulesets.ReviewMergeConflict));
+        Assert.Empty(rules.For(CapabilityRulesets.MergeMergeConflict));
         Assert.Empty(CapabilityRules.Empty.For(CapabilityRulesets.PlanningTriage));
     }
 

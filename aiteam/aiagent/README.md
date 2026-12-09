@@ -21,7 +21,7 @@ Scaffold for the new agent (DFAI-154, stage 1). It replaces the removed legacy a
   count, by holding a MariaDB named lock `aiagent-agent-<id>`, so two containers never run the same
   agent. The lock is released when the agent is disabled or the container stops, and a waiting container takes the
   agent over on its next cycle. Containers without a free agent idle.
-  While a capability (Planning, Builder, Review, Jira mirror) works on a task, it holds a named lock: task claims
+  While a capability (Planning, Builder, Review, Merge, Jira mirror) works on a task, it holds a named lock: task claims
   use `aiagent-issue-<hash>` and the Jira mirror uses `jira-mirror-<key>`. Other agents
   log "Another worker is already processing ..." and skip it. Each aiagent lock uses its own database connection,
   and releasing it runs `RELEASE_LOCK` on that connection and then closes it, so the next agent can claim the work.
@@ -185,7 +185,7 @@ target the parent's `aiagent/parent/<KEY>` branch), runs the runner in `implemen
 
 `POST /run` accepts the modes `plan` (read-only), `implement`, `review` and `merge`. `merge` resolves merge conflicts: the
 workspace has the base branch merged into the head branch with conflict markers left in the conflicted files, and the
-prompt (`Capabilities/Review/MergeConflictPromptBuilder`) names the issue key, base and head branch and the conflicted
+prompt (`Capabilities/Merge/MergeConflictPromptBuilder`) names the issue key, base and head branch and the conflicted
 files, asks the LLM to resolve the markers keeping the intent of both sides and to edit only those files. `merge` has
 the same write permissions as `review` (pushes and `gh` stay denied) and is validated like it.
 
@@ -207,6 +207,8 @@ ignoring `bin`, `obj`, `.git`, `node_modules`, `.vs`, `.idea` and `TestResults`.
 A failing build or test makes the runner return a non-zero exit code, and the run fails.
 
 ## Review capability (`Capabilities/Review`)
+
+Dashboard-requested merges are handled by the separate Merge capability (see "Dashboard merge requests" below); an agent needs both Review (comments, auto merge) and Merge (merge button) enabled.
 
 Registered only when `GitHub.GitHubRepositoryToken` is set. For each open pull
 request in `agent_pull_requests` in the agent's projects, whichever agent opened it (so a Review-only agent fixes
@@ -246,7 +248,7 @@ comments until the next cycle.
   sticky `agent_plans.human_gated` flag (never cleared, even after a re-triage; sub-tasks of an approved split inherit it).
   Issues without a plan row, with an unreadable flag, or planned before the flag existed (migration `AgentTables` 21 sets
   existing rows to gated) fail closed. Dashboard merge requests are not affected.
-- Dashboard merge requests (`MergeRequestHandler`): each cycle the Review capability searches the agent's
+- Dashboard merge requests (`Capabilities/Merge`, `MergeCapability` and `MergeRequestHandler`; formerly part of Review): each cycle the Merge capability searches the agent's
   projects for tasks with the `MergeRequestedLabel` flag (default `aiagent-merge-requested`, set by the
   dashboard). For every open `agent_pull_requests` row of such an issue: a head branch behind its base (`aiagent/parent/<KEY>`
   for sub-tasks, otherwise the default branch) is cloned and `origin/<base>` is merged into it. On conflicts the
@@ -266,7 +268,7 @@ comments until the next cycle.
   merge uses the same rule (it enqueues and skips PRs already queued). On any failure (no open pull request, unresolved
   conflict, failed validation or push, red checks, GitHub merge error) the `FailureLabel` is added, the merge-requested
   flag removed and one task comment with the reason (no secrets) is posted. On success the merge-requested label is
-  removed and the ScrumMaster (`PullRequestCloser`) moves the task to Done. Each request is one `agent_runs` row (Review capability).
+  removed and the ScrumMaster (`PullRequestCloser`) moves the task to Done. Each request is one `agent_runs` row (Merge capability). The automatic merge (`AIAGENT_AUTO_MERGE`) stays in the Review capability and shares the GitHub and Git helpers.
 
 ## Capability prompt rules (`capability_rules`)
 
@@ -278,7 +280,7 @@ capability that sends more than one kind of prompt has one ruleset per prompt:
 | `Planning.Triage` | Planning | triage (`plan` mode) |
 | `Builder.Implement` | Builder | implementation (`implement` mode) |
 | `Review.FixComments` | Review | fixing review comments (`review` mode) |
-| `Review.MergeConflict` | Review | resolving merge conflicts of a requested merge (`merge` mode) |
+| `Merge.MergeConflict` | Merge | resolving merge conflicts of a requested merge (`merge` mode) |
 
 - `capability_rulesets` (`name`, `capability`, `description`, `enabled`) and `capability_rules` (`ruleset`,
   `rule_key`, `sort_order`, `rule_text`, `enabled`) are created and seeded by dbmigration `CapabilityRules` with the
