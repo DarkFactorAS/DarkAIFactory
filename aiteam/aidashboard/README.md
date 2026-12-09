@@ -101,8 +101,8 @@ dashboard carry the user name as author.
   line, at most 255 characters; description optional, at most 32767). Any task can be edited; a changed title or
   description makes the planner plan it again.
 
-**Task dialog** (`js/TaskDetail.jsx`, `task-detail`): clicking a Top 5 card or its **Open / Edit / Chat** button
-(`ai-task-chat-button`) opens the task: key, step, Jira link, title and description (with **Edit** when logged in, form
+**Task dialog** (`js/TaskDetail.jsx`, `task-detail`): clicking a Top 5 card or its edit icon
+(pencil icon on the title line, `ai-task-chat-button`) opens the task: key, step, Jira link, title and description (with **Edit** when logged in, form
 `ai-task-edit-form`) and the conversation as a chat (`task-chat`). Each line shows the author, date/time and text; agent
 messages are on the left (🤖), people on the right, system notes centred, and a reply shows the quoted comment. Each user/agent comment has a collapse/expand toggle (`chat-toggle`, `aria-expanded`) on its header line; collapsed it shows the header and the first line of the text (`chat-collapsed-preview`), and comments of more than 5 lines start collapsed (the state is kept across refreshes). Logged in,
 each agent message has **Reply** (`chat-reply-button`) and a composer at the bottom sends comments (Ctrl/⌘+Enter). A card
@@ -114,7 +114,7 @@ With two or more projects, project toggles (`ai-task-project-toggle`, `aria-pres
 list. Switched-off projects are sent as `GET /api/tasks/active-ai?exclude=A,B` and left out on the server, so the panel
 still shows up to 5 tasks of the other projects. All projects are on by default; the switched-off ones are kept in
 `localStorage` (`aidashboard.aiTaskHiddenProjects`). The Jira issues panel uses the same toggles (`js/ProjectFilter.jsx`).
-The cards only show the task, its badges and the **Open / Edit / Chat** button. Cards of tasks in the `Backlog` step have a dotted
+The cards only show the task, its badges and the edit icon (far right of the title line). Cards of tasks in the `Backlog` step have a dotted
 border (`data-backlog="true"`).
 - `POST /api/tasks/{key}/move` (body `{ step }`, a step key or name): moves the task to any flow step and adds a comment
   "Moved from X to Y". The task dialog has a **Move to** select (`ai-task-move-select`).
@@ -143,14 +143,14 @@ the dialog has no buttons and no Move select. Check light and dark themes.
 Jira counts as configured when `Jira.JiraBaseUrl` is an absolute https URL and `Jira.JiraEmail` and `Jira.JiraApiToken`
 are set. Without that, nothing below is shown and Jira is never called.
 
-- `GET /api/tasks/config` returns `jiraBaseUrl` (null when not configured). Top 5 cards (directly under the task key)
+- `GET /api/tasks/config` returns `jiraBaseUrl` (null when not configured). Top 5 cards (directly after the task key, on the same line)
   and completed task rows of tasks with a Jira issue show a **Jira KEY** link (`jira-link`) that opens the issue in a new tab; `/api/tasks/active-ai`
   and `/api/tasks/completed` return `jiraKey`.
 - `GET /api/jira/issues` (public): `{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task }] }`
   with the 50 most recently updated open issues (`statusCategory != Done`) of the configured projects, read with the
   Jira API (read-only). `task` is the AI task connected through `agent_tasks.jira_key` (`key`, `title`, `step`,
   `stepName`) or null. Jira failures return 502 with a generic message; credentials are never returned or logged.
-  The **Jira issues** panel in the right column, below Completed tasks (`jira-issues-panel`) shows them with a dotted border (to tell them
+  The **Jira issues** panel in the right column, above Completed tasks (`jira-issues-panel`) shows them with a dotted border (to tell them
   apart from AI task cards) and polls every 30 seconds. The chevron next to the title (`jira-issues-toggle`) collapses
   and expands the list; it starts collapsed, and the state is kept in `localStorage` (`aidashboard.jiraIssuesCollapsed`).
   With issues from more than one project, a row of project toggles (`jira-project-toggle`, `aria-pressed`, with the
@@ -238,7 +238,7 @@ most 200, configured projects only), `GET /api/agent-tasks/{key}`, `POST /api/ag
 unless `step` is given) and `PUT`/`PATCH /api/agent-tasks/{key}` (login; `title`, `description`). Invalid input returns
 400, unknown keys 404.
 
-Dashboard columns (DFAI-263): on `xl` screens the grid is `minmax(20rem,1fr) 2fr minmax(20rem,1fr)`, so the agents column and the right column both autosize (Top 5 AI tasks is in the wider middle column, Completed tasks in the right column since DFAI-304) (at least 20rem, no fixed width).
+Dashboard columns (DFAI-263): on `xl` screens the grid is `minmax(20rem,1fr) 2fr minmax(20rem,1fr)`, so the agents column and the right column both autosize (Top 5 AI tasks is in the wider middle column, Completed tasks in the right column since DFAI-304, below the Jira issues panel since DFAI-306) (at least 20rem, no fixed width).
 
 Agent slots UI (`js/AgentSlots.jsx`, `js/AgentEditor.jsx`, `js/agentApi.js`) sits in the left column (stacked vertically, one agent per row) and
 uses `/api/agents` plus the read-only
@@ -416,7 +416,7 @@ The section header has its own "24h" / "7d" toggle (local state, not persisted, 
 the "All" / "7d" toggle of the Agents box.
 The header shows the count of listed tasks for the selected range, e.g. "Completed tasks (3)" (`data-testid="completed-tasks-count"`); it is hidden while loading or on error.
 The task list is collapsed by default; the chevron button in the header (`data-testid="completed-tasks-toggle"`) expands/collapses it (state is not persisted). The count and the 24h/7d toggle stay visible while collapsed.
-The "Completed tasks" section sits in the right column (above the Jira issues panel) and refreshes on the 30 s poll.
+The "Completed tasks" section sits in the right column (below the Jira issues panel) and refreshes on the 30 s poll.
 Each row shows the task key followed by the task title, trimmed and capped at 20 characters with "..." appended when
 it was cut (`truncateTitle` in `js/CompletedTasks.jsx`); the full title stays in the tooltip.
 

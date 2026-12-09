@@ -388,8 +388,8 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
               <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-2">
-                {/* Key with the Jira link under it. The link is outside the open buttons (no link inside a button). */}
-                <div className="flex min-w-0 flex-col items-start gap-1">
+                {/* Key with the Jira link next to it. The link is outside the open buttons (no link inside a button). */}
+                <div className="flex min-w-0 flex-row flex-wrap items-center gap-x-2 gap-y-1">
                   <button
                     type="button"
                     data-testid="ai-task-key"
@@ -427,22 +427,37 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                   </span>
                 </span>
               </div>
-              <button
-                type="button"
-                data-testid="ai-task-open"
-                aria-haspopup="dialog"
-                aria-label={`Open ${task.key}: ${task.summary}`}
-                title="Open the task and its conversation"
-                onClick={() => setDetailKey(task.key)}
-                className="mt-1 block w-full text-left"
-              >
-                <p className="break-words text-sm">{task.summary}</p>
-                {task.description && (
-                  <p className="mt-1 line-clamp-3 whitespace-pre-line text-xs text-slate-500 dark:text-slate-400">
-                    {task.description}
-                  </p>
-                )}
-              </button>
+              <div className="mt-1 flex items-start justify-between gap-2">
+                <button
+                  type="button"
+                  data-testid="ai-task-open"
+                  aria-haspopup="dialog"
+                  aria-label={`Open ${task.key}: ${task.summary}`}
+                  title="Open the task and its conversation"
+                  onClick={() => setDetailKey(task.key)}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <p className="break-words text-sm">{task.summary}</p>
+                  {task.description && (
+                    <p className="mt-1 line-clamp-3 whitespace-pre-line text-xs text-slate-500 dark:text-slate-400">
+                      {task.description}
+                    </p>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  data-testid="ai-task-chat-button"
+                  aria-haspopup="dialog"
+                  aria-label={canEdit ? `Open ${task.key}: edit and conversation` : `Open ${task.key} and conversation`}
+                  title={canEdit ? "Edit the task" : "Open the task"}
+                  onClick={() => setDetailKey(task.key)}
+                  className="ml-auto shrink-0 rounded p-1 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
+                    <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
+                  </svg>
+                </button>
+              </div>
               </div>
               {(() => {
                 const failing = agentsWithErrorForIssue(agentState.agents, task.key, agentState.nowMs);
@@ -455,21 +470,11 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                 ) : null;
               })()}
               </div>
-              <div className="mt-2 flex items-center gap-2">
-                <button
-                  type="button"
-                  data-testid="ai-task-chat-button"
-                  aria-haspopup="dialog"
-                  aria-label={`Open ${task.key}: edit and conversation`}
-                  onClick={() => setDetailKey(task.key)}
-                  className="rounded bg-slate-200 px-3 py-1 text-sm hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600"
-                >
-                  {canEdit ? "Open / Edit / Chat" : "Open / Chat"}
-                </button>
-                {hasLabelIgnoreCase(task.labels, approvalLabels.clarificationLabel) && (
+              {hasLabelIgnoreCase(task.labels, approvalLabels.clarificationLabel) && (
+                <div className="mt-2">
                   <span className="text-xs font-semibold text-yellow-700 dark:text-yellow-300">Needs your answer</span>
-                )}
-              </div>
+                </div>
+              )}
             </li>
             );
           })}
@@ -612,8 +617,8 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} />
         </div>
         <div className="space-y-6">
-          <CompletedTasks />
           <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion((v) => v + 1)} />
+          <CompletedTasks />
         </div>
       </main>
       )}
