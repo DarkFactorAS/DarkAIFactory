@@ -32,7 +32,7 @@ export default function CompletedTasks() {
             type="button"
             data-testid="completed-tasks-toggle"
             aria-expanded={expanded}
-            aria-controls="completed-tasks-list"
+            aria-controls={expanded && data && data.length > 0 ? "completed-tasks-list" : undefined}
             aria-label={expanded ? "Collapse completed tasks" : "Expand completed tasks"}
             onClick={() => setExpanded((v) => !v)}
             className="flex items-center gap-2 text-left"
