@@ -56,18 +56,18 @@ public sealed class TaskTrackerPatcherTests
         {
             Assert.Contains(TaskTrackerPatcher.Flags, flag => flag.Key == label && flag.Name.Length > 0);
         }
+    }
 
-        [Fact]
-        public void Patcher_GatesExistingJiraTasksUntilTheirLabelsAreImported()
-        {
-            var patcher = new RecordingPatcher(0);
+    [Fact]
+    public void Patcher_GatesExistingJiraTasksUntilTheirLabelsAreImported()
+    {
+        var patcher = new RecordingPatcher(0);
 
-            Assert.True(TaskTrackerPatcher.Run(patcher));
+        Assert.True(TaskTrackerPatcher.Run(patcher));
 
-            var labelSyncPatch = patcher.Sql[26];
-            Assert.Contains("ADD COLUMN IF NOT EXISTS `jira_labels_synced` BOOLEAN NOT NULL DEFAULT TRUE", labelSyncPatch);
-            Assert.Contains("UPDATE `agent_tasks` SET `jira_labels_synced` = FALSE WHERE `jira_key` IS NOT NULL", labelSyncPatch);
-        }
+        var labelSyncPatch = patcher.Sql[26];
+        Assert.Contains("ADD COLUMN IF NOT EXISTS `jira_labels_synced` BOOLEAN NOT NULL DEFAULT TRUE", labelSyncPatch);
+        Assert.Contains("UPDATE `agent_tasks` SET `jira_labels_synced` = FALSE WHERE `jira_key` IS NOT NULL", labelSyncPatch);
     }
 
     [Fact]
