@@ -120,7 +120,7 @@ export default function CompletedTasks() {
             type="button"
             data-testid="completed-tasks-toggle"
             aria-expanded={expanded}
-            aria-controls="completed-tasks-more"
+            aria-controls={expanded ? "completed-tasks-more" : undefined}
             onClick={() => setExpanded((v) => !v)}
             className="mt-2 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"
           >
