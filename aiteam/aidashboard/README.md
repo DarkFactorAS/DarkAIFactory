@@ -238,7 +238,7 @@ most 200, configured projects only), `GET /api/agent-tasks/{key}`, `POST /api/ag
 unless `step` is given) and `PUT`/`PATCH /api/agent-tasks/{key}` (login; `title`, `description`). Invalid input returns
 400, unknown keys 404.
 
-Dashboard columns (DFAI-263): on `lg` screens the grid is `minmax(20rem,1fr) 2fr minmax(20rem,1fr)`, so the agents column and the right column both autosize (Top 5 AI tasks is in the wider middle column, Completed tasks in the right column since DFAI-304) (at least 20rem, no fixed width).
+Dashboard columns (DFAI-263): on `xl` screens the grid is `minmax(20rem,1fr) 2fr minmax(20rem,1fr)`, so the agents column and the right column both autosize (Top 5 AI tasks is in the wider middle column, Completed tasks in the right column since DFAI-304) (at least 20rem, no fixed width).
 
 Agent slots UI (`js/AgentSlots.jsx`, `js/AgentEditor.jsx`, `js/agentApi.js`) sits in the left column (stacked vertically, one agent per row) and
 uses `/api/agents` plus the read-only
