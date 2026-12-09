@@ -56,12 +56,10 @@ public sealed class ReviewCapability(
         bool InAgentProjects(StoredAgentPullRequest stored) => context.ProjectKeys.Contains(
             ProjectKeyOf(stored.PullRequest.JiraKey), StringComparer.OrdinalIgnoreCase);
         var tracked = pullRequests.GetAllOpenStored().Where(InAgentProjects).ToList();
-        // A merge request needs every row of its issue, including rows merged earlier, to confirm the merge.
-        var allRows = pullRequests.GetAllStored().Where(InAgentProjects).ToList();
 
         using var client = new ReviewGitHubClient(
             options.RepositoryToken, options.ReviewerLogin, options.MaxAttempts, attempts, gitHubHandler, gitHubApiUrl);
-        if (!await HandleMergeRequestsAsync(context, client, allRows, cancellationToken) || tracked.Count == 0)
+        if (tracked.Count == 0)
         {
             return;
         }
@@ -128,143 +126,6 @@ public sealed class ReviewCapability(
                     $"PR #{pullRequest.PullRequest.PullRequestNumber}: review cycle failed: {exception.Message}");
             }
         }
-    }
-
-    /// <summary>
-    /// Handles issues carrying the merge-requested label (set by the dashboard). Returns false when the runner is
-    /// busy, so the rest of the cycle is skipped like for review fixes.
-    /// </summary>
-    private async Task<bool> HandleMergeRequestsAsync(
-        AgentContext context, ReviewGitHubClient client, IReadOnlyList<StoredAgentPullRequest> allRows,
-        CancellationToken cancellationToken)
-    {
-        if (createTaskTracker is null || string.IsNullOrWhiteSpace(options.MergeRequestedLabel))
-        {
-            return true;
-        }
-
-        ITaskTracker? jira = null;
-        try
-        {
-            jira = createTaskTracker();
-            if (context.ProjectKeys.Count == 0)
-            {
-                return true;
-            }
-
-            var issues = await jira.SearchAsync(
-                new TaskQuery(context.ProjectKeys)
-                {
-                    RequiredFlags = [options.MergeRequestedLabel],
-                    RequireJiraLabelsSynced = true,
-                    Order = TaskOrder.UpdatedAscending
-                },
-                cancellationToken);
-            foreach (var issue in issues)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                using var claim = context.ClaimLock.TryAcquire(context.AgentId, issue.Key);
-                if (claim is null)
-                {
-                    Log($"{issue.Key}: merge request skipped; the issue is claimed elsewhere.");
-                    continue;
-                }
-
-                try
-                {
-                    var rows = allRows.Where(stored =>
-                        string.Equals(stored.PullRequest.JiraKey, issue.Key, StringComparison.OrdinalIgnoreCase)).ToList();
-                    var openRows = rows.Where(stored => stored.State == PullRequestState.Open).ToList();
-                    var handler = new MergeRequestHandler(
-                        options, client, gitRunner, new RunnerFixRunner(runnerClient, context.Agent, options, RunnerModes.Merge),
-                        pullRequests, context.Rules.For(CapabilityRulesets.ReviewMergeConflict));
-                    MergeRequestResult? result = null;
-                    await (recorder ?? AiAgent.Metrics.NullAgentRunRecorder.Instance)
-                        .Bind(context, Kind)(issue.Key, async run =>
-                        {
-                            result = await MergeIssueAsync(handler, issue.Key, rows, openRows, cancellationToken);
-                            switch (result.Outcome)
-                            {
-                                case MergeRequestOutcome.Merged:
-                                    run.Succeed();
-                                    break;
-                                case MergeRequestOutcome.Failed:
-                                    run.Fail(result.Reason ?? "The merge request failed.");
-                                    break;
-                                default:
-                                    // Waiting for checks: a push is work, a plain wait is not.
-                                    if (result.Pushed) run.Succeed(); else run.Discard();
-                                    break;
-                            }
-                        });
-                    if (result is { Outcome: MergeRequestOutcome.Merged })
-                    {
-                        await jira.RemoveLabelAsync(issue.Key, options.MergeRequestedLabel, cancellationToken);
-                    }
-                    else if (result is { Outcome: MergeRequestOutcome.Failed } failed)
-                    {
-                        await FailMergeRequestAsync(jira, issue.Key, failed.Reason, cancellationToken);
-                    }
-                }
-                catch (RunnerBusyException)
-                {
-                    Log("The runner is busy; retrying the merge request in the next cycle.");
-                    return false;
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    AgentLog.LogOutput(DFLogLevel.ERROR, Category, $"{issue.Key}: merge request failed: {exception.Message}");
-                }
-            }
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            AgentLog.LogOutput(DFLogLevel.WARNING, Category, $"Could not process merge requests: {exception.Message}");
-        }
-        finally
-        {
-            (jira as IDisposable)?.Dispose();
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// Merges an issue's pull requests. Only the open rows are polled on GitHub; rows already stored as merged or
-    /// closed are terminal and decide the result from the persisted state.
-    /// </summary>
-    private static async Task<MergeRequestResult> MergeIssueAsync(
-        MergeRequestHandler handler, string issueKey, IReadOnlyList<StoredAgentPullRequest> rows,
-        IReadOnlyList<StoredAgentPullRequest> openRows, CancellationToken cancellationToken)
-    {
-        var closed = rows.Where(stored => stored.State == PullRequestState.Closed).ToList();
-        if (closed.Count > 0)
-        {
-            var numbers = string.Join(", ", closed.Select(stored => $"#{stored.PullRequest.PullRequestNumber}"));
-            return new MergeRequestResult(
-                MergeRequestOutcome.Failed, $"{issueKey}: pull request(s) {numbers} were closed without being merged.");
-        }
-
-        if (openRows.Count == 0)
-        {
-            return rows.Count > 0 && rows.All(stored => stored.State == PullRequestState.Merged)
-                ? new MergeRequestResult(MergeRequestOutcome.Merged)
-                : new MergeRequestResult(MergeRequestOutcome.Failed, "There is no open pull request to merge.");
-        }
-
-        return await handler.HandleAsync(issueKey, openRows, cancellationToken);
-    }
-
-    private async Task FailMergeRequestAsync(
-        ITaskTracker jira, string issueKey, string? reason, CancellationToken cancellationToken)
-    {
-        await jira.AddLabelAsync(issueKey, options.FailureLabel, cancellationToken);
-        await jira.RemoveLabelAsync(issueKey, options.MergeRequestedLabel, cancellationToken);
-        await jira.AddCommentAsync(
-            issueKey,
-            $"The requested merge was not completed: {reason ?? "unknown reason"}\n" +
-            $"The `{options.FailureLabel}` label was added. Remove it and request the merge again after resolving the problem.",
-            cancellationToken);
     }
 
     /// <summary>
@@ -725,7 +586,7 @@ public sealed class ReviewCapability(
             Task.FromResult<string?>("project commands are not executed in the orchestrator; validation runs in aiagent-runner.");
     }
 
-    private sealed class RunnerFixRunner(
+    internal sealed class RunnerFixRunner(
         RunnerClient client, AgentDefinition agent, ReviewOptions options, string mode = RunnerModes.Review) : IFixRunner
     {
         public async Task RunAsync(string workspacePath, string prompt, CancellationToken cancellationToken)

@@ -1,30 +1,10 @@
+using AiAgent.Capabilities.Review;
 using AiAgent.Core;
 using AiAgent.GitHub;
 using AiAgent.Repositories;
 using DFCommonLib.Logger;
 
-namespace AiAgent.Capabilities.Review;
-
-/// <summary>GitHub operations needed to carry out a human-requested merge.</summary>
-public interface IMergeRequestGitHub
-{
-    Task<IReadOnlyList<StoredAgentPullRequest>> ListOpenPullRequestsAsync(
-        IEnumerable<StoredAgentPullRequest> pullRequests, CancellationToken cancellationToken);
-
-    Task<PullRequestMergeInfo> GetMergeInfoAsync(
-        StoredAgentPullRequest pullRequest, string approvalPhrase, CancellationToken cancellationToken);
-
-    Task MergeAsync(
-        StoredAgentPullRequest pullRequest, string headSha, string mergeMethod, CancellationToken cancellationToken);
-
-    /// <summary>Hands the pull request to the merge queue, pinned to the head commit.</summary>
-    Task EnqueueAsync(
-        StoredAgentPullRequest pullRequest, string nodeId, string headSha, CancellationToken cancellationToken);
-
-    /// <summary>GitHub state (OPEN, MERGED, CLOSED) of each pull request, keyed by stored id.</summary>
-    Task<IReadOnlyDictionary<long, string>> ListPullRequestStatesAsync(
-        IEnumerable<StoredAgentPullRequest> pullRequests, CancellationToken cancellationToken);
-}
+namespace AiAgent.Capabilities.Merge;
 
 public enum MergeRequestOutcome
 {
@@ -54,7 +34,7 @@ public sealed class MergeRequestHandler(
     IAgentPullRequestRepository? pullRequests = null,
     IReadOnlyList<string>? rules = null)
 {
-    private const string Category = "Review";
+    private const string Category = "Merge";
 
     public async Task<MergeRequestResult> HandleAsync(
         string issueKey, IReadOnlyList<StoredAgentPullRequest> issuePullRequests, CancellationToken cancellationToken)

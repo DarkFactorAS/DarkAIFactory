@@ -1,3 +1,4 @@
+using AiAgent.Capabilities.Merge;
 using AiAgent.Capabilities.Review;
 
 namespace AiAgent.Tests;

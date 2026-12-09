@@ -332,7 +332,7 @@ public sealed class CapabilityRuleEndpointsTests
         using var _c = client;
         var json = await client.GetFromJsonAsync<JsonElement>("/api/settings/rules/built-in");
 
-        Assert.Equal(["Planning.Triage", "Builder.Implement", "Review.FixComments", "Review.MergeConflict"],
+        Assert.Equal(["Planning.Triage", "Builder.Implement", "Review.FixComments", "Merge.MergeConflict"],
             json.EnumerateArray().Select(set => set.GetProperty("name").GetString()));
         var review = json.EnumerateArray().Single(set => set.GetProperty("name").GetString() == "Review.FixComments");
         var allowed = review.GetProperty("rules").EnumerateArray()

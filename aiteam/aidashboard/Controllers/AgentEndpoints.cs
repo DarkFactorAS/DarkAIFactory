@@ -20,7 +20,7 @@ public static class AgentEndpoints
     private const int MySqlDuplicateKeyError = 1062;
     public static readonly string[] LlmProviders = ["Claude", "Copilot"];
     public static readonly string[] Containers = ["aiagent-1", "aiagent-2", "aiagent-3"];
-    public static readonly string[] Capabilities = ["ScrumMaster", "Planning", "Builder", "Review", "Jira"];
+    public static readonly string[] Capabilities = ["ScrumMaster", "Planning", "Builder", "Review", "Merge", "Jira"];
 
     public static void Map(IEndpointRouteBuilder app)
     {
@@ -183,7 +183,7 @@ public static class AgentEndpoints
                 c => string.Equals(c, item?.Capability?.Trim(), StringComparison.OrdinalIgnoreCase));
             if (capability is null)
             {
-                return (null, "capability must be one of ScrumMaster, Planning, Builder, Review or Jira.");
+                return (null, "capability must be one of ScrumMaster, Planning, Builder, Review, Merge or Jira.");
             }
 
             if (!enabledByCapability.TryAdd(capability, item!.Enabled))

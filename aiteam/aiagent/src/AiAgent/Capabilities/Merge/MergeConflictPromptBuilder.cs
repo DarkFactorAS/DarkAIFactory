@@ -1,8 +1,9 @@
+using AiAgent.Capabilities.Review;
 using System.Text;
 using AiAgent.Core;
 using AiTeam.Rules;
 
-namespace AiAgent.Capabilities.Review;
+namespace AiAgent.Capabilities.Merge;
 
 /// <summary>
 /// Builds the prompt for the runner <c>merge</c> mode: resolve the conflict markers left in the working tree by
@@ -17,7 +18,7 @@ public static class MergeConflictPromptBuilder
 
     /// <summary>
     /// Guardrails sent with every merge prompt. They stay in code; the tunable rules come from the
-    /// <c>Review.MergeConflict</c> ruleset in the database.
+    /// <c>Merge.MergeConflict</c> ruleset in the database.
     /// </summary>
     internal static readonly string[] Guardrails =
     [

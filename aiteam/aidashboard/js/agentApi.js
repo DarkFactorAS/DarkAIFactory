@@ -4,7 +4,7 @@ import { apiFetch } from "./auth.jsx";
 // Polling interval of the aiAgent (PollIntervalSeconds default 30).
 export const POLL_INTERVAL_MS = 30000;
 export const STALE_AFTER_POLLS = 3;
-export const CAPABILITIES = ["ScrumMaster", "Planning", "Builder", "Review", "Jira"];
+export const CAPABILITIES = ["ScrumMaster", "Planning", "Builder", "Review", "Merge", "Jira"];
 export const PROVIDERS = ["Claude", "Copilot"];
 export const CONTAINERS = ["aiagent-1", "aiagent-2", "aiagent-3"];
 

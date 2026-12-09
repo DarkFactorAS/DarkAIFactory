@@ -6,14 +6,14 @@ namespace AiAgent.Core;
 
 /// <summary>
 /// Names of the rulesets in <c>capability_rulesets</c>. A capability that sends more than one kind of prompt has one
-/// ruleset per prompt (Review: fixing review comments and resolving merge conflicts).
+/// ruleset per prompt (Review: fixing review comments; Merge: resolving merge conflicts).
 /// </summary>
 public static class CapabilityRulesets
 {
     public const string PlanningTriage = "Planning.Triage";
     public const string BuilderImplement = "Builder.Implement";
     public const string ReviewFixComments = "Review.FixComments";
-    public const string ReviewMergeConflict = "Review.MergeConflict";
+    public const string MergeMergeConflict = "Merge.MergeConflict";
 }
 
 /// <summary>
