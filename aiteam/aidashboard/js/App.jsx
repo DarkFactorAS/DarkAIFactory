@@ -427,7 +427,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                   </span>
                 </span>
               </div>
-              <div className="mt-1 flex items-start justify-between gap-2">
+              <div className="mt-1 flex items-end justify-between gap-2">
                 <button
                   type="button"
                   data-testid="ai-task-open"
