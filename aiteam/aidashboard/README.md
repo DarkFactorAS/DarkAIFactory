@@ -150,7 +150,7 @@ are set. Without that, nothing below is shown and Jira is never called.
   with the 50 most recently updated open issues (`statusCategory != Done`) of the configured projects, read with the
   Jira API (read-only). `task` is the AI task connected through `agent_tasks.jira_key` (`key`, `title`, `step`,
   `stepName`) or null. Jira failures return 502 with a generic message; credentials are never returned or logged.
-  The **Jira issues** panel in the right column, below Completed tasks (`jira-issues-panel`) shows them with a dotted border (to tell them
+  The **Jira issues** panel in the right column, above Completed tasks (`jira-issues-panel`) shows them with a dotted border (to tell them
   apart from AI task cards) and polls every 30 seconds. The chevron next to the title (`jira-issues-toggle`) collapses
   and expands the list; it starts collapsed, and the state is kept in `localStorage` (`aidashboard.jiraIssuesCollapsed`).
   With issues from more than one project, a row of project toggles (`jira-project-toggle`, `aria-pressed`, with the
@@ -238,7 +238,7 @@ most 200, configured projects only), `GET /api/agent-tasks/{key}`, `POST /api/ag
 unless `step` is given) and `PUT`/`PATCH /api/agent-tasks/{key}` (login; `title`, `description`). Invalid input returns
 400, unknown keys 404.
 
-Dashboard columns (DFAI-263): on `xl` screens the grid is `minmax(20rem,1fr) 2fr minmax(20rem,1fr)`, so the agents column and the right column both autosize (Top 5 AI tasks is in the wider middle column, Completed tasks in the right column since DFAI-304) (at least 20rem, no fixed width).
+Dashboard columns (DFAI-263): on `xl` screens the grid is `minmax(20rem,1fr) 2fr minmax(20rem,1fr)`, so the agents column and the right column both autosize (Top 5 AI tasks is in the wider middle column, Completed tasks in the right column since DFAI-304, below the Jira issues panel since DFAI-306) (at least 20rem, no fixed width).
 
 Agent slots UI (`js/AgentSlots.jsx`, `js/AgentEditor.jsx`, `js/agentApi.js`) sits in the left column (stacked vertically, one agent per row) and
 uses `/api/agents` plus the read-only
@@ -416,7 +416,7 @@ The section header has its own "24h" / "7d" toggle (local state, not persisted, 
 the "All" / "7d" toggle of the Agents box.
 The header shows the count of listed tasks for the selected range, e.g. "Completed tasks (3)" (`data-testid="completed-tasks-count"`); it is hidden while loading or on error.
 The task list is collapsed by default; the chevron button in the header (`data-testid="completed-tasks-toggle"`) expands/collapses it (state is not persisted). The count and the 24h/7d toggle stay visible while collapsed.
-The "Completed tasks" section sits in the right column (above the Jira issues panel) and refreshes on the 30 s poll.
+The "Completed tasks" section sits in the right column (below the Jira issues panel) and refreshes on the 30 s poll.
 Each row shows the task key followed by the task title, trimmed and capped at 20 characters with "..." appended when
 it was cut (`truncateTitle` in `js/CompletedTasks.jsx`); the full title stays in the tooltip.
 
