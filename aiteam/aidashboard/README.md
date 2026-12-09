@@ -322,8 +322,8 @@ HTTP on `ASPNETCORE_URLS` behind the Vite dev proxy.
 
 The dashboard is public and read-only; making changes requires a DarkFactor account (DFAI-214). Login uses the same account
 server and `DarkFactor.AccountClient.Lib` client as DFWeb and GameServer: the password is
-encrypted with `DFCrypt.EncryptInput` and checked with `IAccountClient.LoginAccount`. Any account
-the account server accepts may sign in. Configure the account server in the `AccountServer`
+encrypted with `DFCrypt.EncryptInput` and checked with `IAccountClient.LoginAdmin`. Only admin accounts
+may sign in; non-admin accounts are rejected like a wrong password. Configure the account server in the `AccountServer`
 section of the appsettings (see [App configuration](../config/README.md)).
 
 - `POST /api/auth/login` (`username`, `password`, optional `rememberMe`) returns `{ username }` and sets the
