@@ -1,6 +1,7 @@
 using AiAgent.Capabilities.Jira;
 using AiAgent.Capabilities.Builder;
 using AiAgent.Capabilities.Planning;
+using AiAgent.Capabilities.Merge;
 using AiAgent.Capabilities.Review;
 using AiAgent.Capabilities.ScrumMaster;
 using AiAgent.Core;
@@ -122,23 +123,24 @@ else
     string? Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
     var repositoryToken = reviewSettings.GitHub.GitHubRepositoryToken.Trim();
     var reviewLabels = new WorkflowLabelRepository(connectionFactory).Load("aiagent");
+    var gitHubOptions = new ReviewOptions(
+        repositoryToken,
+        Env("AIAGENT_REVIEWER_LOGIN") ?? "copilot-pull-request-reviewer",
+        MaxAttempts: 3,
+        CopilotToken: reviewSettings.GitHub.AgentGitHubToken,
+        WorkspaceRoot: RunnerPolicy.WorkspaceRoot)
+    {
+        RunnerTimeout = TimeSpan.FromMinutes(Math.Max(1, appSettings.RunnerTimeoutMinutes)),
+        AutoMergeEnabled = string.Equals(Env("AIAGENT_AUTO_MERGE"), "true", StringComparison.OrdinalIgnoreCase),
+        MergeMethod = Env("AIAGENT_MERGE_METHOD") ?? "squash",
+        AgentCodePaths = Env("AIAGENT_AGENT_CODE_PATHS")?.Split(
+                ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            ?? AutoMergePolicy.DefaultAgentCodePaths,
+        MergeRequestedLabel = reviewLabels.GetOrDefault("MergeRequestedLabel", "aiagent-merge-requested"),
+        FailureLabel = reviewLabels.GetOrDefault("FailureLabel", "aiagent-failed")
+    };
     capabilities = capabilities.Append(new ReviewCapability(
-        new ReviewOptions(
-            repositoryToken,
-            Env("AIAGENT_REVIEWER_LOGIN") ?? "copilot-pull-request-reviewer",
-            MaxAttempts: 3,
-            CopilotToken: reviewSettings.GitHub.AgentGitHubToken,
-            WorkspaceRoot: RunnerPolicy.WorkspaceRoot)
-        {
-            RunnerTimeout = TimeSpan.FromMinutes(Math.Max(1, appSettings.RunnerTimeoutMinutes)),
-            AutoMergeEnabled = string.Equals(Env("AIAGENT_AUTO_MERGE"), "true", StringComparison.OrdinalIgnoreCase),
-            MergeMethod = Env("AIAGENT_MERGE_METHOD") ?? "squash",
-            AgentCodePaths = Env("AIAGENT_AGENT_CODE_PATHS")?.Split(
-                    ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                ?? AutoMergePolicy.DefaultAgentCodePaths,
-            MergeRequestedLabel = reviewLabels.GetOrDefault("MergeRequestedLabel", "aiagent-merge-requested"),
-            FailureLabel = reviewLabels.GetOrDefault("FailureLabel", "aiagent-failed")
-        },
+        gitHubOptions,
         new AgentPullRequestRepository(connectionFactory),
         new AgentReviewAttemptRepository(connectionFactory),
         new GitRunner(repositoryToken),
@@ -146,6 +148,14 @@ else
         createTaskTracker: () => new DbTaskTracker(taskStore),
         recorder: runRecorder,
         plans: new AgentPlanRepository(connectionFactory)));
+    capabilities = capabilities.Append(new MergeCapability(
+        gitHubOptions,
+        new AgentPullRequestRepository(connectionFactory),
+        new AgentReviewAttemptRepository(connectionFactory),
+        new GitRunner(repositoryToken),
+        runnerClient,
+        createTaskTracker: () => new DbTaskTracker(taskStore),
+        recorder: runRecorder));
 }
 var agentsPerInstance = AgentsPerInstancePolicy.Resolve(
     appSettings.AgentsPerInstance, Environment.GetEnvironmentVariable("AIAGENT_AGENTS_PER_INSTANCE"), out var agentsPerInstanceWarning);

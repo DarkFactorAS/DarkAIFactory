@@ -1,3 +1,4 @@
+using AiAgent.Capabilities.Merge;
 using AiAgent.Capabilities.Builder;
 using AiAgent.Capabilities.Planning;
 using AiAgent.Capabilities.Review;
@@ -28,7 +29,7 @@ public sealed class CapabilityBuiltInRulesTests
             CapabilityRulesets.ReviewFixComments => (
                 ReviewPromptBuilder.Build([new ReviewComment(1, 10, 5, "src/a.cs", 3, "Fix it", "reviewer", "sha")]),
                 RunnerModes.Review),
-            CapabilityRulesets.ReviewMergeConflict => (
+            CapabilityRulesets.MergeMergeConflict => (
                 MergeConflictPromptBuilder.Build("DFAI-2", "main", "feature/x", ["a.cs"]),
                 RunnerModes.Merge),
             _ => throw new ArgumentOutOfRangeException(nameof(ruleset), ruleset, "No prompt for this ruleset.")
@@ -63,7 +64,7 @@ public sealed class CapabilityBuiltInRulesTests
     {
         Assert.Equal(
             [CapabilityRulesets.PlanningTriage, CapabilityRulesets.BuilderImplement,
-                CapabilityRulesets.ReviewFixComments, CapabilityRulesets.ReviewMergeConflict],
+                CapabilityRulesets.ReviewFixComments, CapabilityRulesets.MergeMergeConflict],
             CapabilityBuiltInRules.All.Select(set => set.Name));
     }
 

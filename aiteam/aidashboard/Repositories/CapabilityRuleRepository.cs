@@ -68,7 +68,7 @@ public sealed class CapabilityRuleRepository(IDbConnectionFactory connectionFact
         var result = new List<CapabilityRulesetView>();
         using (var command = connectionFactory.CreateCommand(
             "SELECT `name`, `capability`, `description`, `enabled` FROM `capability_rulesets` " +
-            "ORDER BY FIELD(`capability`, 'ScrumMaster', 'Planning', 'Builder', 'Review', 'Jira'), `name`"))
+            "ORDER BY FIELD(`capability`, 'ScrumMaster', 'Planning', 'Builder', 'Review', 'Merge', 'Jira'), `name`"))
         using (var reader = command.ExecuteReader())
         {
             while (reader.Read())
