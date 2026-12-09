@@ -40,8 +40,7 @@ public static class MergeCapabilityPatcher
             // Rename in place; the foreign key from capability_rules cascades the new name to the rules.
             $"""
             UPDATE `capability_rulesets`
-            SET `name` = '{NewRuleset}', `capability` = 'Merge',
-                `description` = 'Rules for the Merge capability''s prompt that resolves merge conflicts of a requested merge (runner merge mode).'
+            SET `name` = '{NewRuleset}', `capability` = 'Merge'
             WHERE `name` = '{OldRuleset}'
               AND NOT EXISTS (SELECT 1 FROM (SELECT `name` FROM `capability_rulesets`) AS `existing` WHERE `existing`.`name` = '{NewRuleset}')
             """,
