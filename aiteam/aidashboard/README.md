@@ -104,7 +104,7 @@ dashboard carry the user name as author.
 **Task dialog** (`js/TaskDetail.jsx`, `task-detail`): clicking a Top 5 card or its **Open / Edit / Chat** button
 (`ai-task-chat-button`) opens the task: key, step, Jira link, title and description (with **Edit** when logged in, form
 `ai-task-edit-form`) and the conversation as a chat (`task-chat`). Each line shows the author, date/time and text; agent
-messages are on the left (🤖), people on the right, system notes centred, and a reply shows the quoted comment. Logged in,
+messages are on the left (🤖), people on the right, system notes centred, and a reply shows the quoted comment. Each user/agent comment has a collapse/expand toggle (`chat-toggle`, `aria-expanded`) on its header line; collapsed it shows the header and the first line of the text (`chat-collapsed-preview`), and comments of more than 5 lines start collapsed (the state is kept across refreshes). Logged in,
 each agent message has **Reply** (`chat-reply-button`) and a composer at the bottom sends comments (Ctrl/⌘+Enter). A card
 whose task waits for clarification shows "Needs your answer", and the dialog says the comment is sent as the answer. The
 conversation refreshes every 15 seconds; Escape or × closes the dialog. Logged out it is read-only.
