@@ -347,7 +347,9 @@ public sealed class AuthEndpointsTests
         public Task<WebAPIData> Ping() => throw new NotSupportedException();
         public void SetAuthCredentials(string clientId, string clientSecret, string scope) => Credentials = (clientId, clientSecret, scope);
 
-        public AccountData LoginAccount(LoginData loginData)
+        public AccountData LoginAccount(LoginData loginData) => throw new NotSupportedException();
+
+        public AccountData LoginAdmin(LoginData loginData)
         {
             LastLogin = loginData;
             return login(loginData);
@@ -360,6 +362,7 @@ public sealed class AuthEndpointsTests
         public ReturnData ResetPasswordWithCode(string code, string email) => throw new NotSupportedException();
         public ReturnData ResetPasswordWithToken(string token, string password) => throw new NotSupportedException();
         public AdminUserListData AdminSearchUsers(string query) => throw new NotSupportedException();
+        public AdminUserListData AdminSearchUsers(string query, uint limit) => throw new NotSupportedException();
         public AdminUserData AdminGetUser(uint accountId) => throw new NotSupportedException();
         public AdminUserData AdminUpdateUser(AdminUpdateUserData data) => throw new NotSupportedException();
         public AdminUserData AdminSetPassword(uint accountId, string encryptedPassword) => throw new NotSupportedException();
@@ -424,6 +427,7 @@ public sealed class AuthEndpointsTests
     [Theory]
     [InlineData(AccountData.ErrorCode.WrongPassword)]
     [InlineData(AccountData.ErrorCode.UserDoesNotExist)]
+    [InlineData(AccountData.ErrorCode.NotAdmin)]
     public async Task AccountServerLogin_RejectedAccount_IsInvalidCredentials(AccountData.ErrorCode code)
     {
         var login = new AccountServerLogin(

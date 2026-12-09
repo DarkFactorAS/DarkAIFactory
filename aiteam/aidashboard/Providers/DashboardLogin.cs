@@ -39,7 +39,7 @@ public interface IDashboardLogin
 /// <summary>
 /// Checks credentials against the DarkFactor account server with the DFCommonLib account client,
 /// the same way DFWeb does (password encrypted with <see cref="DFCrypt.EncryptInput"/>).
-/// Any valid account is accepted. The password and the account token are never logged or stored.
+/// Only admin accounts are accepted (the account server's LoginAdmin endpoint). The password and the account token are never logged or stored.
 /// </summary>
 public sealed class AccountServerLogin(IAccountClient accountClient, IConfigurationHelper configuration) : IDashboardLogin
 {
@@ -62,7 +62,7 @@ public sealed class AccountServerLogin(IAccountClient accountClient, IConfigurat
                 server.Scope ?? string.Empty);
             var loginData = new LoginData { username = username, password = DFCrypt.EncryptInput(password) };
             // The account client API is synchronous; keep it off the request thread.
-            data = await Task.Run(() => accountClient.LoginAccount(loginData), cancellationToken);
+            data = await Task.Run(() => accountClient.LoginAdmin(loginData), cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -85,6 +85,7 @@ public sealed class AccountServerLogin(IAccountClient accountClient, IConfigurat
             // Same answer to the browser for unknown user and wrong password.
             case AccountData.ErrorCode.UserDoesNotExist:
             case AccountData.ErrorCode.WrongPassword:
+            case AccountData.ErrorCode.NotAdmin:
                 return new DashboardLoginResult(DashboardLoginStatus.InvalidCredentials);
             default:
                 // Anything else is a server or transport problem (the account client maps an
