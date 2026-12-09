@@ -2,6 +2,7 @@ import { useState } from "react";
 import useApiData from "./useApiData.js";
 import { POLL_INTERVAL_MS } from "./agentApi.js";
 import { MetricsRangeToggle, formatCost, formatDuration } from "./AgentMetrics.jsx";
+import TaskDetail from "./TaskDetail.jsx";
 import { JiraLink, useJiraBaseUrl } from "./JiraIssues.jsx";
 
 const COMPLETED_RANGES = [
@@ -19,7 +20,7 @@ export function truncateTitle(summary, max = MAX_TITLE_LENGTH) {
   return chars.length <= max ? chars.join("") : `${chars.slice(0, max).join("")}...`;
 }
 
-function TaskRow({ task, jiraBaseUrl }) {
+function TaskRow({ task, jiraBaseUrl, onOpen }) {
   return (
     <li
       data-testid="completed-task-row"
@@ -28,6 +29,16 @@ function TaskRow({ task, jiraBaseUrl }) {
       <div className="min-w-0">
         <span className="font-semibold" title={task.summary}>
           {task.key}
+          <button
+            type="button"
+            data-testid="completed-task-info"
+            aria-label={`View details of ${task.key}`}
+            title="View details"
+            onClick={() => onOpen(task.key)}
+            className="ml-2 inline-flex h-5 w-5 items-center justify-center rounded-full border border-slate-400 align-middle text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-500 dark:text-slate-300 dark:hover:bg-slate-700"
+          >
+            i
+          </button>
           {task.jiraKey && <JiraLink baseUrl={jiraBaseUrl} jiraKey={task.jiraKey} className="ml-2" />}
           {task.wontFix && (
             <span
@@ -63,6 +74,7 @@ function TaskRow({ task, jiraBaseUrl }) {
 export default function CompletedTasks() {
   const [range, setRange] = useState("last24Hours");
   const [expanded, setExpanded] = useState(false);
+  const [detailKey, setDetailKey] = useState(null);
   const jiraBaseUrl = useJiraBaseUrl();
   const changeRange = (next) => {
     setRange(next);
@@ -99,7 +111,7 @@ export default function CompletedTasks() {
       {data && data.length > 0 && (
         <ul data-testid="completed-tasks-list" className="divide-y divide-slate-200 dark:divide-slate-700">
           {data.slice(0, VISIBLE_TASK_COUNT).map((task) => (
-            <TaskRow key={task.key} task={task} jiraBaseUrl={jiraBaseUrl} />
+            <TaskRow key={task.key} task={task} jiraBaseUrl={jiraBaseUrl} onOpen={setDetailKey} />
           ))}
         </ul>
       )}
@@ -112,7 +124,7 @@ export default function CompletedTasks() {
               className="divide-y divide-slate-200 border-t border-slate-200 dark:divide-slate-700 dark:border-slate-700"
             >
               {extra.map((task) => (
-                <TaskRow key={task.key} task={task} jiraBaseUrl={jiraBaseUrl} />
+                <TaskRow key={task.key} task={task} jiraBaseUrl={jiraBaseUrl} onOpen={setDetailKey} />
               ))}
             </ul>
           )}
@@ -136,6 +148,7 @@ export default function CompletedTasks() {
           </button>
         </>
       )}
+      {detailKey && <TaskDetail taskKey={detailKey} readOnly onClose={() => setDetailKey(null)} />}
     </section>
   );
 }

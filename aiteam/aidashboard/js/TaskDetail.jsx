@@ -234,9 +234,9 @@ function ChatMessage({ comment, repliedTo, canReply, onReply }) {
 
 // The task in a dialog: title and description (editable when logged in) and the conversation between people and the
 // AI agents. Logged-in users can write comments and reply to an agent's comment; when the task waits for clarification
-// the comment is the answer and the agent continues.
-export default function TaskDetail({ taskKey, working = false, onClose, onChanged }) {
-  const { canEdit, openLogin } = useAuth();
+export default function TaskDetail({ taskKey, working = false, readOnly = false, onClose, onChanged }) {
+  const { canEdit: authCanEdit, openLogin } = useAuth();
+  const canEdit = authCanEdit && !readOnly;
   const [task, setTask] = useState(null);
   const [config, setConfig] = useState({});
   const [comments, setComments] = useState([]);
@@ -429,7 +429,11 @@ export default function TaskDetail({ taskKey, working = false, onClose, onChange
         </div>
 
         <footer className="border-t border-slate-200 p-4 dark:border-slate-700">
-          {canEdit ? (
+          {readOnly ? (
+            <p data-testid="task-detail-readonly" className="text-sm text-slate-500 dark:text-slate-400">
+              Completed task (read-only).
+            </p>
+          ) : canEdit ? (
             <form onSubmit={send} data-testid="task-chat-form" className="space-y-2">
               {waitingForAnswer && (
                 <p className="text-xs text-yellow-700 dark:text-yellow-300">

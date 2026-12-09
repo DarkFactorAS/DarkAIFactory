@@ -416,6 +416,7 @@ The section header has its own "24h" / "7d" toggle (local state, not persisted, 
 the "All" / "7d" toggle of the Agents box.
 The header shows the count of listed tasks for the selected range, e.g. "Completed tasks (3)" (`data-testid="completed-tasks-count"`); it is hidden while loading or on error.
 The first 5 tasks (`VISIBLE_TASK_COUNT`, API order) are always shown. When there are more, a "Show N more" button below the list (`data-testid="completed-tasks-toggle"`, `aria-expanded`) expands the rest as one section ("Show less" collapses it; state is not persisted and resets when the 24h/7d range changes). No toggle is shown with 5 or fewer tasks.
+Each row has an info button (`completed-task-info`, `aria-label` "View details of KEY") that opens the task dialog (`js/TaskDetail.jsx` with `readOnly`): title, description, status, Jira link and conversation, read-only. No Edit, Move to, Start, merge/approve, comment input or other mutating control is shown, even when logged in; it only calls GET endpoints. Esc, ×, or a backdrop click closes it.
 The "Completed tasks" section sits in the right column (below the Jira issues panel) and refreshes on the 30 s poll.
 Each row shows the task key followed by the task title, trimmed and capped at 20 characters with "..." appended when
 it was cut (`truncateTitle` in `js/CompletedTasks.jsx`); the full title stays in the tooltip.
@@ -449,6 +450,8 @@ Manual check (after `npm install && npm run build` and starting the dashboard):
 2. A Done issue worked on only by a Copilot agent (no cost reported) shows "Cost: N/A".
 3. Check the section in the light and dark themes (Theme selector in the header): text, dividers and card background
    remain readable in both.
+4. Click the "i" button on a completed row: the read-only dialog opens with the task information and no Edit, Move to,
+   Start, merge/approve or comment controls (also when logged in); Esc closes it.
 
 ## Left menu (DFAI-284)
 
