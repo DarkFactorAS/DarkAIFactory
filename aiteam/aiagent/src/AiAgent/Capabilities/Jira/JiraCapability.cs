@@ -57,7 +57,7 @@ public sealed class JiraCapability(
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 // Two agents mirroring the same project must not both create the Jira issue.
-                using var claim = context.ClaimLock.TryAcquire(context.AgentId, $"jira-mirror-{task.Key}");
+                using var claim = context.ClaimLock.TryAcquire(context.AgentId, $"jira-mirror-{task.Key}", task.Key);
                 if (claim is null)
                 {
                     continue;

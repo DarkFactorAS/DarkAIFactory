@@ -791,13 +791,13 @@ public sealed class ReviewCapabilityTests
 
     private sealed class NoLock : IAgentClaimLock
     {
-        public IDisposable? TryAcquire(long agentId, string issueKey) => new Nop();
+        public IDisposable? TryAcquire(long agentId, string issueKey, string? displayKey = null) => new Nop();
         private sealed class Nop : IDisposable { public void Dispose() { } }
     }
 
     private sealed class HeldLock : IAgentClaimLock
     {
-        public IDisposable? TryAcquire(long agentId, string issueKey) => null;
+        public IDisposable? TryAcquire(long agentId, string issueKey, string? displayKey = null) => null;
     }
 
     [Fact]

@@ -18,7 +18,7 @@ internal sealed class RecordingCapability(AgentCapabilityKind kind) : IAgentCapa
 
 internal sealed class HandleLock : IAgentClaimLock
 {
-    public IDisposable? TryAcquire(long agentId, string issueKey) => new Handle();
+    public IDisposable? TryAcquire(long agentId, string issueKey, string? displayKey = null) => new Handle();
     private sealed class Handle : IDisposable { public void Dispose() { } }
 }
 

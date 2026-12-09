@@ -161,7 +161,7 @@ internal sealed class FakePlanningRunner(Func<JiraIssue, string> plan) : IPlanni
 
 internal sealed class OpenLock : IAgentClaimLock
 {
-    public IDisposable? TryAcquire(long agentId, string issueKey) => new Handle();
+    public IDisposable? TryAcquire(long agentId, string issueKey, string? displayKey = null) => new Handle();
     private sealed class Handle : IDisposable { public void Dispose() { } }
 }
 

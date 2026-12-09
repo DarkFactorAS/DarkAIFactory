@@ -294,7 +294,7 @@ public sealed class AgentLoop(
     /// <summary>Records the claimed issue as current_issue_key while the claim is held.</summary>
     private sealed class StatusClaimLock(AgentLoop loop, IAgentClaimLock inner) : IAgentClaimLock
     {
-        public IDisposable? TryAcquire(long agentId, string issueKey)
+        public IDisposable? TryAcquire(long agentId, string issueKey, string? displayKey = null)
         {
             var claim = inner.TryAcquire(agentId, issueKey);
             if (claim is null)
@@ -302,7 +302,7 @@ public sealed class AgentLoop(
                 return null;
             }
 
-            loop.IssueClaimed(issueKey);
+            loop.IssueClaimed(displayKey ?? issueKey);
             return new Release(loop, claim);
         }
 

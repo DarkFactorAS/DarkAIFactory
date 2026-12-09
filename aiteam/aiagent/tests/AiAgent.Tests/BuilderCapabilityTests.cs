@@ -119,7 +119,7 @@ public sealed class BuilderCapabilityTests : IDisposable
 
     private sealed class FreeLock : IAgentClaimLock
     {
-        public IDisposable? TryAcquire(long agentId, string issueKey) => new Handle();
+        public IDisposable? TryAcquire(long agentId, string issueKey, string? displayKey = null) => new Handle();
         private sealed class Handle : IDisposable { public void Dispose() { } }
     }
 

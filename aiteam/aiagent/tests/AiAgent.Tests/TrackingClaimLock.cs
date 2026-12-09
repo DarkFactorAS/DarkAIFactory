@@ -16,7 +16,7 @@ internal sealed class TrackingClaimLock : IAgentClaimLock
         get { lock (_gate) return [.. _held]; }
     }
 
-    public IDisposable? TryAcquire(long agentId, string issueKey)
+    public IDisposable? TryAcquire(long agentId, string issueKey, string? displayKey = null)
     {
         lock (_gate)
         {

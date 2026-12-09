@@ -70,7 +70,7 @@ internal sealed class ScopeNameCapability(List<string?> names) : IAgentCapabilit
 
 internal sealed class NoLock : IAgentClaimLock
 {
-    public IDisposable? TryAcquire(long agentId, string issueKey) => null;
+    public IDisposable? TryAcquire(long agentId, string issueKey, string? displayKey = null) => null;
 }
 
 public sealed class AgentLoopTests
@@ -193,7 +193,7 @@ public sealed class AgentLoopTests
 
     private sealed class AlwaysLock : IAgentClaimLock
     {
-        public IDisposable? TryAcquire(long agentId, string issueKey) => new Handle();
+        public IDisposable? TryAcquire(long agentId, string issueKey, string? displayKey = null) => new Handle();
         private sealed class Handle : IDisposable { public void Dispose() { } }
     }
 
@@ -227,6 +227,19 @@ public sealed class AgentLoopTests
         var last = writer.Sets[^1];
         Assert.Equal(AgentState.Idle, last.State);
         Assert.Null(last.Capability);
+    }
+
+    [Fact]
+    public async Task ClaimWithDisplayKeyRecordsDisplayKeyAsCurrentIssue()
+    {
+        var writer = new FakeStatusWriter();
+        var repo = new FakeRepository { Capabilities = [AgentCapabilityKind.Jira] };
+        var loop = new AgentLoop(1, repo, [new DisplayKeyCapability()], new AlwaysLock(),
+            TimeSpan.FromMilliseconds(10), writer);
+        await loop.RunCycleAsync(default);
+        var running = writer.Sets.Single(set => set.State == AgentState.Running);
+        Assert.Equal("DFAI-7", running.Issue);
+        Assert.DoesNotContain(writer.Sets, set => set.Issue == "jira-mirror-DFAI-7");
     }
 
     [Fact]
@@ -284,6 +297,19 @@ public sealed class AgentLoopTests
         public Task RunCycleAsync(AgentContext context, CancellationToken cancellationToken)
         {
             context.ReportError(Kind, "DFAI-3", "runner failed");
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class DisplayKeyCapability : IAgentCapability
+    {
+        public AgentCapabilityKind Kind => AgentCapabilityKind.Jira;
+        public Task RunCycleAsync(AgentContext context, CancellationToken cancellationToken)
+        {
+            using (context.ClaimLock.TryAcquire(context.AgentId, "jira-mirror-DFAI-7", "DFAI-7"))
+            {
+            }
+
             return Task.CompletedTask;
         }
     }

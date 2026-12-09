@@ -11,7 +11,7 @@ namespace AiAgent.Repositories;
 /// </summary>
 public sealed class AgentClaimLock(IDbConnectionFactory connectionFactory) : IAgentClaimLock
 {
-    public IDisposable? TryAcquire(long agentId, string issueKey) =>
+    public IDisposable? TryAcquire(long agentId, string issueKey, string? displayKey = null) =>
         MySqlNamedLock.TryAcquire(connectionFactory, LockName(issueKey));
 
     // Per issue (not per agent): a claim must exclude every agent.
