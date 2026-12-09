@@ -415,6 +415,7 @@ Optional query parameter `range`: `last24Hours` (default) or `last7Days`; any ot
 The section header has its own "24h" / "7d" toggle (local state, not persisted, default "24h"); it is independent of
 the "All" / "7d" toggle of the Agents box.
 The header shows the count of listed tasks for the selected range, e.g. "Completed tasks (3)" (`data-testid="completed-tasks-count"`); it is hidden while loading or on error.
+The task list is collapsed by default; the chevron button in the header (`data-testid="completed-tasks-toggle"`) expands/collapses it (state is not persisted). The count and the 24h/7d toggle stay visible while collapsed.
 The "Completed tasks" section sits directly below the New task form and refreshes on the 30 s poll.
 Each row shows the task key followed by the task title, trimmed and capped at 20 characters with "..." appended when
 it was cut (`truncateTitle` in `js/CompletedTasks.jsx`); the full title stays in the tooltip.
