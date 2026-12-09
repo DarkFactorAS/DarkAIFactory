@@ -53,7 +53,8 @@ public static class TaskFlowEndpoints
             return "description or jiraStatus is too long.";
         }
 
-        if (request.Category is not null && !Enum.TryParse<TaskStepCategory>(request.Category, true, out _))
+        if (request.Category is not null &&
+            (!Enum.TryParse<TaskStepCategory>(request.Category, true, out var category) || !Enum.IsDefined(category)))
         {
             return "category must be ToDo, InProgress or Done.";
         }
@@ -65,7 +66,8 @@ public static class TaskFlowEndpoints
             return "autoAdvanceTo and autoAdvanceWhen must be set together.";
         }
 
-        if (hasWhen && !Enum.TryParse<TaskAutoAdvance>(request.AutoAdvanceWhen, true, out _))
+        if (hasWhen &&
+            (!Enum.TryParse<TaskAutoAdvance>(request.AutoAdvanceWhen, true, out var when) || !Enum.IsDefined(when)))
         {
             return "autoAdvanceWhen must be BlockersDone or PullRequestsMerged.";
         }

@@ -41,8 +41,10 @@ public sealed class TaskFlowEndpointsTests
     [InlineData("bad key", "Name", null, null, null)]
     [InlineData("QA", "", null, null, null)]
     [InlineData("QA", "Name", "Later", null, null)]
+    [InlineData("QA", "Name", "99", null, null)]
     [InlineData("QA", "Name", null, "Done", null)]
     [InlineData("QA", "Name", null, "Done", "Sometimes")]
+    [InlineData("QA", "Name", null, "Done", "99")]
     [InlineData("QA", "Name", null, "Nowhere", "BlockersDone")]
     [InlineData("QA", "Name", null, "QA", "BlockersDone")]
     public void Invalid_steps_are_rejected(string key, string name, string? category, string? target, string? when)
