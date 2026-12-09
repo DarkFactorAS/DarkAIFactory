@@ -10,11 +10,52 @@ const COMPLETED_RANGES = [
 ];
 
 export const MAX_TITLE_LENGTH = 20;
+// Number of tasks that are always visible; the rest sit behind the "Show more" toggle.
+export const VISIBLE_TASK_COUNT = 5;
 
 // Trims the task title and caps it at `max` characters; appends "..." when it was cut.
 export function truncateTitle(summary, max = MAX_TITLE_LENGTH) {
   const chars = Array.from((summary ?? "").trim());
   return chars.length <= max ? chars.join("") : `${chars.slice(0, max).join("")}...`;
+}
+
+function TaskRow({ task, jiraBaseUrl }) {
+  return (
+    <li
+      data-testid="completed-task-row"
+      className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2 text-sm"
+    >
+      <div className="min-w-0">
+        <span className="font-semibold" title={task.summary}>
+          {task.key}
+          {task.jiraKey && <JiraLink baseUrl={jiraBaseUrl} jiraKey={task.jiraKey} className="ml-2" />}
+          {task.wontFix && (
+            <span
+              data-testid="completed-task-wontfix"
+              className="ml-2 rounded px-1.5 py-0.5 text-xs font-semibold bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+            >
+              Wont Fix
+            </span>
+          )}
+          {truncateTitle(task.summary) && (
+            <span className="ml-2 font-normal text-slate-600 dark:text-slate-300">
+              {truncateTitle(task.summary)}
+            </span>
+          )}
+        </span>
+        <div className="truncate text-xs text-slate-600 dark:text-slate-300">
+          {task.agents.join(", ")}
+        </div>
+      </div>
+      <div
+        className="whitespace-nowrap text-right text-xs text-slate-600 dark:text-slate-300"
+        title={`Wall-clock time: ${formatDuration(task.wallClockMs)}`}
+      >
+        <div>Cost: {formatCost(task.costUsd)}</div>
+        <div>AI time: {formatDuration(task.aiDurationMs)}</div>
+      </div>
+    </li>
+  );
 }
 
 // Recently completed tasks that AI agents touched: key, total cost, AI time and agent names.
@@ -23,41 +64,26 @@ export default function CompletedTasks() {
   const [range, setRange] = useState("last24Hours");
   const [expanded, setExpanded] = useState(false);
   const jiraBaseUrl = useJiraBaseUrl();
+  const changeRange = (next) => {
+    setRange(next);
+    setExpanded(false);
+  };
   const { data, loading, error } = useApiData(`/api/tasks/completed?range=${range}`, { pollMs: POLL_INTERVAL_MS });
+  const extra = data ? data.slice(VISIBLE_TASK_COUNT) : [];
   return (
     <section data-testid="completed-tasks" className="rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">
-          <button
-            type="button"
-            data-testid="completed-tasks-toggle"
-            aria-expanded={expanded}
-            aria-controls={expanded && data && data.length > 0 ? "completed-tasks-list" : undefined}
-            aria-label={expanded ? "Collapse completed tasks" : "Expand completed tasks"}
-            onClick={() => setExpanded((v) => !v)}
-            className="flex items-center gap-2 text-left"
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 20 20"
-              fill="currentColor"
-              className={`h-4 w-4 transition-transform ${expanded ? "rotate-90" : ""}`}
-            >
-              <path d="M7 4l6 6-6 6V4z" />
-            </svg>
-            <span>
-              Completed tasks
-              {data && !error && (
-                <span data-testid="completed-tasks-count" className="ml-2 font-normal text-slate-500 dark:text-slate-400">
-                  ({data.length})
-                </span>
-              )}
+          Completed tasks
+          {data && !error && (
+            <span data-testid="completed-tasks-count" className="ml-2 font-normal text-slate-500 dark:text-slate-400">
+              ({data.length})
             </span>
-          </button>
+          )}
         </h2>
         <MetricsRangeToggle
           range={range}
-          onChange={setRange}
+          onChange={changeRange}
           options={COMPLETED_RANGES}
           testId="completed-tasks-range-toggle" />
       </div>
@@ -67,49 +93,48 @@ export default function CompletedTasks() {
           Unable to load data: {error}
         </p>
       )}
-      {expanded && data && data.length === 0 && (
+      {data && data.length === 0 && (
         <p className="text-slate-500 dark:text-slate-400">{range === "last7Days" ? "No completed AI tasks in the last 7 days." : "No completed AI tasks in the last 24 hours."}</p>
       )}
-      {expanded && data && data.length > 0 && (
-        <ul id="completed-tasks-list" className="divide-y divide-slate-200 dark:divide-slate-700">
-          {data.map((task) => (
-            <li
-              key={task.key}
-              data-testid="completed-task-row"
-              className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2 text-sm"
-            >
-              <div className="min-w-0">
-                <span className="font-semibold" title={task.summary}>
-                  {task.key}
-                  {task.jiraKey && <JiraLink baseUrl={jiraBaseUrl} jiraKey={task.jiraKey} className="ml-2" />}
-                  {task.wontFix && (
-                    <span
-                      data-testid="completed-task-wontfix"
-                      className="ml-2 rounded px-1.5 py-0.5 text-xs font-semibold bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
-                    >
-                      Wont Fix
-                    </span>
-                  )}
-                  {truncateTitle(task.summary) && (
-                    <span className="ml-2 font-normal text-slate-600 dark:text-slate-300">
-                      {truncateTitle(task.summary)}
-                    </span>
-                  )}
-                </span>
-                <div className="truncate text-xs text-slate-600 dark:text-slate-300">
-                  {task.agents.join(", ")}
-                </div>
-              </div>
-              <div
-                className="whitespace-nowrap text-right text-xs text-slate-600 dark:text-slate-300"
-                title={`Wall-clock time: ${formatDuration(task.wallClockMs)}`}
-              >
-                <div>Cost: {formatCost(task.costUsd)}</div>
-                <div>AI time: {formatDuration(task.aiDurationMs)}</div>
-              </div>
-            </li>
+      {data && data.length > 0 && (
+        <ul data-testid="completed-tasks-list" className="divide-y divide-slate-200 dark:divide-slate-700">
+          {data.slice(0, VISIBLE_TASK_COUNT).map((task) => (
+            <TaskRow key={task.key} task={task} jiraBaseUrl={jiraBaseUrl} />
           ))}
         </ul>
+      )}
+      {data && extra.length > 0 && (
+        <>
+          {expanded && (
+            <ul
+              id="completed-tasks-more"
+              data-testid="completed-tasks-more"
+              className="divide-y divide-slate-200 border-t border-slate-200 dark:divide-slate-700 dark:border-slate-700"
+            >
+              {extra.map((task) => (
+                <TaskRow key={task.key} task={task} jiraBaseUrl={jiraBaseUrl} />
+              ))}
+            </ul>
+          )}
+          <button
+            type="button"
+            data-testid="completed-tasks-toggle"
+            aria-expanded={expanded}
+            aria-controls="completed-tasks-more"
+            onClick={() => setExpanded((v) => !v)}
+            className="mt-2 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              fill="currentColor"
+              className={`h-4 w-4 transition-transform ${expanded ? "rotate-90" : ""}`}
+            >
+              <path d="M7 4l6 6-6 6V4z" />
+            </svg>
+            {expanded ? "Show less" : `Show ${extra.length} more`}
+          </button>
+        </>
       )}
     </section>
   );
