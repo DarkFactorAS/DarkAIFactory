@@ -161,6 +161,10 @@ function snippet(text, max = 80) {
 
 // One chat line: author, date/time and text. Agents on the left, people on the right, system notes centred.
 function ChatMessage({ comment, repliedTo, canReply, onReply }) {
+  const lines = String(comment.body ?? "").split(/\r?\n/);
+  const firstLine = lines.find((l) => l.trim()) ?? "";
+  // Comments of more than 5 lines start collapsed; the state is per comment and survives the periodic refresh.
+  const [collapsed, setCollapsed] = useState(lines.length > 5);
   if (comment.authorType === "System") {
     return (
       <li data-testid="chat-message" data-author-type="System" className="py-1 text-center text-xs text-slate-500 dark:text-slate-400">
@@ -171,16 +175,23 @@ function ChatMessage({ comment, repliedTo, canReply, onReply }) {
 
   const isUser = comment.authorType === "User";
   return (
-    <li data-testid="chat-message" data-author-type={comment.authorType} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
+    <li data-testid="chat-message" data-author-type={comment.authorType} data-collapsed={collapsed} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
       <div
         className={
-          "max-w-[85%] rounded-lg px-3 py-2 text-sm shadow-sm " +
+          "min-w-0 max-w-[85%] rounded-lg px-3 py-2 text-sm shadow-sm " +
           (isUser
             ? "bg-sky-100 text-slate-900 dark:bg-sky-900/60 dark:text-slate-100"
             : "bg-slate-100 text-slate-900 dark:bg-slate-700 dark:text-slate-100")
         }
       >
-        <div className="mb-1 flex flex-wrap items-baseline gap-x-2 text-xs">
+        <button
+          type="button"
+          data-testid="chat-toggle"
+          aria-expanded={!collapsed}
+          onClick={() => setCollapsed((c) => !c)}
+          className="mb-1 flex w-full flex-wrap items-baseline gap-x-2 text-left text-xs"
+        >
+          <span aria-hidden="true">{collapsed ? "▸" : "▾"}</span>
           <span className="font-semibold">
             {isUser ? "" : "🤖 "}
             {comment.author}
@@ -188,25 +199,33 @@ function ChatMessage({ comment, repliedTo, canReply, onReply }) {
           <time dateTime={comment.created} className="text-slate-500 dark:text-slate-400">
             {formatCommentTime(comment.created)}
           </time>
-        </div>
-        {repliedTo && (
-          <p
-            data-testid="chat-reply-quote"
-            className="mb-1 border-l-2 border-slate-400 pl-2 text-xs italic text-slate-600 dark:border-slate-500 dark:text-slate-300"
-          >
-            ↪ {repliedTo.author}: {snippet(repliedTo.body)}
+        </button>
+        {collapsed ? (
+          <p data-testid="chat-collapsed-preview" className="min-w-0 truncate">
+            {firstLine}
           </p>
-        )}
-        <p className="whitespace-pre-wrap break-words">{comment.body}</p>
-        {canReply && (
-          <button
-            type="button"
-            data-testid="chat-reply-button"
-            onClick={() => onReply(comment)}
-            className="mt-1 text-xs font-semibold text-sky-700 hover:underline dark:text-sky-400"
-          >
-            Reply
-          </button>
+        ) : (
+          <>
+            {repliedTo && (
+              <p
+                data-testid="chat-reply-quote"
+                className="mb-1 border-l-2 border-slate-400 pl-2 text-xs italic text-slate-600 dark:border-slate-500 dark:text-slate-300"
+              >
+                ↪ {repliedTo.author}: {snippet(repliedTo.body)}
+              </p>
+            )}
+            <p className="whitespace-pre-wrap break-words">{comment.body}</p>
+            {canReply && (
+              <button
+                type="button"
+                data-testid="chat-reply-button"
+                onClick={() => onReply(comment)}
+                className="mt-1 text-xs font-semibold text-sky-700 hover:underline dark:text-sky-400"
+              >
+                Reply
+              </button>
+            )}
+          </>
         )}
       </div>
     </li>
