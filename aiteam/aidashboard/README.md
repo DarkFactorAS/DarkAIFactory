@@ -101,8 +101,8 @@ dashboard carry the user name as author.
   line, at most 255 characters; description optional, at most 32767). Any task can be edited; a changed title or
   description makes the planner plan it again.
 
-**Task dialog** (`js/TaskDetail.jsx`, `task-detail`): clicking a Top 5 card or its **Open / Edit / Chat** button
-(`ai-task-chat-button`) opens the task: key, step, Jira link, title and description (with **Edit** when logged in, form
+**Task dialog** (`js/TaskDetail.jsx`, `task-detail`): clicking a Top 5 card or its edit icon
+(pencil icon on the title line, `ai-task-chat-button`) opens the task: key, step, Jira link, title and description (with **Edit** when logged in, form
 `ai-task-edit-form`) and the conversation as a chat (`task-chat`). Each line shows the author, date/time and text; agent
 messages are on the left (🤖), people on the right, system notes centred, and a reply shows the quoted comment. Each user/agent comment has a collapse/expand toggle (`chat-toggle`, `aria-expanded`) on its header line; collapsed it shows the header and the first line of the text (`chat-collapsed-preview`), and comments of more than 5 lines start collapsed (the state is kept across refreshes). Logged in,
 each agent message has **Reply** (`chat-reply-button`) and a composer at the bottom sends comments (Ctrl/⌘+Enter). A card
@@ -114,7 +114,7 @@ With two or more projects, project toggles (`ai-task-project-toggle`, `aria-pres
 list. Switched-off projects are sent as `GET /api/tasks/active-ai?exclude=A,B` and left out on the server, so the panel
 still shows up to 5 tasks of the other projects. All projects are on by default; the switched-off ones are kept in
 `localStorage` (`aidashboard.aiTaskHiddenProjects`). The Jira issues panel uses the same toggles (`js/ProjectFilter.jsx`).
-The cards only show the task, its badges and the **Open / Edit / Chat** button. Cards of tasks in the `Backlog` step have a dotted
+The cards only show the task, its badges and the edit icon (far right of the title line). Cards of tasks in the `Backlog` step have a dotted
 border (`data-backlog="true"`).
 - `POST /api/tasks/{key}/move` (body `{ step }`, a step key or name): moves the task to any flow step and adds a comment
   "Moved from X to Y". The task dialog has a **Move to** select (`ai-task-move-select`).
@@ -143,7 +143,7 @@ the dialog has no buttons and no Move select. Check light and dark themes.
 Jira counts as configured when `Jira.JiraBaseUrl` is an absolute https URL and `Jira.JiraEmail` and `Jira.JiraApiToken`
 are set. Without that, nothing below is shown and Jira is never called.
 
-- `GET /api/tasks/config` returns `jiraBaseUrl` (null when not configured). Top 5 cards (directly under the task key)
+- `GET /api/tasks/config` returns `jiraBaseUrl` (null when not configured). Top 5 cards (directly after the task key, on the same line)
   and completed task rows of tasks with a Jira issue show a **Jira KEY** link (`jira-link`) that opens the issue in a new tab; `/api/tasks/active-ai`
   and `/api/tasks/completed` return `jiraKey`.
 - `GET /api/jira/issues` (public): `{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task }] }`
