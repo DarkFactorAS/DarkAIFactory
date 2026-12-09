@@ -21,18 +21,39 @@ export function truncateTitle(summary, max = MAX_TITLE_LENGTH) {
 // Public and read-only, so it renders for logged-out users too.
 export default function CompletedTasks() {
   const [range, setRange] = useState("last24Hours");
+  const [expanded, setExpanded] = useState(false);
   const jiraBaseUrl = useJiraBaseUrl();
   const { data, loading, error } = useApiData(`/api/tasks/completed?range=${range}`, { pollMs: POLL_INTERVAL_MS });
   return (
     <section data-testid="completed-tasks" className="rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">
-          Completed tasks
-          {data && !error && (
-            <span data-testid="completed-tasks-count" className="ml-2 font-normal text-slate-500 dark:text-slate-400">
-              ({data.length})
+          <button
+            type="button"
+            data-testid="completed-tasks-toggle"
+            aria-expanded={expanded}
+            aria-controls="completed-tasks-list"
+            aria-label={expanded ? "Collapse completed tasks" : "Expand completed tasks"}
+            onClick={() => setExpanded((v) => !v)}
+            className="flex items-center gap-2 text-left"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              fill="currentColor"
+              className={`h-4 w-4 transition-transform ${expanded ? "rotate-90" : ""}`}
+            >
+              <path d="M7 4l6 6-6 6V4z" />
+            </svg>
+            <span>
+              Completed tasks
+              {data && !error && (
+                <span data-testid="completed-tasks-count" className="ml-2 font-normal text-slate-500 dark:text-slate-400">
+                  ({data.length})
+                </span>
+              )}
             </span>
-          )}
+          </button>
         </h2>
         <MetricsRangeToggle
           range={range}
@@ -46,11 +67,11 @@ export default function CompletedTasks() {
           Unable to load data: {error}
         </p>
       )}
-      {data && data.length === 0 && (
+      {expanded && data && data.length === 0 && (
         <p className="text-slate-500 dark:text-slate-400">{range === "last7Days" ? "No completed AI tasks in the last 7 days." : "No completed AI tasks in the last 24 hours."}</p>
       )}
-      {data && data.length > 0 && (
-        <ul className="divide-y divide-slate-200 dark:divide-slate-700">
+      {expanded && data && data.length > 0 && (
+        <ul id="completed-tasks-list" className="divide-y divide-slate-200 dark:divide-slate-700">
           {data.map((task) => (
             <li
               key={task.key}
