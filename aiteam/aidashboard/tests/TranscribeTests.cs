@@ -1,4 +1,6 @@
 using System.Text;
+using System.ComponentModel;
+using System.Diagnostics;
 using AiDashboard.Speech;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -63,6 +65,35 @@ public sealed class TranscribeTests
     }
 
     [Fact]
+    public async Task ChunkedRecording_StopsReadingAtSizeLimit()
+    {
+        var request = Request(new byte[TranscribeEndpoints.MaxBytes + 100_000]);
+        request.ContentLength = null;
+        var whisper = new FakeWhisper(true);
+
+        var (status, _) = await Run(await TranscribeEndpoints.HandleAsync(request, whisper, CancellationToken.None));
+
+        Assert.Equal(413, status);
+        Assert.Equal(TranscribeEndpoints.MaxBytes + 1, request.Body.Position);
+        Assert.Null(whisper.Received);
+    }
+
+    [Fact]
+    public async Task ChunkedRecording_AtSizeLimit_IsAccepted()
+    {
+        var bytes = new byte[TranscribeEndpoints.MaxBytes];
+        Wav().CopyTo(bytes, 0);
+        var request = Request(bytes);
+        request.ContentLength = null;
+        var whisper = new FakeWhisper(true);
+
+        var (status, _) = await Run(await TranscribeEndpoints.HandleAsync(request, whisper, CancellationToken.None));
+
+        Assert.Equal(200, status);
+        Assert.Equal(bytes.Length, whisper.Received!.Length);
+    }
+
+    [Fact]
     public async Task WhisperNotReady_Is503WithProblems()
     {
         var (status, body) = await Run(await TranscribeEndpoints.HandleAsync(Request(Wav()), new FakeWhisper(false), CancellationToken.None));
@@ -81,6 +112,65 @@ public sealed class TranscribeTests
         var status = cli.Status();
         Assert.False(status.Available);
         Assert.Equal(2, status.Problems.Count);
+    }
+
+    [Theory]
+    [InlineData("ftp://example.com")]
+    [InlineData("file:///tmp/whisper")]
+    [InlineData("mailto:test@example.com")]
+    public async Task NonHttpServerUrl_FallsBackToCli(string url)
+    {
+        var cli = new WhisperTranscriber(new WhisperOptions(url, "/no/such/whisper-binary", "/no/such/model.bin", "no"), null!);
+
+        Assert.Equal("cli", cli.Status().Mode);
+        Assert.False(cli.Status().Available);
+        await Assert.ThrowsAsync<Win32Exception>(() => cli.TranscribeAsync(Wav(), CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("http://example.com")]
+    [InlineData("https://example.com")]
+    public void HttpServerUrl_IsAvailable(string url)
+    {
+        var server = new WhisperTranscriber(new WhisperOptions(url, "", "", "no"), null!);
+        Assert.True(server.Status().Available);
+        Assert.Equal("server", server.Status().Mode);
+    }
+
+    [Fact]
+    public async Task CliCancellation_TerminatesProcess()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        var directory = Path.Combine(Path.GetTempPath(), $"whisper-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var script = Path.Combine(directory, "whisper");
+        var pidFile = Path.Combine(directory, "pid");
+        await File.WriteAllTextAsync(script, $"#!/bin/sh\necho $$ > '{pidFile}'\nexec sleep 60\n");
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        using var cancellation = new CancellationTokenSource();
+        try
+        {
+            var cli = new WhisperTranscriber(new WhisperOptions("", script, "", "no"), null!);
+            var task = cli.TranscribeAsync(Wav(), cancellation.Token);
+            string pid = "";
+            for (var i = 0; i < 100 && string.IsNullOrWhiteSpace(pid); i++)
+            {
+                if (File.Exists(pidFile)) pid = await File.ReadAllTextAsync(pidFile);
+                await Task.Delay(50);
+            }
+
+            Assert.False(string.IsNullOrWhiteSpace(pid));
+            using var process = Process.GetProcessById(int.Parse(pid));
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+            Assert.True(process.HasExited);
+        }
+        finally
+        {
+            cancellation.Cancel();
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Fact]

@@ -40,7 +40,7 @@ public sealed class WhisperTranscriber(WhisperOptions options, IHttpClientFactor
 {
     public WhisperStatus Status()
     {
-        if (Uri.TryCreate(options.ServerUrl, UriKind.Absolute, out var server))
+        if (TryGetServer(out var server))
         {
             return new WhisperStatus(true, "server", server.Authority, options.Language, []);
         }
@@ -60,9 +60,22 @@ public sealed class WhisperTranscriber(WhisperOptions options, IHttpClientFactor
     }
 
     public Task<string> TranscribeAsync(byte[] wav, CancellationToken cancellationToken) =>
-        Uri.TryCreate(options.ServerUrl, UriKind.Absolute, out var server)
+        TryGetServer(out var server)
             ? ViaServerAsync(server, wav, cancellationToken)
             : ViaCliAsync(wav, cancellationToken);
+
+    private bool TryGetServer(out Uri server)
+    {
+        if (Uri.TryCreate(options.ServerUrl, UriKind.Absolute, out var uri) &&
+            (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+        {
+            server = uri;
+            return true;
+        }
+
+        server = null!;
+        return false;
+    }
 
     // whisper-server: POST /inference (multipart "file"), response_format=json → {"text": "..."}.
     private async Task<string> ViaServerAsync(Uri server, byte[] wav, CancellationToken cancellationToken)
@@ -113,7 +126,20 @@ public sealed class WhisperTranscriber(WhisperOptions options, IHttpClientFactor
             using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Could not start whisper-cli.");
             var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
             var error = process.StandardError.ReadToEndAsync(cancellationToken);
-            await process.WaitForExitAsync(cancellationToken);
+            try
+            {
+                await process.WaitForExitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+
+                await process.WaitForExitAsync(CancellationToken.None);
+                throw;
+            }
             if (process.ExitCode != 0)
             {
                 var last = (await error).Trim().Split('\n').LastOrDefault() ?? string.Empty;
@@ -173,16 +199,22 @@ public static class TranscribeEndpoints
         }
 
         using var buffer = new MemoryStream();
-        await request.Body.CopyToAsync(buffer, cancellationToken);
+        var chunk = new byte[81920];
+        int read;
+        while ((read = await request.Body.ReadAsync(
+                   chunk.AsMemory(0, Math.Min(chunk.Length, MaxBytes + 1 - (int)buffer.Length)), cancellationToken)) > 0)
+        {
+            await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken);
+            if (buffer.Length > MaxBytes)
+            {
+                return Results.Json(new { error = "The recording is too large." }, statusCode: StatusCodes.Status413PayloadTooLarge);
+            }
+        }
+
         var wav = buffer.ToArray();
         if (wav.Length == 0)
         {
             return Results.BadRequest(new { error = "Empty recording." });
-        }
-
-        if (wav.Length > MaxBytes)
-        {
-            return Results.Json(new { error = "The recording is too large." }, statusCode: StatusCodes.Status413PayloadTooLarge);
         }
 
         if (!IsWav(wav))

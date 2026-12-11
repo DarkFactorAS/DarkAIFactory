@@ -19,46 +19,56 @@ export async function startRecording() {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
   });
-  const ctx = new AudioContext();
-  const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
-  await ctx.audioWorklet.addModule(url);
-  URL.revokeObjectURL(url);
+  let ctx;
+  try {
+    ctx = new AudioContext();
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
+    try {
+      await ctx.audioWorklet.addModule(url);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
 
-  const source = ctx.createMediaStreamSource(stream);
-  const node = new AudioWorkletNode(ctx, "capture");
-  const chunks = [];
-  let lastLevel = 0;
-  node.port.onmessage = (e) => {
-    chunks.push(e.data);
-    let peak = 0;
-    for (const v of e.data) peak = Math.max(peak, Math.abs(v));
-    lastLevel = peak;
-  };
-  source.connect(node);
+    const source = ctx.createMediaStreamSource(stream);
+    const node = new AudioWorkletNode(ctx, "capture");
+    const chunks = [];
+    let lastLevel = 0;
+    node.port.onmessage = (e) => {
+      chunks.push(e.data);
+      let peak = 0;
+      for (const v of e.data) peak = Math.max(peak, Math.abs(v));
+      lastLevel = peak;
+    };
+    source.connect(node);
 
-  const cleanup = () => {
-    source.disconnect();
-    node.disconnect();
+    const cleanup = () => {
+      source.disconnect();
+      node.disconnect();
+      stream.getTracks().forEach((t) => t.stop());
+      void ctx.close();
+    };
+
+    return {
+      level: () => lastLevel,
+      cancel: cleanup,
+      async stop() {
+        const rate = ctx.sampleRate;
+        cleanup();
+        const total = chunks.reduce((n, c) => n + c.length, 0);
+        const pcm = new Float32Array(total);
+        let off = 0;
+        for (const c of chunks) {
+          pcm.set(c, off);
+          off += c.length;
+        }
+        return encodeWav(await resample(pcm, rate, TARGET_RATE), TARGET_RATE);
+      },
+    };
+  } catch (error) {
     stream.getTracks().forEach((t) => t.stop());
-    void ctx.close();
-  };
-
-  return {
-    level: () => lastLevel,
-    cancel: cleanup,
-    async stop() {
-      const rate = ctx.sampleRate;
-      cleanup();
-      const total = chunks.reduce((n, c) => n + c.length, 0);
-      const pcm = new Float32Array(total);
-      let off = 0;
-      for (const c of chunks) {
-        pcm.set(c, off);
-        off += c.length;
-      }
-      return encodeWav(await resample(pcm, rate, TARGET_RATE), TARGET_RATE);
-    },
-  };
+    if (ctx) void ctx.close();
+    throw error;
+  }
 }
 
 async function resample(input, from, to) {
