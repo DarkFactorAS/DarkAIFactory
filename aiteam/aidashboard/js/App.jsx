@@ -632,10 +632,10 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           reloadAgents={reloadAgents}
         />
         <div className="space-y-6">
-          <ModelOrbs agents={agentState.agents} nowMs={agentState.nowMs} />
           <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} onNewTask={() => setNewTaskOpen(true)} />
         </div>
         <div className="space-y-6">
+          <ModelOrbs agents={agentState.agents} nowMs={agentState.nowMs} />
           <UsagePanel />
           <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion((v) => v + 1)} />
           <CompletedTasks />
