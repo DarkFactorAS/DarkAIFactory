@@ -17,6 +17,7 @@ public static class JiraBoardEndpoints
 {
     public const int MaxIssues = 50;
     public const int MaxTitleLength = 255;
+    private const int MaxFetchSize = 100;
 
     // One dashboard instance runs; this keeps two clicks from linking one Jira issue to two tasks.
     private static readonly SemaphoreSlim LinkLock = new(1, 1);
@@ -45,9 +46,19 @@ public static class JiraBoardEndpoints
         {
             var projectKeys = projects.ListProjectKeys();
             var linked = LinkedTasks(store, projectKeys);
-            // Connected issues are hidden, so fetch extra to still fill the list up to MaxIssues.
-            var fetched = await jira.GetOpenIssuesAsync(projectKeys, MaxIssues + linked.Count, cancellationToken);
-            var issues = fetched.Where(issue => !linked.ContainsKey(issue.Key)).Take(MaxIssues).ToList();
+            // Connected issues are hidden, so fetch extra to still fill the list up to MaxIssues. The request size grows
+            // stepwise but stays bounded (Jira caps a page at 100), however many tasks were ever linked.
+            var issues = new List<JiraIssue>();
+            for (var size = MaxIssues; ; size = Math.Min(size * 2, MaxFetchSize))
+            {
+                var fetched = await jira.GetOpenIssuesAsync(projectKeys, size, cancellationToken);
+                issues = fetched.Where(issue => !linked.ContainsKey(issue.Key)).Take(MaxIssues).ToList();
+                if (issues.Count >= MaxIssues || fetched.Count < size || size >= MaxFetchSize)
+                {
+                    break;
+                }
+            }
+
             var baseUrl = settings.Jira.PublicBaseUrl!;
             return Results.Ok(new
             {
