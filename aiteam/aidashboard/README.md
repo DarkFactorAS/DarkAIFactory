@@ -365,11 +365,12 @@ for restore to succeed.
 On the Analytics page, in the "Tasks solved per project" panel, the "AI vs non-AI per project" list and bar chart are collapsed by
 default. The chevron toggle next to the heading expands and collapses them; the state is not persisted.
 
-## New task overlay
+## New task bar
 
-The create-task overlay (project, title, description). The overlay closes with Esc, the × button, Cancel or a click on the backdrop, and also
-after a task is created successfully (the task list then refreshes). If creation fails, the overlay stays open and shows
-the error. Logged out, the overlay shows a login hint with a Log in button.
+The create-task form (`NewTaskBar` in `js/TaskEditor.jsx`: project, title, description) is an always-visible bar on the dashboard; there is no
+overlay, backdrop, Esc, × or Cancel flow. After a task is created successfully the fields are cleared, the title field is
+focused again, a short confirmation is shown and the task list refreshes (Ctrl/Cmd+Enter also submits). If creation
+fails, the entered text is kept and the error is shown. Logged out, the bar shows a login hint with a Log in button.
 
 ## Theme
 
