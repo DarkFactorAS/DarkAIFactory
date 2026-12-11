@@ -525,3 +525,19 @@ The "Usage" panel (right column, above Jira issues) polls `GET /api/usage` every
   `GitHub.AgentGitHubToken` (cached 5 minutes). Without an answer it shows the number of Copilot runs this month.
 
 `llm_rate_limits` is created by the `AgentTables` migration in aiteam-dbmigration.
+
+## Speech to text
+
+The New task bar has a microphone with a speech-engine dropdown (same as the prompt bar in ThorDashboard; dictated
+text is appended to the description; Cmd/Ctrl+Shift+M starts and stops):
+
+- **Web Speech**: the browser's speech recognition (Chrome/Edge/Safari); no server setup.
+- **whisper.cpp**: the browser records 16 kHz mono WAV and posts it to `POST /api/transcribe` (logged in only,
+  max 25 MB); `GET /api/transcribe/status` says whether it is ready.
+  - `Whisper__ServerUrl`: a running `whisper-server`, e.g. on the Docker host:
+    `whisper-server -m models/ggml-small.bin --port 8178` and `WHISPER_SERVER_URL=http://host.docker.internal:8178`
+    for Compose. Recommended in Docker (Metal on the Mac host is much faster).
+  - Without a server URL the local `whisper-cli` is run (`Whisper__Bin`, default `whisper-cli`; `Whisper__Model`,
+    default `models/ggml-small.bin` next to the executable), as in ThorDashboard (`brew install whisper-cpp`).
+  - `Whisper__Language` (default `no`) is used by whisper and mapped to the Web Speech language (`no` → `nb-NO`).
+- **Auto** (default) uses whisper.cpp when it is ready, otherwise Web Speech.

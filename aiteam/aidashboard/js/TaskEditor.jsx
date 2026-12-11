@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { apiFetch, useAuth } from "./auth.jsx";
+import MicButton from "./MicButton.jsx";
 
 export const PROJECT_KEY_STORAGE_KEY = "aidashboard.projectKey";
 
@@ -276,6 +277,8 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
               <span className="text-xs text-slate-500 dark:text-slate-400">⌘↵ to create</span>
             </div>
           </div>
+          {/* Speech: dictated text is appended to the description. */}
+          <MicButton onText={(text) => setDescription((d) => (d.trim() ? `${d.trimEnd()} ${text}` : text))} />
           {created && (
             <p role="status" className="text-sm text-emerald-600 dark:text-emerald-400">
               Created “{created}”.

@@ -26,6 +26,7 @@
     <Compile Include="CapabilityRuleEndpointsTests.cs" />
     <Compile Include="CapabilityRuleRepositoryTests.cs" />
     <Compile Include="UsageTests.cs" />
+    <Compile Include="TranscribeTests.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.*" />
     <PackageReference Include="xunit" Version="2.*" />
     <Using Include="Xunit" />
