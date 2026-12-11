@@ -279,8 +279,10 @@ review after the last non-merge commit contains the approval phrase ("Approval r
 `ApprovalPhrase`) and nothing is unresolved or failed. It removes the label when
 unresolved or failed review work remains, and while the agent is fixing review comments.
 Manual check: set the `ai-approved` flag on an active task (`PUT /api/tasks/{key}/flags/ai-approved`) and confirm the yellow badge appears within one
-30-second poll and disappears when removed; repeat with `aiagent-needs-clarification` and
-`aiagent-ready-to-merge`; check light and dark themes.
+30-second poll and disappears when removed; repeat with `aiagent-needs-clarification`. For
+`aiagent-ready-to-merge`, confirm no yellow badge appears; instead the purple Merge button appears when logged in (`Force Merge`
+with ⚠ when the needs-closer-look label is on), changes to "Merge requested" after it is clicked, and is hidden when the
+failed label is on or when not logged in; check light and dark themes.
 
 The Agents heading has an `Edit` toggle button (`data-testid="agent-edit-toggle"`, `aria-pressed`) shown only when logged in. It is off by default and not persisted (it resets on logout); the per-card Edit buttons appear only while it is on. The `+` Add agent tile, like the per-card Edit buttons, only appears while the toggle is on.
 
