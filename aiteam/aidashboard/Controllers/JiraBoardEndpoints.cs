@@ -17,6 +17,7 @@ public static class JiraBoardEndpoints
 {
     public const int MaxIssues = 50;
     public const int MaxTitleLength = 255;
+    private const int MaxFetchSize = 100;
 
     // One dashboard instance runs; this keeps two clicks from linking one Jira issue to two tasks.
     private static readonly SemaphoreSlim LinkLock = new(1, 1);
@@ -29,8 +30,8 @@ public static class JiraBoardEndpoints
     }
 
     /// <summary>
-    /// <c>{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task }] }</c>; <c>task</c> is the
-    /// connected AI task (<c>key</c>, <c>title</c>, <c>step</c>, <c>stepName</c>) or null.
+    /// <c>{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task }] }</c>; only issues without
+    /// a connected AI task are listed, so <c>task</c> is always null (kept for the JSON shape).
     /// </summary>
     public static async Task<IResult> ListAsync(
         IntegrationSettings settings, IJiraBoardClient jira, ITaskStore store, IAgentDefinitionRepository projects,
@@ -44,9 +45,20 @@ public static class JiraBoardEndpoints
         try
         {
             var projectKeys = projects.ListProjectKeys();
-            var issues = await jira.GetOpenIssuesAsync(projectKeys, MaxIssues, cancellationToken);
             var linked = LinkedTasks(store, projectKeys);
-            var steps = store.GetSteps().ToDictionary(step => step.Key, step => step.Name);
+            // Connected issues are hidden, so fetch extra to still fill the list up to MaxIssues. The request size grows
+            // stepwise but stays bounded (Jira caps a page at 100), however many tasks were ever linked.
+            var issues = new List<JiraIssue>();
+            for (var size = MaxIssues; ; size = Math.Min(size * 2, MaxFetchSize))
+            {
+                var fetched = await jira.GetOpenIssuesAsync(projectKeys, size, cancellationToken);
+                issues = fetched.Where(issue => !linked.ContainsKey(issue.Key)).Take(MaxIssues).ToList();
+                if (issues.Count >= MaxIssues || fetched.Count < size || size >= MaxFetchSize)
+                {
+                    break;
+                }
+            }
+
             var baseUrl = settings.Jira.PublicBaseUrl!;
             return Results.Ok(new
             {
@@ -60,9 +72,7 @@ public static class JiraBoardEndpoints
                     issueType = issue.IssueType,
                     url = BrowseUrl(baseUrl, issue.Key),
                     updated = issue.Updated,
-                    task = linked.TryGetValue(issue.Key, out var task)
-                        ? new { key = task.Key, title = task.Title, step = task.StepKey, stepName = steps.GetValueOrDefault(task.StepKey, task.StepKey) }
-                        : null
+                    task = (object?)null
                 })
             });
         }
