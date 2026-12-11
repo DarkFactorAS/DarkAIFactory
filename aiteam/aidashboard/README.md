@@ -124,7 +124,7 @@ border (`data-backlog="true"`).
   otherwise. The dialog shows **Approve** when the task has the approval flag and not the approved flag.
 - `POST /api/tasks/{key}/merge`: adds the merge-requested flag (default `aiagent-merge-requested`) to a task with
   `aiagent-ready-to-merge` and without `aiagent-failed`; 409 otherwise. The Merge capability performs the merge; the
-  dashboard never calls GitHub. The dialog shows **Merge** (with ⚠ when the PR needs a closer look), then "Merge requested".
+  dashboard never calls GitHub. The dialog shows **Merge** (or **Force Merge**, same behaviour, plus ⚠ when the PR needs a closer look), then "Merge requested".
 - `POST /api/tasks/{key}/retry`: clears **all** flags of a task with the failure flag (409 otherwise) and adds a comment
   saying the next attempt starts on a fresh branch. The dialog shows a red **Retry** button on failed tasks.
 - `POST /api/tasks/{key}/wontfix`: adds `aiagent-wontfix`, moves the task to `Done` and adds a comment. The green
@@ -184,7 +184,7 @@ The **Flow** page (side menu) edits the flow steps and flags:
 - `GET /api/flow/flags` (public), `PUT /api/flow/flags/{key}` (login, body `{ name, description }`), `DELETE
   /api/flow/flags/{key}` (login; 409 for system flags and flags still set on a task).
 
-`GET /api/tasks/config` also returns `approvalLabel`, `approvedLabel`, `mergeRequestedLabel`, `readyToMergeLabel` and `needsCloserLookLabel` (`aiagent-needs-closer-look`, set by the Review capability while any PR comment says "Needs a closer look"; the Merge button then shows a ⚠ "PR stated: Needs a closer look" warning but stays enabled), and returns the non-secret `projectKeys` from the `manager_projects` table and `projectKey` (the first one) used as the default by task creation.
+`GET /api/tasks/config` also returns `approvalLabel`, `approvedLabel`, `mergeRequestedLabel`, `readyToMergeLabel` and `needsCloserLookLabel` (`aiagent-needs-closer-look`, set by the Review capability while any PR comment says "Needs a closer look"; the Merge button then becomes "Force Merge" with a ⚠ "PR stated: Needs a closer look" warning and behaves like Merge), and returns the non-secret `projectKeys` from the `manager_projects` table and `projectKey` (the first one) used as the default by task creation.
 The New task form has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. A created task enters the flow at the initial step and appears in the Top 5 AI tasks panel. `POST /api/agent-tasks` rejects a `projectKey` that is not in `manager_projects` (400).
 AI labels: `GET /api/settings/ai-labels` returns `{ labels }`; `PUT /api/settings/ai-labels` (`labels`, login
 required, 401 otherwise) validates (max 20 labels, 1-255 chars, no whitespace or commas; 400 otherwise), writes
