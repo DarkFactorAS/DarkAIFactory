@@ -305,6 +305,18 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const [mergeBusy, setMergeBusy] = useState(null);
   const [mergeRequestedKeys, setMergeRequestedKeys] = useState([]);
   const [mergeError, setMergeError] = useState(null);
+  // Reconcile the optimistic state with each refresh: once the server labels no longer carry the
+  // merge-requested label (e.g. the request failed), drop the local override so the user can retry.
+  useEffect(() => {
+    if (!Array.isArray(state.data)) return;
+    setMergeRequestedKeys((prev) => {
+      const next = prev.filter((key) => {
+        const task = state.data.find((t) => t.key === key);
+        return task && hasFlag(task.labels, approvalLabels.mergeRequestedLabel);
+      });
+      return next.length === prev.length ? prev : next;
+    });
+  }, [state.data, approvalLabels.mergeRequestedLabel]);
   const requestMerge = async (key) => {
     setMergeBusy(key);
     setMergeError(null);
