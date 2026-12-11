@@ -121,7 +121,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("AgentTables", 11),
             ("AgentTables", 12),
             ("AgentTables", 13), ("AgentTables", 14), ("AgentTables", 15), ("AgentTables", 16), ("AgentTables", 17), ("AgentTables", 18), ("AgentTables", 19),
-            ("AgentTables", 20), ("AgentTables", 21),
+            ("AgentTables", 20), ("AgentTables", 21), ("AgentTables", 22),
             ("LegacyAgentCleanup", 1), ("LegacyAgentCleanup", 2), ("LegacyAgentCleanup", 3),
             ("LegacyAgentCleanup", 4), ("LegacyAgentCleanup", 5), ("LegacyAgentCleanup", 6),
             ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8),
@@ -131,6 +131,13 @@ public sealed class IntegrationSettingsPatcherTests
             ("TaskCompletion", 1), ("TaskCompletion", 2),
             ("MergeCapability", 1), ("MergeCapability", 2), ("MergeCapability", 3), ("MergeCapability", 4), ("MergeCapability", 5), ("MergeCapability", 6)]);
 
+        Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
+        Assert.Empty(patcher.Executed);
+
+        patcher.Applied.Remove(("AgentTables", 22));
+        Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
+        Assert.Equal([("AgentTables", 22)], patcher.Executed);
+        patcher.Executed.Clear();
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
         Assert.Empty(patcher.Executed);
 
@@ -266,7 +273,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("AgentTables", 11),
             ("AgentTables", 12),
             ("AgentTables", 13), ("AgentTables", 14), ("AgentTables", 15), ("AgentTables", 16), ("AgentTables", 17), ("AgentTables", 18), ("AgentTables", 19),
-            ("AgentTables", 20), ("AgentTables", 21),
+            ("AgentTables", 20), ("AgentTables", 21), ("AgentTables", 22),
             ("LegacyAgentCleanup", 1), ("LegacyAgentCleanup", 2), ("LegacyAgentCleanup", 3),
             ("LegacyAgentCleanup", 4), ("LegacyAgentCleanup", 5), ("LegacyAgentCleanup", 6),
             ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8),
@@ -315,7 +322,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("AgentTables", 11),
             ("AgentTables", 12),
             ("AgentTables", 13), ("AgentTables", 14), ("AgentTables", 15), ("AgentTables", 16), ("AgentTables", 17), ("AgentTables", 18), ("AgentTables", 19),
-            ("AgentTables", 20), ("AgentTables", 21),
+            ("AgentTables", 20), ("AgentTables", 21), ("AgentTables", 22),
             ("LegacyAgentCleanup", 1), ("LegacyAgentCleanup", 2), ("LegacyAgentCleanup", 3),
             ("LegacyAgentCleanup", 4), ("LegacyAgentCleanup", 5), ("LegacyAgentCleanup", 6),
             ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8),
