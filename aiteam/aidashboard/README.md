@@ -273,7 +273,9 @@ capability (agents are polled every 30 seconds).
 Top 5 AI tasks cards show a yellow badge (text = label name) next to the status for each configured
 flag (`Dashboard.CardLabels`; default `ai-approved`, `aiagent-needs-clarification` and
 `aiagent-ready-to-merge` when empty) that is on the issue (exact match,
-`data-testid="ai-task-label-badge"`). The Review capability adds the `aiagent-ready-to-merge` label only after the
+`data-testid="ai-task-label-badge"`). The ready-to-merge label is the exception: it is not shown as a badge but as the
+purple Merge button from the task dialog (`ai-task-merge-button`; `Force Merge` with ⚠ when the needs-closer-look label is on;
+"Merge requested" afterwards; hidden when the failed label is on or when not logged in). The Review capability adds the `aiagent-ready-to-merge` label only after the
 pull request has at least one review comment and all review threads are resolved, or when the reviewer's latest
 review after the last non-merge commit contains the approval phrase ("Approval recommended", configurable via
 `ApprovalPhrase`) and nothing is unresolved or failed. It removes the label when

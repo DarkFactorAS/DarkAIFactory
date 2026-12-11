@@ -15,10 +15,39 @@ const DEFAULT_LABELS = {
   needsCloserLookLabel: "aiagent-needs-closer-look",
 };
 
-const hasFlag = (flags, flag) =>
+export const hasFlag = (flags, flag) =>
   !!flag && (flags ?? []).some((f) => String(f).toLowerCase() === String(flag).toLowerCase());
 
 const buttonBase = "rounded px-3 py-1 text-sm text-white disabled:opacity-50";
+
+// The purple Merge / Force Merge button (or "Merge requested" text once requested), shared by the task dialog and the
+// Top 5 AI tasks cards.
+export function MergeButton({ needsCloserLook, requested, busy, disabled, onMerge }) {
+  if (requested) {
+    return (
+      <span data-testid="ai-task-merge-requested" className="text-sm text-slate-600 dark:text-slate-300">
+        Merge requested
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1">
+      <button type="button" data-testid={needsCloserLook ? "ai-task-force-merge-button" : "ai-task-merge-button"} disabled={disabled}
+        onClick={onMerge}
+        className={`${buttonBase} bg-purple-600 hover:bg-purple-700 dark:bg-purple-700`}>
+        {busy
+          ? (needsCloserLook ? "Requesting force merge..." : "Requesting merge...")
+          : (needsCloserLook ? "Force Merge" : "Merge")}
+      </button>
+      {needsCloserLook && (
+        <span data-testid="ai-task-closer-look-warning" role="img" title="PR stated: Needs a closer look"
+          aria-label="PR stated: Needs a closer look" className="cursor-help text-amber-500 dark:text-amber-400">
+          ⚠
+        </span>
+      )}
+    </span>
+  );
+}
 
 // The task's actions: move to a step, Start (Backlog), Approve, Merge, Retry, Close and Wont Fix. Each button shows only
 // when it applies; Wont Fix is hidden while an agent works on the task.
@@ -88,28 +117,10 @@ function TaskActions({ task, config, working, onDone }) {
             {busy === "approve" ? "Approving..." : "Approve"}
           </button>
         )}
-        {readyToMerge &&
-          (mergeAlreadyRequested ? (
-            <span data-testid="ai-task-merge-requested" className="text-sm text-slate-600 dark:text-slate-300">
-              Merge requested
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1">
-              <button type="button" data-testid={needsCloserLook ? "ai-task-force-merge-button" : "ai-task-merge-button"} disabled={busy !== null}
-                onClick={() => run("merge", () => mergeTask(task.key))}
-                className={`${buttonBase} bg-purple-600 hover:bg-purple-700 dark:bg-purple-700`}>
-                {busy === "merge"
-                  ? (needsCloserLook ? "Requesting force merge..." : "Requesting merge...")
-                  : (needsCloserLook ? "Force Merge" : "Merge")}
-              </button>
-              {needsCloserLook && (
-                <span data-testid="ai-task-closer-look-warning" role="img" title="PR stated: Needs a closer look"
-                  aria-label="PR stated: Needs a closer look" className="cursor-help text-amber-500 dark:text-amber-400">
-                  ⚠
-                </span>
-              )}
-            </span>
-          ))}
+        {readyToMerge && (
+          <MergeButton needsCloserLook={needsCloserLook} requested={mergeAlreadyRequested} busy={busy === "merge"}
+            disabled={busy !== null} onMerge={() => run("merge", () => mergeTask(task.key))} />
+        )}
         {failed && (
           <button type="button" data-testid="ai-task-retry-button" disabled={busy !== null}
             onClick={() => run("retry", () => retryTask(task.key))}

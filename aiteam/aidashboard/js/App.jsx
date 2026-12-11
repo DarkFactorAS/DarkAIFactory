@@ -2,7 +2,7 @@ import { Bar, BarChart, Cell, Legend, Pie, PieChart, ResponsiveContainer, Toolti
 import { useCallback, useEffect, useRef, useState } from "react";
 import useApiData from "./useApiData.js";
 import { NewTaskBar, request } from "./TaskEditor.jsx";
-import TaskDetail from "./TaskDetail.jsx";
+import TaskDetail, { MergeButton, hasFlag } from "./TaskDetail.jsx";
 import ProjectFilter, { useHiddenProjects } from "./ProjectFilter.jsx";
 import AgentSlots from "./AgentSlots.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
@@ -13,7 +13,7 @@ import AiLabelsEditor from "./AiLabelsEditor.jsx";
 import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
-import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, workingIssueKeys } from "./agentApi.js";
+import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, mergeTask, workingIssueKeys } from "./agentApi.js";
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
@@ -311,6 +311,23 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, onNewTask
   useReloadOn(labelsVersion, state.reload);
   useReloadOn(tasksVersion, state.reload);
   const workingKeys = workingIssueKeys(agentState.agents, agentState.nowMs);
+  // Merge button on cards: busy task key, keys with a merge just requested, and the last error.
+  const [mergeBusy, setMergeBusy] = useState(null);
+  const [mergeRequestedKeys, setMergeRequestedKeys] = useState([]);
+  const [mergeError, setMergeError] = useState(null);
+  const requestMerge = async (key) => {
+    setMergeBusy(key);
+    setMergeError(null);
+    try {
+      await mergeTask(key);
+      setMergeRequestedKeys((prev) => [...prev, key]);
+      state.reload();
+    } catch (e) {
+      setMergeError({ key, message: e.message || "merge failed" });
+    } finally {
+      setMergeBusy(null);
+    }
+  };
   return (
     <>
     <Panel
@@ -423,7 +440,25 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, onNewTask
                   )}
                 </div>
                 <span className="flex flex-wrap items-center justify-end gap-1">
-                  {cardLabels.filter((l) => (task.labels ?? []).includes(l)).map((l) => (
+                  {canEdit &&
+                    hasFlag(task.labels, approvalLabels.readyToMergeLabel) &&
+                    !hasFlag(task.labels, approvalLabels.failureLabel) && (
+                      <MergeButton
+                        needsCloserLook={hasFlag(task.labels, approvalLabels.needsCloserLookLabel)}
+                        requested={hasFlag(task.labels, approvalLabels.mergeRequestedLabel) || mergeRequestedKeys.includes(task.key)}
+                        busy={mergeBusy === task.key}
+                        disabled={mergeBusy !== null}
+                        onMerge={() => requestMerge(task.key)}
+                      />
+                    )}
+                  {mergeError?.key === task.key && (
+                    <span data-testid="ai-task-merge-error" role="alert" className="text-xs text-red-600 dark:text-red-400">
+                      {mergeError.message}
+                    </span>
+                  )}
+                  {cardLabels
+                    .filter((l) => (task.labels ?? []).includes(l) && !hasFlag([l], approvalLabels.readyToMergeLabel))
+                    .map((l) => (
                     <span
                       key={l}
                       data-testid="ai-task-label-badge"
