@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import useApiData from "./useApiData.js";
 import { NewTaskBar, request } from "./TaskEditor.jsx";
 import TaskDetail from "./TaskDetail.jsx";
-import ProjectFilter, { useHiddenProjects } from "./ProjectFilter.jsx";
 import AgentSlots from "./AgentSlots.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
 import CompletedTasks from "./CompletedTasks.jsx";
@@ -255,22 +254,14 @@ function hasLabelIgnoreCase(labels, label) {
 
 export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarification", "aiagent-ready-to-merge"];
 
-export const AI_TASK_HIDDEN_PROJECTS_STORAGE_KEY = "aidashboard.aiTaskHiddenProjects";
-
-function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, onNewTask }) {
+function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const { canEdit } = useAuth();
   // The task shown in the task dialog (edit + conversation); it stays open even if the task leaves the list.
   const [detailKey, setDetailKey] = useState(null);
   const [editingState, setEditing] = useState(false);
   // Without a login the panel is read-only: no status editor and no "add text" form on the cards.
   const editing = editingState && canEdit;
-  // Project filter: switched-off projects are left out on the server, so the list still shows up to 5 tasks.
-  const [hiddenProjects, toggleProject] = useHiddenProjects(AI_TASK_HIDDEN_PROJECTS_STORAGE_KEY);
-  const [projectKeys, setProjectKeys] = useState([]);
-  const activeUrl =
-    "/api/tasks/active-ai" +
-    (hiddenProjects.length > 0 ? `?exclude=${encodeURIComponent(hiddenProjects.join(","))}` : "");
-  const state = useApiData(activeUrl, { pollMs: POLL_INTERVAL_MS });
+  const state = useApiData("/api/tasks/active-ai", { pollMs: POLL_INTERVAL_MS });
   // Labels shown as badges on the cards (Dashboard.CardLabels); empty or unavailable means the defaults.
   const [cardLabels, setCardLabels] = useState(DEFAULT_CARD_BADGE_LABELS);
   const loadCardLabels = () =>
@@ -295,7 +286,6 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, onNewTask
     request("/api/tasks/config")
       .then((data) => {
         setJiraBaseUrl(data.jiraBaseUrl ?? null);
-        setProjectKeys(Array.isArray(data.projectKeys) ? data.projectKeys.map((k) => String(k).toUpperCase()) : []);
         setApprovalLabels((prev) => ({
           approvalLabel: data.approvalLabel || prev.approvalLabel,
           approvedLabel: data.approvedLabel || prev.approvedLabel,
@@ -315,31 +305,8 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, onNewTask
     <>
     <Panel
       title="Top 5 AI tasks"
-      before={
-        <div className="flex items-center justify-between gap-2">
-          <ProjectFilter
-            projects={[...projectKeys].sort()}
-            hidden={hiddenProjects}
-            onToggle={toggleProject}
-            label="Filter AI tasks by project"
-            testId="ai-task-project"
-          />
-          <button
-            type="button"
-            data-testid="new-task-button"
-            aria-label="New task"
-            title="New task"
-            onClick={onNewTask}
-            className="ml-auto rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-sm"
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </button>
-        </div>
-      }
       state={state}
-      emptyText={hiddenProjects.length > 0 ? "No active AI tasks in the selected projects." : "No active AI tasks."}
+      emptyText="No active AI tasks."
       extra={
         editing && (
           <>
@@ -512,7 +479,6 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const [tasksVersion, setTasksVersion] = useState(0);
   const { title } = useTeamName();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [newTaskFocus, setNewTaskFocus] = useState(0);
   const [agentState, setAgentState] = useState(() => ({
     agents: null,
     nowMs: Date.now(),
@@ -630,9 +596,9 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         />
         {/* Middle column: the New task bar sticks to the bottom of the window while this column scrolls. */}
         <div data-testid="middle-column" className="flex min-w-0 flex-col gap-6">
-          <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} onNewTask={() => setNewTaskFocus((v) => v + 1)} />
+          <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} />
           <div className="sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950">
-            <NewTaskBar focusSignal={newTaskFocus} onCreated={() => setTasksVersion((v) => v + 1)} />
+            <NewTaskBar onCreated={() => setTasksVersion((v) => v + 1)} />
           </div>
         </div>
         <div className="space-y-6">

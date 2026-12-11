@@ -110,10 +110,7 @@ whose task waits for clarification shows "Needs your answer", and the dialog say
 conversation refreshes every 15 seconds; Escape or × closes the dialog. Logged out it is read-only.
 All task actions live in the dialog (`task-actions`, logged in, hidden while editing), not on the cards: the **Move to**
 select and the Start, Approve, Merge, Retry, Close and Wont Fix buttons described below, each shown only when it applies.
-With two or more projects, project toggles (`ai-task-project-toggle`, `aria-pressed`) above the Top 5 cards filter the
-list. Switched-off projects are sent as `GET /api/tasks/active-ai?exclude=A,B` and left out on the server, so the panel
-still shows up to 5 tasks of the other projects. All projects are on by default; the switched-off ones are kept in
-`localStorage` (`aidashboard.aiTaskHiddenProjects`). The Jira issues panel uses the same toggles (`js/ProjectFilter.jsx`).
+The panel always lists tasks of all projects (no project filter).
 The cards only show the task, its badges and the edit icon (far right of the title line). Cards of tasks in the `Backlog` step have a dotted
 border (`data-backlog="true"`).
 - `POST /api/tasks/{key}/move` (body `{ step }`, a step key or name): moves the task to any flow step and adds a comment
@@ -185,7 +182,7 @@ The **Flow** page (side menu) edits the flow steps and flags:
   /api/flow/flags/{key}` (login; 409 for system flags and flags still set on a task).
 
 `GET /api/tasks/config` also returns `approvalLabel`, `approvedLabel`, `mergeRequestedLabel`, `readyToMergeLabel` and `needsCloserLookLabel` (`aiagent-needs-closer-look`, set by the Review capability while any PR comment says "Needs a closer look"; the Merge button then becomes "Force Merge" with a ⚠ "PR stated: Needs a closer look" warning and behaves like Merge), and returns the non-secret `projectKeys` from the `manager_projects` table and `projectKey` (the first one) used as the default by task creation.
-The New task form is a bar fixed at the bottom of the board's middle column (always visible whatever the window height; the content scrolls above it, and the `+` in the Top 5 AI tasks panel focuses it; Cmd/Ctrl+Enter creates the task). It has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. A created task enters the flow at the initial step and appears in the Top 5 AI tasks panel. `POST /api/agent-tasks` rejects a `projectKey` that is not in `manager_projects` (400).
+The New task form is a bar fixed at the bottom of the board's middle column (always visible whatever the window height; the content scrolls above it; Cmd/Ctrl+Enter creates the task). It has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. A created task enters the flow at the initial step and appears in the Top 5 AI tasks panel. `POST /api/agent-tasks` rejects a `projectKey` that is not in `manager_projects` (400).
 AI labels: `GET /api/settings/ai-labels` returns `{ labels }`; `PUT /api/settings/ai-labels` (`labels`, login
 required, 401 otherwise) validates (max 20 labels, 1-255 chars, no whitespace or commas; 400 otherwise), writes
 only `settings[aidashboard, Dashboard.AiLabels]` and updates the running app immediately, no restart needed. An empty
@@ -368,12 +365,12 @@ for restore to succeed.
 On the Analytics page, in the "Tasks solved per project" panel, the "AI vs non-AI per project" list and bar chart are collapsed by
 default. The chevron toggle next to the heading expands and collapses them; the state is not persisted.
 
-## New task overlay
+## New task bar
 
-A "+" icon button (`data-testid="new-task-button"`, DFAI-316) at the bottom right of the Top 5 AI tasks header, on the project-filter row below the configure cogwheel, opens an overlay dialog with the create-task form
-(project, title, description). The overlay closes with Esc, the × button, Cancel or a click on the backdrop, and also
-after a task is created successfully (the task list then refreshes). If creation fails, the overlay stays open and shows
-the error. Logged out, the overlay shows a login hint with a Log in button.
+The create-task form (`NewTaskBar` in `js/TaskEditor.jsx`: project, title, description) is an always-visible bar on the dashboard; there is no
+overlay, backdrop, Esc, × or Cancel flow. After a task is created successfully the fields are cleared, the title field is
+focused again, a short confirmation is shown and the task list refreshes (Ctrl/Cmd+Enter also submits). If creation
+fails, the entered text is kept and the error is shown. Logged out, the bar shows a login hint with a Log in button.
 
 ## Theme
 
