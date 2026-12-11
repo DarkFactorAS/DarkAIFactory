@@ -256,7 +256,7 @@ export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarific
 
 export const AI_TASK_HIDDEN_PROJECTS_STORAGE_KEY = "aidashboard.aiTaskHiddenProjects";
 
-function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
+function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, onNewTask }) {
   const { canEdit } = useAuth();
   // The task shown in the task dialog (edit + conversation); it stays open even if the task leaves the list.
   const [detailKey, setDetailKey] = useState(null);
@@ -315,13 +315,28 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
     <Panel
       title="Top 5 AI tasks"
       before={
-        <ProjectFilter
-          projects={[...projectKeys].sort()}
-          hidden={hiddenProjects}
-          onToggle={toggleProject}
-          label="Filter AI tasks by project"
-          testId="ai-task-project"
-        />
+        <div className="flex items-center justify-between gap-2">
+          <ProjectFilter
+            projects={[...projectKeys].sort()}
+            hidden={hiddenProjects}
+            onToggle={toggleProject}
+            label="Filter AI tasks by project"
+            testId="ai-task-project"
+          />
+          <button
+            type="button"
+            data-testid="new-task-button"
+            aria-haspopup="dialog"
+            aria-label="New task"
+            title="New task"
+            onClick={onNewTask}
+            className="ml-auto rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-sm"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
+        </div>
       }
       state={state}
       emptyText={hiddenProjects.length > 0 ? "No active AI tasks in the selected projects." : "No active AI tasks."}
@@ -617,16 +632,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         />
         <div className="space-y-6">
           <ModelOrbs agents={agentState.agents} nowMs={agentState.nowMs} />
-          <button
-            type="button"
-            data-testid="new-task-button"
-            aria-haspopup="dialog"
-            onClick={() => setNewTaskOpen(true)}
-            className="w-full rounded-lg bg-slate-900 px-4 py-2 font-semibold text-white shadow hover:bg-slate-700 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-300"
-          >
-            New task
-          </button>
-          <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} />
+          <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} onNewTask={() => setNewTaskOpen(true)} />
         </div>
         <div className="space-y-6">
           <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion((v) => v + 1)} />
