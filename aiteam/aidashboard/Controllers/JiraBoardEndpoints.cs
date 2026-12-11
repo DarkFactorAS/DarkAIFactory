@@ -29,8 +29,8 @@ public static class JiraBoardEndpoints
     }
 
     /// <summary>
-    /// <c>{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task }] }</c>; <c>task</c> is the
-    /// connected AI task (<c>key</c>, <c>title</c>, <c>step</c>, <c>stepName</c>) or null.
+    /// <c>{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task }] }</c>; only issues without
+    /// a connected AI task are listed, so <c>task</c> is always null (kept for the JSON shape).
     /// </summary>
     public static async Task<IResult> ListAsync(
         IntegrationSettings settings, IJiraBoardClient jira, ITaskStore store, IAgentDefinitionRepository projects,
@@ -44,9 +44,10 @@ public static class JiraBoardEndpoints
         try
         {
             var projectKeys = projects.ListProjectKeys();
-            var issues = await jira.GetOpenIssuesAsync(projectKeys, MaxIssues, cancellationToken);
             var linked = LinkedTasks(store, projectKeys);
-            var steps = store.GetSteps().ToDictionary(step => step.Key, step => step.Name);
+            // Connected issues are hidden, so fetch extra to still fill the list up to MaxIssues.
+            var fetched = await jira.GetOpenIssuesAsync(projectKeys, MaxIssues + linked.Count, cancellationToken);
+            var issues = fetched.Where(issue => !linked.ContainsKey(issue.Key)).Take(MaxIssues).ToList();
             var baseUrl = settings.Jira.PublicBaseUrl!;
             return Results.Ok(new
             {
@@ -60,9 +61,7 @@ public static class JiraBoardEndpoints
                     issueType = issue.IssueType,
                     url = BrowseUrl(baseUrl, issue.Key),
                     updated = issue.Updated,
-                    task = linked.TryGetValue(issue.Key, out var task)
-                        ? new { key = task.Key, title = task.Title, step = task.StepKey, stepName = steps.GetValueOrDefault(task.StepKey, task.StepKey) }
-                        : null
+                    task = (object?)null
                 })
             });
         }
