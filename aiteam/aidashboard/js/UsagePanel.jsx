@@ -52,11 +52,49 @@ export function meterLevel(percent) {
   return percent >= 90 ? "danger" : percent >= 70 ? "warn" : "ok";
 }
 
+// Monthly pace: how much of the window has passed compared with how much of the quota is used.
+// Returns null when the meter has no percent or no window bounds.
+export function monthPace(m, now) {
+  if (m.percent == null || !m.windowStart || !m.resetsAt) return null;
+  const start = Date.parse(m.windowStart);
+  const end = Date.parse(m.resetsAt);
+  if (!(end > start)) return null;
+  const elapsed = Math.min(100, Math.max(0, ((now - start) / (end - start)) * 100));
+  const diff = m.percent - elapsed;
+  // Projection to month end at the current rate; skipped in the first hours, where it is only noise.
+  const projected = elapsed >= 3 ? (m.percent / elapsed) * 100 : null;
+  return { elapsed, diff, projected };
+}
+
+function PaceText({ pace }) {
+  const over = pace.diff > 0;
+  const pts = Math.abs(Math.round(pace.diff));
+  const color = pts < 3
+    ? "text-slate-500 dark:text-slate-400"
+    : over
+      ? pace.projected != null && pace.projected >= 100
+        ? "text-red-600 dark:text-red-400"
+        : "text-amber-600 dark:text-amber-400"
+      : "text-emerald-600 dark:text-emerald-400";
+  // Only the projection is shown; the colour still tells whether usage is over or under pace.
+  if (pace.projected == null) return null;
+  return (
+    <div
+      data-testid="usage-pace"
+      title={`${pts < 3 ? "On pace" : over ? `${pts} pts over pace` : `${pts} pts under pace`} · ${Math.round(pace.elapsed)} % of the month gone`}
+      className={`text-xs font-medium ${color}`}
+    >
+      ~{Math.round(pace.projected)} % by month end
+    </div>
+  );
+}
+
 const BAR_CLASS = { ok: "bg-emerald-500", warn: "bg-amber-500", danger: "bg-red-500", none: "bg-slate-400" };
 
 function MeterRow({ m, now }) {
   const p = m.percent;
   const label = WINDOW_LABEL[m.window] ?? m.window;
+  const pace = m.window === "monthly" ? monthPace(m, now) : null;
   const value = p == null ? "–" : `${m.basis === "estimate" ? "~" : ""}${Math.round(p)} %`;
   const calls = m.tokens?.calls ?? 0;
   const usage = m.used != null && m.entitlement != null
@@ -99,10 +137,19 @@ function MeterRow({ m, now }) {
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={p ?? undefined}
-        className="h-2 overflow-hidden rounded bg-slate-200 dark:bg-slate-700"
+        className="relative h-2 overflow-hidden rounded bg-slate-200 dark:bg-slate-700"
       >
         <div className={`h-full ${BAR_CLASS[meterLevel(p)]}`} style={{ width: `${p ?? 0}%` }} />
+        {pace && (
+          <div
+            data-testid="usage-pace-marker"
+            title={`Even pace: ${Math.round(pace.elapsed)} % of the month gone`}
+            className="absolute inset-y-0 w-0.5 bg-slate-900 dark:bg-white"
+            style={{ left: `calc(${pace.elapsed}% - 1px)` }}
+          />
+        )}
       </div>
+      {pace && <PaceText pace={pace} />}
       <div className="text-xs text-slate-500 dark:text-slate-400">
         {p == null ? usage : resetText(m, now) ?? usage}
       </div>

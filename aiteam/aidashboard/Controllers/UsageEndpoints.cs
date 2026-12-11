@@ -62,10 +62,9 @@ public static class UsageEndpoints
 
     public static ProviderUsage CopilotUsage(IReadOnlyList<UsageEntry> runs, CopilotQuota? quota, DateTime now)
     {
-        // The quota resets monthly; without a reported reset date the window is the current calendar month (UTC).
-        var monthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
-        var resetsAt = quota?.ResetsAt is { } r && r > now ? r : monthStart.AddMonths(1);
-        var start = quota?.ResetsAt is not null ? resetsAt.AddMonths(-1) : monthStart;
+        // The Copilot quota resets on the 1st of every month (UTC): the window is always the calendar month.
+        var start = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var resetsAt = start.AddMonths(1);
         var tokens = UsageMeters.Sum(runs, start, now);
         var lastActivity = runs.Count > 0 ? runs[^1].At : (DateTime?)null;
 
@@ -79,7 +78,7 @@ public static class UsageEndpoints
         long? used = quota.Entitlement is { } e && quota.Remaining is { } left ? Math.Max(0, e - left) : null;
         return new ProviderUsage(Copilot,
             [new UsageMeter(Monthly, quota.PercentUsed, quota.Unlimited ? "none" : "measured", start, resetsAt,
-                quota.ResetsAt is not null, quota.MeasuredAt, tokens, used, quota.Entitlement)],
+                true, quota.MeasuredAt, tokens, used, quota.Entitlement)],
             lastActivity, quota.Unlimited ? "Unlimited premium requests" : null);
     }
 }

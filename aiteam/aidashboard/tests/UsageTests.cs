@@ -97,6 +97,17 @@ public sealed class UsageTests
     }
 
     [Fact]
+    public void CopilotWindow_IsTheCalendarMonth()
+    {
+        var quota = new CopilotQuota(false, 300, 150, 50, null, Now);
+        var meter = Assert.Single(UsageEndpoints.CopilotUsage([], quota, Now).Meters);
+
+        Assert.Equal(new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), meter.WindowStart);
+        Assert.Equal(new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc), meter.ResetsAt);
+        Assert.True(meter.ResetKnown);
+    }
+
+    [Fact]
     public void CopilotQuota_MissingSnapshot_IsNull() =>
         Assert.Null(CopilotQuotaSource.Parse("{\"login\":\"x\"}", Now));
 }
