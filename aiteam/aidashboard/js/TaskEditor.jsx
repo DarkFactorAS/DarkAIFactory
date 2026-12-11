@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiFetch, useAuth } from "./auth.jsx";
 
 export const PROJECT_KEY_STORAGE_KEY = "aidashboard.projectKey";
@@ -16,24 +16,6 @@ function storeProjectKey(key) {
     window.localStorage.setItem(PROJECT_KEY_STORAGE_KEY, key);
   } catch {
     // storage may be blocked; the choice then only lasts for this page
-  }
-}
-
-export const NEW_TASK_COLLAPSED_STORAGE_KEY = "aidashboard.newTaskCollapsed";
-
-function readStoredNewTaskCollapsed() {
-  try {
-    return window.localStorage.getItem(NEW_TASK_COLLAPSED_STORAGE_KEY) === "true";
-  } catch {
-    return false;
-  }
-}
-
-function storeNewTaskCollapsed(collapsed) {
-  try {
-    window.localStorage.setItem(NEW_TASK_COLLAPSED_STORAGE_KEY, String(collapsed));
-  } catch {
-    // storage may be blocked; the collapse state then only lasts for this page
   }
 }
 
@@ -149,20 +131,23 @@ function TaskForm({ initial, submitLabel, onSubmit, onCancel, projectKeys = [], 
   );
 }
 
-// Center panel: create tasks (logged-in users). Without a login only a login hint is shown.
-export function NewTaskForm({ onCreated }) {
+// New task overlay: a native <dialog> opened with showModal(). Without a login only a login hint is shown.
+export function NewTaskOverlay({ onCreated, onClose }) {
   const { canEdit, openLogin } = useAuth();
   const [projectKeys, setProjectKeys] = useState([]);
   const [projectKey, setProjectKey] = useState(null);
   const [error, setError] = useState(null);
-  // The body is hidden rather than unmounted, so typed input survives a collapse.
-  const [collapsed, setCollapsed] = useState(readStoredNewTaskCollapsed);
+  const ref = useRef(null);
+  const titleId = "new-task-title";
 
-  function toggleCollapsed() {
-    const next = !collapsed;
-    setCollapsed(next);
-    storeNewTaskCollapsed(next);
-  }
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return undefined;
+    if (!dialog.open) dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  }, []);
 
   useEffect(() => {
     const loadConfig = () =>
@@ -187,40 +172,37 @@ export function NewTaskForm({ onCreated }) {
       body: JSON.stringify({ projectKey, title, description }),
     });
     onCreated?.();
+    onClose();
   }
 
   return (
-    <section data-testid="center-panel" className="space-y-4 rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          onClick={toggleCollapsed}
-          aria-expanded={!collapsed}
-          aria-controls="new-task-body"
-          aria-label={collapsed ? "Expand New task" : "Collapse New task"}
-          data-testid="new-task-toggle"
-          className="rounded p-1 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
-        >
-          <svg
-            viewBox="0 0 20 20"
-            width="16"
-            height="16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
-            className={`transition-transform ${collapsed ? "" : "rotate-180"}`}
-          >
-            <path d="M5 8l5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
-        <h2 className="text-lg font-semibold">New task</h2>
-      </div>
-      <div id="new-task-body" data-testid="new-task-body" hidden={collapsed} className="space-y-4">
+    <dialog
+      ref={ref}
+      data-testid="new-task-dialog"
+      aria-labelledby={titleId}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current) onClose();
+      }}
+      className="m-auto w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-lg bg-white p-0 text-inherit shadow-xl backdrop:bg-black/30 dark:bg-slate-800 dark:text-slate-100"
+    >
+      <div className="space-y-3 p-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 id={titleId} className="text-lg font-semibold">
+            New task
+          </h2>
+          <button type="button" aria-label="Close new task" onClick={onClose} className="rounded border px-2 py-0.5 text-sm">
+            ×
+          </button>
+        </div>
         {canEdit ? (
           <TaskForm
             submitLabel="Create task"
             onSubmit={create}
+            onCancel={onClose}
             projectKeys={projectKeys}
             defaultProjectKey={projectKey}
           />
@@ -238,7 +220,7 @@ export function NewTaskForm({ onCreated }) {
           </p>
         )}
       </div>
-    </section>
+    </dialog>
   );
 }
 

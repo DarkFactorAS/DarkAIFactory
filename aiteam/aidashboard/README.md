@@ -23,7 +23,7 @@ Tests: `dotnet test aiteam/aidashboard/tests/aidashboard.Tests.csproj`.
 
 The frontend sources live in `aiteam/aidashboard` (`package.json`,
 `vite.config.js`, `index.html`) with the JavaScript/JSX sources in `js/`
-(`main.jsx`, `App.jsx`, `TaskEditor.jsx` (New task form in the centre), `FlowEditor.jsx` (Flow page), `AddTextPanel.jsx`, `useApiData.js`) and the
+(`main.jsx`, `App.jsx`, `TaskEditor.jsx` (New task overlay), `FlowEditor.jsx` (Flow page), `AddTextPanel.jsx`, `useApiData.js`) and the
 stylesheets in `css/` (`index.css`). The Dockerfile builds them
 (`npm install && npm run build`) and copies the output to `/app/wwwroot`, which
 ASP.NET Core serves as static files with an SPA fallback to `index.html`
@@ -368,15 +368,12 @@ for restore to succeed.
 On the Analytics page, in the "Tasks solved per project" panel, the "AI vs non-AI per project" list and bar chart are collapsed by
 default. The chevron toggle next to the heading expands and collapses them; the state is not persisted.
 
-## New task collapse
+## New task overlay
 
-The New task section in the centre column has a chevron toggle next to its heading that shows or hides the create-task
-form, which frees up space. It is expanded by default. Hiding only hides the body, so a half-typed title, description or
-project choice is kept until the page is reloaded. The collapsed state is remembered per browser in localStorage
-(`aidashboard.newTaskCollapsed`) and is never sent to the server. The toggle works logged out too, where it hides the
-login hint. Manual check: click the chevron (or focus it and press Enter or Space) to hide the form and click again to
-show it with the typed input intact; `aria-expanded` changes with each click; reload the page and confirm the state is
-kept; check the light and dark themes.
+A "New task" button above the active tasks panel in the centre column opens an overlay dialog with the create-task form
+(project, title, description). The overlay closes with Esc, the × button, Cancel or a click on the backdrop, and also
+after a task is created successfully (the task list then refreshes). If creation fails, the overlay stays open and shows
+the error. Logged out, the overlay shows a login hint with a Log in button.
 
 ## Theme
 
