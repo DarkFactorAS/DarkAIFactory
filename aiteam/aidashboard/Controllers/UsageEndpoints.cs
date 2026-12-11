@@ -1,0 +1,85 @@
+using System.Data.Common;
+using DFCommonLib.Logger;
+
+namespace AiDashboard.Usage;
+
+/// <summary>
+/// <c>GET /api/usage</c>: quota meters for Claude (5-hour and weekly window) and Copilot (monthly premium requests).
+/// Claude: tokens from agent_runs, utilization from the rate_limit_event the runner reports (llm_rate_limits), with
+/// estimates in between from a budget calibrated against earlier measurements. Copilot: the premium-request quota
+/// GitHub reports for the agents' token.
+/// </summary>
+public static class UsageEndpoints
+{
+    public const string Claude = "Claude";
+    public const string Copilot = "Copilot";
+    public const string Monthly = "monthly";
+    private static readonly TimeSpan History = TimeSpan.FromDays(8);
+
+    public static void Map(IEndpointRouteBuilder app) => app.MapGet("/api/usage", HandleAsync);
+
+    public static async Task<IResult> HandleAsync(
+        ILlmUsageRepository repository, ICopilotQuotaSource copilot, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var now = DateTime.UtcNow;
+            var claude = ClaudeUsage(repository, now);
+            var quota = await copilot.GetAsync(cancellationToken);
+            var copilotRuns = repository.ListRuns(Copilot, now.AddDays(-32));
+            return Results.Ok(new[] { claude, CopilotUsage(copilotRuns, quota, now) });
+        }
+        catch (Exception ex) when (ex is DbException or InvalidOperationException)
+        {
+            DFLogger.LogOutput(DFLogLevel.ERROR, "Usage", ex.Message);
+            return Results.Problem("Unable to load usage.", statusCode: StatusCodes.Status502BadGateway);
+        }
+    }
+
+    public static ProviderUsage ClaudeUsage(ILlmUsageRepository repository, DateTime now)
+    {
+        var entries = repository.ListRuns(Claude, now - History);
+        var stored = repository.ListRateLimits(Claude);
+        var meters = UsageMeters.Windows.Select(window =>
+        {
+            var row = stored.FirstOrDefault(s => s.Measured.Window == window);
+            var budget = row?.Budget;
+            // Recalibrate once per new measurement.
+            if (row is not null && (row.CalibratedAt is null || row.Measured.MeasuredAt > row.CalibratedAt))
+            {
+                var next = UsageMeters.Calibrate(entries, row.Measured, budget);
+                if (next is { } value && value != budget)
+                {
+                    budget = value;
+                    repository.SaveBudget(Claude, window, value, row.Measured.MeasuredAt);
+                }
+            }
+
+            return UsageMeters.Estimate(window, now, entries, row?.Measured, budget);
+        }).ToList();
+        return new ProviderUsage(Claude, meters, entries.Count > 0 ? entries[^1].At : null);
+    }
+
+    public static ProviderUsage CopilotUsage(IReadOnlyList<UsageEntry> runs, CopilotQuota? quota, DateTime now)
+    {
+        // The quota resets monthly; without a reported reset date the window is the current calendar month (UTC).
+        var monthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var resetsAt = quota?.ResetsAt is { } r && r > now ? r : monthStart.AddMonths(1);
+        var start = quota?.ResetsAt is not null ? resetsAt.AddMonths(-1) : monthStart;
+        var tokens = UsageMeters.Sum(runs, start, now);
+        var lastActivity = runs.Count > 0 ? runs[^1].At : (DateTime?)null;
+
+        if (quota is null)
+        {
+            return new ProviderUsage(Copilot,
+                [new UsageMeter(Monthly, null, "none", start, resetsAt, false, null, tokens)],
+                lastActivity, "No quota from GitHub");
+        }
+
+        long? used = quota.Entitlement is { } e && quota.Remaining is { } left ? Math.Max(0, e - left) : null;
+        return new ProviderUsage(Copilot,
+            [new UsageMeter(Monthly, quota.PercentUsed, quota.Unlimited ? "none" : "measured", start, resetsAt,
+                quota.ResetsAt is not null, quota.MeasuredAt, tokens, used, quota.Entitlement)],
+            lastActivity, quota.Unlimited ? "Unlimited premium requests" : null);
+    }
+}

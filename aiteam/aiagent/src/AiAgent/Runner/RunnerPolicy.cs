@@ -272,6 +272,92 @@ internal static class RunnerPolicy
                 : null;
     }
 
+    /// <summary>
+    /// Reads Claude's <c>rate_limit_event</c> lines (quota utilization of the 5-hour and weekly windows). Supports
+    /// both the <c>unifiedWindows</c> shape and the flat <c>rateLimitType</c>/<c>utilization</c> shape. The latest
+    /// value per window wins. Returns null when the output has none.
+    /// </summary>
+    public static IReadOnlyList<RunnerRateLimit>? ParseClaudeRateLimits(string stdout, DateTime measuredAt)
+    {
+        var latest = new Dictionary<string, RunnerRateLimit>();
+        foreach (var rawLine in stdout.Split('\n'))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0 || line[0] != '{' || !line.Contains("rate_limit_event", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            try
+            {
+                using var document = JsonDocument.Parse(line);
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object ||
+                    !root.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String ||
+                    type.GetString() != "rate_limit_event" ||
+                    !root.TryGetProperty("rate_limit_info", out var info) || info.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                if (info.TryGetProperty("unifiedWindows", out var windows) && windows.ValueKind == JsonValueKind.Object)
+                {
+                    Add(windows, "five_hour", "five_hour");
+                    Add(windows, "seven_day", "weekly");
+                }
+                else if (info.TryGetProperty("rateLimitType", out var kind) && kind.ValueKind == JsonValueKind.String &&
+                         WindowName(kind.GetString()) is { } window)
+                {
+                    AddWindow(info, window);
+                }
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
+        return latest.Count == 0 ? null : latest.Values.OrderBy(r => r.Window, StringComparer.Ordinal).ToList();
+
+        void Add(JsonElement windows, string key, string window)
+        {
+            if (windows.TryGetProperty(key, out var w) && w.ValueKind == JsonValueKind.Object)
+            {
+                AddWindow(w, window);
+            }
+        }
+
+        void AddWindow(JsonElement w, string window)
+        {
+            if (!w.TryGetProperty("utilization", out var u) || u.ValueKind != JsonValueKind.Number)
+            {
+                return;
+            }
+
+            var utilization = u.GetDouble();
+            if (utilization > 1.0)
+            {
+                utilization /= 100.0; // some versions report percent
+            }
+
+            DateTime? resetsAt = null;
+            if (w.TryGetProperty("resetsAt", out var r) && r.ValueKind == JsonValueKind.Number && r.TryGetInt64(out var unix))
+            {
+                resetsAt = unix < 1_000_000_000_000
+                    ? DateTime.UnixEpoch.AddSeconds(unix)
+                    : DateTime.UnixEpoch.AddMilliseconds(unix);
+            }
+
+            latest[window] = new RunnerRateLimit(window, Math.Clamp(utilization, 0, 1), resetsAt, measuredAt);
+        }
+
+        static string? WindowName(string? kind) => kind switch
+        {
+            "five_hour" => "five_hour",
+            "seven_day" => "weekly",
+            _ => null,
+        };
+    }
+
     private sealed class CompositeDisposable : IDisposable
     {
         private readonly List<IDisposable> _items = [];

@@ -511,3 +511,17 @@ controls.
 The dashboard logs to the console and, via `LogToMySQL(DFLogLevel.INFO)` in `Program.cs`, to the `logtable` table
 created by aiteam-dbmigration. Manual check: start the dashboard against a migrated database and confirm that
 `SELECT * FROM logtable` returns rows (for example the startup line "Connecting to database").
+
+## Usage panel
+
+The "Usage" panel (right column, above Jira issues) polls `GET /api/usage` every minute and shows quota meters
+(logic ported from ThorDashboard's "Forbruk" tile):
+
+- **Claude**: 5-hour and weekly window. Tokens come from `agent_runs`. The runner parses Claude's `rate_limit_event`
+  from the stream-json output and the orchestrator stores it in `llm_rate_limits`; between measurements the
+  percentage is estimated from a weighted-token budget the dashboard calibrates from those measurements
+  (`budget`/`calibrated_at`). Basis is `measured` (fresh), `estimate` or `none`.
+- **Copilot**: monthly premium requests from GitHub's undocumented `copilot_internal/user` endpoint, called with
+  `GitHub.AgentGitHubToken` (cached 5 minutes). Without an answer it shows the number of Copilot runs this month.
+
+`llm_rate_limits` is created by the `AgentTables` migration in aiteam-dbmigration.

@@ -20,6 +20,7 @@ import SettingsOverlay from "./SettingsOverlay.jsx";
 import RulesEditor from "./RulesEditor.jsx";
 import FlowEditor from "./FlowEditor.jsx";
 import JiraIssuesPanel, { JiraLink } from "./JiraIssues.jsx";
+import UsagePanel from "./UsagePanel.jsx";
 import SideMenu from "./SideMenu.jsx";
 import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
 
@@ -635,6 +636,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} onNewTask={() => setNewTaskOpen(true)} />
         </div>
         <div className="space-y-6">
+          <UsagePanel />
           <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion((v) => v + 1)} />
           <CompletedTasks />
         </div>

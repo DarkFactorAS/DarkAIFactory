@@ -72,6 +72,7 @@ using var sigtermRegistration = OperatingSystem.IsWindows()
     });
 
 var connectionFactory = host.Services.GetRequiredService<DFCommonLib.DataAccess.IDbConnectionFactory>();
+LlmRateLimits.Repository = new LlmRateLimitRepository(connectionFactory);
 var agentRepository = new AgentRepository(connectionFactory);
 var runRecorder = host.Services.GetRequiredService<IAgentRunRecorder>();
 var pollSeconds = Math.Max(5, appSettings.PollIntervalSeconds);

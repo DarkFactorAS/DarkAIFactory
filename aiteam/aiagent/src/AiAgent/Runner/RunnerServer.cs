@@ -100,9 +100,12 @@ internal static class RunnerServer
                 var exitCode = result.ExitCode;
                 string output;
                 RunnerUsage? usage = null;
+                IReadOnlyList<RunnerRateLimit>? rateLimits = null;
                 var duration = elapsed;
                 if (claude)
                 {
+                    // Parsed first: a rate-limited run reports its quota even when the result is an error.
+                    rateLimits = RunnerPolicy.ParseClaudeRateLimits(result.Output, DateTime.UtcNow);
                     (var parsed, usage, duration) = RunnerPolicy.ParseClaudeStreamJson(result.Output, elapsed);
                     output = exitCode == 0 ? parsed : Combine(result);
                 }
@@ -129,7 +132,7 @@ internal static class RunnerServer
                     output = $"{output}\n\n{message}".Trim();
                 }
 
-                return Results.Json(new RunnerResponse(exitCode, output, usage, null, duration));
+                return Results.Json(new RunnerResponse(exitCode, output, usage, null, duration, rateLimits));
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
