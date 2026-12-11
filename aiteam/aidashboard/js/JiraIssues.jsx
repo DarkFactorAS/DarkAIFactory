@@ -167,7 +167,7 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
       </div>
       <div id="jira-issues-body" data-testid="jira-issues-body" hidden={collapsed}>
       <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
-        Open issues in Jira and the AI task each one is connected to.
+        Open Jira issues that have no AI task yet.
       </p>
       {state.error && (
         <p role="alert" className="text-red-600 dark:text-red-400">
@@ -182,7 +182,7 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
         label="Filter Jira issues by project"
         testId="jira-project"
       />
-      {enabled && allIssues.length === 0 && <p className="text-sm text-slate-500 dark:text-slate-400">No open Jira issues.</p>}
+      {enabled && allIssues.length === 0 && <p className="text-sm text-slate-500 dark:text-slate-400">No open Jira issues without an AI task.</p>}
       {allIssues.length > 0 && issues.length === 0 && (
         <p className="text-sm text-slate-500 dark:text-slate-400">All projects are filtered out.</p>
       )}

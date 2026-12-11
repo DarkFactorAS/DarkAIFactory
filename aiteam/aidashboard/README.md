@@ -148,8 +148,8 @@ are set. Without that, nothing below is shown and Jira is never called.
   and `/api/tasks/completed` return `jiraKey`.
 - `GET /api/jira/issues` (public): `{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task }] }`
   with the 50 most recently updated open issues (`statusCategory != Done`) of the configured projects, read with the
-  Jira API (read-only). `task` is the AI task connected through `agent_tasks.jira_key` (`key`, `title`, `step`,
-  `stepName`) or null. Jira failures return 502 with a generic message; credentials are never returned or logged.
+  Jira API (read-only). Issues connected to an AI task through `agent_tasks.jira_key` (case-insensitive, any step) are
+  left out, so `task` is always null. Jira failures return 502 with a generic message; credentials are never returned or logged.
   The **Jira issues** panel in the right column, above Completed tasks (`jira-issues-panel`) shows them with a dotted border (to tell them
   apart from AI task cards) and polls every 30 seconds. The chevron next to the title (`jira-issues-toggle`) collapses
   and expands the list; it starts collapsed, and the state is kept in `localStorage` (`aidashboard.jiraIssuesCollapsed`).

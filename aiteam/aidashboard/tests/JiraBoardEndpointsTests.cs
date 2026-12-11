@@ -91,11 +91,11 @@ public sealed class JiraBoardEndpointsTests
     }
 
     [Fact]
-    public async Task List_connects_jira_issues_to_ai_tasks_by_jira_key()
+    public async Task List_hides_jira_issues_connected_to_an_ai_task()
     {
         var store = new InMemoryTaskStore();
         var task = store.Add("DFAI-7", TaskFlowSteps.InProgress);
-        store.SetJiraKey(task.Id, "DFAI-100");
+        store.SetJiraKey(task.Id, "dfai-100");
         var jira = new FakeJira(Issue("DFAI-100"), Issue("DFAI-101"));
 
         var json = Json(await JiraBoardEndpoints.ListAsync(Configured(), jira, store, AgentTaskEndpointsTests.Projects, None));
@@ -103,10 +103,10 @@ public sealed class JiraBoardEndpointsTests
         Assert.True(json.GetProperty("enabled").GetBoolean());
         Assert.Equal("https://example.atlassian.net", json.GetProperty("baseUrl").GetString());
         var issues = json.GetProperty("issues").EnumerateArray().ToList();
-        Assert.Equal("https://example.atlassian.net/browse/DFAI-100", issues[0].GetProperty("url").GetString());
-        Assert.Equal("DFAI-7", issues[0].GetProperty("task").GetProperty("key").GetString());
-        Assert.Equal("In Progress", issues[0].GetProperty("task").GetProperty("stepName").GetString());
-        Assert.Equal(JsonValueKind.Null, issues[1].GetProperty("task").ValueKind);
+        var only = Assert.Single(issues);
+        Assert.Equal("DFAI-101", only.GetProperty("key").GetString());
+        Assert.Equal("https://example.atlassian.net/browse/DFAI-101", only.GetProperty("url").GetString());
+        Assert.Equal(JsonValueKind.Null, only.GetProperty("task").ValueKind);
         Assert.DoesNotContain("secret-token", json.ToString());
     }
 
