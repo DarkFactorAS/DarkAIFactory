@@ -10,7 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../shared/*.cs" Link="Configuration/%(Filename)%(Extension)" />
-    <PackageReference Include="DarkFactor.Common.Lib" Version="1.10.1" />
+    <PackageReference Include="DarkFactor.Common.Lib" Version="1.11.0" />
     <PackageReference Include="DarkFactor.AccountClient.Lib" Version="1.5.0" />
     <Content Include="../config/appsettings.*.json" Link="Config/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
