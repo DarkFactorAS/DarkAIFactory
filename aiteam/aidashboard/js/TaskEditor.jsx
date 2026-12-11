@@ -131,23 +131,21 @@ function TaskForm({ initial, submitLabel, onSubmit, onCancel, projectKeys = [], 
   );
 }
 
-// New task overlay: a native <dialog> opened with showModal(). Without a login only a login hint is shown.
-export function NewTaskOverlay({ onCreated, onClose }) {
+// New task bar: fixed at the bottom of the board's middle column (like the prompt bar in ThorDashboard), so a task can be added
+// from anywhere without opening a dialog. Without a login only a login hint is shown. Cmd/Ctrl+Enter submits.
+export function NewTaskBar({ onCreated, focusSignal = 0 }) {
   const { canEdit, openLogin } = useAuth();
   const [projectKeys, setProjectKeys] = useState([]);
-  const [projectKey, setProjectKey] = useState(null);
+  const [defaultProjectKey, setDefaultProjectKey] = useState(null);
+  const [chosenProject, setChosenProject] = useState(readStoredProjectKey);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
   const [error, setError] = useState(null);
-  const ref = useRef(null);
-  const titleId = "new-task-title";
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return undefined;
-    if (!dialog.open) dialog.showModal();
-    return () => {
-      if (dialog.open) dialog.close();
-    };
-  }, []);
+  const [saving, setSaving] = useState(false);
+  const [created, setCreated] = useState(null);
+  const titleRef = useRef(null);
+  const projectKey =
+    chosenProject && projectKeys.includes(chosenProject) ? chosenProject : defaultProjectKey ?? projectKeys[0] ?? null;
 
   useEffect(() => {
     const loadConfig = () =>
@@ -155,72 +153,149 @@ export function NewTaskOverlay({ onCreated, onClose }) {
         .then((data) => {
           const keys = Array.isArray(data.projectKeys) ? data.projectKeys : [];
           setProjectKeys(keys);
-          setProjectKey(data.projectKey ?? keys[0] ?? null);
+          setDefaultProjectKey(data.projectKey ?? keys[0] ?? null);
           setError(null);
         })
-        .catch((e) => setError(e.message));
+        .catch((e) => setError(`Unable to load task configuration: ${e.message}`));
     loadConfig();
     // The settings overlay announces project changes so the project selector stays current.
     window.addEventListener("aidashboard:projects-changed", loadConfig);
     return () => window.removeEventListener("aidashboard:projects-changed", loadConfig);
   }, []);
 
-  async function create({ projectKey, title, description }) {
-    if (!projectKey) throw new Error("The project configuration is not available.");
-    await request("/api/agent-tasks", {
-      method: "POST",
-      body: JSON.stringify({ projectKey, title, description }),
-    });
-    onCreated?.();
-    onClose();
+  // The "+" button in the AI tasks panel moves the focus here.
+  useEffect(() => {
+    if (focusSignal > 0) titleRef.current?.focus();
+  }, [focusSignal]);
+
+  useEffect(() => {
+    if (!created) return undefined;
+    const timer = setTimeout(() => setCreated(null), 4000);
+    return () => clearTimeout(timer);
+  }, [created]);
+
+  const canSubmit = !saving && title.trim() && description.trim() && projectKey;
+
+  async function submit(event) {
+    event?.preventDefault();
+    if (!canSubmit) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await request("/api/agent-tasks", {
+        method: "POST",
+        body: JSON.stringify({ projectKey, title, description }),
+      });
+      setCreated(title.trim());
+      setTitle("");
+      setDescription("");
+      onCreated?.();
+      titleRef.current?.focus();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
   }
 
+  const onKeyDown = (e) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      submit();
+    }
+  };
+
+  const field = "rounded border border-slate-300 bg-white p-2 dark:border-slate-600 dark:bg-slate-900";
+
   return (
-    <dialog
-      ref={ref}
-      data-testid="new-task-dialog"
-      aria-labelledby={titleId}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClick={(e) => {
-        if (e.target === ref.current) onClose();
-      }}
-      className="m-auto w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-lg bg-white p-0 text-inherit shadow-xl backdrop:bg-black/30 dark:bg-slate-800 dark:text-slate-100"
+    <section
+      data-testid="new-task-bar"
+      aria-label="New task"
+      className="rounded-lg border border-slate-200 bg-white p-4 shadow-md dark:border-slate-700 dark:bg-slate-800"
     >
-      <div className="space-y-3 p-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 id={titleId} className="text-lg font-semibold">
-            New task
-          </h2>
-          <button type="button" aria-label="Close new task" onClick={onClose} className="rounded border px-2 py-0.5 text-sm">
-            ×
-          </button>
-        </div>
-        {canEdit ? (
-          <TaskForm
-            submitLabel="Create task"
-            onSubmit={create}
-            onCancel={onClose}
-            projectKeys={projectKeys}
-            defaultProjectKey={projectKey}
-          />
-        ) : (
-          <p data-testid="task-login-hint" className="text-sm text-slate-500 dark:text-slate-400">
-            <button type="button" onClick={openLogin} className="font-semibold text-sky-700 underline dark:text-sky-400">
-              Log in
-            </button>{" "}
-            to create and edit tasks.
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="text-red-600 dark:text-red-400">
-            Unable to load task configuration: {error}
-          </p>
-        )}
-      </div>
-    </dialog>
+      {canEdit ? (
+        <form onSubmit={submit} className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold">New task</span>
+            {projectKeys.length > 1 ? (
+              <select
+                aria-label="Project"
+                data-testid="task-project-select"
+                className={`${field} py-1 text-sm`}
+                value={projectKey ?? ""}
+                onChange={(e) => {
+                  setChosenProject(e.target.value);
+                  storeProjectKey(e.target.value);
+                }}
+              >
+                {projectKeys.map((key) => (
+                  <option key={key} value={key}>
+                    {key}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              projectKey && (
+                <span data-testid="task-project-readonly" className="text-sm text-slate-600 dark:text-slate-300">
+                  {projectKey}
+                </span>
+              )
+            )}
+            <input
+              ref={titleRef}
+              aria-label="Title"
+              placeholder="Title"
+              className={`${field} min-w-[12rem] flex-1 py-1`}
+              value={title}
+              maxLength={255}
+              onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={onKeyDown}
+              required
+            />
+          </div>
+          <div className="flex items-end gap-2">
+            <textarea
+              aria-label="Description"
+              placeholder="What should the AI team do?"
+              className={`${field} flex-1 resize-y`}
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              onKeyDown={onKeyDown}
+              required
+            />
+            <div className="flex flex-col items-end gap-1">
+              <button
+                type="submit"
+                data-testid="create-task-button"
+                disabled={!canSubmit}
+                className="rounded bg-slate-900 px-3 py-2 text-white disabled:opacity-50 dark:bg-sky-600"
+              >
+                {saving ? "Creating..." : "Create task"}
+              </button>
+              <span className="text-xs text-slate-500 dark:text-slate-400">⌘↵ to create</span>
+            </div>
+          </div>
+          {created && (
+            <p role="status" className="text-sm text-emerald-600 dark:text-emerald-400">
+              Created “{created}”.
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+              {error}
+            </p>
+          )}
+        </form>
+      ) : (
+        <p data-testid="task-login-hint" className="text-sm text-slate-500 dark:text-slate-400">
+          <button type="button" onClick={openLogin} className="font-semibold text-sky-700 underline dark:text-sky-400">
+            Log in
+          </button>{" "}
+          to create and edit tasks.
+        </p>
+      )}
+    </section>
   );
 }
 

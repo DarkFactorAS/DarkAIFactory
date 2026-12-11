@@ -23,7 +23,7 @@ Tests: `dotnet test aiteam/aidashboard/tests/aidashboard.Tests.csproj`.
 
 The frontend sources live in `aiteam/aidashboard` (`package.json`,
 `vite.config.js`, `index.html`) with the JavaScript/JSX sources in `js/`
-(`main.jsx`, `App.jsx`, `TaskEditor.jsx` (New task overlay), `FlowEditor.jsx` (Flow page), `AddTextPanel.jsx`, `useApiData.js`) and the
+(`main.jsx`, `App.jsx`, `TaskEditor.jsx` (New task bar), `FlowEditor.jsx` (Flow page), `AddTextPanel.jsx`, `useApiData.js`) and the
 stylesheets in `css/` (`index.css`). The Dockerfile builds them
 (`npm install && npm run build`) and copies the output to `/app/wwwroot`, which
 ASP.NET Core serves as static files with an SPA fallback to `index.html`
@@ -185,7 +185,7 @@ The **Flow** page (side menu) edits the flow steps and flags:
   /api/flow/flags/{key}` (login; 409 for system flags and flags still set on a task).
 
 `GET /api/tasks/config` also returns `approvalLabel`, `approvedLabel`, `mergeRequestedLabel`, `readyToMergeLabel` and `needsCloserLookLabel` (`aiagent-needs-closer-look`, set by the Review capability while any PR comment says "Needs a closer look"; the Merge button then becomes "Force Merge" with a ⚠ "PR stated: Needs a closer look" warning and behaves like Merge), and returns the non-secret `projectKeys` from the `manager_projects` table and `projectKey` (the first one) used as the default by task creation.
-The New task form has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. A created task enters the flow at the initial step and appears in the Top 5 AI tasks panel. `POST /api/agent-tasks` rejects a `projectKey` that is not in `manager_projects` (400).
+The New task form is a bar fixed at the bottom of the board's middle column (always visible whatever the window height; the content scrolls above it, and the `+` in the Top 5 AI tasks panel focuses it; Cmd/Ctrl+Enter creates the task). It has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. A created task enters the flow at the initial step and appears in the Top 5 AI tasks panel. `POST /api/agent-tasks` rejects a `projectKey` that is not in `manager_projects` (400).
 AI labels: `GET /api/settings/ai-labels` returns `{ labels }`; `PUT /api/settings/ai-labels` (`labels`, login
 required, 401 otherwise) validates (max 20 labels, 1-255 chars, no whitespace or commas; 400 otherwise), writes
 only `settings[aidashboard, Dashboard.AiLabels]` and updates the running app immediately, no restart needed. An empty

@@ -96,7 +96,7 @@ export default function SideMenu({ activePage, onSelect, navRef }) {
       ref={navRef}
       aria-label="Main menu"
       data-expanded={expanded}
-      className={`w-14 shrink-0 border-r border-slate-200 bg-white p-2 transition-all duration-200 dark:border-slate-800 dark:bg-slate-900 ${
+      className={`w-14 shrink-0 overflow-y-auto border-r border-slate-200 bg-white p-2 transition-all duration-200 dark:border-slate-800 dark:bg-slate-900 ${
         expanded ? "lg:w-56" : ""
       }`}
     >
