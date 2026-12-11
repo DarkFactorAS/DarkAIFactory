@@ -23,7 +23,7 @@ Tests: `dotnet test aiteam/aidashboard/tests/aidashboard.Tests.csproj`.
 
 The frontend sources live in `aiteam/aidashboard` (`package.json`,
 `vite.config.js`, `index.html`) with the JavaScript/JSX sources in `js/`
-(`main.jsx`, `App.jsx`, `TaskEditor.jsx` (New task overlay), `FlowEditor.jsx` (Flow page), `AddTextPanel.jsx`, `useApiData.js`) and the
+(`main.jsx`, `App.jsx`, `TaskEditor.jsx` (New task bar), `FlowEditor.jsx` (Flow page), `AddTextPanel.jsx`, `useApiData.js`) and the
 stylesheets in `css/` (`index.css`). The Dockerfile builds them
 (`npm install && npm run build`) and copies the output to `/app/wwwroot`, which
 ASP.NET Core serves as static files with an SPA fallback to `index.html`
@@ -185,7 +185,7 @@ The **Flow** page (side menu) edits the flow steps and flags:
   /api/flow/flags/{key}` (login; 409 for system flags and flags still set on a task).
 
 `GET /api/tasks/config` also returns `approvalLabel`, `approvedLabel`, `mergeRequestedLabel`, `readyToMergeLabel` and `needsCloserLookLabel` (`aiagent-needs-closer-look`, set by the Review capability while any PR comment says "Needs a closer look"; the Merge button then becomes "Force Merge" with a ⚠ "PR stated: Needs a closer look" warning and behaves like Merge), and returns the non-secret `projectKeys` from the `manager_projects` table and `projectKey` (the first one) used as the default by task creation.
-The New task form has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. A created task enters the flow at the initial step and appears in the Top 5 AI tasks panel. `POST /api/agent-tasks` rejects a `projectKey` that is not in `manager_projects` (400).
+The New task form is a bar fixed at the bottom of the board's middle column (always visible whatever the window height; the content scrolls above it, and the `+` in the Top 5 AI tasks panel focuses it; Cmd/Ctrl+Enter creates the task). It has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. A created task enters the flow at the initial step and appears in the Top 5 AI tasks panel. `POST /api/agent-tasks` rejects a `projectKey` that is not in `manager_projects` (400).
 AI labels: `GET /api/settings/ai-labels` returns `{ labels }`; `PUT /api/settings/ai-labels` (`labels`, login
 required, 401 otherwise) validates (max 20 labels, 1-255 chars, no whitespace or commas; 400 otherwise), writes
 only `settings[aidashboard, Dashboard.AiLabels]` and updates the running app immediately, no restart needed. An empty
@@ -511,3 +511,33 @@ controls.
 The dashboard logs to the console and, via `LogToMySQL(DFLogLevel.INFO)` in `Program.cs`, to the `logtable` table
 created by aiteam-dbmigration. Manual check: start the dashboard against a migrated database and confirm that
 `SELECT * FROM logtable` returns rows (for example the startup line "Connecting to database").
+
+## Usage panel
+
+The "Usage" panel (right column, above Jira issues) polls `GET /api/usage` every minute and shows quota meters
+(logic ported from ThorDashboard's "Forbruk" tile):
+
+- **Claude**: 5-hour and weekly window. Tokens come from `agent_runs`. The runner parses Claude's `rate_limit_event`
+  from the stream-json output and the orchestrator stores it in `llm_rate_limits`; between measurements the
+  percentage is estimated from a weighted-token budget the dashboard calibrates from those measurements
+  (`budget`/`calibrated_at`). Basis is `measured` (fresh), `estimate` or `none`.
+- **Copilot**: monthly premium requests from GitHub's undocumented `copilot_internal/user` endpoint, called with
+  `GitHub.AgentGitHubToken` (cached 5 minutes). Without an answer it shows the number of Copilot runs this month.
+
+`llm_rate_limits` is created by the `AgentTables` migration in aiteam-dbmigration.
+
+## Speech to text
+
+The New task bar has a microphone with a speech-engine dropdown (same as the prompt bar in ThorDashboard; dictated
+text is appended to the description; Cmd/Ctrl+Shift+M starts and stops):
+
+- **Web Speech**: the browser's speech recognition (Chrome/Edge/Safari); no server setup.
+- **whisper.cpp**: the browser records 16 kHz mono WAV and posts it to `POST /api/transcribe` (logged in only,
+  max 25 MB); `GET /api/transcribe/status` says whether it is ready.
+  - `Whisper__ServerUrl`: a running `whisper-server`, e.g. on the Docker host:
+    `whisper-server -m models/ggml-small.bin --port 8178` and `WHISPER_SERVER_URL=http://host.docker.internal:8178`
+    for Compose. Recommended in Docker (Metal on the Mac host is much faster).
+  - Without a server URL the local `whisper-cli` is run (`Whisper__Bin`, default `whisper-cli`; `Whisper__Model`,
+    default `models/ggml-small.bin` next to the executable), as in ThorDashboard (`brew install whisper-cpp`).
+  - `Whisper__Language` (default `no`) is used by whisper and mapped to the Web Speech language (`no` → `nb-NO`).
+- **Auto** (default) uses whisper.cpp when it is ready, otherwise Web Speech.

@@ -1,0 +1,113 @@
+using AiDashboard.Usage;
+
+namespace AiDashboard.Tests;
+
+public sealed class UsageTests
+{
+    private static readonly DateTime Now = new(2026, 12, 11, 12, 30, 0, DateTimeKind.Utc);
+
+    private static UsageEntry Run(TimeSpan age, long input = 1000, long output = 0) =>
+        new(Now - age, input, output, 0, 0);
+
+    [Fact]
+    public void FiveHourBlock_StartsAtTheHourOfFirstActivity()
+    {
+        var entries = new[] { Run(TimeSpan.FromHours(2)), Run(TimeSpan.FromMinutes(10)) };
+        var meter = UsageMeters.Estimate(UsageMeters.FiveHour, Now, entries, null, null);
+
+        Assert.Equal("none", meter.Basis);
+        Assert.Null(meter.Percent);
+        Assert.Equal(new DateTime(2026, 12, 11, 10, 0, 0, DateTimeKind.Utc), meter.WindowStart);
+        Assert.Equal(new DateTime(2026, 12, 11, 15, 0, 0, DateTimeKind.Utc), meter.ResetsAt);
+        Assert.Equal(2, meter.Tokens.Calls);
+    }
+
+    [Fact]
+    public void FreshMeasurement_IsShownAsMeasured()
+    {
+        var measured = new MeasuredWindow(UsageMeters.FiveHour, 0.4, Now.AddHours(2), Now.AddMinutes(-1));
+        var meter = UsageMeters.Estimate(UsageMeters.FiveHour, Now, [Run(TimeSpan.FromHours(1))], measured, 10_000);
+
+        Assert.Equal("measured", meter.Basis);
+        Assert.Equal(40, meter.Percent!.Value, 3);
+        Assert.True(meter.ResetKnown);
+    }
+
+    [Fact]
+    public void UsageSinceMeasurement_IsAddedFromBudget()
+    {
+        var measured = new MeasuredWindow(UsageMeters.FiveHour, 0.4, Now.AddHours(2), Now.AddMinutes(-30));
+        var entries = new[] { Run(TimeSpan.FromMinutes(5), input: 1000) };
+        var meter = UsageMeters.Estimate(UsageMeters.FiveHour, Now, entries, measured, 10_000);
+
+        Assert.Equal("estimate", meter.Basis);
+        Assert.Equal(50, meter.Percent!.Value, 3);
+    }
+
+    [Fact]
+    public void WeeklyReset_RollsForwardByWeeks()
+    {
+        var measured = new MeasuredWindow(UsageMeters.Weekly, 0.2, Now.AddDays(-1), Now.AddDays(-2));
+        var meter = UsageMeters.Estimate(UsageMeters.Weekly, Now, [], measured, null);
+
+        Assert.Equal(Now.AddDays(6), meter.ResetsAt);
+        Assert.Equal("none", meter.Basis);
+    }
+
+    [Fact]
+    public void Calibrate_DerivesBudgetAndSmooths()
+    {
+        var entries = new[] { Run(TimeSpan.FromHours(1), input: 2000) };
+        var measured = new MeasuredWindow(UsageMeters.FiveHour, 0.2, Now.AddHours(3), Now);
+
+        Assert.Equal(10_000, UsageMeters.Calibrate(entries, measured, null)!.Value, 3);
+        Assert.Equal(0.7 * 20_000 + 0.3 * 10_000, UsageMeters.Calibrate(entries, measured, 20_000)!.Value, 3);
+        Assert.Equal(5, UsageMeters.Calibrate(entries, measured with { Utilization = 0.01 }, 5));
+    }
+
+    [Fact]
+    public void CopilotQuota_ParsesPremiumInteractions()
+    {
+        const string json = """
+            {"quota_reset_date":"2027-01-01","quota_snapshots":{"premium_interactions":
+              {"entitlement":300,"remaining":225,"percent_remaining":75.0,"unlimited":false}}}
+            """;
+        var quota = CopilotQuotaSource.Parse(json, Now)!;
+
+        Assert.Equal(25, quota.PercentUsed!.Value, 3);
+        Assert.Equal(new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc), quota.ResetsAt);
+
+        var usage = UsageEndpoints.CopilotUsage([Run(TimeSpan.FromDays(1))], quota, Now);
+        var meter = Assert.Single(usage.Meters);
+        Assert.Equal("measured", meter.Basis);
+        Assert.Equal(75, meter.Used);
+        Assert.Equal(300, meter.Entitlement);
+        Assert.Equal(1, meter.Tokens.Calls);
+    }
+
+    [Fact]
+    public void CopilotWithoutQuota_ShowsRunsThisMonth()
+    {
+        var usage = UsageEndpoints.CopilotUsage([Run(TimeSpan.FromDays(1)), Run(TimeSpan.FromDays(20))], null, Now);
+        var meter = Assert.Single(usage.Meters);
+
+        Assert.Equal("none", meter.Basis);
+        Assert.Equal(1, meter.Tokens.Calls);
+        Assert.NotNull(usage.Note);
+    }
+
+    [Fact]
+    public void CopilotWindow_IsTheCalendarMonth()
+    {
+        var quota = new CopilotQuota(false, 300, 150, 50, null, Now);
+        var meter = Assert.Single(UsageEndpoints.CopilotUsage([], quota, Now).Meters);
+
+        Assert.Equal(new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), meter.WindowStart);
+        Assert.Equal(new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc), meter.ResetsAt);
+        Assert.True(meter.ResetKnown);
+    }
+
+    [Fact]
+    public void CopilotQuota_MissingSnapshot_IsNull() =>
+        Assert.Null(CopilotQuotaSource.Parse("{\"login\":\"x\"}", Now));
+}

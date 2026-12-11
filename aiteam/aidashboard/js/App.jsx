@@ -1,7 +1,7 @@
 import { Bar, BarChart, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import useApiData from "./useApiData.js";
-import { NewTaskOverlay, request } from "./TaskEditor.jsx";
+import { NewTaskBar, request } from "./TaskEditor.jsx";
 import TaskDetail from "./TaskDetail.jsx";
 import ProjectFilter, { useHiddenProjects } from "./ProjectFilter.jsx";
 import AgentSlots from "./AgentSlots.jsx";
@@ -20,6 +20,7 @@ import SettingsOverlay from "./SettingsOverlay.jsx";
 import RulesEditor from "./RulesEditor.jsx";
 import FlowEditor from "./FlowEditor.jsx";
 import JiraIssuesPanel, { JiraLink } from "./JiraIssues.jsx";
+import UsagePanel from "./UsagePanel.jsx";
 import SideMenu from "./SideMenu.jsx";
 import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
 
@@ -326,7 +327,6 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, onNewTask
           <button
             type="button"
             data-testid="new-task-button"
-            aria-haspopup="dialog"
             aria-label="New task"
             title="New task"
             onClick={onNewTask}
@@ -512,7 +512,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const [tasksVersion, setTasksVersion] = useState(0);
   const { title } = useTeamName();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [newTaskOpen, setNewTaskOpen] = useState(false);
+  const [newTaskFocus, setNewTaskFocus] = useState(0);
   const [agentState, setAgentState] = useState(() => ({
     agents: null,
     nowMs: Date.now(),
@@ -582,10 +582,10 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   }, []);
   return (
     <>
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
+    <div className="flex h-screen overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <SideMenu activePage={activePage} onSelect={setActivePage} navRef={navRef} />
-      <div className="min-w-0 flex-1">
-      <header ref={headerRef} className="bg-slate-900 px-6 py-4 shadow lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4">
+      <div className="flex min-w-0 flex-1 flex-col">
+      <header ref={headerRef} className="shrink-0 bg-slate-900 px-6 py-4 shadow lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4">
         <div className="mb-2 flex justify-center lg:mb-0 lg:justify-start">
         </div>
         <h1 className="text-2xl font-bold text-white text-center">
@@ -611,9 +611,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         </div>
       </header>
       {settingsOpen && <SettingsOverlay onClose={() => setSettingsOpen(false)} />}
-      {newTaskOpen && (
-        <NewTaskOverlay onCreated={() => setTasksVersion((v) => v + 1)} onClose={() => setNewTaskOpen(false)} />
-      )}
+      <div data-testid="dashboard-scroll" className="min-h-0 flex-1 overflow-y-auto">
       {activePage ? (
         <main ref={mainRef} data-testid={`page-${activePage}`} className="p-6">
           {activePage === "analytics" && (
@@ -623,23 +621,29 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           {activePage === "flow" && <FlowEditor />}
         </main>
       ) : (
-      <main ref={mainRef} className="grid grid-cols-1 gap-6 p-6 xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">
+      <main ref={mainRef} className="grid min-h-full grid-cols-1 gap-6 p-6 xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">
         <AgentSlots
           agents={agentState.agents}
           nowMs={agentState.nowMs}
           error={agentState.error}
           reloadAgents={reloadAgents}
         />
-        <div className="space-y-6">
-          <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} onNewTask={() => setNewTaskOpen(true)} />
+        {/* Middle column: the New task bar sticks to the bottom of the window while this column scrolls. */}
+        <div data-testid="middle-column" className="flex min-w-0 flex-col gap-6">
+          <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} onNewTask={() => setNewTaskFocus((v) => v + 1)} />
+          <div className="sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950">
+            <NewTaskBar focusSignal={newTaskFocus} onCreated={() => setTasksVersion((v) => v + 1)} />
+          </div>
         </div>
         <div className="space-y-6">
           <ModelOrbs agents={agentState.agents} nowMs={agentState.nowMs} />
+          <UsagePanel />
           <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion((v) => v + 1)} />
           <CompletedTasks />
         </div>
       </main>
       )}
+      </div>
       </div>
     </div>
     </>

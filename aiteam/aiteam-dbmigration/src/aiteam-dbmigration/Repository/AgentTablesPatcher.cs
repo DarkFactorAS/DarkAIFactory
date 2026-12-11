@@ -332,6 +332,20 @@ public static class AgentTablesPatcher
             ALTER TABLE `agent_plans`
                 ADD COLUMN IF NOT EXISTS `human_gated` TINYINT(1) NOT NULL DEFAULT 1,
                 ADD COLUMN IF NOT EXISTS `human_gated_reason` VARCHAR(32) NULL
+            """,
+            // Usage panel: the quota utilization each provider last reported per window (aiagent writes it), and the
+            // weighted-token budget the dashboard calibrates from it. All times UTC.
+            """
+            CREATE TABLE IF NOT EXISTS `llm_rate_limits` (
+                `provider` VARCHAR(32) NOT NULL,
+                `window_name` VARCHAR(32) NOT NULL,
+                `utilization` DOUBLE NOT NULL,
+                `resets_at` DATETIME NULL,
+                `measured_at` DATETIME NOT NULL,
+                `budget` DOUBLE NULL,
+                `calibrated_at` DATETIME NULL,
+                PRIMARY KEY (`provider`, `window_name`)
+            )
             """
         ];
 

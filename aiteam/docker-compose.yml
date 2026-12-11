@@ -124,6 +124,12 @@ services:
     environment:
       Https__Port: 443
       DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-production}
+      # Optional speech to text: a whisper.cpp server (e.g. `whisper-server -m ggml-small.bin --port 8178` on the
+      # host) for the microphone in the New task bar. Empty: only the browser's Web Speech is offered.
+      Whisper__ServerUrl: ${WHISPER_SERVER_URL:-}
+      Whisper__Language: ${WHISPER_LANG:-no}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     sysctls:
       net.ipv4.ip_unprivileged_port_start: 0
     security_opt:

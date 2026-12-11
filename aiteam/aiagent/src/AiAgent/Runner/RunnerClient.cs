@@ -41,6 +41,8 @@ public sealed class RunnerClient : IRunnerClient, IDisposable
             ?? throw new InvalidOperationException("The runner returned no response.");
         // Every LLM call adds its usage to the agent run of the current async flow (no-op outside a run).
         AiAgent.Metrics.AgentRunRecorder.AddUsageToCurrent(result);
+        // Quota utilization reported by the provider feeds the dashboard's usage panel.
+        AiAgent.Metrics.LlmRateLimits.Report(request.Provider, result.RateLimits);
         return result;
     }
 

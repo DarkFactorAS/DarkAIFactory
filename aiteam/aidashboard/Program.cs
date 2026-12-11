@@ -6,6 +6,8 @@ using AiDashboard.Projects;
 using AiDashboard.Rules;
 using AiDashboard.Stats;
 using AiDashboard.Tasks;
+using AiDashboard.Usage;
+using AiDashboard.Speech;
 using AiTeam.Configuration;
 using AiTeam.Tasks;
 using DFCommonLib.Config;
@@ -55,6 +57,10 @@ builder.Services.AddScoped<IReviewCommentCountRepository, ReviewCommentCountRepo
 builder.Services.AddScoped<IManagerProjectRepository, ManagerProjectRepository>();
 builder.Services.AddScoped<ICapabilityRuleRepository, CapabilityRuleRepository>();
 builder.Services.AddHttpClient();
+builder.Services.AddScoped<ILlmUsageRepository, LlmUsageRepository>();
+builder.Services.AddScoped<ICopilotQuotaSource, CopilotQuotaSource>();
+builder.Services.AddSingleton(WhisperOptions.From(builder.Configuration));
+builder.Services.AddSingleton<IWhisperTranscriber, WhisperTranscriber>();
 builder.Services.AddScoped<ITaskStore, TaskStore>();
 builder.Services.AddScoped<IActiveAiTaskService>(services => new ActiveAiTaskService(
     services.GetRequiredService<ITaskStore>(),
@@ -135,6 +141,8 @@ JiraBoardEndpoints.Map(app);
 DashboardSettingsEndpoints.Map(app);
 ManagerProjectEndpoints.Map(app);
 CapabilityRuleEndpoints.Map(app);
+UsageEndpoints.Map(app);
+TranscribeEndpoints.Map(app);
 
 // SPA fallback (public: the app shows its login page); unknown /api routes stay 404.
 app.MapFallback(context =>
