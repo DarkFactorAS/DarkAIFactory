@@ -26,7 +26,7 @@ public sealed class LlmUsageRepository(IDbConnectionFactory connectionFactory) :
             "WHERE LOWER(`provider`) = @provider AND `finished_at` IS NOT NULL AND `finished_at` >= @since " +
             "ORDER BY `finished_at`");
         command.AddParameter("@provider", provider.ToLowerInvariant());
-        command.AddParameter("@since", since);
+        command.AddParameter("@since", since, System.Data.DbType.DateTime, System.Data.ParameterDirection.Input);
         var result = new List<UsageEntry>();
         using var reader = command.ExecuteReader();
         while (reader.Read())
@@ -73,7 +73,7 @@ public sealed class LlmUsageRepository(IDbConnectionFactory connectionFactory) :
         command.AddParameter("@provider", provider.ToLowerInvariant());
         command.AddParameter("@window", window);
         command.AddParameter("@budget", budget);
-        command.AddParameter("@calibrated_at", calibratedAt);
+        command.AddParameter("@calibrated_at", calibratedAt, System.Data.DbType.DateTime, System.Data.ParameterDirection.Input);
         command.ExecuteNonQuery();
     }
 
