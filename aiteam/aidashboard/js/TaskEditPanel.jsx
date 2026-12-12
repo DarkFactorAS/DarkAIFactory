@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { request } from "./TaskEditor.jsx";
+import { activeLabels } from "./taskLabels.js";
 
 // Edits the summary and description of an AI task. The description is stored as plain text, exactly as typed.
 export default function TaskEditPanel({ task, onClose, onSaved }) {
@@ -8,6 +9,7 @@ export default function TaskEditPanel({ task, onClose, onSaved }) {
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
+  const labels = activeLabels(task.flags);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -35,6 +37,23 @@ export default function TaskEditPanel({ task, onClose, onSaved }) {
       aria-label={`Edit ${task.key}`}
       className="mt-3 space-y-2"
     >
+      <section data-testid="ai-task-edit-labels" aria-label="Labels">
+        <h4 className="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">Labels</h4>
+        {labels.length === 0 ? (
+          <p className="text-sm text-slate-500 dark:text-slate-400">No labels</p>
+        ) : (
+          <ul className="mt-1 flex flex-wrap gap-1">
+            {labels.map((label) => (
+              <li
+                key={label}
+                className="rounded-full bg-slate-200 px-2 py-0.5 text-xs text-slate-800 dark:bg-slate-700 dark:text-slate-200"
+              >
+                {label}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <input
         aria-label="Title"
         maxLength={255}
