@@ -216,6 +216,8 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
     >
       {canEdit ? (
         <form onSubmit={submit} className="flex flex-col gap-2">
+          {/* Speech: dictated text is appended to the description. */}
+          <MicButton onText={(text) => setDescription((d) => (d.trim() ? `${d.trimEnd()} ${text}` : text))} />
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-semibold">New task</span>
             {projectKeys.length > 1 ? (
@@ -254,8 +256,6 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
               required
             />
           </div>
-          {/* Speech: dictated text is appended to the description. */}
-          <MicButton onText={(text) => setDescription((d) => (d.trim() ? `${d.trimEnd()} ${text}` : text))} />
           <div className="flex items-end gap-2">
             <textarea
               aria-label="Description"
