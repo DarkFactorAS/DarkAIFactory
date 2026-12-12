@@ -159,6 +159,8 @@ public sealed class TaskActionEndpointsTests
         Assert.Equal(409, Status(await TaskActionEndpoints.Approve(store, tasks, new FixedLabels(), "DFAI-1", None)));
         Assert.Equal(200, Status(await TaskActionEndpoints.Approve(store, tasks, new FixedLabels(), "DFAI-2", None)));
         Assert.Contains(Labels.ApprovedLabel, store.Find("DFAI-2")!.Flags);
+        Assert.Equal(TaskActionEndpoints.ApproveCommentText, store.GetComments("DFAI-2").Single().Body);
+        Assert.Empty(store.GetComments("DFAI-1"));
     }
 
     [Fact]
@@ -170,7 +172,9 @@ public sealed class TaskActionEndpointsTests
 
         Assert.Equal(200, Status(await TaskActionEndpoints.Merge(store, tasks, new FixedLabels(), "DFAI-1", None)));
         Assert.Contains(Labels.MergeRequestedLabel, store.Find("DFAI-1")!.Flags);
+        Assert.Equal(TaskActionEndpoints.MergeCommentText, store.GetComments("DFAI-1").Single().Body);
         Assert.Equal(409, Status(await TaskActionEndpoints.Merge(store, tasks, new FixedLabels(), "DFAI-2", None)));
+        Assert.Empty(store.GetComments("DFAI-2"));
     }
 
     [Fact]
@@ -212,7 +216,9 @@ public sealed class TaskActionEndpointsTests
 
         Assert.Equal(200, Status(await TaskActionEndpoints.Start(store, tasks, "DFAI-1", None)));
         Assert.Equal(TaskFlowSteps.Selected, store.Find("DFAI-1")!.StepKey);
+        Assert.Equal(TaskActionEndpoints.StartCommentText, store.GetComments("DFAI-1").Single().Body);
         Assert.Equal(409, Status(await TaskActionEndpoints.Start(store, tasks, "DFAI-2", None)));
+        Assert.Empty(store.GetComments("DFAI-2"));
         Assert.Equal(400, Status(await TaskActionEndpoints.Start(store, tasks, "bad key", None)));
     }
 
