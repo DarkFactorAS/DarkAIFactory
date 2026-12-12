@@ -110,7 +110,7 @@ AuthEndpoints.Map(app);
 
 app.MapGet("/api/tasks/active-ai", async (
     IActiveAiTaskService service, IReviewCommentCountRepository reviewCounts, IntegrationSettings settings,
-    CancellationToken cancellationToken, string? exclude = null) =>
+    HttpContext context, CancellationToken cancellationToken, string? exclude = null) =>
 {
     try
     {
@@ -119,6 +119,12 @@ app.MapGet("/api/tasks/active-ai", async (
             ? null
             : exclude.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var tasks = await service.GetActiveAsync(cancellationToken, excluded);
+        // The list is capped; the total of all matching tasks travels in a header (the body stays a bare array).
+        context.Response.Headers["X-Total-Count"] =
+            (tasks.Count < ActiveAiTaskService.MaxTasks
+                ? tasks.Count
+                : await service.CountActiveAsync(cancellationToken, excluded)).ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
         return Results.Ok(ActiveAiTaskReviewCounts.Enrich(tasks, TaskFlowSteps.InReview, reviewCounts));
     }
     catch (Exception ex) when (

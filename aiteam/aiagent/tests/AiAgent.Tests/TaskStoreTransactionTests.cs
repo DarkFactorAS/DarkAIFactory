@@ -29,6 +29,7 @@ public sealed class TaskStoreTransactionTests
         Assert.Equal(0, connection.Transaction.RollbackCount);
         Assert.Equal(0, database.FactoryCommandCalls);
         Assert.Contains("INSERT IGNORE INTO `task_flags`", connection.Commands[1].CommandText);
+        Assert.Contains("ON DUPLICATE KEY UPDATE `blocker_managed` = FALSE", connection.Commands[2].CommandText);
         Assert.Contains("UPDATE `agent_tasks`", connection.Commands[^1].CommandText);
     }
 

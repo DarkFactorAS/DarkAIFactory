@@ -3,6 +3,7 @@ import { useAuth } from "./auth.jsx";
 import { request } from "./TaskEditor.jsx";
 import TaskEditPanel from "./TaskEditPanel.jsx";
 import { JiraLink } from "./JiraIssues.jsx";
+import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { approveTask, closeTask, mergeTask, moveTask, retryTask, startTask, wontFixTask } from "./agentApi.js";
 
 // Flag keys that gate the buttons (from /api/tasks/config); these defaults apply until it is loaded.
@@ -18,18 +19,32 @@ const DEFAULT_LABELS = {
 export const hasFlag = (flags, flag) =>
   !!flag && (flags ?? []).some((f) => String(f).toLowerCase() === String(flag).toLowerCase());
 
+// Amber badge shown when all review comments are solved but the Merge button is not available (DFAI-343).
+export function NeedsCloserLookBadge() {
+  return (
+    <span data-testid="ai-task-needs-closer-look-badge" title="All review comments are solved, but the task cannot be merged yet"
+      className="rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-900 dark:text-amber-200">
+      Needs a closer look
+    </span>
+  );
+}
+
 const buttonBase = "rounded px-3 py-1 text-sm text-white disabled:opacity-50";
 
 // The purple Merge / Force Merge button (or "Merge requested" text once requested), shared by the task dialog and the
-// Top 5 AI tasks cards.
-export function MergeButton({ needsCloserLook, requested, busy, disabled, onMerge }) {
+// AI tasks cards. autoMergeBlocked is the agent's reason for not merging the pull request by itself; it is shown as a
+// small hint so the button is not mistaken for "the agent will merge this".
+export function MergeButton({ needsCloserLook, requested, busy, disabled, onMerge, autoMergeBlocked }) {
   if (requested) {
     return (
-      <span data-testid="ai-task-merge-requested" className="text-sm text-slate-600 dark:text-slate-300">
+      <span data-testid="ai-task-merge-requested" className="rounded bg-green-100 px-2 py-0.5 text-xs text-green-800 dark:bg-green-900 dark:text-green-200">
         Merge requested
       </span>
     );
   }
+  const closerLookText = autoMergeBlocked
+    ? `Force merge because: ${autoMergeBlocked}`
+    : "Force merge: the PR stated it needs a closer look (no further reason recorded)";
   return (
     <span className="inline-flex items-center gap-1">
       <button type="button" data-testid={needsCloserLook ? "ai-task-force-merge-button" : "ai-task-merge-button"} disabled={disabled}
@@ -39,9 +54,15 @@ export function MergeButton({ needsCloserLook, requested, busy, disabled, onMerg
           ? (needsCloserLook ? "Requesting force merge..." : "Requesting merge...")
           : (needsCloserLook ? "Force Merge" : "Merge")}
       </button>
+      {autoMergeBlocked && (
+        <span data-testid="ai-task-auto-merge-blocked" role="img" title={`Not merged automatically: ${autoMergeBlocked}`}
+          aria-label={`Not merged automatically: ${autoMergeBlocked}`} className="cursor-help text-slate-500 dark:text-slate-400">
+          ⓘ
+        </span>
+      )}
       {needsCloserLook && (
-        <span data-testid="ai-task-closer-look-warning" role="img" title="PR stated: Needs a closer look"
-          aria-label="PR stated: Needs a closer look" className="cursor-help text-amber-500 dark:text-amber-400">
+        <span data-testid="ai-task-closer-look-warning" role="img" title={closerLookText}
+          aria-label={closerLookText} className="cursor-help text-amber-500 dark:text-amber-400">
           ⚠
         </span>
       )}
@@ -51,7 +72,7 @@ export function MergeButton({ needsCloserLook, requested, busy, disabled, onMerg
 
 // The task's actions: move to a step, Start (Backlog), Approve, Merge, Retry, Close and Wont Fix. Each button shows only
 // when it applies; Wont Fix is hidden while an agent works on the task.
-function TaskActions({ task, config, working, onDone }) {
+function TaskActions({ task, config, working, autoMergeBlocked, onDone }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const [mergeRequested, setMergeRequested] = useState(false);
@@ -119,7 +140,8 @@ function TaskActions({ task, config, working, onDone }) {
         )}
         {readyToMerge && (
           <MergeButton needsCloserLook={needsCloserLook} requested={mergeAlreadyRequested} busy={busy === "merge"}
-            disabled={busy !== null} onMerge={() => run("merge", () => mergeTask(task.key))} />
+            disabled={busy !== null} onMerge={() => run("merge", () => mergeTask(task.key))}
+            autoMergeBlocked={task.autoMergeBlocked ?? autoMergeBlocked} />
         )}
         {failed && (
           <button type="button" data-testid="ai-task-retry-button" disabled={busy !== null}
@@ -248,7 +270,7 @@ function ChatMessage({ comment, repliedTo, canReply, onReply }) {
 
 // The task in a dialog: title and description (editable when logged in) and the conversation between people and the
 // AI agents. Logged-in users can write comments and reply to an agent's comment; when the task waits for clarification
-export default function TaskDetail({ taskKey, working = false, readOnly = false, onClose, onChanged }) {
+export default function TaskDetail({ taskKey, reviewCounts = null, working = false, readOnly = false, autoMergeBlocked, onClose, onChanged }) {
   const { canEdit: authCanEdit, openLogin } = useAuth();
   const canEdit = authCanEdit && !readOnly;
   const [task, setTask] = useState(null);
@@ -375,6 +397,9 @@ export default function TaskDetail({ taskKey, working = false, readOnly = false,
                 <span className="rounded bg-slate-100 px-2 py-0.5 text-xs dark:bg-slate-700">{stepName}</span>
               )}
               {task?.jiraKey && <JiraLink baseUrl={config.jiraBaseUrl} jiraKey={task.jiraKey} />}
+              {task && needsCloserLookBadge({ ...reviewCounts, labels: task.flags }, { ...DEFAULT_LABELS, ...config }) && (
+                <NeedsCloserLookBadge />
+              )}
               {waitingForAnswer && (
                 <span data-testid="task-detail-waiting" className="rounded bg-yellow-100 px-2 py-0.5 text-xs text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200">
                   Waiting for your answer
@@ -424,6 +449,7 @@ export default function TaskDetail({ taskKey, working = false, readOnly = false,
               task={task}
               config={config}
               working={working}
+              autoMergeBlocked={autoMergeBlocked}
               onDone={async () => {
                 await Promise.all([loadTask(), loadConversation()]);
                 onChanged?.();

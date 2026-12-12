@@ -12,7 +12,7 @@ public sealed class TaskTrackerPatcherTests
         Assert.True(TaskTrackerPatcher.Run(patcher));
 
         Assert.Equal("TaskTracker", patcher.System);
-        Assert.Equal(Enumerable.Range(1, 27), patcher.Numbers);
+        Assert.Equal(Enumerable.Range(1, 28), patcher.Numbers);
         Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `task_flow_steps`"));
         Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `task_flags`"));
         Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `agent_task_flags`"));
@@ -21,6 +21,7 @@ public sealed class TaskTrackerPatcherTests
         Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `task_key_counters`"));
         Assert.Contains(patcher.Sql, sql => sql.Contains("ADD COLUMN IF NOT EXISTS `task_key`"));
         Assert.Contains(patcher.Sql, sql => sql.Contains("ADD COLUMN IF NOT EXISTS `author_type`") && sql.Contains("`reply_to_id`"));
+        Assert.Contains(patcher.Sql, sql => sql.Contains("ADD COLUMN IF NOT EXISTS `blocker_managed` BOOLEAN NOT NULL DEFAULT FALSE"));
     }
 
     [Fact]

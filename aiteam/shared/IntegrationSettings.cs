@@ -55,7 +55,7 @@ public sealed class DashboardSettings
         set => _aiLabels = value.ToArray();
     }
 
-    // Jira status names shown in the Top 5 AI tasks panel. Empty means: every non-Done status.
+    // Jira status names shown in the AI tasks panel. Empty means: every non-Done status.
     private volatile IReadOnlyList<string> _activeStatuses = [];
 
     public IReadOnlyList<string> ActiveStatuses
@@ -64,7 +64,7 @@ public sealed class DashboardSettings
         set => _activeStatuses = value.ToArray();
     }
 
-    // Jira labels shown as badges on the Top 5 AI task cards. Empty means: the dashboard's built-in defaults.
+    // Jira labels shown as badges on the AI task cards. Empty means: the dashboard's built-in defaults.
     private volatile IReadOnlyList<string> _cardLabels = [];
 
     public IReadOnlyList<string> CardLabels

@@ -5,6 +5,7 @@ public sealed record TrackedIssue(string Key, string Summary, string Description
 {
     public string UpdatedAt { get; init; } = string.Empty;
     public IReadOnlyList<string> Labels { get; init; } = [];
+    internal IReadOnlyList<string> BlockerManagedLabels { get; init; } = [];
     internal IReadOnlyList<JiraBlocker> Blockers { get; init; } = [];
     public string? ParentKey { get; init; }
     public string IssueTypeName { get; init; } = string.Empty;
@@ -15,6 +16,7 @@ public sealed record TrackedIssue(string Key, string Summary, string Description
         {
             UpdatedAt = task.Updated.ToString("O"),
             Labels = task.Flags,
+            BlockerManagedLabels = task.BlockerManagedFlags,
             Blockers = task.Blockers.Select(blocker =>
                 new JiraBlocker(blocker.Key, blocker.StepKey, blocker.Category)).ToArray(),
             ParentKey = task.IsSubTask ? task.ParentKey : null,
@@ -33,6 +35,8 @@ public interface ITaskTracker
     Task<IReadOnlyList<string>> GetCommentsAsync(string issueKey, CancellationToken cancellationToken);
     Task AddLabelAsync(string issueKey, string label, CancellationToken cancellationToken);
     Task RemoveLabelAsync(string issueKey, string label, CancellationToken cancellationToken);
+    Task AddBlockerLabelAsync(string issueKey, string label, CancellationToken cancellationToken);
+    Task RemoveBlockerLabelAsync(string issueKey, string label, CancellationToken cancellationToken);
     Task AddCommentAsync(string issueKey, string text, CancellationToken cancellationToken);
     Task TransitionToAsync(string issueKey, string statusName, CancellationToken cancellationToken);
 }
@@ -60,6 +64,18 @@ public sealed class DbTaskTracker(ITaskStore store, string author = DbTaskTracke
     public Task RemoveLabelAsync(string issueKey, string label, CancellationToken cancellationToken)
     {
         store.RemoveFlag(issueKey, label);
+        return Task.CompletedTask;
+    }
+
+    public Task AddBlockerLabelAsync(string issueKey, string label, CancellationToken cancellationToken)
+    {
+        store.AddBlockerFlag(issueKey, label);
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveBlockerLabelAsync(string issueKey, string label, CancellationToken cancellationToken)
+    {
+        store.RemoveBlockerFlag(issueKey, label);
         return Task.CompletedTask;
     }
 

@@ -26,6 +26,8 @@ public sealed class MergeCapabilityTests
         public Task<IReadOnlyList<string>> GetCommentsAsync(string key, CancellationToken ct) => throw new NotImplementedException();
         public Task AddLabelAsync(string key, string label, CancellationToken ct) { Added.Add(label); return Task.CompletedTask; }
         public Task RemoveLabelAsync(string key, string label, CancellationToken ct) { Removed.Add(label); return Task.CompletedTask; }
+        public Task AddBlockerLabelAsync(string key, string label, CancellationToken ct) => throw new NotSupportedException();
+        public Task RemoveBlockerLabelAsync(string key, string label, CancellationToken ct) => throw new NotSupportedException();
         public Task AddCommentAsync(string key, string text, CancellationToken ct) { Comments.Add(text); return Task.CompletedTask; }
         public Task TransitionToAsync(string key, string status, CancellationToken ct) => throw new NotImplementedException();
     }

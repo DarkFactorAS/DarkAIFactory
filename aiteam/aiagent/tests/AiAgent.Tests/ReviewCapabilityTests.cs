@@ -16,6 +16,8 @@ public sealed class ReviewCapabilityTests
 
     private sealed class ReadinessJira : ITaskTracker
     {
+        public Task AddBlockerLabelAsync(string key, string label, CancellationToken ct) => throw new NotSupportedException();
+        public Task RemoveBlockerLabelAsync(string key, string label, CancellationToken ct) => throw new NotSupportedException();
         private readonly HashSet<string> _labels = [];
         public List<string> AddedLabels { get; } = [];
         public List<string> RemovedLabels { get; } = [];
@@ -533,7 +535,7 @@ public sealed class ReviewCapabilityTests
     public void ReviewerApprovalReplacesTheNeedForAReviewThread(int total, int unresolved, int failed, bool approved, bool expected) =>
         Assert.Equal(expected, ReviewCapability.IsReadyToMerge(total, unresolved, failed, approved));
 
-    private sealed class GraphQlStub(string state = "OPEN") : HttpMessageHandler
+    private sealed class GraphQlStub(string state = "OPEN", bool allResolved = false) : HttpMessageHandler
     {
         public List<string> Requests { get; } = [];
 
@@ -556,7 +558,8 @@ public sealed class ReviewCapabilityTests
                  "comments":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}},
                 {"id":"t3","line":5,"isResolved":false,"isOutdated":true,
                  "comments":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}]}}}}}
-                """.Replace("SHA", Sha).Replace("STATE", state);
+                """.Replace("SHA", Sha).Replace("STATE", state)
+                    .Replace("\"isResolved\":false", allResolved ? "\"isResolved\":true" : "\"isResolved\":false");
             return new HttpResponseMessage(HttpStatusCode.OK)
             { Content = new StringContent(json, Encoding.UTF8, "application/json") };
         }
@@ -741,6 +744,26 @@ public sealed class ReviewCapabilityTests
         public IReadOnlyList<StoredAgentPullRequest> GetAllStored() => All;
         public List<(long Id, PullRequestState State)> Marks { get; } = [];
         public void MarkState(long id, PullRequestState state) => Marks.Add((id, state));
+        public List<(long Id, string? Reason)> Blocked { get; } = [];
+        public void SetAutoMergeBlocked(long id, string? reason) => Blocked.Add((id, reason));
+    }
+
+    [Theory]
+    [InlineData(true, ReviewCapability.AutoMergeDisabledReason)]
+    [InlineData(false, null)]
+    public async Task StoresWhyAReadyPullRequestIsNotMergedAutomatically(bool allResolved, string? expected)
+    {
+        var repo = new PrRepo();
+        var capability = new ReviewCapability(
+            new ReviewOptions("t", "reviewer", 3), repo, new FakeStore { Attempts = { [10] = 3, [11] = 3, [12] = 3 } },
+            new FakeGit([]), new RunnerClient(new Uri("http://runner.invalid"), new GraphQlStub()),
+            new GraphQlStub(allResolved: allResolved));
+        var context = new AgentContext(
+            new AgentDefinition(1, "a", "r", "b", "Claude", null, true, false), ["DFAI"], new NoLock());
+
+        await capability.RunCycleAsync(context, CancellationToken.None);
+
+        Assert.Equal([(5L, expected)], repo.Blocked);
     }
 
     [Fact]
@@ -978,5 +1001,15 @@ public class AutoMergePolicyTests
         Assert.NotNull(Reason(Info(branch: "aiagent/parent/DFAI-2")));
         Assert.NotNull(Reason(Info(files: ["aiteam/aiagent/src/X.cs"])));
         Assert.NotNull(Reason(Info(files: ["AGENTS.md"])));
+        Assert.NotNull(Reason(Info(files: ["aiteam/shared/X.cs"])));
+        Assert.NotNull(Reason(Info(files: ["aiteam/aiteam-dbmigration/src/Patch.cs"])));
+        Assert.NotNull(Reason(Info(files: [".github/workflows/aiagent-deploy.yml"])));
+    }
+
+    [Fact]
+    public void Allows_DashboardChanges()
+    {
+        Assert.Null(Reason(Info(files: ["aiteam/aidashboard/js/App.jsx", "aiteam/aidashboard/js/ProjectSelector.jsx"])));
+        Assert.NotNull(Reason(Info(files: ["aiteam/aidashboard/js/App.jsx", "aiteam/aiagent/src/X.cs"])));
     }
 }

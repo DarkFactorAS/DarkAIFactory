@@ -5,7 +5,7 @@ namespace dbmigration.Tests;
 
 public sealed class AiDatabasePatcherTests
 {
-    private const int TaskTrackerPatchCount = 27;
+    private const int TaskTrackerPatchCount = 28;
 
     [Theory]
     [InlineData(true)]
@@ -69,7 +69,7 @@ public sealed class AiDatabasePatcherTests
                 "patch:AgentTables:12", "successful",
                 "patch:AgentTables:13", "successful",
                 "patch:AgentTables:14", "successful", "patch:AgentTables:15", "successful", "patch:AgentTables:16", "successful", "patch:AgentTables:17", "successful", "patch:AgentTables:18", "successful", "patch:AgentTables:19", "successful",
-                "patch:AgentTables:20", "successful", "patch:AgentTables:21", "successful", "patch:AgentTables:22", "successful",
+                "patch:AgentTables:20", "successful", "patch:AgentTables:21", "successful", "patch:AgentTables:22", "successful", "patch:AgentTables:23", "successful",
                 "init:LegacyAgentCleanup",
                 "patch:LegacyAgentCleanup:1", "successful",
                 "patch:LegacyAgentCleanup:2", "successful",
