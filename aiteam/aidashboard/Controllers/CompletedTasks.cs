@@ -20,7 +20,7 @@ public interface IDoneTaskSource
 {
     // Done tasks of the given projects, newest first by completion time.
     Task<IReadOnlyList<DoneIssue>> GetRecentDoneIssuesAsync(
-        IReadOnlyCollection<string> projectKeys, int maxResults, CancellationToken cancellationToken,
+        IReadOnlyCollection<string> projectKeys, int? maxResults, CancellationToken cancellationToken,
         TimeSpan? window = null);
 }
 
@@ -28,7 +28,7 @@ public interface IDoneTaskSource
 public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null) : IDoneTaskSource
 {
     public Task<IReadOnlyList<DoneIssue>> GetRecentDoneIssuesAsync(
-        IReadOnlyCollection<string> projectKeys, int maxResults, CancellationToken cancellationToken,
+        IReadOnlyCollection<string> projectKeys, int? maxResults, CancellationToken cancellationToken,
         TimeSpan? window = null)
     {
         if (projectKeys.Count == 0)
@@ -56,8 +56,6 @@ public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null)
 
 public static class CompletedTasksEndpoint
 {
-    // Done tasks fetched per poll; every candidate with agent runs inside the window is shown.
-    public const int CandidateLimit = 50;
     public const int RecentDays = 7;
     public static readonly TimeSpan Last24Hours = TimeSpan.FromHours(24);
     public static readonly TimeSpan Last7Days = TimeSpan.FromDays(RecentDays);
@@ -88,7 +86,7 @@ public static class CompletedTasksEndpoint
         IReadOnlyList<DoneIssue> candidates;
         try
         {
-            candidates = await jira.GetRecentDoneIssuesAsync(projectKeys, CandidateLimit, cancellationToken,
+            candidates = await jira.GetRecentDoneIssuesAsync(projectKeys, null, cancellationToken,
                 window);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -131,7 +129,6 @@ public static class CompletedTasksEndpoint
         var byKey = totals.ToDictionary(total => total.IssueKey, StringComparer.OrdinalIgnoreCase);
         var result = candidates
             .Where(candidate => byKey.ContainsKey(candidate.Key))
-            .Take(CandidateLimit)
             .Select(candidate =>
             {
                 var total = byKey[candidate.Key];
