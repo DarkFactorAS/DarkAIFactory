@@ -333,7 +333,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   return (
     <>
     <Panel
-      title="Top 5 AI tasks"
+      title="AI tasks"
       state={state}
       emptyText="No active AI tasks."
       extra={
