@@ -110,4 +110,18 @@ public sealed class UsageTests
     [Fact]
     public void CopilotQuota_MissingSnapshot_IsNull() =>
         Assert.Null(CopilotQuotaSource.Parse("{\"login\":\"x\"}", Now));
+
+    private sealed class EmptyUsageRepository : ILlmUsageRepository
+    {
+        public IReadOnlyList<UsageEntry> ListRuns(string provider, DateTime since) => [];
+        public IReadOnlyList<StoredRateLimit> ListRateLimits(string provider) => [];
+        public void SaveBudget(string provider, string window, double budget, DateTime calibratedAt) { }
+    }
+
+    [Fact]
+    public void ClaudeUsage_ReturnsOnlyTheWeeklyMeter()
+    {
+        var usage = UsageEndpoints.ClaudeUsage(new EmptyUsageRepository(), Now);
+        Assert.Equal([UsageMeters.Weekly], usage.Meters.Select(m => m.Window));
+    }
 }

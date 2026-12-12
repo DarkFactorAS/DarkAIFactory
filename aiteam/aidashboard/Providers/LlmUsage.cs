@@ -35,7 +35,7 @@ public static class UsageMeters
 {
     public const string FiveHour = "five_hour";
     public const string Weekly = "weekly";
-    public static readonly string[] Windows = [FiveHour, Weekly];
+    public static readonly string[] Windows = [Weekly];
 
     /// <summary>How recent a measurement must be to show as "measured" instead of "estimate".</summary>
     public static readonly TimeSpan FreshFor = TimeSpan.FromMinutes(2);

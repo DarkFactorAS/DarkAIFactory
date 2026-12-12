@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import useApiData from "./useApiData.js";
 
-// Quota meters for Claude (5-hour and weekly window) and Copilot (monthly premium requests), from /api/usage.
+// Quota meters for Claude (weekly window) and Copilot (monthly premium requests), from /api/usage.
 // Same logic as the "Forbruk" tile in ThorDashboard: "measured" comes from the provider itself, "estimate" adds the
 // usage since the last measurement (or tokens against a calibrated budget), "none" shows only the raw usage.
 
 const USAGE_POLL_MS = 60000;
-const WINDOW_LABEL = { five_hour: "5 hours", weekly: "Week", monthly: "Month" };
+const WINDOW_LABEL = { weekly: "Week", monthly: "Month" };
 const PROVIDER_TEXT = { Claude: "text-emerald-600 dark:text-emerald-300", Copilot: "text-indigo-600 dark:text-indigo-300" };
 
 const compact = (n) => Number(n ?? 0).toLocaleString("en", { notation: "compact", maximumFractionDigits: 1 });
