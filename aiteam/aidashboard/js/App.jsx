@@ -462,7 +462,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                       Awaiting approval
                     </span>
                   )}
-                  {needsCloserLookBadge(task, approvalLabels) && <NeedsCloserLookBadge />}
+                  {!mergeRequestedKeys.includes(task.key) && needsCloserLookBadge(task, approvalLabels) &&<NeedsCloserLookBadge />}
                   <span
                     data-testid="ai-task-status-badge"
                     title={task.reviewTotal > 0 ? `${task.reviewResolved} of ${task.reviewTotal} review comments solved` : undefined}
