@@ -1,0 +1,85 @@
+name: AI Team - Deploy
+
+# Deploys the entire agent ecosystem to one environment, in order:
+#   1. migrate:   aiteam-dbmigration-deploy.yml (runs once and exits; must succeed first)
+#   2. config:    aiagent-deploy-config.yml and aidashboard-deploy-config.yml (parallel)
+#   3. apps:      aiagent-deploy.yml and aidashboard-deploy.yml (parallel; stay running)
+# The standalone workflows remain available for single-component deploys.
+# Release events still deploy production through aiagent-deploy.yml and
+# aidashboard-deploy.yml, so this workflow is manual only to avoid double deploys.
+# Run on staging before production; production relies on environment protection rules.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy to
+        required: true
+        default: staging
+        type: choice
+        options:
+          - staging
+          - production
+
+concurrency:
+  group: aiteam-deploy
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    name: Migrate database
+    permissions:
+      contents: read
+      packages: read
+      actions: write
+    uses: ./.github/workflows/aiteam-dbmigration-deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+    secrets: inherit
+
+  aiagent-config:
+    name: Deploy aiagent config
+    needs: [migrate]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/aiagent-deploy-config.yml
+    with:
+      environment: ${{ inputs.environment }}
+    secrets: inherit
+
+  aidashboard-config:
+    name: Deploy dashboard config
+    needs: [migrate]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/aidashboard-deploy-config.yml
+    with:
+      environment: ${{ inputs.environment }}
+    secrets: inherit
+
+  aiagent:
+    name: Deploy aiagent
+    needs: [migrate, aiagent-config]
+    permissions:
+      contents: read
+      packages: read
+      actions: write
+    uses: ./.github/workflows/aiagent-deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+    secrets: inherit
+
+  aidashboard:
+    name: Deploy dashboard
+    needs: [migrate, aidashboard-config]
+    permissions:
+      contents: read
+      packages: read
+      actions: write
+    uses: ./.github/workflows/aidashboard-deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+    secrets: inherit

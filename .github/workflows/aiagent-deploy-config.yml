@@ -17,6 +17,14 @@ permissions:
   contents: read
 
 on:
+  # Called by aiteam-deploy.yml, which deploys the whole ecosystem in order.
+  workflow_call:
+    inputs:
+      environment:
+        description: Environment to deploy to (staging or production)
+        required: true
+        type: string
+
   workflow_dispatch:
     inputs:
       environment:
