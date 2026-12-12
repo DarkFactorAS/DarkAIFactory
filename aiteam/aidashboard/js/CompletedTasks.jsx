@@ -81,8 +81,10 @@ export default function CompletedTasks() {
     setRange(next);
     setExpanded(false);
   };
-  const { isSelected } = useProjectSelection();
-  const { data: allData, loading, error } = useApiData(`/api/tasks/completed?range=${range}`, { pollMs: POLL_INTERVAL_MS });
+  const { isSelected, selected } = useProjectSelection();
+  // Ask the server for the selected projects so its candidate cap applies per selection, not globally.
+  const projectsParam = selected?.length ? `&projects=${encodeURIComponent(selected.join(","))}` : "";
+  const { data: allData, loading, error } = useApiData(`/api/tasks/completed?range=${range}${projectsParam}`, { pollMs: POLL_INTERVAL_MS });
   const data = useMemo(() => allData?.filter((task) => isSelected(jiraProjectOf(task.key))) ?? null, [allData, isSelected]);
   const extra = data ? data.slice(VISIBLE_TASK_COUNT) : [];
   return (
