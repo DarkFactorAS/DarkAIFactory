@@ -7,7 +7,7 @@ export default function ErrorIcon({ lines = [], label = "Error", className = "" 
   const { canEdit } = useAuth();
   // Error details may contain sensitive data: only logged-in users see them (DFAI-359).
   const text = canEdit ? lines.filter(Boolean) : ["Error (log in to see details)"];
-  const ariaLabel = canEdit ? [label, ...text].join(". ") : "Error";
+  const ariaLabel = canEdit ? [label, ...text].join(". ") : text[0];
   return (
     <span className={"group relative inline-flex align-middle " + className}>
       <span
