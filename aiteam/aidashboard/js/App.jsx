@@ -537,6 +537,25 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   );
 }
 
+function ProjectSelector() {
+  const { projects, isSelected, toggle, selectAll } = useProjectSelection();
+  if (projects.length === 0) return null;
+  return (
+    <fieldset data-testid="project-selector" className="flex flex-wrap items-center gap-2 text-sm text-white">
+      <legend className="sr-only">Projects</legend>
+      {projects.map((key) => (
+        <label key={key} className="flex items-center gap-1">
+          <input type="checkbox" checked={isSelected(key)} onChange={() => toggle(key)} />
+          {key}
+        </label>
+      ))}
+      <button type="button" onClick={selectAll} className="rounded px-2 py-1 hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-400">
+        All
+      </button>
+    </fieldset>
+  );
+}
+
 function Dashboard({ theme, resolvedTheme, setTheme }) {
   const [tasksVersion, setTasksVersion] = useState(0);
   const { title } = useTeamName();
@@ -624,6 +643,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           </button>
         </h1>
         <div className="mt-2 flex flex-wrap items-center justify-center gap-3 lg:mt-0 lg:justify-end">
+          <ProjectSelector />
           <ThemeToggle theme={theme} onChange={setTheme} />
           <button
             type="button"
