@@ -36,22 +36,56 @@ public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null)
             return Task.FromResult<IReadOnlyList<DoneIssue>>([]);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         var since = window is { } span ? (clock ?? TimeProvider.System).GetUtcNow() - span : DateTimeOffset.MinValue;
-        var tasks = store.Search(new TaskQuery(projectKeys)
+        IReadOnlyList<WorkTask> tasks;
+        if (maxResults is null && window is not null)
         {
-            Categories = [TaskStepCategory.Done],
-            Order = TaskOrder.CompletedDescending,
-            Limit = maxResults
-        });
+            // The store has no completion-time predicate: read newest-first in growing
+            // limits and stop once a row older than the window appears, so only the
+            // requested window (plus at most one doubling) is ever loaded.
+            var limit = InitialWindowBatch;
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                tasks = SearchDone(projectKeys, limit);
+                var reachedOlder = tasks.Any(task => task.CompletedAt is null
+                    || ToUtc(task.CompletedAt.Value) < since);
+                if (tasks.Count < limit || reachedOlder)
+                {
+                    break;
+                }
+
+                limit *= 2;
+            }
+        }
+        else
+        {
+            tasks = SearchDone(projectKeys, maxResults);
+        }
+
         return Task.FromResult<IReadOnlyList<DoneIssue>>(tasks
             .Where(task => task.CompletedAt is not null)
             .Select(task => new DoneIssue(
                 task.Key, task.Title,
-                new DateTimeOffset(DateTime.SpecifyKind(task.CompletedAt!.Value, DateTimeKind.Utc)),
+                ToUtc(task.CompletedAt!.Value),
                 task.Flags.Contains(TaskActionEndpoints.WontFixLabel, StringComparer.OrdinalIgnoreCase), task.JiraKey))
             .Where(issue => issue.CompletedAt >= since)
             .ToList());
     }
+
+    private const int InitialWindowBatch = 200;
+
+    private static DateTimeOffset ToUtc(DateTime value) =>
+        new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+    private IReadOnlyList<WorkTask> SearchDone(IReadOnlyCollection<string> projectKeys, int? limit) =>
+        store.Search(new TaskQuery(projectKeys)
+        {
+            Categories = [TaskStepCategory.Done],
+            Order = TaskOrder.CompletedDescending,
+            Limit = limit
+        });
 }
 
 public static class CompletedTasksEndpoint
