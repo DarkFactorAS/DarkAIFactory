@@ -81,15 +81,32 @@ public sealed class GitHubPullRequestCleaner(HttpMessageHandler? handler = null,
             // Other open pull requests that use the branch as base (a parent's integration branch) or as head.
             var dependants = await SendAsync(http, HttpMethod.Get,
                 $"{repo}/pulls?state=open&base={encoded}&per_page=5", null, cancellationToken) as JsonArray;
-            var sharing = await SendAsync(http, HttpMethod.Get,
-                $"{repo}/pulls?state=open&head={owner}:{encoded}&per_page=5", null, cancellationToken) as JsonArray;
             if (dependants?.Count > 0)
             {
                 skip = "other open pull requests are based on it";
             }
-            else if (sharing?.Any(other => other?["number"]?.GetValue<long>() != number) == true)
+            else
             {
-                skip = "another open pull request uses it";
+                // Page through every open PR with this head so none beyond the first page is missed.
+                const int pageSize = 100;
+                for (var page = 1; skip is null; page++)
+                {
+                    var sharing = await SendAsync(http, HttpMethod.Get,
+                        $"{repo}/pulls?state=open&head={owner}:{encoded}&per_page={pageSize}&page={page}", null, cancellationToken) as JsonArray;
+                    if (sharing is null)
+                    {
+                        break;
+                    }
+
+                    if (sharing.Any(other => other?["number"]?.GetValue<long>() != number))
+                    {
+                        skip = "another open pull request uses it";
+                    }
+                    else if (sharing.Count < pageSize)
+                    {
+                        break;
+                    }
+                }
             }
         }
 
