@@ -299,9 +299,15 @@ public static class TaskActionEndpoints
                 return Results.Conflict(new { error = "The task is not awaiting approval." });
             }
 
+            // AddFlag is idempotent but AddComment is not: only comment on the absent -> present transition.
+            var commentAdded = !Has(task, labels.ApprovedLabel);
             store.AddFlag(task.Key, labels.ApprovedLabel);
-            store.AddComment(task.Key, DashboardAuthor, ApproveCommentText, TaskCommentAuthor.System);
-            return Results.Ok(new { key = task.Key, label = labels.ApprovedLabel, commentAdded = true });
+            if (commentAdded)
+            {
+                store.AddComment(task.Key, DashboardAuthor, ApproveCommentText, TaskCommentAuthor.System);
+            }
+
+            return Results.Ok(new { key = task.Key, label = labels.ApprovedLabel, commentAdded });
         });
 
     // Requests the merge of a ready pull request; the agent performs the merge when it sees the flag.
