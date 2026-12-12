@@ -12,7 +12,7 @@ public sealed class AgentTablesPatcherTests
         Assert.True(AgentTablesPatcher.Run(patcher));
 
         Assert.Equal("AgentTables", patcher.System);
-        Assert.Equal(22, patcher.Sql.Count);
+        Assert.Equal(23, patcher.Sql.Count);
         string[] tables =
         [
             "agent_definitions", "agent_capabilities", "agent_projects",
@@ -241,6 +241,19 @@ public sealed class AgentTablesPatcherTests
         var patcher = new RecordingPatcher(failingPatch);
         Assert.False(AgentTablesPatcher.Run(patcher));
         Assert.Equal(failingPatch, patcher.Sql.Count);
+    }
+
+    [Fact]
+    public void Patcher_AddsAutoMergeBlockedColumnIdempotently()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(AgentTablesPatcher.Run(patcher));
+
+        Assert.Equal(23, patcher.Numbers[22]);
+        var sql = patcher.Sql[22];
+        Assert.Contains("ALTER TABLE `agent_pull_requests`", sql);
+        Assert.Contains("ADD COLUMN IF NOT EXISTS `auto_merge_blocked` VARCHAR(300) NULL", sql);
+        Assert.DoesNotContain("DROP", sql);
     }
 
     [Fact]

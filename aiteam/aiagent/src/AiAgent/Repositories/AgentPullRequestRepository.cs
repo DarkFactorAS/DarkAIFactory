@@ -40,6 +40,14 @@ public interface IAgentPullRequestRepository
     /// </summary>
     void MarkState(long id, PullRequestState state) =>
         throw new NotSupportedException($"{GetType().Name} does not persist pull request states.");
+
+    /// <summary>
+    /// Stores why a ready pull request is not merged automatically (null clears it), for the dashboard. The default
+    /// does nothing, so repositories that do not persist it keep working.
+    /// </summary>
+    void SetAutoMergeBlocked(long id, string? reason)
+    {
+    }
 }
 
 /// <summary>
@@ -113,6 +121,27 @@ public sealed class AgentPullRequestRepository(IDbConnectionFactory connectionFa
             "UPDATE `agent_pull_requests` SET `state` = @state, `state_updated` = CURRENT_TIMESTAMP " +
             "WHERE `id` = @id AND `state` = 'Open'");
         command.AddParameter("@state", state.ToString());
+        command.AddParameter("@id", id);
+        command.ExecuteNonQuery();
+    }
+
+    public const int MaxAutoMergeBlockedLength = 300;
+
+    public void SetAutoMergeBlocked(long id, string? reason)
+    {
+        if (reason is { Length: > MaxAutoMergeBlockedLength })
+        {
+            reason = reason[..(MaxAutoMergeBlockedLength - 3)] + "...";
+        }
+
+        using var command = connectionFactory.CreateCommand(reason is null
+            ? "UPDATE `agent_pull_requests` SET `auto_merge_blocked` = NULL WHERE `id` = @id"
+            : "UPDATE `agent_pull_requests` SET `auto_merge_blocked` = @reason WHERE `id` = @id");
+        if (reason is not null)
+        {
+            command.AddParameter("@reason", reason);
+        }
+
         command.AddParameter("@id", id);
         command.ExecuteNonQuery();
     }

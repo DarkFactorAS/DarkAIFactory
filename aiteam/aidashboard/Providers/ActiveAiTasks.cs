@@ -12,6 +12,10 @@ public sealed record ActiveAiTask(string Key, string Summary, string Status, str
     public IReadOnlyList<string> FlagNames { get; init; } = [];
     public string? JiraKey { get; init; }
     public string? ParentKey { get; init; }
+
+    /// <summary>Why the ready pull request is not merged automatically (agent_pull_requests.auto_merge_blocked).</summary>
+    public string? AutoMergeBlocked { get; init; }
+
     public string ProjectKey => TaskKeys.ProjectOf(Key);
     public int SubtaskTotal { get; init; }
     public int SubtaskDone { get; init; }

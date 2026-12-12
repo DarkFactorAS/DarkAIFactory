@@ -123,7 +123,10 @@ border (`data-backlog="true"`).
   otherwise. The dialog shows **Approve** when the task has the approval flag and not the approved flag.
 - `POST /api/tasks/{key}/merge`: adds the merge-requested flag (default `aiagent-merge-requested`) to a task with
   `aiagent-ready-to-merge` and without `aiagent-failed`; 409 otherwise. The Merge capability performs the merge; the
-  dashboard never calls GitHub. The dialog shows **Merge** (or **Force Merge**, same behaviour, plus ⚠ when the PR needs a closer look), then "Merge requested".
+  dashboard never calls GitHub. The dialog shows **Merge** (or **Force Merge**, same behaviour, plus ⚠ when the PR needs a closer look), then "Merge requested". The
+  purple button only means the review is done: when the agent will not merge the pull request by itself, an ⓘ next to
+  the button gives the reason (`autoMergeBlocked` in `GET /api/tasks/active-ai`, from
+  `agent_pull_requests.auto_merge_blocked`), for example "automatic merge is turned off" or "it changes agent code".
 - `POST /api/tasks/{key}/retry`: clears **all** flags of a task with the failure flag (409 otherwise) and adds a comment
   saying the next attempt starts on a fresh branch. The dialog shows a red **Retry** button on failed tasks.
 - `POST /api/tasks/{key}/wontfix`: adds `aiagent-wontfix`, moves the task to `Done` and adds a comment. The green
@@ -259,11 +262,13 @@ enabled and online, otherwise offline (grey). "Pause motion" (stored in localSto
 The agent editor (edit via Edit, create via `+`) opens as a centred modal overlay (native `<dialog>`) above a dimmed
 backdrop instead of below the agent list. Close it with the × button, a backdrop click, Escape or Cancel; all discard
 unsaved input. Save and Delete close it too, and the 30 s poll does not reset it.
-There is no frontend test runner; API tests are in `tests/AgentEndpointsTests.cs`.
+The only frontend tests are for the subtask grouping in `js/groupByParent.test.mjs` (run with `npm test`); there is no general frontend test runner. API tests are in `tests/AgentEndpointsTests.cs`.
 
 Review comment counter (DFAI-270): when an AI tasks card is in the `InReview` flow step, its status badge shows `solved/total`, e.g. "In Review 2/5". The counts are read
 from the `agent_review_attempts` rows (solved = `status = 'Resolved'`) of all `agent_pull_requests` of the issue; nothing is shown
 when there are no tracked comments or the lookup fails. `/api/tasks/active-ai` returns them as `reviewResolved`/`reviewTotal`.
+
+Subtasks (DFAI-334): when an AI task card has a `parentKey` that is also in the list, it is shown directly under its parent, indented (`data-subtask="true"`). A subtask whose parent is not visible stays top-level. Grouping is client-side (`js/groupByParent.js`, tests: `npm test`).
 
 AI task cards get a highlighted blue border (same as working agent cards) while an
 enabled agent with a fresh heartbeat is Running on that issue in the Planning, Builder or Review

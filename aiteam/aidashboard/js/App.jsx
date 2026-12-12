@@ -13,6 +13,7 @@ import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
 import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, mergeTask, workingIssueKeys } from "./agentApi.js";
+import { groupByParent } from "./groupByParent.js";
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
@@ -384,7 +385,8 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
     >
       {(items) => (
         <ul className="space-y-3">
-          {items.map((task) => {
+          {groupByParent(items).map(({ task, depth }) => {
+            const subtask = depth > 0;
             const working = workingKeys.has(String(task.key).toLowerCase());
             // Backlog tasks are not started yet: a dotted border sets them apart (darker, so the dots stay visible).
             const backlog = task.statusKey === "Backlog";
@@ -394,8 +396,11 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
               data-testid="ai-task-card"
               data-working={working ? "true" : "false"}
               data-backlog={backlog ? "true" : "false"}
+              data-subtask={subtask ? "true" : undefined}
+              style={subtask ? { marginLeft: `${depth * 1.5}rem` } : undefined}
               className={
                 "rounded border-2 p-3 " +
+                (subtask ? "border-l-4 " : "") +
                 (backlog ? "border-dotted " : "") +
                 (working
                   ? "border-blue-600 ring-2 ring-blue-300"
@@ -436,6 +441,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                         busy={mergeBusy === task.key}
                         disabled={mergeBusy !== null}
                         onMerge={() => requestMerge(task.key)}
+                        autoMergeBlocked={task.autoMergeBlocked}
                       />
                     )}
                   {mergeError?.key === task.key && (
