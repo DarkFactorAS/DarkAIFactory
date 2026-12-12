@@ -20,3 +20,13 @@ export function subtaskStatusLabel(sub, mergeRequestedLabel = "aiagent-merge-req
     requestedKeys.includes(sub?.key);
   return inReview && requested ? "Merge requested" : sub?.status;
 }
+
+// DFAI-352: colour of the parent card's subtask badge. 0 done = grey, partially done = yellow/orange, all done = green.
+// Uses the raw counts (not the rounded percentage) so 1 of 300 is not grey and 299 of 300 is not green.
+export function subtaskBadgeClass(done, total) {
+  const d = Number(done) || 0;
+  const t = Number(total) || 0;
+  if (d <= 0) return "bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200";
+  if (t > 0 && d >= t) return "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200";
+  return "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200";
+}

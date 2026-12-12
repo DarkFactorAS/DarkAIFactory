@@ -146,6 +146,7 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [created, setCreated] = useState(null);
+  const [expanded, setExpanded] = useState(false);
   const titleRef = useRef(null);
   const projectKey =
     chosenProject && projectKeys.includes(chosenProject) ? chosenProject : defaultProjectKey ?? projectKeys[0] ?? null;
@@ -229,7 +230,24 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
       {canEdit ? (
         <form onSubmit={submit} className="flex flex-col gap-2">
           {/* Speech: dictated text is appended to the description. */}
-          <MicButton onText={(text) => setDescription((d) => (d.trim() ? `${d.trimEnd()} ${text}` : text))} />
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <MicButton onText={(text) => setDescription((d) => (d.trim() ? `${d.trimEnd()} ${text}` : text))} />
+            </div>
+            <button
+              type="button"
+              data-testid="description-expand-toggle"
+              onClick={() => setExpanded((v) => !v)}
+              aria-expanded={expanded}
+              aria-label={expanded ? "Collapse description" : "Expand description"}
+              title={expanded ? "Collapse description" : "Expand description"}
+              className="inline-flex items-center rounded border border-slate-300 px-2 py-1 text-sm hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-700"
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {expanded ? <path d="m7 20 5-5 5 5M7 4l5 5 5-5" /> : <path d="m7 15 5 5 5-5M7 9l5-5 5 5" />}
+              </svg>
+            </button>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-semibold">New task</span>
             {projectKeys.length > 1 ? (
@@ -273,7 +291,7 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
               aria-label="Description"
               placeholder="What should the AI team do?"
               className={`${field} flex-1 resize-y`}
-              rows={2}
+              rows={expanded ? 10 : 2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               onKeyDown={onKeyDown}
