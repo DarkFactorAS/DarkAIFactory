@@ -24,7 +24,8 @@ public sealed class ReviewCapability(
     Uri? gitHubApiUrl = null,
     Func<ITaskTracker>? createTaskTracker = null,
     AiAgent.Metrics.IAgentRunRecorder? recorder = null,
-    IAgentPlanRepository? plans = null) : IAgentCapability
+    IAgentPlanRepository? plans = null,
+    Func<string, bool>? isAutoMergeEnabled = null) : IAgentCapability
 {
     private const string Category = "Review";
     internal const string ReadyToMergeLabel = "aiagent-ready-to-merge";
@@ -229,7 +230,8 @@ public sealed class ReviewCapability(
         CancellationToken cancellationToken)
     {
         // Read the head before counting so the counts can be tied to the commit they were checked against.
-        var checkedHead = options.AutoMergeEnabled
+        var autoMergeEnabled = IsAutoMergeEnabled(pullRequest.PullRequest.JiraKey);
+        var checkedHead = autoMergeEnabled
             ? (await client.GetHeadAsync(pullRequest, cancellationToken)).Sha
             : null;
         var counts = await client.CountThreadsAsync(pullRequest, cancellationToken);
@@ -242,7 +244,7 @@ public sealed class ReviewCapability(
         var candidate = IsMergeCandidate(threads.Unresolved, failedCount);
         var readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount);
         PullRequestMergeInfo? info = null;
-        if (candidate && options.AutoMergeEnabled)
+        if (candidate && autoMergeEnabled)
         {
             try
             {
@@ -290,7 +292,7 @@ public sealed class ReviewCapability(
             Log($"{prefix} is ready to be merged: all review comments are resolved.");
         }
 
-        if (!options.AutoMergeEnabled)
+        if (!autoMergeEnabled)
         {
             Blocked(AutoMergeDisabledReason);
             return;
@@ -352,7 +354,22 @@ public sealed class ReviewCapability(
         }
     }
 
-    internal const string AutoMergeDisabledReason = "automatic merge is turned off (AIAGENT_AUTO_MERGE is not 'true')";
+    internal const string AutoMergeDisabledReason = "automatic merge is turned off (the auto-merge setting of the project is off)";
+
+    /// <summary>The auto-merge setting of the project the issue belongs to; off when it cannot be read.</summary>
+    private bool IsAutoMergeEnabled(string issueKey)
+    {
+        try
+        {
+            return isAutoMergeEnabled?.Invoke(ProjectKeyOf(issueKey)) ?? false;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"{issueKey}: could not read the project's auto-merge setting: {exception.Message}");
+            return false;
+        }
+    }
 
     private void TrySetAutoMergeBlocked(StoredAgentPullRequest pullRequest, string? reason)
     {

@@ -4,7 +4,7 @@ using DFCommonLib.DataAccess;
 
 namespace AiDashboard.Projects;
 
-public sealed record ManagerProjectView(long Id, string JiraProjectKey, string TargetRepositoryUrl);
+public sealed record ManagerProjectView(long Id, string JiraProjectKey, string TargetRepositoryUrl, bool AutoMerge);
 
 public enum ProjectWriteStatus { Ok, NotFound, Duplicate, Referenced }
 
@@ -13,8 +13,8 @@ public sealed record ProjectWriteResult(ProjectWriteStatus Status, ManagerProjec
 public interface IManagerProjectRepository
 {
     IReadOnlyList<ManagerProjectView> List();
-    ProjectWriteResult Create(string key, string url);
-    ProjectWriteResult Update(long id, string key, string url);
+    ProjectWriteResult Create(string key, string url, bool autoMerge);
+    ProjectWriteResult Update(long id, string key, string url, bool autoMerge);
     ProjectWriteResult Delete(long id);
 }
 
@@ -26,17 +26,17 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
     {
         var result = new List<ManagerProjectView>();
         using var command = connectionFactory.CreateCommand(
-            "SELECT id, jira_project_key, target_repository_url FROM manager_projects ORDER BY jira_project_key, id");
+            "SELECT id, jira_project_key, target_repository_url, auto_merge FROM manager_projects ORDER BY jira_project_key, id");
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
-            result.Add(new ManagerProjectView(reader.GetInt64(0), reader.GetString(1), reader.GetString(2)));
+            result.Add(new ManagerProjectView(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetBoolean(3)));
         }
 
         return result;
     }
 
-    public ProjectWriteResult Create(string key, string url)
+    public ProjectWriteResult Create(string key, string url, bool autoMerge)
     {
         ProjectWriteResult result = new(ProjectWriteStatus.Ok);
         try
@@ -44,13 +44,13 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
             InTransaction((connection, transaction) =>
             {
                 Run(connection, transaction,
-                    "INSERT INTO manager_projects (jira_project_key, target_repository_url) VALUES (@key, @url)",
-                    ("@key", key), ("@url", url));
+                    "INSERT INTO manager_projects (jira_project_key, target_repository_url, auto_merge) VALUES (@key, @url, @autoMerge)",
+                    ("@key", key), ("@url", url), ("@autoMerge", autoMerge));
                 using var command = connection.CreateCommand();
                 command.Transaction = transaction;
                 command.CommandText = "SELECT LAST_INSERT_ID()";
                 var id = Convert.ToInt64(command.ExecuteScalar());
-                result = new(ProjectWriteStatus.Ok, new ManagerProjectView(id, key, url));
+                result = new(ProjectWriteStatus.Ok, new ManagerProjectView(id, key, url, autoMerge));
             });
         }
         catch (DbException ex) when (IsDuplicate(ex))
@@ -61,7 +61,7 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
         return result;
     }
 
-    public ProjectWriteResult Update(long id, string key, string url)
+    public ProjectWriteResult Update(long id, string key, string url, bool autoMerge)
     {
         ProjectWriteResult result = new(ProjectWriteStatus.Ok);
         try
@@ -85,9 +85,9 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
                 }
 
                 Run(connection, transaction,
-                    "UPDATE manager_projects SET jira_project_key = @key, target_repository_url = @url WHERE id = @id",
-                    ("@key", key), ("@url", url), ("@id", id));
-                result = new(ProjectWriteStatus.Ok, new ManagerProjectView(id, key, url));
+                    "UPDATE manager_projects SET jira_project_key = @key, target_repository_url = @url, auto_merge = @autoMerge WHERE id = @id",
+                    ("@key", key), ("@url", url), ("@autoMerge", autoMerge), ("@id", id));
+                result = new(ProjectWriteStatus.Ok, new ManagerProjectView(id, key, url, autoMerge));
             });
         }
         catch (DbException ex) when (IsDuplicate(ex))

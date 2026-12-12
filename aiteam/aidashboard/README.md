@@ -216,8 +216,8 @@ default. It is always rendered as text. Logged out the overlay shows the name re
 `AgentTables` 18 (`ck_settings_scope`) to run before the new app is deployed.
 
 Projects (DFAI-252): the settings overlay has a "Projects" section (`js/ProjectsEditor.jsx`) that lists, adds, edits and
-removes `manager_projects` rows. `GET /api/settings/projects` (public) returns `[{ id, jiraProjectKey, targetRepositoryUrl }]`;
-`POST /api/settings/projects`, `PUT /api/settings/projects/{id}` and `DELETE /api/settings/projects/{id}` need a login (401
+removes `manager_projects` rows. `GET /api/settings/projects` (public) returns `[{ id, jiraProjectKey, targetRepositoryUrl, autoMerge }]`;
+`POST` and `PUT` also accept `autoMerge` (boolean, default false; the Auto merge checkbox of the Projects editor): the Review capability merges pull requests automatically only for projects where it is on. `POST /api/settings/projects`, `PUT /api/settings/projects/{id}` and `DELETE /api/settings/projects/{id}` need a login (401
 otherwise). The key is trimmed and uppercased and must match `^[A-Z][A-Z0-9_]{0,254}$`; the URL must be an absolute
 `https://` URL without user-info, at most 2048 characters (400 otherwise). A duplicate key returns 409. Removing a project is
 refused with 409 while `agent_projects`, `manager_plans` or `agent_plans` rows reference it, and renaming the key is refused

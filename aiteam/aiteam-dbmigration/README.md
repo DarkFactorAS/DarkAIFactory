@@ -70,6 +70,7 @@ Existing migration systems and IDs are retained; new upgrades append patches:
 | `TaskTracker` | 17-19 | `agent_task_flags`, `agent_task_comments`, `agent_task_links` |
 | `MergeCapability` | 1-4 | Adds `Merge` to the capability ENUMs of `agent_capabilities`, `agent_status`, `agent_runs` and `capability_rulesets` (runs last, after `TaskTracker` redefines them) |
 | `MergeCapability` | 5-6 | Renames the ruleset `Review.MergeConflict` to `Merge.MergeConflict` (capability `Merge`; the rules follow through `ON UPDATE CASCADE`, edits survive) and enables `Merge` for every agent that has `Review`, with the same enabled state; run before deploying the new aiagent |
+| `ManagerProjectAutoMerge` | 1 | DFAI-353: adds `manager_projects.auto_merge` (`BOOLEAN NOT NULL DEFAULT FALSE`, `ADD COLUMN IF NOT EXISTS`); replaces the `AIAGENT_AUTO_MERGE` environment variable, so automatic merge is off for every project until enabled in the dashboard; run before deploying the new aiagent and dashboard |
 | `TaskTracker` | 20-24 | Adds `ScrumMaster` to the capability ENUMs (`agent_capabilities`, `agent_status`, `agent_runs`, `capability_rulesets`) and gives every agent with the Jira capability a ScrumMaster row with the same enabled state |
 | `TaskTracker` | 25-26 | `agent_task_comments.author_type` (`Agent`, `User`, `System`) and `reply_to_id` (the answered comment, `ON DELETE SET NULL`); earlier dashboard notes become `System` |
 

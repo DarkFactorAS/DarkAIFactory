@@ -4,7 +4,7 @@ using DFCommonLib.Logger;
 
 namespace AiDashboard.Tasks;
 
-public sealed record ManagerProjectRequest(string? JiraProjectKey, string? TargetRepositoryUrl);
+public sealed record ManagerProjectRequest(string? JiraProjectKey, string? TargetRepositoryUrl, bool AutoMerge = false);
 
 // CRUD of the manager_projects table. Listing is public (non-secret); writes require a session.
 public static partial class ManagerProjectEndpoints
@@ -27,11 +27,11 @@ public static partial class ManagerProjectEndpoints
 
     public static IResult Create(IManagerProjectRepository repository, ManagerProjectRequest? request) =>
         Validate(request, out var key, out var url) ??
-        Run("Creating project", () => ToResult(repository.Create(key, url), created: true));
+        Run("Creating project", () => ToResult(repository.Create(key, url, request!.AutoMerge), created: true));
 
     public static IResult Update(IManagerProjectRepository repository, long id, ManagerProjectRequest? request) =>
         Validate(request, out var key, out var url) ??
-        Run("Updating project", () => ToResult(repository.Update(id, key, url)));
+        Run("Updating project", () => ToResult(repository.Update(id, key, url, request!.AutoMerge)));
 
     public static IResult Delete(IManagerProjectRepository repository, long id) =>
         Run("Deleting project", () => ToResult(repository.Delete(id), noContent: true));
