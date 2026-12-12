@@ -4,6 +4,7 @@ import useApiData from "./useApiData.js";
 import { NewTaskBar, request } from "./TaskEditor.jsx";
 import TaskDetail, { MergeButton, hasFlag } from "./TaskDetail.jsx";
 import AgentSlots from "./AgentSlots.jsx";
+import ProjectSelector from "./ProjectSelector.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
 import CompletedTasks from "./CompletedTasks.jsx";
 import ActiveStatusesEditor from "./ActiveStatusesEditor.jsx";
@@ -649,12 +650,15 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         </main>
       ) : (
       <main ref={mainRef} className="grid min-h-full grid-cols-1 gap-6 p-6 xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">
-        <AgentSlots
-          agents={agentState.agents}
-          nowMs={agentState.nowMs}
-          error={agentState.error}
-          reloadAgents={reloadAgents}
-        />
+        <div data-testid="left-column" className="flex min-w-0 flex-col gap-6">
+          <ProjectSelector />
+          <AgentSlots
+            agents={agentState.agents}
+            nowMs={agentState.nowMs}
+            error={agentState.error}
+            reloadAgents={reloadAgents}
+          />
+        </div>
         {/* Middle column: the New task bar sticks to the bottom of the window while this column scrolls. */}
         <div data-testid="middle-column" className="flex min-w-0 flex-col gap-6">
           <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} />
