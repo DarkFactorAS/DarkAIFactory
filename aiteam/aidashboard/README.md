@@ -11,7 +11,7 @@ All task data comes from the task store in the database (`agent_tasks`, `task_fl
 links; see the [aiagent README](../aiagent/README.md#tasks-flow-and-flags-database)). The dashboard never writes to Jira;
 when Jira is configured, the aiagent Jira capability mirrors the changes made here. See [Jira on the board](#jira-on-the-board).
 
-`GET /api/tasks/active-ai` returns at most 5 tasks (`key`, `summary`, `status` (readable step name), `statusKey`,
+`GET /api/tasks/active-ai` returns at most 50 tasks (`key`, `summary`, `status` (readable step name), `statusKey`,
 `description`, `labels` (flag keys), `flagNames`, `jiraKey`, `parentKey`) of the configured projects. Flags are not
 used as a filter; the only filter is the configured active statuses (`Dashboard.ActiveStatuses`, step keys or names,
 set through the cogwheel; an empty list means every step that is not in the Done category). The 50 most recently
