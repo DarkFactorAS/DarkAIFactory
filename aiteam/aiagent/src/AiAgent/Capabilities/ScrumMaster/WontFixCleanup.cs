@@ -60,7 +60,9 @@ internal sealed class WontFixCleanup(
                     lines.Add($"- {stored.PullRequest.PullRequestUrl}: {result}");
                     if (stored.State == PullRequestState.Open)
                     {
-                        pullRequests.MarkState(stored.Id, PullRequestState.Closed);
+                        // The cleaner leaves a pull request that GitHub reports as merged untouched; keep that state.
+                        var merged = result.Contains("is merged and was left alone", StringComparison.OrdinalIgnoreCase);
+                        pullRequests.MarkState(stored.Id, merged ? PullRequestState.Merged : PullRequestState.Closed);
                     }
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
