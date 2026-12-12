@@ -4,6 +4,7 @@ import useApiData from "./useApiData.js";
 import { NewTaskBar, request } from "./TaskEditor.jsx";
 import TaskDetail, { MergeButton, hasFlag } from "./TaskDetail.jsx";
 import AgentSlots from "./AgentSlots.jsx";
+import ProjectSelector from "./ProjectSelector.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
 import CompletedTasks from "./CompletedTasks.jsx";
 import ActiveStatusesEditor from "./ActiveStatusesEditor.jsx";
@@ -21,7 +22,6 @@ import FlowEditor from "./FlowEditor.jsx";
 import JiraIssuesPanel, { JiraLink } from "./JiraIssues.jsx";
 import UsagePanel from "./UsagePanel.jsx";
 import SideMenu from "./SideMenu.jsx";
-import ProjectSelector from "./ProjectSelector.jsx";
 import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
 import { filterAgentsByProjects } from "./projectSelectionStore.js";
 import { ProjectSelectionProvider, useProjectSelection } from "./useProjectSelection.jsx";
@@ -646,17 +646,17 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
       {activePage ? (
         <main ref={mainRef} data-testid={`page-${activePage}`} className="p-6">
           {activePage === "analytics" && (
-            <>
+            <div className="flex flex-col gap-6">
               <ProjectSelector />
               <SolvedByProjectPanel labelsVersion={labelsVersion} onLabelsSaved={handleLabelsSaved} resolvedTheme={resolvedTheme} />
-            </>
+            </div>
           )}
           {activePage === "rules" && <RulesEditor />}
           {activePage === "flow" && <FlowEditor />}
         </main>
       ) : (
       <main ref={mainRef} className="grid min-h-full grid-cols-1 gap-6 p-6 xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">
-        <div className="min-w-0">
+        <div data-testid="left-column" className="flex min-w-0 flex-col gap-6">
           <ProjectSelector />
           <AgentSlots
             agents={visibleAgents}
