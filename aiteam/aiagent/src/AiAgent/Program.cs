@@ -141,6 +141,14 @@ else
         MergeRequestedLabel = reviewLabels.GetOrDefault("MergeRequestedLabel", "aiagent-merge-requested"),
         FailureLabel = reviewLabels.GetOrDefault("FailureLabel", "aiagent-failed")
     };
+    // Project settings are loaded once and reused for a short time, so a review cycle with many
+    // tracked pull requests does not query manager_projects once per pull request.
+    var autoMergeKeys = new CachedAutoMergeKeys(
+        () => new ManagerProjectRepository(connectionFactory).GetProjects()
+            .Where(project => project.AutoMerge)
+            .Select(project => project.JiraProjectKey)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase),
+        TimeSpan.FromSeconds(Math.Max(1, pollSeconds)));
     capabilities = capabilities.Append(new ReviewCapability(
         gitHubOptions,
         new AgentPullRequestRepository(connectionFactory),
@@ -150,9 +158,7 @@ else
         createTaskTracker: () => new DbTaskTracker(taskStore),
         recorder: runRecorder,
         plans: new AgentPlanRepository(connectionFactory),
-        isAutoMergeEnabled: key => new ManagerProjectRepository(connectionFactory).GetProjects()
-            .Any(project => project.AutoMerge
-                && string.Equals(project.JiraProjectKey, key, StringComparison.OrdinalIgnoreCase))));
+        isAutoMergeEnabled: key => autoMergeKeys.Get().Contains(key)));
     capabilities = capabilities.Append(new MergeCapability(
         gitHubOptions,
         new AgentPullRequestRepository(connectionFactory),
@@ -182,3 +188,24 @@ DFLogger.LogOutput(DFLogLevel.INFO, "Startup",
 DFLogger.LogOutput(DFLogLevel.WARNING, "Startup",
     "AIAGENT_RUNNER_MAX_JOBS on the runner should be at least AIAGENT_INSTANCES x AIAGENT_AGENTS_PER_INSTANCE.");
 await agentHost.RunAsync(cancellation.Token);
+
+/// <summary>Caches the set of auto-merge project keys for a short time to avoid one query per pull request.</summary>
+internal sealed class CachedAutoMergeKeys(Func<HashSet<string>> load, TimeSpan lifetime)
+{
+    private readonly object gate = new();
+    private HashSet<string> keys = new(StringComparer.OrdinalIgnoreCase);
+    private DateTime loadedAtUtc = DateTime.MinValue;
+
+    public HashSet<string> Get()
+    {
+        lock (gate)
+        {
+            if (DateTime.UtcNow - loadedAtUtc >= lifetime)
+            {
+                keys = load();
+                loadedAtUtc = DateTime.UtcNow;
+            }
+            return keys;
+        }
+    }
+}
