@@ -1,16 +1,20 @@
 import { useId } from "react";
+import { useAuth } from "./auth.jsx";
 
 // Red warning icon with a tooltip on hover and keyboard focus. `lines` are rendered as plain text (never HTML).
 export default function ErrorIcon({ lines = [], label = "Error", className = "" }) {
   const tooltipId = useId();
-  const text = lines.filter(Boolean);
+  const { canEdit } = useAuth();
+  // Error details may contain sensitive data: only logged-in users see them (DFAI-359).
+  const text = canEdit ? lines.filter(Boolean) : ["Error (log in to see details)"];
+  const ariaLabel = canEdit ? [label, ...text].join(". ") : "Error";
   return (
     <span className={"group relative inline-flex align-middle " + className}>
       <span
         role="img"
         tabIndex={0}
         data-testid="error-icon"
-        aria-label={[label, ...text].join(". ")}
+        aria-label={ariaLabel}
         aria-describedby={tooltipId}
         className="inline-flex rounded text-red-600 dark:text-red-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
       >
