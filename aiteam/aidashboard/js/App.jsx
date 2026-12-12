@@ -22,6 +22,7 @@ import JiraIssuesPanel, { JiraLink } from "./JiraIssues.jsx";
 import UsagePanel from "./UsagePanel.jsx";
 import SideMenu from "./SideMenu.jsx";
 import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
+import { ProjectSelectionProvider } from "./useProjectSelection.jsx";
 
 const CHART_TEXT = { light: "#334155", dark: "#e2e8f0" };
 
@@ -694,7 +695,9 @@ export default function App() {
   return (
     <AuthProvider>
       <TeamNameProvider>
-        <AuthGate />
+        <ProjectSelectionProvider>
+          <AuthGate />
+        </ProjectSelectionProvider>
       </TeamNameProvider>
     </AuthProvider>
   );

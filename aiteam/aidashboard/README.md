@@ -548,3 +548,11 @@ text is appended to the description; Cmd/Ctrl+Shift+M starts and stops):
     default `models/ggml-small.bin` next to the executable), as in ThorDashboard (`brew install whisper-cpp`).
   - `Whisper__Language` (default `no`) is used by whisper and mapped to the Web Speech language (`no` → `nb-NO`).
 - **Auto** (default) uses whisper.cpp when it is ready, otherwise Web Speech.
+
+### Global project selection
+
+`js/useProjectSelection.jsx` (`ProjectSelectionProvider`, `useProjectSelection()`) shares the project filter across the
+dashboard. It exposes `projects` (keys from the anonymous `/api/settings/projects`, so it works logged out), `selected`,
+`isSelected`, `toggle`, `setSelected` and `selectAll`. All projects are on by default. The switched-off projects are
+stored in `localStorage` under `aidashboard.projectSelection`; on first use `aidashboard.jiraHiddenProjects` is migrated
+(copied, the old key is left in place). The logic lives in `js/projectSelectionStore.js`; run its tests with `npm test`.
