@@ -17,7 +17,13 @@ public sealed record ActiveAiTask(string Key, string Summary, string Status, str
     public string? AutoMergeBlocked { get; init; }
 
     public string ProjectKey => TaskKeys.ProjectOf(Key);
+    public int SubtaskTotal { get; init; }
+    public int SubtaskDone { get; init; }
+    public IReadOnlyList<ActiveAiSubtask> Subtasks { get; init; } = [];
 }
+
+/// <summary>A subtask shown under its parent card. <see cref="Done"/> is true when its step is in the Done category.</summary>
+public sealed record ActiveAiSubtask(string Key, string Summary, string Status, string StatusKey, bool Done);
 
 public interface IActiveAiTaskService
 {
@@ -73,7 +79,8 @@ public sealed class ActiveAiTaskService(
             Limit = MaxTasks
         });
         var flags = FlagNames();
-        var ordered = tasks.Select(task => Map(task, steps, flags)).ToList();
+        var children = SubtasksOf(tasks, keys, steps);
+        var ordered = tasks.Select(task => WithSubtasks(Map(task, steps, flags), children)).ToList();
         ordered.Sort(CompareByKey);
         return Task.FromResult<IReadOnlyList<ActiveAiTask>>(ordered);
     }
@@ -107,7 +114,49 @@ public sealed class ActiveAiTaskService(
             return Task.FromResult<ActiveAiTask?>(null);
         }
 
-        return Task.FromResult<ActiveAiTask?>(Map(task, store.GetSteps(), FlagNames()));
+        var steps = store.GetSteps();
+        var children = SubtasksOf([task], projectKeys(), steps);
+        return Task.FromResult<ActiveAiTask?>(WithSubtasks(Map(task, steps, FlagNames()), children));
+    }
+
+    // Subtasks come from the store (not the visible cards), so Done subtasks count too. Only in-scope projects.
+    private ILookup<string, ActiveAiSubtask> SubtasksOf(
+        IReadOnlyList<WorkTask> parents, IReadOnlyList<string> scope, IReadOnlyList<TaskFlowStep> steps)
+    {
+        if (parents.Count == 0 || scope.Count == 0)
+        {
+            return Array.Empty<WorkTask>().ToLookup(t => string.Empty, t => ToSubtask(t, steps));
+        }
+
+        var parentKeys = parents.Select(parent => parent.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return store.Search(new TaskQuery(scope))
+            .Where(child => child.IsSubTask && child.ParentKey is { } parent && parentKeys.Contains(parent))
+            .OrderBy(child => child.Key, Comparer<string>.Create((a, b) => CompareKeys(a, b)))
+            .ToLookup(child => child.ParentKey!, child => ToSubtask(child, steps), StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static int CompareKeys(string left, string right)
+    {
+        var leftNumber = NumberOf(left);
+        var rightNumber = NumberOf(right);
+        return leftNumber is { } l && rightNumber is { } r && l != r
+            ? l.CompareTo(r)
+            : string.CompareOrdinal(left, right);
+    }
+
+    private static ActiveAiSubtask ToSubtask(WorkTask task, IReadOnlyList<TaskFlowStep> steps)
+    {
+        var step = steps.FirstOrDefault(s => s.Key == task.StepKey);
+        return new ActiveAiSubtask(task.Key, task.Title, step?.Name ?? task.StepKey, task.StepKey,
+            step?.Category == TaskStepCategory.Done);
+    }
+
+    internal static ActiveAiTask WithSubtasks(ActiveAiTask task, ILookup<string, ActiveAiSubtask> children)
+    {
+        var subtasks = children[task.Key].ToList();
+        return subtasks.Count == 0
+            ? task
+            : task with { Subtasks = subtasks, SubtaskTotal = subtasks.Count, SubtaskDone = subtasks.Count(s => s.Done) };
     }
 
     private Dictionary<string, string> FlagNames() =>

@@ -305,6 +305,14 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const workingKeys = workingIssueKeys(agentState.agents, agentState.nowMs);
   // Merge button on cards: busy task key, keys with a merge just requested, and the last error.
   const [mergeBusy, setMergeBusy] = useState(null);
+  // Parent cards whose subtasks are shown; collapsed by default, not persisted.
+  const [expandedSubtasks, setExpandedSubtasks] = useState(() => new Set());
+  const toggleSubtasks = (key) =>
+    setExpandedSubtasks((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   const [mergeRequestedKeys, setMergeRequestedKeys] = useState([]);
   const [mergeError, setMergeError] = useState(null);
   // Reconcile the optimistic state with each refresh: once the server labels no longer carry the
@@ -504,6 +512,52 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                   </svg>
                 </button>
               </div>
+              {task.subtaskTotal > 0 && (() => {
+                const pct = Math.round((task.subtaskDone / task.subtaskTotal) * 100);
+                const text = `${task.subtaskDone} of ${task.subtaskTotal} subtasks completed (${pct}%)`;
+                const open = expandedSubtasks.has(task.key);
+                return (
+                  <div className="mt-2 flex items-center gap-2">
+                    <span
+                      data-testid="ai-task-subtask-badge"
+                      title={text}
+                      aria-label={text}
+                      className="rounded bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 px-2 py-0.5 text-xs"
+                    >
+                      ● {task.subtaskTotal} {task.subtaskTotal === 1 ? "subtask" : "subtasks"} · {pct}%
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="ai-task-subtasks-toggle"
+                      aria-expanded={open}
+                      aria-label={open ? "Hide subtasks" : "Show subtasks"}
+                      title={open ? "Hide subtasks" : "Show subtasks"}
+                      onClick={() => toggleSubtasks(task.key)}
+                      className="rounded p-1 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
+                    >
+                      <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className={"h-4 w-4 transition-transform " + (open ? "rotate-180" : "")}>
+                        <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clipRule="evenodd" />
+                      </svg>
+                    </button>
+                  </div>
+                );
+              })()}
+              {task.subtaskTotal > 0 && expandedSubtasks.has(task.key) && (
+                <ul data-testid="ai-task-subtasks" className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-xs dark:border-slate-700">
+                  {(task.subtasks ?? []).map((sub) => (
+                    <li key={sub.key} data-testid="ai-task-subtask" className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDetailKey(sub.key)}
+                        className={"min-w-0 flex-1 break-words text-left hover:underline " + (sub.done ? "text-slate-500 line-through" : "")}
+                      >
+                        <span className="font-semibold">{sub.key}</span> {sub.summary}
+                      </button>
+                      <span className="shrink-0 rounded bg-slate-100 px-2 py-0.5 dark:bg-slate-700">{sub.status}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               </div>
               {(() => {
                 const failing = agentsWithErrorForIssue(agentState.agents, task.key, agentState.nowMs);
