@@ -108,10 +108,11 @@ messages are on the left (🤖), people on the right, system notes centred, and 
 each agent message has **Reply** (`chat-reply-button`) and a composer at the bottom sends comments (Ctrl/⌘+Enter). A card
 whose task waits for clarification shows "Needs your answer", and the dialog says the comment is sent as the answer. The
 conversation refreshes every 15 seconds; Escape or × closes the dialog. Logged out it is read-only.
-All task actions live in the dialog (`task-actions`, logged in, hidden while editing), not on the cards: the **Move to**
-select and the Start, Approve, Merge, Retry, Close and Wont Fix buttons described below, each shown only when it applies.
+Task actions live in the dialog (`task-actions`, logged in, hidden while editing): the **Move to** select and the
+Start, Approve, Merge, Retry, Close and Wont Fix buttons described below, each shown only when it applies. Merge is
+also available on eligible cards as described below.
 The panel always lists tasks of all projects (no project filter).
-The cards only show the task, its badges and the edit icon (far right of the title line). Cards of tasks in the `Backlog` step have a dotted
+The cards show the task, its badges, an eligible Merge button and the edit icon (far right of the title line). Cards of tasks in the `Backlog` step have a dotted
 border (`data-backlog="true"`).
 - `POST /api/tasks/{key}/move` (body `{ step }`, a step key or name): moves the task to any flow step and adds a comment
   "Moved from X to Y". The task dialog has a **Move to** select (`ai-task-move-select`).
@@ -270,14 +271,18 @@ capability (agents are polled every 30 seconds).
 Top 5 AI tasks cards show a yellow badge (text = label name) next to the status for each configured
 flag (`Dashboard.CardLabels`; default `ai-approved`, `aiagent-needs-clarification` and
 `aiagent-ready-to-merge` when empty) that is on the issue (exact match,
-`data-testid="ai-task-label-badge"`). The Review capability adds the `aiagent-ready-to-merge` label only after the
+`data-testid="ai-task-label-badge"`). The ready-to-merge label is the exception: it is not shown as a badge but as the
+purple Merge button from the task dialog (`ai-task-merge-button`; `Force Merge` with ⚠ when the needs-closer-look label is on;
+"Merge requested" afterwards; hidden when the failed label is on or when not logged in). The Review capability adds the `aiagent-ready-to-merge` label only after the
 pull request has at least one review comment and all review threads are resolved, or when the reviewer's latest
 review after the last non-merge commit contains the approval phrase ("Approval recommended", configurable via
 `ApprovalPhrase`) and nothing is unresolved or failed. It removes the label when
 unresolved or failed review work remains, and while the agent is fixing review comments.
 Manual check: set the `ai-approved` flag on an active task (`PUT /api/tasks/{key}/flags/ai-approved`) and confirm the yellow badge appears within one
-30-second poll and disappears when removed; repeat with `aiagent-needs-clarification` and
-`aiagent-ready-to-merge`; check light and dark themes.
+30-second poll and disappears when removed; repeat with `aiagent-needs-clarification`. For
+`aiagent-ready-to-merge`, confirm no yellow badge appears; instead the purple Merge button appears when logged in (`Force Merge`
+with ⚠ when the needs-closer-look label is on), changes to "Merge requested" after it is clicked, and is hidden when the
+failed label is on or when not logged in; check light and dark themes.
 
 The Agents heading has an `Edit` toggle button (`data-testid="agent-edit-toggle"`, `aria-pressed`) shown only when logged in. It is off by default and not persisted (it resets on logout); the per-card Edit buttons appear only while it is on. The `+` Add agent tile, like the per-card Edit buttons, only appears while the toggle is on.
 
