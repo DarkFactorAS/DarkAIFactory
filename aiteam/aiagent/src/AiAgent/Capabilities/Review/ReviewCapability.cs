@@ -276,8 +276,12 @@ public sealed class ReviewCapability(
 
         await TryUpdateReadinessLabelAsync(pullRequest.PullRequest.JiraKey, readyToMerge, cancellationToken);
 
+        // The dashboard shows the stored reason next to the Merge button, so it is only kept while the PR is ready.
+        void Blocked(string? reason) => TrySetAutoMergeBlocked(pullRequest, readyToMerge ? reason : null);
+
         if (!candidate)
         {
+            Blocked(null);
             return;
         }
 
@@ -286,7 +290,13 @@ public sealed class ReviewCapability(
             Log($"{prefix} is ready to be merged: all review comments are resolved.");
         }
 
-        if (!options.AutoMergeEnabled || info is null)
+        if (!options.AutoMergeEnabled)
+        {
+            Blocked(AutoMergeDisabledReason);
+            return;
+        }
+
+        if (info is null)
         {
             return;
         }
@@ -304,6 +314,7 @@ public sealed class ReviewCapability(
             {
                 await client.UpdateBranchAsync(pullRequest, info.HeadSha, cancellationToken);
                 Log($"{prefix}: branch was {info.BehindBy} commit(s) behind '{info.BaseBranch}'; updated it. Merging after the builds are green.");
+                Blocked($"the branch was behind '{info.BaseBranch}' and was updated; it is merged once the builds are green");
                 return;
             }
 
@@ -311,6 +322,7 @@ public sealed class ReviewCapability(
             if (gatedReason is not null)
             {
                 Log($"{prefix}: not merged automatically: {gatedReason}.");
+                Blocked(gatedReason);
                 return;
             }
 
@@ -318,6 +330,7 @@ public sealed class ReviewCapability(
             if (reason is not null)
             {
                 Log($"{prefix}: not merged automatically: {reason}.");
+                Blocked(reason);
                 return;
             }
 
@@ -325,15 +338,32 @@ public sealed class ReviewCapability(
             {
                 await client.EnqueueAsync(pullRequest, info.NodeId, info.HeadSha, cancellationToken);
                 Log($"{prefix} was added to the merge queue automatically.");
+                Blocked(null);
                 return;
             }
 
             await client.MergeAsync(pullRequest, info.HeadSha, options.MergeMethod, cancellationToken);
             Log($"{prefix} was merged automatically ({options.MergeMethod}).");
+            Blocked(null);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             AgentLog.LogOutput(DFLogLevel.WARNING, Category, $"{prefix}: automatic merge failed: {exception.Message}");
+        }
+    }
+
+    internal const string AutoMergeDisabledReason = "automatic merge is turned off (AIAGENT_AUTO_MERGE is not 'true')";
+
+    private void TrySetAutoMergeBlocked(StoredAgentPullRequest pullRequest, string? reason)
+    {
+        try
+        {
+            pullRequests.SetAutoMergeBlocked(pullRequest.Id, reason);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"{pullRequest.PullRequest.JiraKey}: could not store the automatic-merge status: {exception.Message}");
         }
     }
 
