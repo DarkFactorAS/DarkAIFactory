@@ -259,7 +259,7 @@ enabled and online, otherwise offline (grey). "Pause motion" (stored in localSto
 The agent editor (edit via Edit, create via `+`) opens as a centred modal overlay (native `<dialog>`) above a dimmed
 backdrop instead of below the agent list. Close it with the × button, a backdrop click, Escape or Cancel; all discard
 unsaved input. Save and Delete close it too, and the 30 s poll does not reset it.
-There is no frontend test runner; API tests are in `tests/AgentEndpointsTests.cs`.
+The only frontend tests are for the subtask grouping in `js/groupByParent.test.mjs` (run with `npm test`); there is no general frontend test runner. API tests are in `tests/AgentEndpointsTests.cs`.
 
 Review comment counter (DFAI-270): when a Top 5 AI tasks card is in the `InReview` flow step, its status badge shows `solved/total`, e.g. "In Review 2/5". The counts are read
 from the `agent_review_attempts` rows (solved = `status = 'Resolved'`) of all `agent_pull_requests` of the issue; nothing is shown
