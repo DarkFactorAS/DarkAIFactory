@@ -3,7 +3,9 @@ using DFCommonLib.Logger;
 
 namespace AiDashboard.Tasks;
 
-/// <summary>Adds "solved/total" review comment counts to the tasks that are in the In Review flow step.</summary>
+/// <summary>
+/// Adds "solved/total" review comment counts and the automatic-merge status to the tasks in the In Review flow step.
+/// </summary>
 public static class ActiveAiTaskReviewCounts
 {
     public static IReadOnlyList<ActiveAiTask> Enrich(
@@ -29,10 +31,31 @@ public static class ActiveAiTaskReviewCounts
             return tasks;
         }
 
+        // The automatic-merge status is optional: a failure (for example before the migration ran) keeps the counts.
+        IReadOnlyDictionary<string, string> blocked;
+        try
+        {
+            blocked = repository.GetAutoMergeBlocked(inReview);
+        }
+        catch (Exception ex)
+        {
+            DFLogger.LogOutput(DFLogLevel.WARNING, "ActiveAiTasks", $"Automatic-merge status failed: {ex.Message}");
+            blocked = new Dictionary<string, string>();
+        }
+
         return tasks
-            .Select(t => inReview.Contains(t.Key) && counts.TryGetValue(t.Key, out var c) && c.Total > 0
-                ? t with { ReviewResolved = c.Resolved, ReviewTotal = c.Total }
-                : t)
+            .Select(t =>
+            {
+                if (!inReview.Contains(t.Key))
+                {
+                    return t;
+                }
+
+                var result = counts.TryGetValue(t.Key, out var c) && c.Total > 0
+                    ? t with { ReviewResolved = c.Resolved, ReviewTotal = c.Total }
+                    : t;
+                return blocked.TryGetValue(t.Key, out var reason) ? result with { AutoMergeBlocked = reason } : result;
+            })
             .ToArray();
     }
 }

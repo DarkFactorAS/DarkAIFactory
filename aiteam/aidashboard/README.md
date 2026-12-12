@@ -16,7 +16,9 @@ when Jira is configured, the aiagent Jira capability mirrors the changes made he
 used as a filter; the only filter is the configured active statuses (`Dashboard.ActiveStatuses`, step keys or names,
 set through the cogwheel; an empty list means every step that is not in the Done category). The 50 most recently
 updated tasks are chosen and then listed in a stable order by key (project key, then the number: DFAI-9 before DFAI-10).
-The dashboard's "AI tasks" panel polls this endpoint every 30 seconds. The list is capped at 50 tasks.
+The `X-Total-Count` response header carries the number of all matching tasks (not capped at 50); the panel title
+becomes "AI tasks (N)" only when N is greater than 50.
+The dashboard's "AI tasks" panel polls this endpoint every 30 seconds
 (background refreshes keep the current list; a failed poll keeps the last list
 and shows the error).
 Tests: `dotnet test aiteam/aidashboard/tests/aidashboard.Tests.csproj`.
@@ -123,7 +125,10 @@ border (`data-backlog="true"`).
   otherwise. The dialog shows **Approve** when the task has the approval flag and not the approved flag.
 - `POST /api/tasks/{key}/merge`: adds the merge-requested flag (default `aiagent-merge-requested`) to a task with
   `aiagent-ready-to-merge` and without `aiagent-failed`; 409 otherwise. The Merge capability performs the merge; the
-  dashboard never calls GitHub. The dialog shows **Merge** (or **Force Merge**, same behaviour, plus ⚠ when the PR needs a closer look), then "Merge requested".
+  dashboard never calls GitHub. The dialog shows **Merge** (or **Force Merge**, same behaviour, plus ⚠ when the PR needs a closer look), then "Merge requested". The
+  purple button only means the review is done: when the agent will not merge the pull request by itself, an ⓘ next to
+  the button gives the reason (`autoMergeBlocked` in `GET /api/tasks/active-ai`, from
+  `agent_pull_requests.auto_merge_blocked`), for example "automatic merge is turned off" or "it changes agent code".
 - `POST /api/tasks/{key}/retry`: clears **all** flags of a task with the failure flag (409 otherwise) and adds a comment
   saying the next attempt starts on a fresh branch. The dialog shows a red **Retry** button on failed tasks.
 - `POST /api/tasks/{key}/wontfix`: adds `aiagent-wontfix`, moves the task to `Done` and adds a comment. The green
@@ -265,11 +270,21 @@ Review comment counter (DFAI-270): when an AI tasks card is in the `InReview` fl
 from the `agent_review_attempts` rows (solved = `status = 'Resolved'`) of all `agent_pull_requests` of the issue; nothing is shown
 when there are no tracked comments or the lookup fails. `/api/tasks/active-ai` returns them as `reviewResolved`/`reviewTotal`.
 
+"Needs a closer look" badge (DFAI-343): when the review counter shows all comments solved (`x/x`, x > 0) but the Merge button is not available (no `aiagent-ready-to-merge` label, or `aiagent-failed` is on), the card (and the task dialog) shows an amber "Needs a closer look" badge (`data-testid="ai-task-needs-closer-look-badge"`). It is derived on the dashboard, so it disappears by itself once the Merge button appears; it is not shown while a merge is requested. It is separate from the `aiagent-needs-closer-look` label (Force Merge). Logic and tests: `js/needsCloserLookBadge.js`, `npm test`.
+
 Subtasks (DFAI-334): when an AI task card has a `parentKey` that is also in the list, it is shown directly under its parent, indented (`data-subtask="true"`). A subtask whose parent is not visible stays top-level. Grouping is client-side (`js/groupByParent.js`, tests: `npm test`).
 
 AI task cards get a highlighted blue border (same as working agent cards) while an
 enabled agent with a fresh heartbeat is Running on that issue in the Planning, Builder or Review
 capability (agents are polled every 30 seconds).
+
+Subtasks (DFAI-337): an AI task card with subtasks shows a yellow badge at the bottom
+(`ai-task-subtask-badge`, e.g. "● 3 subtasks · 33%", the percentage of subtasks in a Done step) and a chevron toggle
+(`ai-task-subtasks-toggle`, `aria-expanded`) that switches between two views (DFAI-344): by default a compact list of the subtasks with their status
+(`ai-task-subtasks`; click one to open it) and no subtask cards; expanded, the individual subtask cards are shown
+indented under the parent and the list is hidden. Not persisted. `/api/tasks/active-ai` returns `subtaskTotal`,
+`subtaskDone` and `subtasks` (read from the task store, so Done subtasks count; only projects in scope and not
+filtered out).
 
 AI task cards show a yellow badge (text = label name) next to the status for each configured
 flag (`Dashboard.CardLabels`; default `ai-approved`, `aiagent-needs-clarification` and

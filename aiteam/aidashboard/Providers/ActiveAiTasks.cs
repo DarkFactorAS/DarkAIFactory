@@ -12,8 +12,18 @@ public sealed record ActiveAiTask(string Key, string Summary, string Status, str
     public IReadOnlyList<string> FlagNames { get; init; } = [];
     public string? JiraKey { get; init; }
     public string? ParentKey { get; init; }
+
+    /// <summary>Why the ready pull request is not merged automatically (agent_pull_requests.auto_merge_blocked).</summary>
+    public string? AutoMergeBlocked { get; init; }
+
     public string ProjectKey => TaskKeys.ProjectOf(Key);
+    public int SubtaskTotal { get; init; }
+    public int SubtaskDone { get; init; }
+    public IReadOnlyList<ActiveAiSubtask> Subtasks { get; init; } = [];
 }
+
+/// <summary>A subtask shown under its parent card. <see cref="Done"/> is true when its step is in the Done category.</summary>
+public sealed record ActiveAiSubtask(string Key, string Summary, string Status, string StatusKey, bool Done);
 
 public interface IActiveAiTaskService
 {
@@ -22,6 +32,10 @@ public interface IActiveAiTaskService
     /// the <paramref name="excludedProjects"/> (the dashboard's project filter).
     /// </summary>
     Task<IReadOnlyList<ActiveAiTask>> GetActiveAsync(
+        CancellationToken cancellationToken, IReadOnlyCollection<string>? excludedProjects = null);
+
+    /// <summary>The number of tasks <see cref="GetActiveAsync"/> would return without the <c>MaxTasks</c> cap.</summary>
+    Task<int> CountActiveAsync(
         CancellationToken cancellationToken, IReadOnlyCollection<string>? excludedProjects = null);
 
     /// <summary>A task of the configured projects in any step, or null when it does not exist or is out of scope.</summary>
@@ -40,17 +54,39 @@ public sealed class ActiveAiTaskService(
     public Task<IReadOnlyList<ActiveAiTask>> GetActiveAsync(
         CancellationToken cancellationToken, IReadOnlyCollection<string>? excludedProjects = null)
     {
-        var keys = projectKeys()
-            .Where(key => excludedProjects is null || !excludedProjects.Contains(key, StringComparer.OrdinalIgnoreCase))
-            .ToList();
-        if (keys.Count == 0)
+        var keys = ProjectKeys(excludedProjects);
+        var tasks = Query(keys, MaxTasks);
+        if (tasks.Count == 0)
         {
             return Task.FromResult<IReadOnlyList<ActiveAiTask>>([]);
         }
 
         var steps = store.GetSteps();
+        var flags = FlagNames();
+        var children = SubtasksOf(tasks, keys, steps);
+        var ordered = tasks.Select(task => WithSubtasks(Map(task, steps, flags), children)).ToList();
+        ordered.Sort(CompareByKey);
+        return Task.FromResult<IReadOnlyList<ActiveAiTask>>(ordered);
+    }
+
+    public Task<int> CountActiveAsync(
+        CancellationToken cancellationToken, IReadOnlyCollection<string>? excludedProjects = null) =>
+        Task.FromResult(Query(ProjectKeys(excludedProjects), null).Count);
+
+    private IReadOnlyList<string> ProjectKeys(IReadOnlyCollection<string>? excludedProjects) =>
+        projectKeys()
+            .Where(key => excludedProjects is null || !excludedProjects.Contains(key, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+
+    private IReadOnlyList<WorkTask> Query(IReadOnlyList<string> keys, int? limit)
+    {
+        if (keys.Count == 0)
+        {
+            return [];
+        }
+
         var configured = settings.Dashboard.ActiveStatuses;
-        var allowed = steps
+        var allowed = store.GetSteps()
             .Where(step => configured.Any(status =>
                 string.Equals(status.Trim(), step.Key, StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(status.Trim(), step.Name, StringComparison.OrdinalIgnoreCase)))
@@ -58,20 +94,16 @@ public sealed class ActiveAiTaskService(
             .ToList();
         if (configured.Count > 0 && allowed.Count == 0)
         {
-            return Task.FromResult<IReadOnlyList<ActiveAiTask>>([]);
+            return [];
         }
 
-        var tasks = store.Search(new TaskQuery(keys)
+        return store.Search(new TaskQuery(keys)
         {
             Steps = allowed,
             ExcludedCategories = [TaskStepCategory.Done],
             Order = TaskOrder.UpdatedDescending,
-            Limit = MaxTasks
+            Limit = limit
         });
-        var flags = FlagNames();
-        var ordered = tasks.Select(task => Map(task, steps, flags)).ToList();
-        ordered.Sort(CompareByKey);
-        return Task.FromResult<IReadOnlyList<ActiveAiTask>>(ordered);
     }
 
     internal static int CompareByKey(ActiveAiTask left, ActiveAiTask right)
@@ -103,7 +135,49 @@ public sealed class ActiveAiTaskService(
             return Task.FromResult<ActiveAiTask?>(null);
         }
 
-        return Task.FromResult<ActiveAiTask?>(Map(task, store.GetSteps(), FlagNames()));
+        var steps = store.GetSteps();
+        var children = SubtasksOf([task], projectKeys(), steps);
+        return Task.FromResult<ActiveAiTask?>(WithSubtasks(Map(task, steps, FlagNames()), children));
+    }
+
+    // Subtasks come from the store (not the visible cards), so Done subtasks count too. Only in-scope projects.
+    private ILookup<string, ActiveAiSubtask> SubtasksOf(
+        IReadOnlyList<WorkTask> parents, IReadOnlyList<string> scope, IReadOnlyList<TaskFlowStep> steps)
+    {
+        if (parents.Count == 0 || scope.Count == 0)
+        {
+            return Array.Empty<WorkTask>().ToLookup(t => string.Empty, t => ToSubtask(t, steps));
+        }
+
+        var parentKeys = parents.Select(parent => parent.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return store.Search(new TaskQuery(scope))
+            .Where(child => child.IsSubTask && child.ParentKey is { } parent && parentKeys.Contains(parent))
+            .OrderBy(child => child.Key, Comparer<string>.Create((a, b) => CompareKeys(a, b)))
+            .ToLookup(child => child.ParentKey!, child => ToSubtask(child, steps), StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static int CompareKeys(string left, string right)
+    {
+        var leftNumber = NumberOf(left);
+        var rightNumber = NumberOf(right);
+        return leftNumber is { } l && rightNumber is { } r && l != r
+            ? l.CompareTo(r)
+            : string.CompareOrdinal(left, right);
+    }
+
+    private static ActiveAiSubtask ToSubtask(WorkTask task, IReadOnlyList<TaskFlowStep> steps)
+    {
+        var step = steps.FirstOrDefault(s => s.Key == task.StepKey);
+        return new ActiveAiSubtask(task.Key, task.Title, step?.Name ?? task.StepKey, task.StepKey,
+            step?.Category == TaskStepCategory.Done);
+    }
+
+    internal static ActiveAiTask WithSubtasks(ActiveAiTask task, ILookup<string, ActiveAiSubtask> children)
+    {
+        var subtasks = children[task.Key].ToList();
+        return subtasks.Count == 0
+            ? task
+            : task with { Subtasks = subtasks, SubtaskTotal = subtasks.Count, SubtaskDone = subtasks.Count(s => s.Done) };
     }
 
     private Dictionary<string, string> FlagNames() =>

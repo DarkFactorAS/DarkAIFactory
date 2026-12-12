@@ -2,7 +2,7 @@ import { Bar, BarChart, Cell, Legend, Pie, PieChart, ResponsiveContainer, Toolti
 import { useCallback, useEffect, useRef, useState } from "react";
 import useApiData from "./useApiData.js";
 import { NewTaskBar, request } from "./TaskEditor.jsx";
-import TaskDetail, { MergeButton, hasFlag } from "./TaskDetail.jsx";
+import TaskDetail, { MergeButton, NeedsCloserLookBadge, hasFlag } from "./TaskDetail.jsx";
 import AgentSlots from "./AgentSlots.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
 import CompletedTasks from "./CompletedTasks.jsx";
@@ -13,6 +13,7 @@ import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
 import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, mergeTask, workingIssueKeys } from "./agentApi.js";
+import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { groupByParent } from "./groupByParent.js";
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
@@ -255,6 +256,11 @@ function hasLabelIgnoreCase(labels, label) {
 
 export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarification", "aiagent-ready-to-merge"];
 
+// Panel title; the total of all matching tasks is appended only when more than 50 tasks match.
+export function activeAiTasksTitle(total) {
+  return Number.isFinite(total) && total > 50 ? `AI tasks (${total})` : "AI tasks";
+}
+
 function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const { canEdit } = useAuth();
   // The task shown in the task dialog (edit + conversation); it stays open even if the task leaves the list.
@@ -304,6 +310,15 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const workingKeys = workingIssueKeys(agentState.agents, agentState.nowMs);
   // Merge button on cards: busy task key, keys with a merge just requested, and the last error.
   const [mergeBusy, setMergeBusy] = useState(null);
+  // DFAI-344: parent cards (lowercase keys) that show individual subtask cards; default is the short list. Not persisted.
+  const [expandedSubtasks, setExpandedSubtasks] = useState(() => new Set());
+  const toggleSubtasks = (key) =>
+    setExpandedSubtasks((prev) => {
+      const next = new Set(prev);
+      const k = String(key).toLowerCase();
+      if (!next.delete(k)) next.add(k);
+      return next;
+    });
   const [mergeRequestedKeys, setMergeRequestedKeys] = useState([]);
   const [mergeError, setMergeError] = useState(null);
   // Reconcile the optimistic state with each refresh: once the server labels no longer carry the
@@ -334,7 +349,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   return (
     <>
     <Panel
-      title="AI tasks"
+      title={activeAiTasksTitle(state.total)}
       state={state}
       emptyText="No active AI tasks."
       extra={
@@ -375,9 +390,9 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
         )
       }
     >
-      {(items) => (
+      {(items) => { const itemKeys = new Set(items.map((t) => String(t.key).toLowerCase())); return (
         <ul className="space-y-3">
-          {groupByParent(items).map(({ task, depth }) => {
+          {groupByParent(items, (k) => expandedSubtasks.has(k)).map(({ task, depth }) => {
             const subtask = depth > 0;
             const working = workingKeys.has(String(task.key).toLowerCase());
             // Backlog tasks are not started yet: a dotted border sets them apart (darker, so the dots stay visible).
@@ -433,6 +448,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                         busy={mergeBusy === task.key}
                         disabled={mergeBusy !== null}
                         onMerge={() => requestMerge(task.key)}
+                        autoMergeBlocked={task.autoMergeBlocked}
                       />
                     )}
                   {mergeError?.key === task.key && (
@@ -460,6 +476,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                       Awaiting approval
                     </span>
                   )}
+                  {!mergeRequestedKeys.includes(task.key) && needsCloserLookBadge(task, approvalLabels) &&<NeedsCloserLookBadge />}
                   <span
                     data-testid="ai-task-status-badge"
                     title={task.reviewTotal > 0 ? `${task.reviewResolved} of ${task.reviewTotal} review comments solved` : undefined}
@@ -501,6 +518,59 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                   </svg>
                 </button>
               </div>
+              {task.subtaskTotal > 0 && (() => {
+                const pct = Math.round((task.subtaskDone / task.subtaskTotal) * 100);
+                const text = `${task.subtaskDone} of ${task.subtaskTotal} subtasks completed (${pct}%)`;
+                const open = expandedSubtasks.has(String(task.key).toLowerCase());
+                return (
+                  <div className="mt-2 flex items-center gap-2">
+                    <span
+                      data-testid="ai-task-subtask-badge"
+                      title={text}
+                      aria-label={text}
+                      className="rounded bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 px-2 py-0.5 text-xs"
+                    >
+                      ● {task.subtaskTotal} {task.subtaskTotal === 1 ? "subtask" : "subtasks"} · {pct}%
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="ai-task-subtasks-toggle"
+                      aria-expanded={open}
+                      aria-label={open ? "Show subtask list" : "Show subtask cards"}
+                      title={open ? "Show subtask list" : "Show subtask cards"}
+                      onClick={() => toggleSubtasks(task.key)}
+                      className="rounded p-1 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
+                    >
+                      <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className={"h-4 w-4 transition-transform " + (open ? "rotate-180" : "")}>
+                        <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clipRule="evenodd" />
+                      </svg>
+                    </button>
+                  </div>
+                );
+              })()}
+              {task.subtaskTotal > 0 && (() => {
+                const open = expandedSubtasks.has(String(task.key).toLowerCase());
+                // Expanded: subtask cards come from the active items, which exclude Done subtasks; keep those in the list.
+                const shown = open
+                  ? (task.subtasks ?? []).filter((sub) => !itemKeys.has(String(sub.key).toLowerCase()))
+                  : (task.subtasks ?? []);
+                return shown.length > 0 ? (
+                <ul data-testid="ai-task-subtasks" className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-xs dark:border-slate-700">
+                  {shown.map((sub) => (
+                    <li key={sub.key} data-testid="ai-task-subtask" className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDetailKey(sub.key)}
+                        className={"min-w-0 flex-1 break-words text-left hover:underline " + (sub.done ? "text-slate-500 line-through" : "")}
+                      >
+                        <span className="font-semibold">{sub.key}</span> {sub.summary}
+                      </button>
+                      <span className="shrink-0 rounded bg-slate-100 px-2 py-0.5 dark:bg-slate-700">{sub.status}</span>
+                    </li>
+                  ))}
+                </ul>
+                ) : null;
+              })()}
               </div>
               {(() => {
                 const failing = agentsWithErrorForIssue(agentState.agents, task.key, agentState.nowMs);
@@ -522,11 +592,15 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
             );
           })}
         </ul>
-      )}
+      ); }}
     </Panel>
     {detailKey && (
       <TaskDetail
         taskKey={detailKey}
+        reviewCounts={(() => {
+          const t = (state.data ?? []).find((x) => x.key === detailKey);
+          return t ? { reviewResolved: t.reviewResolved, reviewTotal: t.reviewTotal } : null;
+        })()}
         working={workingKeys.has(String(detailKey).toLowerCase())}
         onClose={() => setDetailKey(null)}
         onChanged={state.reload}

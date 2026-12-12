@@ -1,7 +1,8 @@
 // DFAI-334: orders tasks so that a subtask is listed directly under its parent (when both are in the list).
 // Returns a flat list of { task, depth }. A task whose parent is not in the list (or that is part of a
 // parent cycle / self-parented) stays top-level with depth 0.
-export function groupByParent(items) {
+// DFAI-344: optional isExpanded(lowercaseParentKey) - when it returns false, the descendants of that task are omitted.
+export function groupByParent(items, isExpanded) {
   const list = items ?? [];
   const keyOf = (t) => String(t.key).toLowerCase();
   const byKey = new Map();
@@ -33,13 +34,17 @@ export function groupByParent(items) {
   }
 
   const result = [];
+  const hidden = new Set();
   const emit = (t, depth) => {
     result.push({ task: t, depth });
-    for (const c of children.get(keyOf(t)) ?? []) emit(c, depth + 1);
+    const kids = children.get(keyOf(t)) ?? [];
+    if (isExpanded && !isExpanded(keyOf(t))) { hidden.add(t); return skip(kids); }
+    for (const c of kids) emit(c, depth + 1);
   };
+  const skip = (kids) => { for (const c of kids) { hidden.add(c); skip(children.get(keyOf(c)) ?? []); } };
   for (const t of list) if (!parentOf.has(keyOf(t))) emit(t, 0);
   // Cyclic tasks are top-level by definition: emit any not yet listed.
   const listed = new Set(result.map((r) => r.task));
-  for (const t of list) if (!listed.has(t)) result.push({ task: t, depth: 0 });
+  for (const t of list) if (!listed.has(t) && !hidden.has(t)) result.push({ task: t, depth: 0 });
   return result;
 }
