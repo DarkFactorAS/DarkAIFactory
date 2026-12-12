@@ -25,7 +25,7 @@ public sealed class AgentRunRepository(IDbConnectionFactory connectionFactory) :
         command.AddParameter("@issue_key", (object?)start.IssueKey ?? DBNull.Value);
         command.AddParameter("@provider", start.Provider);
         command.AddParameter("@model", (object?)start.Model ?? DBNull.Value);
-        command.AddParameter("@started_at", start.StartedAt);
+        command.AddParameter("@started_at", start.StartedAt, System.Data.DbType.DateTime, System.Data.ParameterDirection.Input);
         return Convert.ToInt64(command.ExecuteScalar());
     }
 
@@ -37,7 +37,7 @@ public sealed class AgentRunRepository(IDbConnectionFactory connectionFactory) :
             "`cache_read_tokens` = @cache_read, `cache_write_tokens` = @cache_write, `cost_usd` = @cost, " +
             "`tool_calls` = @tools, `num_turns` = @turns WHERE `id` = @id");
         command.AddParameter("@id", id);
-        command.AddParameter("@finished_at", finish.FinishedAt);
+        command.AddParameter("@finished_at", finish.FinishedAt, System.Data.DbType.DateTime, System.Data.ParameterDirection.Input);
         command.AddParameter("@llm", Db(finish.LlmDurationMs));
         command.AddParameter("@outcome", finish.Outcome.ToString());
         command.AddParameter("@reason", Db(finish.FailureReason));
