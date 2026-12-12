@@ -126,7 +126,7 @@ public sealed class ActiveAiTaskService(
 
         var parentKeys = parents.Select(parent => parent.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return store.Search(new TaskQuery(scope))
-            .Where(child => child.ParentKey is { } parent && parentKeys.Contains(parent))
+            .Where(child => child.IsSubTask && child.ParentKey is { } parent && parentKeys.Contains(parent))
             .OrderBy(child => child.Key, Comparer<string>.Create((a, b) => CompareKeys(a, b)))
             .ToLookup(child => child.ParentKey!, child => ToSubtask(child, steps), StringComparer.OrdinalIgnoreCase);
     }
