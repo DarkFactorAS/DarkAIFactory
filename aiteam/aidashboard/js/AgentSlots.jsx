@@ -3,6 +3,7 @@ import AgentEditor from "./AgentEditor.jsx";
 import AgentMetrics, { MetricsRangeToggle } from "./AgentMetrics.jsx";
 import { useAuth } from "./auth.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
+import { shouldShowAgent } from "./autoHideAgents.js";
 import { POLL_INTERVAL_MS, activeCapability, agentLastError, errorLines, compareByContainer, isWorking, listAgentMetrics, statusLabel } from "./agentApi.js";
 
 const ACTIVE_HIGHLIGHT = "bg-blue-600 text-white font-semibold ring-2 ring-blue-300";
@@ -134,7 +135,7 @@ function AgentEditorDialog({ agent, onCancel, children }) {
 }
 
 // Agents are visible to everyone; adding and editing them needs a login.
-export default function AgentSlots({ agents, nowMs, error, reloadAgents }) {
+export default function AgentSlots({ agents, nowMs, error, reloadAgents, autoHide = false }) {
   const { canEdit } = useAuth();
   const [metrics, setMetrics] = useState({});
   const [editorState, setEditor] = useState(null); // null | { agent }
@@ -163,6 +164,12 @@ export default function AgentSlots({ agents, nowMs, error, reloadAgents }) {
     reloadAgents();
     loadMetrics();
   };
+  const statusHelpers = { isWorking, agentLastError };
+  // Keep the card open in the editor visible even when auto-hide would hide it.
+  const shownAgents = (agents ?? []).filter(
+    (a) => shouldShowAgent(a, autoHide, nowMs, statusHelpers) || a.id === editor?.agent?.id,
+  );
+  const hiddenCount = (agents?.length ?? 0) - shownAgents.length;
   return (
     <section data-testid="agent-slots" className="space-y-3 rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
       <div className="flex items-center justify-between gap-2">
@@ -196,7 +203,7 @@ export default function AgentSlots({ agents, nowMs, error, reloadAgents }) {
       )}
       {agents && (
         <ul className="flex flex-col gap-3">
-          {[...agents].sort(compareByContainer).map((agent) => (
+          {[...shownAgents].sort(compareByContainer).map((agent) => (
             <AgentCard
               key={agent.id}
               agent={agent}
@@ -207,6 +214,11 @@ export default function AgentSlots({ agents, nowMs, error, reloadAgents }) {
               canEdit={canEdit && showEdit}
             />
           ))}
+          {hiddenCount > 0 && shownAgents.length === 0 && (
+            <li data-testid="agents-all-hidden" className="text-sm text-slate-500 dark:text-slate-400">
+              No active agents ({hiddenCount} hidden)
+            </li>
+          )}
           {canEdit && showEdit && (
             <li>
               <button
