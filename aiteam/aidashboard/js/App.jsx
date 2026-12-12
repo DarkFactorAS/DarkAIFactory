@@ -389,9 +389,10 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
               data-working={working ? "true" : "false"}
               data-backlog={backlog ? "true" : "false"}
               data-subtask={subtask ? "true" : undefined}
+              style={subtask ? { marginLeft: `${depth * 1.5}rem` } : undefined}
               className={
                 "rounded border-2 p-3 " +
-                (subtask ? "ml-6 border-l-4 " : "") +
+                (subtask ? "border-l-4 " : "") +
                 (backlog ? "border-dotted " : "") +
                 (working
                   ? "border-blue-600 ring-2 ring-blue-300"
