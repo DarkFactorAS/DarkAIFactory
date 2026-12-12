@@ -31,6 +31,9 @@ export function MergeButton({ needsCloserLook, requested, busy, disabled, onMerg
       </span>
     );
   }
+  const closerLookText = autoMergeBlocked
+    ? `Force merge because: ${autoMergeBlocked}`
+    : "Force merge: the PR stated it needs a closer look (no further reason recorded)";
   return (
     <span className="inline-flex items-center gap-1">
       <button type="button" data-testid={needsCloserLook ? "ai-task-force-merge-button" : "ai-task-merge-button"} disabled={disabled}
@@ -47,8 +50,8 @@ export function MergeButton({ needsCloserLook, requested, busy, disabled, onMerg
         </span>
       )}
       {needsCloserLook && (
-        <span data-testid="ai-task-closer-look-warning" role="img" title="PR stated: Needs a closer look"
-          aria-label="PR stated: Needs a closer look" className="cursor-help text-amber-500 dark:text-amber-400">
+        <span data-testid="ai-task-closer-look-warning" role="img" title={closerLookText}
+          aria-label={closerLookText} className="cursor-help text-amber-500 dark:text-amber-400">
           ⚠
         </span>
       )}
