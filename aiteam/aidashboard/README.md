@@ -122,7 +122,7 @@ border (`data-backlog="true"`).
 - `PUT|DELETE /api/tasks/{key}/flags/{flag}`: sets or removes a flag (an unknown flag key is registered).
 - `POST /api/tasks/{key}/approve`: adds the approved flag (`workflow_labels[aiagent, ApprovedLabel]`, default
   `aiagent-approved`) to a task with the approval flag (`ApprovalLabel`, default `aiagent-awaiting-approval`); 409
-  otherwise. The dialog shows **Approve** when the task has the approval flag and not the approved flag.
+  otherwise. Adds a system comment "Approved from the AI Dashboard.". The dialog shows **Approve** when the task has the approval flag and not the approved flag.
 - `POST /api/tasks/{key}/merge`: adds the merge-requested flag (default `aiagent-merge-requested`) to a task with
   `aiagent-ready-to-merge` and without `aiagent-failed`; 409 otherwise. The Merge capability performs the merge; the
   dashboard never calls GitHub. The dialog shows **Merge** (or **Force Merge**, same behaviour, plus ⚠ when the PR needs a closer look), then "Merge requested". The
