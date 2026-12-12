@@ -270,7 +270,7 @@ when there are no tracked comments or the lookup fails. `/api/tasks/active-ai` r
 
 "Needs a closer look" badge (DFAI-343): when the review counter shows all comments solved (`x/x`, x > 0) but the Merge button is not available (no `aiagent-ready-to-merge` label, or `aiagent-failed` is on), the card (and the task dialog) shows an amber "Needs a closer look" badge (`data-testid="ai-task-needs-closer-look-badge"`). It is derived on the dashboard, so it disappears by itself once the Merge button appears; it is not shown while a merge is requested. It is separate from the `aiagent-needs-closer-look` label (Force Merge). Logic and tests: `js/needsCloserLookBadge.js`, `npm test`.
 
-Subtasks (DFAI-334): when an AI task card has a `parentKey` that is also in the list, it is shown directly under its parent, indented (`data-subtask="true"`). A subtask whose parent is not visible stays top-level. Grouping is client-side (`js/groupByParent.js`, tests: `npm test`).
+Subtasks (DFAI-334): when an AI task card has a `parentKey` that is also in the list, it is shown directly under its parent, indented (`data-subtask="true"`). A subtask whose parent is not visible stays top-level. Grouping is client-side (`js/groupByParent.js`, tests: `npm test`). Subtask status chips (DFAI-347) are green for Done/completed, yellow for In Review/In Progress and slate otherwise (`js/subtaskStatusColor.js`).
 
 AI task cards get a highlighted blue border (same as working agent cards) while an
 enabled agent with a fresh heartbeat is Running on that issue in the Planning, Builder or Review
