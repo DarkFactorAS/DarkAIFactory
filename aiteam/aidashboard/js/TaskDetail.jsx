@@ -37,7 +37,7 @@ const buttonBase = "rounded px-3 py-1 text-sm text-white disabled:opacity-50";
 export function MergeButton({ needsCloserLook, requested, busy, disabled, onMerge, autoMergeBlocked }) {
   if (requested) {
     return (
-      <span data-testid="ai-task-merge-requested" className="text-sm text-slate-600 dark:text-slate-300">
+      <span data-testid="ai-task-merge-requested" className="rounded bg-green-100 px-2 py-0.5 text-xs text-green-800 dark:bg-green-900 dark:text-green-200">
         Merge requested
       </span>
     );
