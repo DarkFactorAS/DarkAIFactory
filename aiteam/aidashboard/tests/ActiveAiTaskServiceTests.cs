@@ -136,4 +136,53 @@ public sealed class ActiveAiTaskServiceTests
         Assert.Null(await service.FindAsync("DFAI-9", CancellationToken.None));
         Assert.Null(await service.FindAsync("not a key", CancellationToken.None));
     }
+
+    [Fact]
+    public async Task Parent_without_subtasks_has_zero_counts()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1");
+
+        var task = Assert.Single(await Service(store).GetActiveAsync(CancellationToken.None));
+
+        Assert.Equal(0, task.SubtaskTotal);
+        Assert.Equal(0, task.SubtaskDone);
+        Assert.Empty(task.Subtasks);
+    }
+
+    [Fact]
+    public async Task Parent_counts_partially_done_subtasks_including_those_not_shown_as_cards()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1");
+        store.Add("DFAI-2", TaskFlowSteps.Done);
+        store.Add("DFAI-3", TaskFlowSteps.InProgress);
+        store.Add("DFAI-4", TaskFlowSteps.Backlog);
+        store.SetSubtask("DFAI-2", "DFAI-1");
+        store.SetSubtask("DFAI-3", "DFAI-1");
+        store.SetSubtask("DFAI-4", "DFAI-1");
+
+        var tasks = await Service(store).GetActiveAsync(CancellationToken.None);
+        var parent = tasks.Single(t => t.Key == "DFAI-1");
+
+        Assert.Equal(3, parent.SubtaskTotal);
+        Assert.Equal(1, parent.SubtaskDone);
+        Assert.Equal(["DFAI-2", "DFAI-3", "DFAI-4"], parent.Subtasks.Select(s => s.Key));
+        Assert.True(parent.Subtasks[0].Done);
+        Assert.False(parent.Subtasks[1].Done);
+    }
+
+    [Fact]
+    public async Task Parent_with_all_subtasks_done_counts_them_all()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1");
+        store.Add("DFAI-2", TaskFlowSteps.Done);
+        store.SetSubtask("DFAI-2", "DFAI-1");
+
+        var task = await Service(store).FindAsync("DFAI-1", CancellationToken.None);
+
+        Assert.Equal(1, task!.SubtaskTotal);
+        Assert.Equal(1, task.SubtaskDone);
+    }
 }
