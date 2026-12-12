@@ -210,7 +210,7 @@ public static class AgentTablesPatcher
             ALTER TABLE `agent_definitions`
                 ADD COLUMN IF NOT EXISTS `container` VARCHAR(64) NULL
             """,
-            // DFAI-209: Dashboard.ActiveStatuses (comma-separated Jira status names) for the Top 5 AI tasks panel.
+            // DFAI-209: Dashboard.ActiveStatuses (comma-separated Jira status names) for the AI tasks panel.
             """
             ALTER TABLE `settings`
                 DROP CONSTRAINT `ck_settings_scope`,
@@ -233,7 +233,7 @@ public static class AgentTablesPatcher
                         ('GitHub.GitHubRepositoryToken', 'Claude.AnthropicApiKey'))
                 )
             """,
-            // DFAI-222: Dashboard.CardLabels (comma-separated Jira labels) shown as badges on the Top 5 task cards.
+            // DFAI-222: Dashboard.CardLabels (comma-separated Jira labels) shown as badges on the AI task cards.
             """
             ALTER TABLE `settings`
                 DROP CONSTRAINT `ck_settings_scope`,
