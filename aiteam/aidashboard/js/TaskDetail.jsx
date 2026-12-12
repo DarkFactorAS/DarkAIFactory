@@ -3,6 +3,7 @@ import { useAuth } from "./auth.jsx";
 import { request } from "./TaskEditor.jsx";
 import TaskEditPanel from "./TaskEditPanel.jsx";
 import { JiraLink } from "./JiraIssues.jsx";
+import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { approveTask, closeTask, mergeTask, moveTask, retryTask, startTask, wontFixTask } from "./agentApi.js";
 
 // Flag keys that gate the buttons (from /api/tasks/config); these defaults apply until it is loaded.
@@ -17,6 +18,16 @@ const DEFAULT_LABELS = {
 
 export const hasFlag = (flags, flag) =>
   !!flag && (flags ?? []).some((f) => String(f).toLowerCase() === String(flag).toLowerCase());
+
+// Amber badge shown when all review comments are solved but the Merge button is not available (DFAI-343).
+export function NeedsCloserLookBadge() {
+  return (
+    <span data-testid="ai-task-needs-closer-look-badge" title="All review comments are solved, but the task cannot be merged yet"
+      className="rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-900 dark:text-amber-200">
+      Needs a closer look
+    </span>
+  );
+}
 
 const buttonBase = "rounded px-3 py-1 text-sm text-white disabled:opacity-50";
 
@@ -259,7 +270,7 @@ function ChatMessage({ comment, repliedTo, canReply, onReply }) {
 
 // The task in a dialog: title and description (editable when logged in) and the conversation between people and the
 // AI agents. Logged-in users can write comments and reply to an agent's comment; when the task waits for clarification
-export default function TaskDetail({ taskKey, working = false, readOnly = false, autoMergeBlocked, onClose, onChanged }) {
+export default function TaskDetail({ taskKey, reviewCounts = null, working = false, readOnly = false, autoMergeBlocked, onClose, onChanged }) {
   const { canEdit: authCanEdit, openLogin } = useAuth();
   const canEdit = authCanEdit && !readOnly;
   const [task, setTask] = useState(null);
@@ -386,6 +397,9 @@ export default function TaskDetail({ taskKey, working = false, readOnly = false,
                 <span className="rounded bg-slate-100 px-2 py-0.5 text-xs dark:bg-slate-700">{stepName}</span>
               )}
               {task?.jiraKey && <JiraLink baseUrl={config.jiraBaseUrl} jiraKey={task.jiraKey} />}
+              {task && needsCloserLookBadge({ ...reviewCounts, labels: task.flags }, { ...DEFAULT_LABELS, ...config }) && (
+                <NeedsCloserLookBadge />
+              )}
               {waitingForAnswer && (
                 <span data-testid="task-detail-waiting" className="rounded bg-yellow-100 px-2 py-0.5 text-xs text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200">
                   Waiting for your answer
