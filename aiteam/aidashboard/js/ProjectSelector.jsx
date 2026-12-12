@@ -3,9 +3,7 @@ import { useProjectSelection } from "./useProjectSelection.jsx";
 const ON = "border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-700";
 const OFF = "border-slate-300 bg-white text-slate-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-400";
 
-// Project selector for the analytics panel: a multi-select toggle per project plus an "All" toggle. Reads and writes
-// the shared project selection, and works without a login (the project list is anonymous). Currently only
-// SolvedByProjectPanel consumes the selection; other panels (tasks, agents, Jira) are not filtered by it.
+// Shared project selector for the dashboard and analytics panels. The project list is available without a login.
 export default function ProjectSelector() {
   const { projects, isSelected, toggle, selectAll } = useProjectSelection();
   if (!projects || projects.length === 0) return null;
@@ -17,7 +15,7 @@ export default function ProjectSelector() {
       className="rounded-lg bg-white p-3 shadow dark:bg-slate-800"
     >
       <p className="mb-1 text-xs text-slate-500 dark:text-slate-400" data-testid="project-selector-scope">
-        Filters the Solved by project analytics only
+        Filters agent slots and Solved by project analytics
       </p>
       <div role="group" aria-label="Projects" className="flex flex-wrap gap-1">
         <button
