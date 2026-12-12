@@ -32,11 +32,14 @@ public sealed class ScrumMasterCapability(
             tasks, pullRequests,
             (pullRequest, token) => mergeChecker.IsMergedAsync(config.GitHubToken, pullRequest, token), record);
         var unblocker = new BlockedIssueUnblocker(config, tasks, record);
+        var blockedByLabels = new BlockedByLabelSync(tasks);
         var moves = config.AutomaticMoves.ToList();
         foreach (var projectKey in context.ProjectKeys)
         {
             await RunStepAsync($"pull request recovery for {projectKey}",
                 () => recovery.RecoverAsync(projectKey, cancellationToken), cancellationToken);
+            await RunStepAsync($"blocked-by labels for {projectKey}",
+                () => blockedByLabels.SyncAsync(projectKey, cancellationToken), cancellationToken);
             // A task moves at most one step per cycle, so a chain of automatic moves is visible step by step.
             var moved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (step, target, when) in moves)

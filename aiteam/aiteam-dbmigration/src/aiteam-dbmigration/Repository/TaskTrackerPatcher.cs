@@ -270,6 +270,10 @@ public static class TaskTrackerPatcher
             ALTER TABLE `agent_tasks`
                 ADD COLUMN IF NOT EXISTS `jira_labels_synced` BOOLEAN NOT NULL DEFAULT TRUE AFTER `jira_synced_hash`;
             UPDATE `agent_tasks` SET `jira_labels_synced` = FALSE WHERE `jira_key` IS NOT NULL
+            """,
+            """
+            ALTER TABLE `agent_task_flags`
+                ADD COLUMN IF NOT EXISTS `blocker_managed` BOOLEAN NOT NULL DEFAULT FALSE
             """
         ];
 

@@ -27,6 +27,7 @@ public sealed class InMemoryTaskStore : ITaskStore
     {
         public required WorkTask Task;
         public HashSet<string> Flags = new(StringComparer.Ordinal);
+        public HashSet<string> BlockerManagedFlags = new(StringComparer.Ordinal);
         public long? ParentId;
     }
 
@@ -158,6 +159,7 @@ public sealed class InMemoryTaskStore : ITaskStore
     public bool AddFlag(string key, string flag)
     {
         var row = RowOf(key) ?? throw new KeyNotFoundException(key);
+        row.BlockerManagedFlags.Remove(flag);
         var added = row.Flags.Add(flag);
         if (added) Touch(row);
         return added;
@@ -166,8 +168,24 @@ public sealed class InMemoryTaskStore : ITaskStore
     public bool RemoveFlag(string key, string flag)
     {
         if (RowOf(key) is not { } row || !row.Flags.Remove(flag)) return false;
+        row.BlockerManagedFlags.Remove(flag);
         Touch(row);
         return true;
+    }
+
+    public bool AddBlockerFlag(string key, string flag)
+    {
+        var row = RowOf(key) ?? throw new KeyNotFoundException(key);
+        if (!row.Flags.Add(flag)) return false;
+        row.BlockerManagedFlags.Add(flag);
+        Touch(row);
+        return true;
+    }
+
+    public bool RemoveBlockerFlag(string key, string flag)
+    {
+        if (RowOf(key) is not { } row || !row.BlockerManagedFlags.Contains(flag)) return false;
+        return RemoveFlag(key, flag);
     }
 
     public int ClearFlags(string key)
@@ -175,6 +193,7 @@ public sealed class InMemoryTaskStore : ITaskStore
         if (RowOf(key) is not { } row) return 0;
         var count = row.Flags.Count;
         row.Flags.Clear();
+        row.BlockerManagedFlags.Clear();
         if (count > 0) Touch(row);
         return count;
     }
@@ -269,6 +288,7 @@ public sealed class InMemoryTaskStore : ITaskStore
         }
 
         row.Flags.UnionWith(flags);
+        row.BlockerManagedFlags.ExceptWith(flags);
         foreach (var flag in flags.Where(flag => Flags.All(existing => existing.Key != flag)))
         {
             Flags.Add(new TaskFlag(flag, flag, "", false));
@@ -324,6 +344,7 @@ public sealed class InMemoryTaskStore : ITaskStore
     {
         ParentKey = row.ParentId is { } parentId ? _rows.First(parent => parent.Task.Id == parentId).Task.Key : null,
         Flags = row.Flags.OrderBy(flag => flag, StringComparer.Ordinal).ToList(),
+        BlockerManagedFlags = row.BlockerManagedFlags.OrderBy(flag => flag, StringComparer.Ordinal).ToList(),
         Blockers = _links.Where(link => link.Blocked == row.Task.Id)
             .Select(link => _rows.First(blocker => blocker.Task.Id == link.Blocker).Task)
             .Select(blocker => new TaskBlocker(
