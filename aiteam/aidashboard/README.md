@@ -265,11 +265,11 @@ Review comment counter (DFAI-270): when an AI tasks card is in the `InReview` fl
 from the `agent_review_attempts` rows (solved = `status = 'Resolved'`) of all `agent_pull_requests` of the issue; nothing is shown
 when there are no tracked comments or the lookup fails. `/api/tasks/active-ai` returns them as `reviewResolved`/`reviewTotal`.
 
-AI tasks cards get a highlighted blue border (same as working agent cards) while an
+AI task cards get a highlighted blue border (same as working agent cards) while an
 enabled agent with a fresh heartbeat is Running on that issue in the Planning, Builder or Review
 capability (agents are polled every 30 seconds).
 
-AI tasks cards show a yellow badge (text = label name) next to the status for each configured
+AI task cards show a yellow badge (text = label name) next to the status for each configured
 flag (`Dashboard.CardLabels`; default `ai-approved`, `aiagent-needs-clarification` and
 `aiagent-ready-to-merge` when empty) that is on the issue (exact match,
 `data-testid="ai-task-label-badge"`). The ready-to-merge label is the exception: it is not shown as a badge but as the
