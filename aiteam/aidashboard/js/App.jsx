@@ -261,13 +261,18 @@ export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarific
 
 function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const { canEdit } = useAuth();
-  const { isSelected } = useProjectSelection();
+  const { projects, isSelected } = useProjectSelection();
   // The task shown in the task dialog (edit + conversation); it stays open even if the task leaves the list.
   const [detailKey, setDetailKey] = useState(null);
   const [editingState, setEditing] = useState(false);
   // Without a login the panel is read-only: no status editor and no "add text" form on the cards.
   const editing = editingState && canEdit;
-  const state = useApiData("/api/tasks/active-ai", { pollMs: POLL_INTERVAL_MS });
+  // Hidden projects are excluded server-side so the five-task limit applies after the project filter.
+  const excluded = projects.filter((key) => !isSelected(key));
+  const activeAiUrl = excluded.length
+    ? `/api/tasks/active-ai?exclude=${encodeURIComponent(excluded.join(","))}`
+    : "/api/tasks/active-ai";
+  const state = useApiData(activeAiUrl, { pollMs: POLL_INTERVAL_MS });
   // Labels shown as badges on the cards (Dashboard.CardLabels); empty or unavailable means the defaults.
   const [cardLabels, setCardLabels] = useState(DEFAULT_CARD_BADGE_LABELS);
   const loadCardLabels = () =>
