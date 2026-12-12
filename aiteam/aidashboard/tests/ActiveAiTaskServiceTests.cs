@@ -28,6 +28,27 @@ public sealed class ActiveAiTaskServiceTests
         Assert.Equal("DFAI", tasks[0].ProjectKey);
     }
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(5, 5)]
+    [InlineData(49, 49)]
+    [InlineData(50, 50)]
+    [InlineData(51, 50)]
+    public async Task Counts_all_matching_tasks_while_the_list_stays_capped(int added, int listed)
+    {
+        var store = new InMemoryTaskStore();
+        for (var i = 1; i <= added; i++)
+        {
+            store.Add($"DFAI-{i}");
+        }
+        store.Add("DFAI-100", TaskFlowSteps.Done);
+
+        var service = Service(store);
+
+        Assert.Equal(added, await service.CountActiveAsync(CancellationToken.None));
+        Assert.Equal(listed, (await service.GetActiveAsync(CancellationToken.None)).Count);
+    }
+
     [Fact]
     public async Task Is_limited_to_max_tasks()
     {
@@ -190,5 +211,32 @@ public sealed class ActiveAiTaskServiceTests
 
         Assert.Equal(1, task!.SubtaskTotal);
         Assert.Equal(1, task.SubtaskDone);
+    }
+
+    [Fact]
+    public async Task Count_and_subtasks_respect_excluded_projects_with_a_capped_list()
+    {
+        var store = new InMemoryTaskStore();
+        for (var i = 3; i <= 52; i++)
+        {
+            store.Add($"DFAI-{i}");
+        }
+        store.Add("DFAI-1");
+        store.Add("DFAI-2", TaskFlowSteps.Done);
+        store.SetSubtask("DFAI-2", "DFAI-1");
+        store.Add("OTH-1", TaskFlowSteps.Done);
+        store.SetSubtask("OTH-1", "DFAI-1");
+
+        var service = Service(store, null, "DFAI", "OTH");
+        var tasks = await service.GetActiveAsync(CancellationToken.None, ["oth"]);
+
+        Assert.Equal(51, await service.CountActiveAsync(CancellationToken.None, ["oth"]));
+        Assert.Equal(50, tasks.Count);
+        var parent = tasks.Single(task => task.Key == "DFAI-1");
+        Assert.Equal(1, parent.SubtaskTotal);
+        Assert.Equal(1, parent.SubtaskDone);
+        Assert.Equal(["DFAI-2"], parent.Subtasks.Select(task => task.Key));
+        var unfilteredParent = (await service.GetActiveAsync(CancellationToken.None)).Single(task => task.Key == "DFAI-1");
+        Assert.Equal(2, unfilteredParent.SubtaskTotal);
     }
 }
