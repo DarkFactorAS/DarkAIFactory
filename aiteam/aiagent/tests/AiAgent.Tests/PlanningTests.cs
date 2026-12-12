@@ -642,8 +642,11 @@ public sealed class PlanningTests
         var f = await SplitFixtureAsync();
         SetSubtasks(f, "Done", "Done");
         f.Jira.Issues["DFAI-1"] = f.Jira.Issues["DFAI-1"] with { StatusName = "Done" };
+        // Keep the Done parent in the search results so the release path sees it and the guard is exercised.
+        f.Jira.AlwaysReturned.Add("DFAI-1");
         await f.RunAsync();
         Assert.DoesNotContain("DFAI-1->InReview", f.Jira.Transitions);
+        Assert.Equal("Done", f.Jira.Issues["DFAI-1"].StatusName);
     }
 
     [Fact]
