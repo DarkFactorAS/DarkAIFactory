@@ -29,8 +29,9 @@ public interface IActiveAiTaskService
 }
 
 // Reads the tasks from the task store: at most 5 tasks of the configured projects, filtered only by flow step
-// (Dashboard.ActiveStatuses, step keys or names; empty = every step that is not in the Done category), ordered by most
-// recently updated first (ties broken by task key ascending).
+// (Dashboard.ActiveStatuses, step keys or names; empty = every step that is not in the Done category), the 5 most
+// recently updated tasks are chosen, then shown in a stable order by task key (project key, then the number, so
+// DFAI-9 comes before DFAI-10).
 public sealed class ActiveAiTaskService(
     ITaskStore store, IntegrationSettings settings, Func<IReadOnlyList<string>> projectKeys) : IActiveAiTaskService
 {
@@ -68,7 +69,30 @@ public sealed class ActiveAiTaskService(
             Limit = MaxTasks
         });
         var flags = FlagNames();
-        return Task.FromResult<IReadOnlyList<ActiveAiTask>>(tasks.Select(task => Map(task, steps, flags)).ToList());
+        var ordered = tasks.Select(task => Map(task, steps, flags)).ToList();
+        ordered.Sort(CompareByKey);
+        return Task.FromResult<IReadOnlyList<ActiveAiTask>>(ordered);
+    }
+
+    internal static int CompareByKey(ActiveAiTask left, ActiveAiTask right)
+    {
+        var byProject = string.Compare(left.ProjectKey, right.ProjectKey, StringComparison.OrdinalIgnoreCase);
+        if (byProject != 0)
+        {
+            return byProject;
+        }
+
+        var leftNumber = NumberOf(left.Key);
+        var rightNumber = NumberOf(right.Key);
+        return leftNumber is { } l && rightNumber is { } r && l != r
+            ? l.CompareTo(r)
+            : string.CompareOrdinal(left.Key, right.Key);
+    }
+
+    private static long? NumberOf(string key)
+    {
+        var dash = key.LastIndexOf('-');
+        return dash >= 0 && long.TryParse(key[(dash + 1)..], out var number) ? number : null;
     }
 
     public Task<ActiveAiTask?> FindAsync(string key, CancellationToken cancellationToken)
