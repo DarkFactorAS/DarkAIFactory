@@ -2,7 +2,7 @@ import { Bar, BarChart, Cell, Legend, Pie, PieChart, ResponsiveContainer, Toolti
 import { useCallback, useEffect, useRef, useState } from "react";
 import useApiData from "./useApiData.js";
 import { NewTaskBar, request } from "./TaskEditor.jsx";
-import TaskDetail, { MergeButton, hasFlag } from "./TaskDetail.jsx";
+import TaskDetail, { MergeButton, NeedsCloserLookBadge, hasFlag } from "./TaskDetail.jsx";
 import AgentSlots from "./AgentSlots.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
 import CompletedTasks from "./CompletedTasks.jsx";
@@ -13,6 +13,7 @@ import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
 import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, mergeTask, workingIssueKeys } from "./agentApi.js";
+import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { groupByParent } from "./groupByParent.js";
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
@@ -461,6 +462,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                       Awaiting approval
                     </span>
                   )}
+                  {needsCloserLookBadge(task, approvalLabels) && <NeedsCloserLookBadge />}
                   <span
                     data-testid="ai-task-status-badge"
                     title={task.reviewTotal > 0 ? `${task.reviewResolved} of ${task.reviewTotal} review comments solved` : undefined}
@@ -528,6 +530,10 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
     {detailKey && (
       <TaskDetail
         taskKey={detailKey}
+        reviewCounts={(() => {
+          const t = (state.data ?? []).find((x) => x.key === detailKey);
+          return t ? { reviewResolved: t.reviewResolved, reviewTotal: t.reviewTotal } : null;
+        })()}
         working={workingKeys.has(String(detailKey).toLowerCase())}
         onClose={() => setDetailKey(null)}
         onChanged={state.reload}
