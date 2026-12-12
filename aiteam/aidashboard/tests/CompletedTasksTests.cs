@@ -20,11 +20,11 @@ public sealed class CompletedTasksTests
     private sealed class FakeDone(IReadOnlyList<DoneIssue>? issues = null, Exception? error = null) : IDoneTaskSource
     {
         public int Calls { get; private set; }
-        public int LastMaxResults { get; private set; }
+        public int? LastMaxResults { get; private set; } = -1;
         public TimeSpan? LastWindow { get; private set; }
 
         public Task<IReadOnlyList<DoneIssue>> GetRecentDoneIssuesAsync(
-            IReadOnlyCollection<string> projectKeys, int maxResults, CancellationToken cancellationToken,
+            IReadOnlyCollection<string> projectKeys, int? maxResults, CancellationToken cancellationToken,
             TimeSpan? window = null)
         {
             Calls++;
@@ -187,7 +187,7 @@ public sealed class CompletedTasksTests
         Assert.Equal(120000, result[0].AiDurationMs);
         Assert.Equal(200000, result[0].WallClockMs);
         Assert.Equal(["Builder", "Review"], result[1].Agents);
-        Assert.Equal(50, done.LastMaxResults);
+        Assert.Null(done.LastMaxResults);
     }
 
     [Fact]
@@ -215,9 +215,9 @@ public sealed class CompletedTasksTests
     }
 
     [Fact]
-    public async Task Shows_all_candidates_with_runs_up_to_the_candidate_limit()
+    public async Task Shows_all_candidates_with_runs_without_a_cap()
     {
-        var issues = Issues(CompletedTasksEndpoint.CandidateLimit);
+        var issues = Issues(150);
         // Odd keys have no runs; the even ones are shown in source order.
         var totals = issues.Where(i => int.Parse(i.Key[5..]) % 2 == 0).Select(i => Totals(i.Key)).ToList();
         var done = new FakeDone(issues);
@@ -225,7 +225,7 @@ public sealed class CompletedTasksTests
         var result = Assert.IsType<Ok<List<CompletedTask>>>(
             await Handle(done, new FakeAgents("DFAI"), new FakeTasks(totals))).Value!;
 
-        Assert.Equal(25, result.Count);
+        Assert.Equal(75, result.Count);
         Assert.Equal("DFAI-2", result[0].Key);
     }
 
