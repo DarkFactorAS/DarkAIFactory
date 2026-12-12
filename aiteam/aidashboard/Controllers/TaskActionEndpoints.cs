@@ -322,9 +322,15 @@ public static class TaskActionEndpoints
                 return Results.Conflict(new { error = "The task is not ready to merge." });
             }
 
+            // AddFlag is idempotent but AddComment is not: only comment on the absent -> present transition.
+            var commentAdded = !Has(task, labels.MergeRequestedLabel);
             store.AddFlag(task.Key, labels.MergeRequestedLabel);
-            store.AddComment(task.Key, DashboardAuthor, MergeCommentText, TaskCommentAuthor.System);
-            return Results.Ok(new { key = task.Key, label = labels.MergeRequestedLabel, commentAdded = true });
+            if (commentAdded)
+            {
+                store.AddComment(task.Key, DashboardAuthor, MergeCommentText, TaskCommentAuthor.System);
+            }
+
+            return Results.Ok(new { key = task.Key, label = labels.MergeRequestedLabel, commentAdded });
         });
 
     // Retries a failed task by clearing all of its flags.
