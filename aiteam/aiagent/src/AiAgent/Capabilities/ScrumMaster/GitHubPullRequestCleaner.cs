@@ -112,7 +112,7 @@ public sealed class GitHubPullRequestCleaner(HttpMessageHandler? handler = null,
 
         if (skip is null)
         {
-            // 404 (already gone) and 422 (reference does not exist) count as deleted.
+            // 404 and 422 "Reference does not exist" (already gone) count as deleted; other failures throw.
             await SendAsync(http, HttpMethod.Delete, $"{repo}/git/refs/heads/{EscapePath(head!)}", null, cancellationToken);
             actions.Add($"deleted branch `{head}`");
         }
@@ -152,9 +152,22 @@ public sealed class GitHubPullRequestCleaner(HttpMessageHandler? handler = null,
         }
 
         using var response = await http.SendAsync(request, cancellationToken);
-        if (method == HttpMethod.Delete && (int)response.StatusCode is 404 or 422)
+        if (method == HttpMethod.Delete)
         {
-            return null;
+            if ((int)response.StatusCode == 404)
+            {
+                return null;
+            }
+
+            // GitHub reports a missing ref as 422 "Reference does not exist"; other 422s are real failures.
+            if ((int)response.StatusCode == 422)
+            {
+                var error = await response.Content.ReadAsStringAsync(cancellationToken);
+                if (error.Contains("Reference does not exist", StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
+            }
         }
 
         if (!response.IsSuccessStatusCode)
