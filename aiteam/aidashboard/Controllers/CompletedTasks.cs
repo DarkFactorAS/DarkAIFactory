@@ -57,6 +57,7 @@ public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null)
 public static class CompletedTasksEndpoint
 {
     public const int RecentDays = 7;
+    private const int TotalsBatchSize = 500;
     public static readonly TimeSpan Last24Hours = TimeSpan.FromHours(24);
     public static readonly TimeSpan Last7Days = TimeSpan.FromDays(RecentDays);
 
@@ -115,10 +116,19 @@ public static class CompletedTasksEndpoint
             return Results.Ok(new List<CompletedTask>());
         }
 
-        IReadOnlyList<IssueRunTotals> totals;
+        var totals = new List<IssueRunTotals>();
         try
         {
-            totals = tasks.ListIssueTotals(candidates.Select(candidate => candidate.Key).ToList());
+            // Batch the lookups so a busy project never produces one oversized IN (...) query.
+            foreach (var batch in candidates.Select(candidate => candidate.Key).Chunk(TotalsBatchSize))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                totals.AddRange(tasks.ListIssueTotals(batch.ToList()));
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
         }
         catch (Exception ex)
         {
