@@ -112,7 +112,8 @@ Task actions live in the dialog (`task-actions`, logged in, hidden while editing
 Start, Approve, Merge, Retry, Close and Wont Fix buttons described below, each shown only when it applies. Merge is
 also available on eligible cards as described below.
 The panel always lists tasks of all projects (no project filter).
-The cards show the task, its badges, an eligible Merge button and the edit icon (far right of the title line). Cards of tasks in the `Backlog` step have a dotted
+The cards show the task, its badges, an eligible Merge button and the edit icon (far right of the title line). A task with the approval flag (`ApprovalLabel`, default `aiagent-awaiting-approval`) shows an **Awaiting approval** badge
+(`ai-task-awaiting-approval-badge`) next to the status badge. Cards of tasks in the `Backlog` step have a dotted
 border (`data-backlog="true"`).
 - `POST /api/tasks/{key}/move` (body `{ step }`, a step key or name): moves the task to any flow step and adds a comment
   "Moved from X to Y". The task dialog has a **Move to** select (`ai-task-move-select`).

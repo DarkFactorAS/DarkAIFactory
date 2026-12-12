@@ -436,7 +436,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                     </span>
                   )}
                   {cardLabels
-                    .filter((l) => (task.labels ?? []).includes(l) && !hasFlag([l], approvalLabels.readyToMergeLabel))
+                    .filter((l) => (task.labels ?? []).includes(l) && !hasFlag([l], approvalLabels.readyToMergeLabel) && !hasFlag([l], approvalLabels.approvalLabel))
                     .map((l) => (
                     <span
                       key={l}
@@ -446,6 +446,15 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                       {l}
                     </span>
                   ))}
+                  {hasFlag(task.labels, approvalLabels.approvalLabel) && (
+                    <span
+                      data-testid="ai-task-awaiting-approval-badge"
+                      title="Awaiting approval"
+                      className="rounded bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 px-2 py-0.5 text-xs"
+                    >
+                      Awaiting approval
+                    </span>
+                  )}
                   <span
                     data-testid="ai-task-status-badge"
                     title={task.reviewTotal > 0 ? `${task.reviewResolved} of ${task.reviewTotal} review comments solved` : undefined}
