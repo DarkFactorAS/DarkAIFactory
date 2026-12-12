@@ -182,7 +182,7 @@ The **Flow** page (side menu) edits the flow steps and flags:
   /api/flow/flags/{key}` (login; 409 for system flags and flags still set on a task).
 
 `GET /api/tasks/config` also returns `approvalLabel`, `approvedLabel`, `mergeRequestedLabel`, `readyToMergeLabel` and `needsCloserLookLabel` (`aiagent-needs-closer-look`, set by the Review capability while any PR comment says "Needs a closer look"; the Merge button then becomes "Force Merge" with a ⚠ "PR stated: Needs a closer look" warning and behaves like Merge), and returns the non-secret `projectKeys` from the `manager_projects` table and `projectKey` (the first one) used as the default by task creation.
-The New task form is a bar fixed at the bottom of the board's middle column (always visible whatever the window height; the content scrolls above it; Cmd/Ctrl+Enter creates the task). It has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. A created task enters the flow at the initial step and appears in the Top 5 AI tasks panel. `POST /api/agent-tasks` rejects a `projectKey` that is not in `manager_projects` (400).
+The New task form is a bar fixed at the bottom of the board's middle column (always visible whatever the window height; the content scrolls above it; Cmd/Ctrl+Enter creates the task). It has a project selector fed by `projectKeys`, defaulting to the first key (or to the only project toggled on in the global project selector); with only one project it shows the key as read-only text instead. A created task enters the flow at the initial step and appears in the Top 5 AI tasks panel. `POST /api/agent-tasks` rejects a `projectKey` that is not in `manager_projects` (400).
 AI labels: `GET /api/settings/ai-labels` returns `{ labels }`; `PUT /api/settings/ai-labels` (`labels`, login
 required, 401 otherwise) validates (max 20 labels, 1-255 chars, no whitespace or commas; 400 otherwise), writes
 only `settings[aidashboard, Dashboard.AiLabels]` and updates the running app immediately, no restart needed. An empty
@@ -378,7 +378,7 @@ fails, the entered text is kept and the error is shown. Logged out, the bar show
 
 ## Theme
 
-The last project chosen in the New task form is remembered as a preference in the browser's localStorage (`aidashboard.projectKey`); the preference itself is not synced to the server, but the selected project key is sent to the server as part of the request body when a task is created.
+The New task form stays single-select. When exactly one project is toggled on in the global project selector, that project is pre-selected (it can still be changed in the dropdown); with none or several toggled on, the last chosen project is used. The last project chosen in the New task form is remembered as a preference in the browser's localStorage (`aidashboard.projectKey`); the preference itself is not synced to the server, but the selected project key is sent to the server as part of the request body when a task is created.
 
 The header has a Theme selector (System, Light, Dark). System, the default, follows the OS/browser
 `prefers-color-scheme` and updates live. The choice is stored only in the browser's `localStorage`
@@ -553,4 +553,4 @@ text is appended to the description; Cmd/Ctrl+Shift+M starts and stops):
 dashboard. It exposes `projects` (keys from the anonymous `/api/settings/projects`, so it works logged out), `selected`,
 `isSelected`, `toggle`, `setSelected` and `selectAll`. All projects are on by default. The switched-off projects are
 stored in `localStorage` under `aidashboard.projectSelection`; on first use `aidashboard.jiraHiddenProjects` is migrated
-(copied, the old key is left in place). The logic lives in `js/projectSelectionStore.js`; run its tests with `npm test`.
+(copied, the old key is left in place). The New task bar's own choice is a separate key, `aidashboard.projectKey`; it is overridden by the global selection when exactly one project is on. The logic lives in `js/projectSelectionStore.js`; run its tests with `npm test`.
