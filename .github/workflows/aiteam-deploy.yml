@@ -52,6 +52,7 @@ jobs:
 
   aidashboard-config:
     name: Deploy dashboard config
+    needs: [migrate]
     permissions:
       contents: read
     uses: ./.github/workflows/aidashboard-deploy-config.yml
