@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { request } from "./TaskEditor.jsx";
 import { activeLabels } from "./taskLabels.js";
 
@@ -9,8 +9,21 @@ export default function TaskEditPanel({ task, onClose, onSaved, onLabelsChanged 
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
-  const [labels, setLabels] = useState(() => activeLabels(task.flags));
+  // Labels are derived from the (periodically refreshed) task; `hidden` only tracks labels this form removed
+  // successfully but that the refreshed task may not reflect yet.
+  const [hidden, setHidden] = useState(() => new Set());
   const [removing, setRemoving] = useState(() => new Set());
+  const currentLabels = activeLabels(task.flags);
+  const labels = currentLabels.filter((l) => !hidden.has(l));
+
+  // Drop hidden entries once the task no longer has them, so a label re-added later is shown again.
+  useEffect(() => {
+    setHidden((prev) => {
+      const next = new Set([...prev].filter((l) => currentLabels.includes(l)));
+      return next.size === prev.size ? prev : next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task.flags]);
 
   async function handleRemoveLabel(label) {
     setError(null);
@@ -19,7 +32,7 @@ export default function TaskEditPanel({ task, onClose, onSaved, onLabelsChanged 
       await request(`/api/tasks/${encodeURIComponent(task.key)}/flags/${encodeURIComponent(label)}`, {
         method: "DELETE",
       });
-      setLabels((prev) => prev.filter((l) => l !== label));
+      setHidden((prev) => new Set(prev).add(label));
       onLabelsChanged?.();
     } catch (e) {
       setError(e.message);
