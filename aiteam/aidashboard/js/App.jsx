@@ -16,6 +16,7 @@ import ErrorIcon from "./ErrorIcon.jsx";
 import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, mergeTask, workingIssueKeys } from "./agentApi.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { groupByParent } from "./groupByParent.js";
+import { isSubtasksOpen } from "./subtaskExpand.js";
 import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass } from "./subtaskStatusColor.js";
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
@@ -324,13 +325,13 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const workingKeys = workingIssueKeys(agentState.agents, agentState.nowMs);
   // Merge button on cards: busy task key, keys with a merge just requested, and the last error.
   const [mergeBusy, setMergeBusy] = useState(null);
-  // DFAI-344: parent cards (lowercase keys) that show individual subtask cards; default is the short list. Not persisted.
-  const [expandedSubtasks, setExpandedSubtasks] = useState(() => new Set());
-  const toggleSubtasks = (key) =>
-    setExpandedSubtasks((prev) => {
-      const next = new Set(prev);
-      const k = String(key).toLowerCase();
-      if (!next.delete(k)) next.add(k);
+  // DFAI-354: per-parent user overrides (lowercase key -> open) for the subtask list. Without an override the list is
+  // open when the completed percentage is above 0. Not persisted.
+  const [subtaskOverrides, setSubtaskOverrides] = useState(() => new Map());
+  const toggleSubtasks = (task) =>
+    setSubtaskOverrides((prev) => {
+      const next = new Map(prev);
+      next.set(String(task.key).toLowerCase(), !isSubtasksOpen(task, prev));
       return next;
     });
   const [mergeRequestedKeys, setMergeRequestedKeys] = useState([]);
@@ -411,7 +412,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
           <p className="text-slate-500 dark:text-slate-400">No active AI tasks in the selected projects.</p>
         ) : (
         <ul className="space-y-3">
-          {groupByParent(items, (k) => expandedSubtasks.has(k)).map(({ task, depth }) => {
+          {groupByParent(items, () => false).map(({ task, depth }) => {
             const subtask = depth > 0;
             const working = workingKeys.has(String(task.key).toLowerCase());
             // Backlog tasks are not started yet: a dotted border sets them apart (darker, so the dots stay visible).
@@ -540,7 +541,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
               {task.subtaskTotal > 0 && (() => {
                 const pct = Math.round((task.subtaskDone / task.subtaskTotal) * 100);
                 const text = `${task.subtaskDone} of ${task.subtaskTotal} subtasks completed (${pct}%)`;
-                const open = expandedSubtasks.has(String(task.key).toLowerCase());
+                const open = isSubtasksOpen(task, subtaskOverrides);
                 return (
                   <div className="mt-2 flex items-center gap-2">
                     <span
@@ -555,9 +556,9 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                       type="button"
                       data-testid="ai-task-subtasks-toggle"
                       aria-expanded={open}
-                      aria-label={open ? "Show subtask list" : "Show subtask cards"}
-                      title={open ? "Show subtask list" : "Show subtask cards"}
-                      onClick={() => toggleSubtasks(task.key)}
+                      aria-label={open ? "Collapse subtasks" : "Expand subtasks"}
+                      title={open ? "Collapse subtasks" : "Expand subtasks"}
+                      onClick={() => toggleSubtasks(task)}
                       className="rounded p-1 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
                     >
                       <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className={"h-4 w-4 transition-transform " + (open ? "rotate-180" : "")}>
@@ -568,11 +569,9 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                 );
               })()}
               {task.subtaskTotal > 0 && (() => {
-                const open = expandedSubtasks.has(String(task.key).toLowerCase());
-                // Expanded: subtask cards come from the active items, which exclude Done subtasks; keep those in the list.
-                const shown = open
-                  ? (task.subtasks ?? []).filter((sub) => !itemKeys.has(String(sub.key).toLowerCase()))
-                  : (task.subtasks ?? []);
+                // DFAI-354: collapsed shows no subtask list; expanded shows the short list (subtask cards stay hidden).
+                if (!isSubtasksOpen(task, subtaskOverrides)) return null;
+                const shown = task.subtasks ?? [];
                 return shown.length > 0 ? (
                 <ul data-testid="ai-task-subtasks" className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-xs dark:border-slate-700">
                   {shown.map((sub) => (
