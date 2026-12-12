@@ -134,9 +134,11 @@ else
         RunnerTimeout = TimeSpan.FromMinutes(Math.Max(1, appSettings.RunnerTimeoutMinutes)),
         AutoMergeEnabled = string.Equals(Env("AIAGENT_AUTO_MERGE"), "true", StringComparison.OrdinalIgnoreCase),
         MergeMethod = Env("AIAGENT_MERGE_METHOD") ?? "squash",
+        // A value without any prefix (only commas or spaces) falls back to the defaults instead of protecting nothing.
         AgentCodePaths = Env("AIAGENT_AGENT_CODE_PATHS")?.Split(
-                ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            ?? AutoMergePolicy.DefaultAgentCodePaths,
+                ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is { Length: > 0 } paths
+            ? paths
+            : AutoMergePolicy.DefaultAgentCodePaths,
         MergeRequestedLabel = reviewLabels.GetOrDefault("MergeRequestedLabel", "aiagent-merge-requested"),
         FailureLabel = reviewLabels.GetOrDefault("FailureLabel", "aiagent-failed")
     };

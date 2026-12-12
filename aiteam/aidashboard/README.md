@@ -11,12 +11,14 @@ All task data comes from the task store in the database (`agent_tasks`, `task_fl
 links; see the [aiagent README](../aiagent/README.md#tasks-flow-and-flags-database)). The dashboard never writes to Jira;
 when Jira is configured, the aiagent Jira capability mirrors the changes made here. See [Jira on the board](#jira-on-the-board).
 
-`GET /api/tasks/active-ai` returns at most 5 tasks (`key`, `summary`, `status` (readable step name), `statusKey`,
+`GET /api/tasks/active-ai` returns at most 50 tasks (`key`, `summary`, `status` (readable step name), `statusKey`,
 `description`, `labels` (flag keys), `flagNames`, `jiraKey`, `parentKey`) of the configured projects. Flags are not
 used as a filter; the only filter is the configured active statuses (`Dashboard.ActiveStatuses`, step keys or names,
-set through the cogwheel; an empty list means every step that is not in the Done category). Ordering is most recently
-updated first, ties broken by key.
-The dashboard's "Top 5 AI tasks" panel polls this endpoint every 30 seconds
+set through the cogwheel; an empty list means every step that is not in the Done category). The 50 most recently
+updated tasks are chosen and then listed in a stable order by key (project key, then the number: DFAI-9 before DFAI-10).
+The `X-Total-Count` response header carries the number of all matching tasks (not capped at 50); the panel title
+becomes "AI tasks (N)" only when N is greater than 50.
+The dashboard's "AI tasks" panel polls this endpoint every 30 seconds
 (background refreshes keep the current list; a failed poll keeps the last list
 and shows the error).
 Tests: `dotnet test aiteam/aidashboard/tests/aidashboard.Tests.csproj`.
@@ -101,7 +103,7 @@ dashboard carry the user name as author.
   line, at most 255 characters; description optional, at most 32767). Any task can be edited; a changed title or
   description makes the planner plan it again.
 
-**Task dialog** (`js/TaskDetail.jsx`, `task-detail`): clicking a Top 5 card or its edit icon
+**Task dialog** (`js/TaskDetail.jsx`, `task-detail`): clicking an AI task card or its edit icon
 (pencil icon on the title line, `ai-task-chat-button`) opens the task: key, step, Jira link, title and description (with **Edit** when logged in, form
 `ai-task-edit-form`) and the conversation as a chat (`task-chat`). Each line shows the author, date/time and text; agent
 messages are on the left (🤖), people on the right, system notes centred, and a reply shows the quoted comment. Each user/agent comment has a collapse/expand toggle (`chat-toggle`, `aria-expanded`) on its header line; collapsed it shows the header and the first line of the text (`chat-collapsed-preview`), and comments of more than 5 lines start collapsed (the state is kept across refreshes). Logged in,
@@ -123,7 +125,10 @@ border (`data-backlog="true"`).
   otherwise. The dialog shows **Approve** when the task has the approval flag and not the approved flag.
 - `POST /api/tasks/{key}/merge`: adds the merge-requested flag (default `aiagent-merge-requested`) to a task with
   `aiagent-ready-to-merge` and without `aiagent-failed`; 409 otherwise. The Merge capability performs the merge; the
-  dashboard never calls GitHub. The dialog shows **Merge** (or **Force Merge**, same behaviour, plus ⚠ when the PR needs a closer look), then "Merge requested".
+  dashboard never calls GitHub. The dialog shows **Merge** (or **Force Merge**, same behaviour, plus ⚠ when the PR needs a closer look), then "Merge requested". The
+  purple button only means the review is done: when the agent will not merge the pull request by itself, an ⓘ next to
+  the button gives the reason (`autoMergeBlocked` in `GET /api/tasks/active-ai`, from
+  `agent_pull_requests.auto_merge_blocked`), for example "automatic merge is turned off" or "it changes agent code".
 - `POST /api/tasks/{key}/retry`: clears **all** flags of a task with the failure flag (409 otherwise) and adds a comment
   saying the next attempt starts on a fresh branch. The dialog shows a red **Retry** button on failed tasks.
 - `POST /api/tasks/{key}/wontfix`: adds `aiagent-wontfix`, moves the task to `Done` and adds a comment. The green
@@ -133,7 +138,7 @@ border (`data-backlog="true"`).
 - `POST /api/tasks/{key}/start`: moves a task in `Backlog` to `Selected`; 409 when it is not in Backlog. The dialog
   shows a blue **Start** button (`ai-task-start-button`) for Backlog tasks.
 
-Manual check: log in, create a task, see it on the Top 5 card list; open it and use Edit, the chat, Move to, Start (in
+Manual check: log in, create a task, see it on the AI task card list; open it and use Edit, the chat, Move to, Start (in
 Backlog), Wont Fix; add `aiagent-failed` via `PUT /api/tasks/{key}/flags/aiagent-failed` and check Retry and Close. Logged out:
 the dialog has no buttons and no Move select. Check light and dark themes.
 
@@ -142,7 +147,7 @@ the dialog has no buttons and no Move select. Check light and dark themes.
 Jira counts as configured when `Jira.JiraBaseUrl` is an absolute https URL and `Jira.JiraEmail` and `Jira.JiraApiToken`
 are set. Without that, nothing below is shown and Jira is never called.
 
-- `GET /api/tasks/config` returns `jiraBaseUrl` (null when not configured). Top 5 cards (directly after the task key, on the same line)
+- `GET /api/tasks/config` returns `jiraBaseUrl` (null when not configured). AI task cards (directly after the task key, on the same line)
   and completed task rows of tasks with a Jira issue show a **Jira KEY** link (`jira-link`) that opens the issue in a new tab; `/api/tasks/active-ai`
   and `/api/tasks/completed` return `jiraKey`.
 - `GET /api/jira/issues` (public): `{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task }] }`
@@ -184,7 +189,7 @@ The **Flow** page (side menu) edits the flow steps and flags:
   /api/flow/flags/{key}` (login; 409 for system flags and flags still set on a task).
 
 `GET /api/tasks/config` also returns `approvalLabel`, `approvedLabel`, `mergeRequestedLabel`, `readyToMergeLabel` and `needsCloserLookLabel` (`aiagent-needs-closer-look`, set by the Review capability while any PR comment says "Needs a closer look"; the Merge button then becomes "Force Merge" with a ⚠ "PR stated: Needs a closer look" warning and behaves like Merge), and returns the non-secret `projectKeys` from the `manager_projects` table and `projectKey` (the first one) used as the default by task creation.
-The New task form is a bar fixed at the bottom of the board's middle column (always visible whatever the window height; the content scrolls above it; Cmd/Ctrl+Enter creates the task). It has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. A created task enters the flow at the initial step and appears in the Top 5 AI tasks panel. `POST /api/agent-tasks` rejects a `projectKey` that is not in `manager_projects` (400).
+The New task form is a bar fixed at the bottom of the board's middle column (always visible whatever the window height; the content scrolls above it; Cmd/Ctrl+Enter creates the task). It has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. A created task enters the flow at the initial step and appears in the AI tasks panel. `POST /api/agent-tasks` rejects a `projectKey` that is not in `manager_projects` (400).
 AI labels: `GET /api/settings/ai-labels` returns `{ labels }`; `PUT /api/settings/ai-labels` (`labels`, login
 required, 401 otherwise) validates (max 20 labels, 1-255 chars, no whitespace or commas; 400 otherwise), writes
 only `settings[aidashboard, Dashboard.AiLabels]` and updates the running app immediately, no restart needed. An empty
@@ -194,7 +199,7 @@ panel on the Analytics page uses it and redraws the graph.
 Active statuses: `GET /api/settings/active-statuses` returns `{ statuses }`; `PUT /api/settings/active-statuses`
 (`statuses`, login required, 401 otherwise) validates (max 20 statuses, 1-255 chars, no commas; spaces
 are allowed; 400 otherwise), writes only `settings[aidashboard, Dashboard.ActiveStatuses]` and updates the running app
-immediately. An empty list means: show every non-Done status. The cogwheel button in the "Top 5 AI tasks" header
+immediately. An empty list means: show every non-Done status. The cogwheel button in the "AI tasks" header
 opens the editor and reloads the panel after saving.
 
 Card labels: `GET /api/settings/card-labels` returns `{ labels }`; `PUT /api/settings/card-labels` (`labels`,
@@ -237,7 +242,7 @@ most 200, configured projects only), `GET /api/agent-tasks/{key}`, `POST /api/ag
 unless `step` is given) and `PUT`/`PATCH /api/agent-tasks/{key}` (login; `title`, `description`). Invalid input returns
 400, unknown keys 404.
 
-Dashboard columns (DFAI-263): on `xl` screens the grid is `minmax(20rem,1fr) 2fr minmax(20rem,1fr)`, so the agents column and the right column both autosize (Top 5 AI tasks is in the wider middle column, Completed tasks in the right column since DFAI-304, below the Jira issues panel since DFAI-306) (at least 20rem, no fixed width).
+Dashboard columns (DFAI-263): on `xl` screens the grid is `minmax(20rem,1fr) 2fr minmax(20rem,1fr)`, so the agents column and the right column both autosize (AI tasks is in the wider middle column, Completed tasks in the right column since DFAI-304, below the Jira issues panel since DFAI-306) (at least 20rem, no fixed width).
 
 Agent slots UI (`js/AgentSlots.jsx`, `js/AgentEditor.jsx`, `js/agentApi.js`) sits in the left column (stacked vertically, one agent per row) and
 uses `/api/agents` plus the read-only
@@ -250,7 +255,7 @@ older than 90 s (3 polls), else Idle / the task key (or Running without a key) /
 writer must store UTC); "now" comes from the response `Date` header.
 
 Model status orbs (`js/ModelOrbs.jsx`, `js/Orb.jsx`, DFAI-246) sit in the right column directly above the Jira issues
-panel (moved from the centre column, DFAI-317) (pending tasks are listed at the top of the Top 5 AI tasks panel instead, DFAI-258) and are visible logged in or not. They port the Claude/Codex particle orbs from ThorDashboard and show one orb
+panel (moved from the centre column, DFAI-317) (pending tasks are listed at the top of the AI tasks panel instead, DFAI-258) and are visible logged in or not. They port the Claude/Codex particle orbs from ThorDashboard and show one orb
 per LLM provider (Claude, Copilot), driven by the agents in `/api/agents` (polled every 30 s): working (faster,
 brighter; `(n)` when several agents run) when an agent with that `llmProvider` is Running, error (red) when an online
 agent reports an error/failed state, waiting (amber) for another non-idle state, idle when at least one agent is
@@ -259,17 +264,29 @@ enabled and online, otherwise offline (grey). "Pause motion" (stored in localSto
 The agent editor (edit via Edit, create via `+`) opens as a centred modal overlay (native `<dialog>`) above a dimmed
 backdrop instead of below the agent list. Close it with the × button, a backdrop click, Escape or Cancel; all discard
 unsaved input. Save and Delete close it too, and the 30 s poll does not reset it.
-There is no frontend test runner; API tests are in `tests/AgentEndpointsTests.cs`.
+The only frontend tests are for the subtask grouping in `js/groupByParent.test.mjs` (run with `npm test`); there is no general frontend test runner. API tests are in `tests/AgentEndpointsTests.cs`.
 
-Review comment counter (DFAI-270): when a Top 5 AI tasks card is in the `InReview` flow step, its status badge shows `solved/total`, e.g. "In Review 2/5". The counts are read
+Review comment counter (DFAI-270): when an AI tasks card is in the `InReview` flow step, its status badge shows `solved/total`, e.g. "In Review 2/5". The counts are read
 from the `agent_review_attempts` rows (solved = `status = 'Resolved'`) of all `agent_pull_requests` of the issue; nothing is shown
 when there are no tracked comments or the lookup fails. `/api/tasks/active-ai` returns them as `reviewResolved`/`reviewTotal`.
 
-Top 5 AI tasks cards get a highlighted blue border (same as working agent cards) while an
+"Needs a closer look" badge (DFAI-343): when the review counter shows all comments solved (`x/x`, x > 0) but the Merge button is not available (no `aiagent-ready-to-merge` label, or `aiagent-failed` is on), the card (and the task dialog) shows an amber "Needs a closer look" badge (`data-testid="ai-task-needs-closer-look-badge"`). It is derived on the dashboard, so it disappears by itself once the Merge button appears; it is not shown while a merge is requested. It is separate from the `aiagent-needs-closer-look` label (Force Merge). Logic and tests: `js/needsCloserLookBadge.js`, `npm test`.
+
+Subtasks (DFAI-334): when an AI task card has a `parentKey` that is also in the list, it is shown directly under its parent, indented (`data-subtask="true"`). A subtask whose parent is not visible stays top-level. Grouping is client-side (`js/groupByParent.js`, tests: `npm test`).
+
+AI task cards get a highlighted blue border (same as working agent cards) while an
 enabled agent with a fresh heartbeat is Running on that issue in the Planning, Builder or Review
 capability (agents are polled every 30 seconds).
 
-Top 5 AI tasks cards show a yellow badge (text = label name) next to the status for each configured
+Subtasks (DFAI-337): an AI task card with subtasks shows a yellow badge at the bottom
+(`ai-task-subtask-badge`, e.g. "● 3 subtasks · 33%", the percentage of subtasks in a Done step) and a chevron toggle
+(`ai-task-subtasks-toggle`, `aria-expanded`) that switches between two views (DFAI-344): by default a compact list of the subtasks with their status
+(`ai-task-subtasks`; click one to open it) and no subtask cards; expanded, the individual subtask cards are shown
+indented under the parent and the list is hidden. Not persisted. `/api/tasks/active-ai` returns `subtaskTotal`,
+`subtaskDone` and `subtasks` (read from the task store, so Done subtasks count; only projects in scope and not
+filtered out).
+
+AI task cards show a yellow badge (text = label name) next to the status for each configured
 flag (`Dashboard.CardLabels`; default `ai-approved`, `aiagent-needs-clarification` and
 `aiagent-ready-to-merge` when empty) that is on the issue (exact match,
 `data-testid="ai-task-label-badge"`). The ready-to-merge label is the exception: it is not shown as a badge but as the
@@ -297,7 +314,7 @@ none or it is older than 24 hours; the message is the cleaned first line, at mos
 capability later runs without failure. The red `ErrorIcon` (`js/ErrorIcon.jsx`, `data-testid="error-icon"`, tooltip on
 hover and keyboard focus, text only) appears (1) next to the state text on the Claude/Copilot orb when an enabled, online
 agent of that provider has a `lastError` or the orb state is error (the tooltip lists the agents), (2) in the header of
-that agent's card, and (3) on the Top 5 AI task card whose key equals `lastError.issueKey` (the tooltip names the
+that agent's card, and (3) on the AI task card whose key equals `lastError.issueKey` (the tooltip names the
 agent). Disabled or offline agents show no icon. Requires dbmigration `AgentTables` 19 before aiagent and the dashboard
 are deployed.
 Manual check: set `agent_status.last_error_at = UTC_TIMESTAMP()` plus `last_error_capability`, `last_error_issue_key`
@@ -345,8 +362,8 @@ default.
 
 The page checks `/api/auth/me`. Without a session it shows the dashboard read-only: the header shows
 the cogwheel only (the "Read-only" status and the Log in button are in the settings overlay), and the editing controls are hidden
-(the New task form, task and agent Edit buttons, the Top 5 task Edit button, Add agent, the statuses cogwheel, Edit AI labels, and
-adding text to a Top 5 task). Log in opens the sign-in form (`js/LoginPage.jsx`); Back to dashboard
+(the New task form, task and agent Edit buttons, the AI task Edit button, Add agent, the statuses cogwheel, Edit AI labels, and
+adding text to an AI task). Log in opens the sign-in form (`js/LoginPage.jsx`); Back to dashboard
 returns without logging in. Logged in, the settings overlay shows the user and a Log out button. A write that
 returns 401 (for example an expired session) switches to read-only and opens the sign-in form with a
 "session has expired" note (`js/auth.jsx`). The password and the account token are never stored or logged.

@@ -241,7 +241,11 @@ comments until the next cycle.
   the latest non-merge commit). A branch behind its base is updated through GitHub's update-branch API (no force
   push) and merged in a later cycle once the builds are green again. It is never merged when its head branch is a parent branch (`aiagent/parent/<KEY>`, a task with
   sub-tasks) or when it changes agent code (path prefixes from `AIAGENT_AGENT_CODE_PATHS`, comma separated, default
-  `aiteam/,.agents/,AGENTS.md,CLAUDE.md,.github/`); the reason is logged. `AIAGENT_MERGE_METHOD` is `squash` (default),
+  `aiteam/aiagent/,aiteam/shared/,aiteam/config/,aiteam/aiteam-dbmigration/,aiteam/dbmigration/,aiteam/aiworker/,`
+  `aiteam/aireviewworker/,aiteam/aimanager/,aiteam/aijiramanager/,aiteam/docker-compose.yml,.agents/,AGENTS.md,CLAUDE.md,.github/`;
+  the dashboard `aiteam/aidashboard/` is not agent code; the deploy workflow passes `vars.AIAGENT_AGENT_CODE_PATHS`);
+  the reason is logged and stored in `agent_pull_requests.auto_merge_blocked`, which the dashboard shows next to the
+  Merge button. `AIAGENT_MERGE_METHOD` is `squash` (default),
   `merge` or `rebase`. The merge is pinned to the checked head SHA. The ScrumMaster then moves the task to Done.
   DFAI-272: it is also never merged automatically when its task needed human approval (the planner added the
   approval label, including held small plans and split proposals) or clarification during triage. This is recorded in the
