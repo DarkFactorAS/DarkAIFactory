@@ -6,9 +6,7 @@ namespace AiAgent.Capabilities.ScrumMaster;
 
 /// <summary>
 /// Labels a task with the key of every task that blocks it and is not done yet, and removes that label again once the
-/// blocker reaches a Done-category step. Only labels equal to the key of a task that is linked as a blocker of the
-/// task being synced are managed; any other label (workflow or user-applied, even if shaped like a task key) is never
-/// touched.
+/// blocker reaches a Done-category step. Only labels created by this synchronizer are removed.
 /// </summary>
 internal sealed partial class BlockedByLabelSync(ITaskTracker tasks)
 {
@@ -29,20 +27,19 @@ internal sealed partial class BlockedByLabelSync(ITaskTracker tasks)
                 .Select(blocker => blocker.Key)
                 .Where(IsBlockerLabel)
                 .ToHashSet(StringComparer.Ordinal);
-            var linked = issue.Blockers.Select(blocker => blocker.Key).Where(IsBlockerLabel)
-                .ToHashSet(StringComparer.Ordinal);
-            var current = issue.Labels.Where(linked.Contains).ToHashSet(StringComparer.Ordinal);
+            var current = issue.Labels.ToHashSet(StringComparer.Ordinal);
+            var managed = issue.BlockerManagedLabels.ToHashSet(StringComparer.Ordinal);
             try
             {
                 foreach (var label in desired.Except(current))
                 {
-                    await tasks.AddLabelAsync(issue.Key, label, cancellationToken);
+                    await tasks.AddBlockerLabelAsync(issue.Key, label, cancellationToken);
                     AgentLog.LogOutput(DFLogLevel.INFO, "ScrumMaster", $"Labelled {issue.Key} as blocked by {label}.");
                 }
 
-                foreach (var label in current.Except(desired))
+                foreach (var label in managed.Except(desired))
                 {
-                    await tasks.RemoveLabelAsync(issue.Key, label, cancellationToken);
+                    await tasks.RemoveBlockerLabelAsync(issue.Key, label, cancellationToken);
                     AgentLog.LogOutput(DFLogLevel.INFO, "ScrumMaster", $"Removed blocked-by label {label} from {issue.Key}.");
                 }
             }

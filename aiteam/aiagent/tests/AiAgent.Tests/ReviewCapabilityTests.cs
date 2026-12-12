@@ -16,6 +16,8 @@ public sealed class ReviewCapabilityTests
 
     private sealed class ReadinessJira : ITaskTracker
     {
+        public Task AddBlockerLabelAsync(string key, string label, CancellationToken ct) => throw new NotSupportedException();
+        public Task RemoveBlockerLabelAsync(string key, string label, CancellationToken ct) => throw new NotSupportedException();
         private readonly HashSet<string> _labels = [];
         public List<string> AddedLabels { get; } = [];
         public List<string> RemovedLabels { get; } = [];

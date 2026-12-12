@@ -161,6 +161,60 @@ public sealed class ScrumMasterCapabilityTests
     }
 
     [Fact]
+    public async Task PreservesUserLabelsMatchingLinkedBlockers()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1", TaskFlowSteps.Done, "DFAI-2", "DFAI-3", "DFAI-999");
+        store.Add("DFAI-2", TaskFlowSteps.InProgress);
+        store.Add("DFAI-3", TaskFlowSteps.Done);
+        store.Link("DFAI-2", "DFAI-1");
+        store.Link("DFAI-3", "DFAI-1");
+        var sync = new BlockedByLabelSync(new DbTaskTracker(store));
+
+        await sync.SyncAsync("DFAI", default);
+        store.MoveTo("DFAI-2", TaskFlowSteps.Done);
+        await sync.SyncAsync("DFAI", default);
+
+        Assert.Equal(["DFAI-2", "DFAI-3", "DFAI-999"], store.Find("DFAI-1")!.Flags);
+    }
+
+    [Fact]
+    public async Task PreservesManagedLabelExplicitlyAddedByUser()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1", TaskFlowSteps.Done);
+        store.Add("DFAI-2", TaskFlowSteps.InProgress);
+        store.Link("DFAI-2", "DFAI-1");
+        var sync = new BlockedByLabelSync(new DbTaskTracker(store));
+
+        await sync.SyncAsync("DFAI", default);
+        store.AddFlag("DFAI-1", "DFAI-2");
+        store.MoveTo("DFAI-2", TaskFlowSteps.Done);
+        await sync.SyncAsync("DFAI", default);
+
+        Assert.Equal(["DFAI-2"], store.Find("DFAI-1")!.Flags);
+    }
+
+    [Fact]
+    public async Task PreservesManagedLabelAlsoImportedFromJira()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1", TaskFlowSteps.Done);
+        store.Add("DFAI-2", TaskFlowSteps.InProgress);
+        store.Link("DFAI-2", "DFAI-1");
+        var sync = new BlockedByLabelSync(new DbTaskTracker(store));
+
+        await sync.SyncAsync("DFAI", default);
+        var task = store.Find("DFAI-1")!;
+        store.SetJiraKeyPendingLabelSync(task.Id, "JIRA-1", null);
+        store.ReconcileJiraFlagsAndSync(store.Find("DFAI-1")!, ["DFAI-2"], null);
+        store.MoveTo("DFAI-2", TaskFlowSteps.Done);
+        await sync.SyncAsync("DFAI", default);
+
+        Assert.Equal(["DFAI-2"], store.Find("DFAI-1")!.Flags);
+    }
+
+    [Fact]
     public async Task UnblocksTaskWhenAllBlockersDone()
     {
         var store = new InMemoryTaskStore();

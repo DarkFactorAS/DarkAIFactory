@@ -140,6 +140,8 @@ public sealed class AgentTaskEndpointsTests
         public string MoveTo(string key, string step) => throw Fail();
         public bool AddFlag(string key, string flag) => throw Fail();
         public bool RemoveFlag(string key, string flag) => throw Fail();
+        public bool AddBlockerFlag(string key, string flag) => throw Fail();
+        public bool RemoveBlockerFlag(string key, string flag) => throw Fail();
         public int ClearFlags(string key) => throw Fail();
         public long AddComment(string key, string author, string body, TaskCommentAuthor authorType = TaskCommentAuthor.Agent, long? replyToId = null) => throw Fail();
         public IReadOnlyList<TaskComment> GetComments(string key, int? latest = null) => throw Fail();
