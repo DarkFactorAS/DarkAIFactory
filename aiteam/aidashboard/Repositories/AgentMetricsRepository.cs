@@ -98,7 +98,7 @@ public sealed class AgentMetricsRepository(IDbConnectionFactory connectionFactor
     {
         var result = new List<AgentMetrics>();
         using var command = connectionFactory.CreateCommand(MetricsSql);
-        command.AddParameter("@since", DateTime.UtcNow - AgentMetricsAggregator.RecentWindow);
+        command.AddParameter("@since", DateTime.UtcNow - AgentMetricsAggregator.RecentWindow, System.Data.DbType.DateTime, System.Data.ParameterDirection.Input);
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {

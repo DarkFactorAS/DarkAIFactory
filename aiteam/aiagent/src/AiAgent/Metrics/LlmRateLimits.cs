@@ -28,8 +28,8 @@ public sealed class LlmRateLimitRepository(IDbConnectionFactory connectionFactor
             command.AddParameter("@provider", provider);
             command.AddParameter("@window", limit.Window);
             command.AddParameter("@utilization", limit.Utilization);
-            command.AddParameter("@resets_at", (object?)limit.ResetsAt ?? DBNull.Value);
-            command.AddParameter("@measured_at", limit.MeasuredAt);
+            command.AddParameter("@resets_at", (object?)limit.ResetsAt ?? DBNull.Value, System.Data.DbType.DateTime, System.Data.ParameterDirection.Input);
+            command.AddParameter("@measured_at", limit.MeasuredAt, System.Data.DbType.DateTime, System.Data.ParameterDirection.Input);
             command.ExecuteNonQuery();
         }
     }
