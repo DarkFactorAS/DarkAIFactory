@@ -125,7 +125,7 @@ border (`data-backlog="true"`).
   otherwise. Adds a system comment "Approved from the AI Dashboard.". The dialog shows **Approve** when the task has the approval flag and not the approved flag.
 - `POST /api/tasks/{key}/merge`: adds the merge-requested flag (default `aiagent-merge-requested`) to a task with
   `aiagent-ready-to-merge` and without `aiagent-failed`; 409 otherwise. The Merge capability performs the merge; the
-  dashboard never calls GitHub. The dialog shows **Merge** (or **Force Merge**, same behaviour, plus ⚠ when the PR needs a closer look), then "Merge requested". The
+  dashboard never calls GitHub. Adds a system comment "Merge requested from the AI Dashboard.". The dialog shows **Merge** (or **Force Merge**, same behaviour, plus ⚠ when the PR needs a closer look), then "Merge requested". The
   purple button only means the review is done: when the agent will not merge the pull request by itself, an ⓘ next to
   the button gives the reason (`autoMergeBlocked` in `GET /api/tasks/active-ai`, from
   `agent_pull_requests.auto_merge_blocked`), for example "automatic merge is turned off" or "it changes agent code".
@@ -135,7 +135,7 @@ border (`data-backlog="true"`).
   **Wont Fix** button is hidden while an agent is working on the task.
 - `POST /api/tasks/{key}/close`: moves a failed task to `Done` without `aiagent-wontfix` and adds a comment; 409 when it
   has no failure flag. The dialog shows a gray **Close** button on failed tasks.
-- `POST /api/tasks/{key}/start`: moves a task in `Backlog` to `Selected`; 409 when it is not in Backlog. The dialog
+- `POST /api/tasks/{key}/start`: moves a task in `Backlog` to `Selected`; 409 when it is not in Backlog. Adds a system comment "Started from the AI Dashboard.". The dialog
   shows a blue **Start** button (`ai-task-start-button`) for Backlog tasks.
 
 Manual check: log in, create a task, see it on the AI task card list; open it and use Edit, the chat, Move to, Start (in
