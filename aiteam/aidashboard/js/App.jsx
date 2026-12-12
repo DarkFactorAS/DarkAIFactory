@@ -254,9 +254,9 @@ function hasLabelIgnoreCase(labels, label) {
 
 export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarification", "aiagent-ready-to-merge"];
 
-// Panel title; the total of all matching tasks is appended only when more than 5 tasks match.
+// Panel title; the total of all matching tasks is appended only when more than 50 tasks match.
 export function activeAiTasksTitle(total) {
-  return Number.isFinite(total) && total > 5 ? `Top 5 AI tasks (${total})` : "Top 5 AI tasks";
+  return Number.isFinite(total) && total > 50 ? `AI tasks (${total})` : "AI tasks";
 }
 
 function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {

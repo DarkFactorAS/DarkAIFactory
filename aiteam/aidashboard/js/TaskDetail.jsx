@@ -21,7 +21,7 @@ export const hasFlag = (flags, flag) =>
 const buttonBase = "rounded px-3 py-1 text-sm text-white disabled:opacity-50";
 
 // The purple Merge / Force Merge button (or "Merge requested" text once requested), shared by the task dialog and the
-// Top 5 AI tasks cards.
+// AI tasks cards.
 export function MergeButton({ needsCloserLook, requested, busy, disabled, onMerge }) {
   if (requested) {
     return (

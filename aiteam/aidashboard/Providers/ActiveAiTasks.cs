@@ -32,14 +32,14 @@ public interface IActiveAiTaskService
     Task<ActiveAiTask?> FindAsync(string key, CancellationToken cancellationToken);
 }
 
-// Reads the tasks from the task store: at most 5 tasks of the configured projects, filtered only by flow step
-// (Dashboard.ActiveStatuses, step keys or names; empty = every step that is not in the Done category), the 5 most
+// Reads the tasks from the task store: at most 50 tasks of the configured projects, filtered only by flow step
+// (Dashboard.ActiveStatuses, step keys or names; empty = every step that is not in the Done category), the 50 most
 // recently updated tasks are chosen, then shown in a stable order by task key (project key, then the number, so
 // DFAI-9 comes before DFAI-10).
 public sealed class ActiveAiTaskService(
     ITaskStore store, IntegrationSettings settings, Func<IReadOnlyList<string>> projectKeys) : IActiveAiTaskService
 {
-    public const int MaxTasks = 5;
+    public const int MaxTasks = 50;
 
     public Task<IReadOnlyList<ActiveAiTask>> GetActiveAsync(
         CancellationToken cancellationToken, IReadOnlyCollection<string>? excludedProjects = null)

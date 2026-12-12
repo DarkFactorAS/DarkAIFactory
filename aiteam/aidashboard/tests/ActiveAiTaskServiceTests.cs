@@ -31,7 +31,9 @@ public sealed class ActiveAiTaskServiceTests
     [Theory]
     [InlineData(0, 0)]
     [InlineData(5, 5)]
-    [InlineData(8, 5)]
+    [InlineData(49, 49)]
+    [InlineData(50, 50)]
+    [InlineData(51, 50)]
     public async Task Counts_all_matching_tasks_while_the_list_stays_capped(int added, int listed)
     {
         var store = new InMemoryTaskStore();
@@ -48,10 +50,10 @@ public sealed class ActiveAiTaskServiceTests
     }
 
     [Fact]
-    public async Task Is_limited_to_five_tasks()
+    public async Task Is_limited_to_max_tasks()
     {
         var store = new InMemoryTaskStore();
-        for (var i = 1; i <= 7; i++)
+        for (var i = 1; i <= 57; i++)
         {
             store.Add($"DFAI-{i}");
         }
@@ -59,7 +61,7 @@ public sealed class ActiveAiTaskServiceTests
         var tasks = await Service(store).GetActiveAsync(CancellationToken.None);
 
         Assert.Equal(ActiveAiTaskService.MaxTasks, tasks.Count);
-        Assert.Equal(["DFAI-3", "DFAI-4", "DFAI-5", "DFAI-6", "DFAI-7"], tasks.Select(t => t.Key));
+        Assert.Equal(Enumerable.Range(8, 50).Select(i => $"DFAI-{i}"), tasks.Select(t => t.Key));
     }
 
     [Fact]
@@ -76,7 +78,7 @@ public sealed class ActiveAiTaskServiceTests
     }
 
     [Fact]
-    public async Task Ordering_by_key_applies_to_the_five_most_recently_updated_tasks_only()
+    public async Task Ordering_by_key_applies_to_the_most_recently_updated_tasks_only()
     {
         var store = new InMemoryTaskStore();
         store.Add("DFAI-1");
@@ -86,10 +88,16 @@ public sealed class ActiveAiTaskServiceTests
         store.Add("DFAI-4");
         store.Add("DFAI-10");
         store.Add("DFAI-2");
+        for (var i = 100; i < 145; i++)
+        {
+            store.Add($"DFAI-{i}");
+        }
 
         var tasks = await Service(store).GetActiveAsync(CancellationToken.None);
 
-        Assert.Equal(["DFAI-2", "DFAI-3", "DFAI-4", "DFAI-10", "DFAI-11"], tasks.Select(t => t.Key));
+        Assert.Equal(50, tasks.Count);
+        Assert.Equal("DFAI-2", tasks[0].Key);
+        Assert.DoesNotContain(tasks, t => t.Key is "DFAI-1" or "DFAI-20");
     }
 
     [Fact]
@@ -110,15 +118,15 @@ public sealed class ActiveAiTaskServiceTests
     }
 
     [Fact]
-    public async Task Excluded_projects_are_left_out_and_the_list_is_still_filled_up_to_five()
+    public async Task Excluded_projects_are_left_out_and_the_list_is_still_filled_up_to_max()
     {
         var store = new InMemoryTaskStore();
-        for (var i = 1; i <= 5; i++)
+        for (var i = 1; i <= 50; i++)
         {
             store.Add($"DFAI-{i}");
         }
 
-        for (var i = 1; i <= 6; i++)
+        for (var i = 1; i <= 60; i++)
         {
             store.Add($"OTH-{i}");
         }
@@ -126,10 +134,10 @@ public sealed class ActiveAiTaskServiceTests
         var service = Service(store, null, "DFAI", "OTH");
 
         var tasks = await service.GetActiveAsync(CancellationToken.None, ["oth"]);
-        Assert.Equal(5, tasks.Count);
+        Assert.Equal(50, tasks.Count);
         Assert.All(tasks, t => Assert.Equal("DFAI", t.ProjectKey));
         Assert.Empty(await service.GetActiveAsync(CancellationToken.None, ["DFAI", "OTH"]));
-        Assert.Equal(5, (await service.GetActiveAsync(CancellationToken.None)).Count(t => t.ProjectKey == "OTH"));
+        Assert.Equal(50, (await service.GetActiveAsync(CancellationToken.None)).Count(t => t.ProjectKey == "OTH"));
     }
 
     [Fact]
