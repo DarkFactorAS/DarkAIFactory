@@ -643,7 +643,10 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
       {activePage ? (
         <main ref={mainRef} data-testid={`page-${activePage}`} className="p-6">
           {activePage === "analytics" && (
-            <SolvedByProjectPanel labelsVersion={labelsVersion} onLabelsSaved={handleLabelsSaved} resolvedTheme={resolvedTheme} />
+            <div className="flex flex-col gap-6">
+              <ProjectSelector />
+              <SolvedByProjectPanel labelsVersion={labelsVersion} onLabelsSaved={handleLabelsSaved} resolvedTheme={resolvedTheme} />
+            </div>
           )}
           {activePage === "rules" && <RulesEditor />}
           {activePage === "flow" && <FlowEditor />}
