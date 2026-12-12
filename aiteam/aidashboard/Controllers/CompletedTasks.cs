@@ -100,7 +100,8 @@ public static class CompletedTasksEndpoint
         IAgentDefinitionRepository agents,
         ICompletedTaskRepository tasks,
         CancellationToken cancellationToken,
-        string? range = null)
+        string? range = null,
+        string? projects = null)
     {
         if (range is not (null or "last24Hours" or "last7Days"))
         {
@@ -112,6 +113,18 @@ public static class CompletedTasksEndpoint
         try
         {
             projectKeys = agents.ListBuilderProjectKeys();
+            if (projects is not null)
+            {
+                var requested = projects.Split(',', StringSplitOptions.TrimEntries);
+                var configured = agents.ListProjectKeys().ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (requested.Any(key => !configured.Contains(key)))
+                {
+                    return Results.BadRequest(new { error = "projects must contain only configured project keys." });
+                }
+
+                var selected = requested.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                projectKeys = projectKeys.Where(selected.Contains).ToList();
+            }
         }
         catch (Exception ex)
         {

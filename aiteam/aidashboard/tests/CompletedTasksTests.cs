@@ -22,12 +22,14 @@ public sealed class CompletedTasksTests
         public int Calls { get; private set; }
         public int? LastMaxResults { get; private set; } = -1;
         public TimeSpan? LastWindow { get; private set; }
+        public IReadOnlyCollection<string>? LastProjectKeys { get; private set; }
 
         public Task<IReadOnlyList<DoneIssue>> GetRecentDoneIssuesAsync(
             IReadOnlyCollection<string> projectKeys, int? maxResults, CancellationToken cancellationToken,
             TimeSpan? window = null)
         {
             Calls++;
+            LastProjectKeys = projectKeys;
             LastWindow = window;
             LastMaxResults = maxResults;
             return error is null ? Task.FromResult(issues ?? []) : Task.FromException<IReadOnlyList<DoneIssue>>(error);
@@ -42,13 +44,14 @@ public sealed class CompletedTasksTests
 
     private sealed class FakeAgents(params string[] keys) : IAgentDefinitionRepository
     {
+        public IReadOnlyList<string>? BuilderKeys { get; init; }
         public IReadOnlyList<AgentView> List() => [];
         public IReadOnlyList<LlmModelView> ListModels() => [];
         public AgentView? Find(long id) => null;
         public bool NameExists(string name, long? excludeId) => false;
         public IReadOnlyList<string> ExistingProjectKeys(IReadOnlyCollection<string> k) => [];
         public IReadOnlyList<string> ListProjectKeys() => keys;
-        public IReadOnlyList<string> ListBuilderProjectKeys() => keys;
+        public IReadOnlyList<string> ListBuilderProjectKeys() => BuilderKeys ?? keys;
         public AgentView Create(AgentWrite agent) => throw new NotSupportedException();
         public AgentView? Update(long id, AgentWrite agent) => throw new NotSupportedException();
         public bool SetEnabled(long id, bool enabled) => false;
@@ -164,6 +167,45 @@ public sealed class CompletedTasksTests
 
         Assert.Equal(StatusCodes.Status400BadRequest, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
         Assert.Equal(0, done.Calls);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("DFAI,UNKNOWN")]
+    [InlineData("DFAI,")]
+    public async Task Invalid_projects_return_400_without_loading_tasks(string projects)
+    {
+        var done = new FakeDone();
+
+        var result = await CompletedTasksEndpoint.HandleAsync(
+            done, new FakeAgents("DFAI"), new FakeTasks(), CancellationToken.None, projects: projects);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
+        Assert.Equal(0, done.Calls);
+    }
+
+    [Fact]
+    public async Task Projects_are_validated_and_intersected_with_builder_projects()
+    {
+        var done = new FakeDone();
+        var agents = new FakeAgents("DFAI", "OTHER", "NO-BUILDER") { BuilderKeys = ["DFAI", "OTHER"] };
+
+        var result = await CompletedTasksEndpoint.HandleAsync(
+            done, agents, new FakeTasks(), CancellationToken.None, projects: " other,NO-BUILDER,OTHER ");
+
+        Assert.IsType<Ok<List<CompletedTask>>>(result);
+        Assert.Equal(["OTHER"], done.LastProjectKeys);
+    }
+
+    [Fact]
+    public async Task Omitted_projects_use_all_builder_projects()
+    {
+        var done = new FakeDone();
+        var agents = new FakeAgents("DFAI", "OTHER") { BuilderKeys = ["DFAI"] };
+
+        await Handle(done, agents, new FakeTasks());
+
+        Assert.Equal(["DFAI"], done.LastProjectKeys);
     }
 
     public async Task Endpoint_maps_wontfix_flag()
@@ -283,5 +325,43 @@ public sealed class CompletedTasksTests
         Assert.Equal(
             $$"""[{"key":"DFAI-3","summary":"Done","completedAt":"{{Resolved:yyyy-MM-dd'T'HH:mm:ss}}+00:00","costUsd":0.25,"aiDurationMs":1000,"wallClockMs":2000,"agents":["Builder"],"wontFix":false,"jiraKey":null}]""",
             json);
+    }
+
+    [Fact]
+    public async Task Done_source_filters_projects_before_limiting_candidates()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1", TaskFlowSteps.Done);
+        for (var i = 1; i <= 60; i++)
+        {
+            store.Add($"OTHER-{i}", TaskFlowSteps.Done);
+        }
+
+        var issues = await new TaskDoneSource(store).GetRecentDoneIssuesAsync(["DFAI"], 50, CancellationToken.None);
+
+        Assert.Equal("DFAI-1", Assert.Single(issues).Key);
+    }
+
+    [Fact]
+    public async Task Endpoint_binds_selected_projects_from_query_string()
+    {
+        var done = new FakeDone([new("DFAI-1", "Done", Resolved)]);
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddSingleton<IDoneTaskSource>(done);
+        builder.Services.AddSingleton<IAgentDefinitionRepository>(new FakeAgents("DFAI", "OTHER"));
+        builder.Services.AddSingleton<ICompletedTaskRepository>(new FakeTasks([Totals("DFAI-1")]));
+        var app = builder.Build();
+        app.MapGet("/api/tasks/completed", CompletedTasksEndpoint.HandleAsync);
+        await app.StartAsync();
+        await using var _ = app;
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+
+        var response = await client.GetAsync("/api/tasks/completed?projects=dfai");
+        var json = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("\"key\":\"DFAI-1\"", json);
+        Assert.Equal(["DFAI"], done.LastProjectKeys);
     }
 }

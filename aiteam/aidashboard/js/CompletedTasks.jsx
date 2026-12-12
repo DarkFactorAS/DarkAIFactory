@@ -82,7 +82,7 @@ export default function CompletedTasks() {
     setExpanded(false);
   };
   const { isSelected, selected } = useProjectSelection();
-  // Ask the server for the selected projects so its candidate cap applies per selection, not globally.
+  // Ask the server for the selected projects before loading completed tasks.
   const projectsParam = selected?.length ? `&projects=${encodeURIComponent(selected.join(","))}` : "";
   const { data: allData, loading, error } = useApiData(`/api/tasks/completed?range=${range}${projectsParam}`, { pollMs: POLL_INTERVAL_MS });
   const data = useMemo(() => allData?.filter((task) => isSelected(jiraProjectOf(task.key))) ?? null, [allData, isSelected]);

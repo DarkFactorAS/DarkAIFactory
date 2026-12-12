@@ -427,6 +427,8 @@ The JS bundle is built with `npm install && npm run build` in `aiteam/aidashboar
 touched: `[{"key", "summary", "completedAt", "costUsd", "aiDurationMs", "wallClockMs", "agents": [...], "wontFix"}]`.
 A red "Wont Fix" label is shown right after the task key when the task carries the `aiagent-wontfix` flag (`wontFix: true`).
 Optional query parameter `range`: `last24Hours` (default) or `last7Days`; any other value (including the former `allTime`) returns 400.
+Optional `projects` is a comma-separated list of configured project keys (case-insensitive); unknown or empty keys return 400.
+When omitted, all builder projects are included. Selected projects without a builder yield no tasks.
 The section header has its own "24h" / "7d" toggle (local state, not persisted, default "24h"); it is independent of
 the "All" / "7d" toggle of the Agents box.
 The header shows the count of listed tasks for the selected range, e.g. "Completed tasks (3)" (`data-testid="completed-tasks-count"`); it is hidden while loading or on error.
@@ -441,9 +443,8 @@ Selection and field semantics:
 - A completed task is one in a flow step of the Done category, in the builder projects (the same project set as
   "Tasks solved per project"). Only tasks with at least one `agent_runs` row are listed, so human-only tasks are left
   out.
-- The 50 most recently updated Done tasks are candidates; those updated before the window (24 hours / 7 days before
-  UTC now) are dropped, and every remaining task with runs is returned, newest first. `completedAt` is the time the
-  task last changed (normally the move to Done).
+- Done tasks completed within the window (24 hours / 7 days before UTC now) are candidates, and every task with runs
+  is returned, newest first. `completedAt` is the time the task entered Done.
 - `costUsd` is the sum of `agent_runs.cost_usd` over every run of the issue, across all capabilities. A value no run
   reported is `null` (shown as "N/A", never $0); when only some runs reported a cost the partial sum is returned.
 - `aiDurationMs` is the sum of `agent_runs.llm_duration_ms` (shown as h/m/s, "N/A" when null). `wallClockMs` is the
