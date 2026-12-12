@@ -153,9 +153,12 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
   // The task stays single-select, but when exactly one project is toggled on in the global selector it is pre-selected.
   // The dropdown can still be changed afterwards; a new global selection pre-selects again.
   const onlySelected = selectedProjects.length === 1 ? selectedProjects[0] : null;
+  // Depend on a primitive: whether the selection is available, not the projectKeys array identity, so a config refresh
+  // does not reset the user's dropdown choice.
+  const onlySelectedAvailable = onlySelected !== null && projectKeys.includes(onlySelected);
   useEffect(() => {
-    if (onlySelected && projectKeys.includes(onlySelected)) setChosenProject(onlySelected);
-  }, [onlySelected, projectKeys]);
+    if (onlySelectedAvailable) setChosenProject(onlySelected);
+  }, [onlySelected, onlySelectedAvailable]);
 
   useEffect(() => {
     const loadConfig = () =>
