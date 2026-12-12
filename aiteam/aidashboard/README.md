@@ -278,9 +278,9 @@ capability (agents are polled every 30 seconds).
 
 Subtasks (DFAI-337): an AI task card with subtasks shows a badge (grey when no subtask is done, yellow/orange when partly done, green when all are done; DFAI-352, `subtaskBadgeClass`) at the bottom
 (`ai-task-subtask-badge`, e.g. "● 3 subtasks · 33%", the percentage of subtasks in a Done step) and a chevron toggle
-(`ai-task-subtasks-toggle`, `aria-expanded`) that switches between two views (DFAI-344): by default a compact list of the subtasks with their status
-(`ai-task-subtasks`; click one to open it) and no subtask cards; expanded, the individual subtask cards are shown
-indented under the parent and the list is hidden. Not persisted. `/api/tasks/active-ai` returns `subtaskTotal`,
+(`ai-task-subtasks-toggle`, `aria-expanded`, DFAI-354) that expands or collapses the subtask list. Collapsed shows no list; expanded shows a compact list of
+the subtasks with their status (`ai-task-subtasks`; click one to open it). Subtask cards are not shown under the parent. By default the list is collapsed
+when the percentage is 0 and expanded when it is above 0 (`js/subtaskExpand.js`); a manual toggle overrides that until reload. Not persisted. `/api/tasks/active-ai` returns `subtaskTotal`,
 `subtaskDone` and `subtasks` (read from the task store, so Done subtasks count; only projects in scope and not
 filtered out).
 
