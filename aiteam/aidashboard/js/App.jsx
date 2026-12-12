@@ -1,5 +1,5 @@
 import { Bar, BarChart, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useApiData from "./useApiData.js";
 import { NewTaskBar, request } from "./TaskEditor.jsx";
 import TaskDetail, { MergeButton, hasFlag } from "./TaskDetail.jsx";
@@ -22,6 +22,7 @@ import JiraIssuesPanel, { JiraLink, jiraProjectOf } from "./JiraIssues.jsx";
 import UsagePanel from "./UsagePanel.jsx";
 import SideMenu from "./SideMenu.jsx";
 import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
+import { filterAgentsByProjects } from "./projectSelectionStore.js";
 import { ProjectSelectionProvider, useProjectSelection } from "./useProjectSelection.jsx";
 
 const CHART_TEXT = { light: "#334155", dark: "#e2e8f0" };
@@ -549,22 +550,21 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
 
 // Global project selector: one checkbox per project, shared with every panel through the selection context.
 function ProjectSelector() {
-  const { projects, isSelected, toggle } = useProjectSelection();
-  if (!projects.length) return null;
+  const { projects, isSelected, toggle, selectAll } = useProjectSelection();
+  if (projects.length === 0) return null;
   return (
-    <div data-testid="project-selector" role="group" aria-label="Projects" className="flex flex-wrap items-center gap-2 text-sm text-white">
+    <fieldset data-testid="project-selector" className="flex flex-wrap items-center gap-2 text-sm text-white">
+      <legend className="sr-only">Projects</legend>
       {projects.map((key) => (
         <label key={key} className="flex items-center gap-1">
-          <input
-            type="checkbox"
-            data-testid={`project-selector-${key}`}
-            checked={isSelected(key)}
-            onChange={() => toggle(key)}
-          />
+          <input type="checkbox" data-testid={`project-selector-${key}`} checked={isSelected(key)} onChange={() => toggle(key)} />
           {key}
         </label>
       ))}
-    </div>
+      <button type="button" onClick={selectAll} className="rounded px-2 py-1 hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-400">
+        All
+      </button>
+    </fieldset>
   );
 }
 
@@ -578,6 +578,8 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
     fetchedAt: Date.now(),
     error: null,
   }));
+  const { isSelected } = useProjectSelection();
+  const visibleAgents = useMemo(() => filterAgentsByProjects(agentState.agents, isSelected), [agentState.agents, isSelected]);
   const agentReloadRef = useRef(() => {});
   const reloadAgents = useCallback(() => agentReloadRef.current(), []);
   const [labelsVersion, setLabelsVersion] = useState(0);
@@ -683,7 +685,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
       ) : (
       <main ref={mainRef} className="grid min-h-full grid-cols-1 gap-6 p-6 xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">
         <AgentSlots
-          agents={agentState.agents}
+          agents={visibleAgents}
           nowMs={agentState.nowMs}
           error={agentState.error}
           reloadAgents={reloadAgents}

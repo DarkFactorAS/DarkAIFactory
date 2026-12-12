@@ -71,3 +71,17 @@ test("projectKeysOf tolerates bad input", () => {
   assert.deepEqual(projectKeysOf(null), []);
   assert.deepEqual(projectKeysOf([{ jiraProjectKey: "A" }, {}, "A", null]), ["A"]);
 });
+
+test("filterAgentsByProjects keeps unlinked agents and agents with a selected project", async () => {
+  const { filterAgentsByProjects } = await import("./projectSelectionStore.js");
+  const agents = [
+    { id: 1, projects: [] },
+    { id: 2, projects: ["A"] },
+    { id: 3, projects: ["B", "C"] },
+    { id: 4 },
+  ];
+  const ids = (list) => list.map((a) => a.id);
+  assert.deepEqual(ids(filterAgentsByProjects(agents, (k) => k === "C")), [1, 3, 4]);
+  assert.deepEqual(ids(filterAgentsByProjects(agents, () => false)), [1, 4]);
+  assert.equal(filterAgentsByProjects(null, () => true), null);
+});
