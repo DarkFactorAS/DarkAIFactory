@@ -15,7 +15,7 @@ import ErrorIcon from "./ErrorIcon.jsx";
 import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, mergeTask, workingIssueKeys } from "./agentApi.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { groupByParent } from "./groupByParent.js";
-import { subtaskStatusClass } from "./subtaskStatusColor.js";
+import { subtaskStatusClass, subtaskStatusLabel } from "./subtaskStatusColor.js";
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
@@ -566,7 +566,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                       >
                         <span className="font-semibold">{sub.key}</span> {sub.summary}
                       </button>
-                      <span className={"shrink-0 rounded px-2 py-0.5 " + subtaskStatusClass(sub)}>{sub.status}</span>
+                      <span className={"shrink-0 rounded px-2 py-0.5 " + subtaskStatusClass(sub)}>{subtaskStatusLabel(sub, approvalLabels.mergeRequestedLabel, mergeRequestedKeys)}</span>
                     </li>
                   ))}
                 </ul>

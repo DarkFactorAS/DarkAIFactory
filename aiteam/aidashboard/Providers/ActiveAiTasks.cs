@@ -22,8 +22,10 @@ public sealed record ActiveAiTask(string Key, string Summary, string Status, str
     public IReadOnlyList<ActiveAiSubtask> Subtasks { get; init; } = [];
 }
 
-/// <summary>A subtask shown under its parent card. <see cref="Done"/> is true when its step is in the Done category.</summary>
-public sealed record ActiveAiSubtask(string Key, string Summary, string Status, string StatusKey, bool Done);
+/// <summary>A subtask shown under its parent card. <see cref="Done"/> is true when its step is in the Done category;
+/// <see cref="Flags"/> are its flag keys (DFAI-349: the UI shows "Merge requested" for the merge-requested flag).</summary>
+public sealed record ActiveAiSubtask(string Key, string Summary, string Status, string StatusKey, bool Done,
+    IReadOnlyList<string>? Flags = null);
 
 public interface IActiveAiTaskService
 {
@@ -169,7 +171,7 @@ public sealed class ActiveAiTaskService(
     {
         var step = steps.FirstOrDefault(s => s.Key == task.StepKey);
         return new ActiveAiSubtask(task.Key, task.Title, step?.Name ?? task.StepKey, task.StepKey,
-            step?.Category == TaskStepCategory.Done);
+            step?.Category == TaskStepCategory.Done, task.Flags.ToList());
     }
 
     internal static ActiveAiTask WithSubtasks(ActiveAiTask task, ILookup<string, ActiveAiSubtask> children)
