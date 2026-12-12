@@ -95,7 +95,8 @@ var scrumMasterCapability = new ScrumMasterCapability(
         .Where(project => string.Equals(project.JiraProjectKey, key, StringComparison.OrdinalIgnoreCase))
         .Select(project => Uri.TryCreate(project.TargetRepositoryUrl, UriKind.Absolute, out var url) ? url : null)
         .FirstOrDefault(),
-    runRecorder);
+    runRecorder,
+    new GitHubPullRequestCleaner());
 if (JiraCapabilityConfig.TryFrom(new IntegrationSettingsRepository(connectionFactory).Load("aiagent", pollSeconds)) is null)
 {
     DFLogger.LogOutput(DFLogLevel.INFO, "Startup", "Jira is not configured; tasks are kept in the database only.");

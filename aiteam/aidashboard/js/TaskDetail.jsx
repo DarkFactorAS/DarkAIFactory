@@ -159,7 +159,11 @@ function TaskActions({ task, config, working, autoMergeBlocked, onDone }) {
         )}
         {!working && (
           <button type="button" data-testid="ai-task-wontfix-button" disabled={busy !== null}
-            onClick={() => run("wontfix", () => wontFixTask(task.key))}
+            onClick={() => {
+              if (window.confirm(`Close ${task.key} as Won't Fix? Its open pull requests will be closed and their branches deleted.`)) {
+                run("wontfix", () => wontFixTask(task.key));
+              }
+            }}
             className={`${buttonBase} bg-green-600 hover:bg-green-700 dark:bg-green-700`}>
             {busy === "wontfix" ? "Closing..." : "Wont Fix"}
           </button>
