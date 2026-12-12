@@ -310,7 +310,8 @@ Error icons (DFAI-268): `GET /api/agents` adds `status.lastError { at, capabilit
 none or it is older than 24 hours; the message is the cleaned first line, at most 300 characters). aiagent writes it to
 `agent_status.last_error_*` when a capability throws or a unit of work ends as failed, and clears it when the same
 capability later runs without failure. The red `ErrorIcon` (`js/ErrorIcon.jsx`, `data-testid="error-icon"`, tooltip on
-hover and keyboard focus, text only) appears (1) next to the state text on the Claude/Copilot orb when an enabled, online
+hover and keyboard focus, text only; the error details are shown only when logged in, anonymous users see just
+"Error (log in to see details)" (DFAI-359)) appears (1) next to the state text on the Claude/Copilot orb when an enabled, online
 agent of that provider has a `lastError` or the orb state is error (the tooltip lists the agents), (2) in the header of
 that agent's card, and (3) on the AI task card whose key equals `lastError.issueKey` (the tooltip names the
 agent). Disabled or offline agents show no icon. Requires dbmigration `AgentTables` 19 before aiagent and the dashboard
