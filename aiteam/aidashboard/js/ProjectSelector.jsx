@@ -3,7 +3,7 @@ import { useProjectSelection } from "./useProjectSelection.jsx";
 const toggleClass = (on) =>
   "rounded-full border px-3 py-1 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-400 " +
   (on
-    ? "border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-700"
+    ? "border-sky-700 bg-sky-700 text-white dark:border-sky-500 dark:bg-sky-700"
     : "border-slate-300 bg-white text-slate-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-400");
 
 // Multi-select project toggles with an "All" toggle, bound to the shared project selection. The project list is public,
