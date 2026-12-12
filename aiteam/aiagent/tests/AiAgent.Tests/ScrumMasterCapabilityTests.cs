@@ -137,6 +137,30 @@ public sealed class ScrumMasterCapabilityTests
     }
 
     [Fact]
+    public async Task LabelsTaskWithOpenBlockersAndRemovesLabelWhenDone()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1", TaskFlowSteps.InProgress, "aiagent-ready");
+        store.Add("DFAI-2", TaskFlowSteps.InProgress);
+        store.Add("DFAI-3", TaskFlowSteps.Done);
+        store.Add("DFAI-4", TaskFlowSteps.InProgress);
+        store.Link("DFAI-2", "DFAI-1");
+        store.Link("DFAI-3", "DFAI-1");
+
+        var capability = Capability(store, new FakePullRequests());
+        await capability.RunCycleAsync(Context("DFAI"), default);
+        await capability.RunCycleAsync(Context("DFAI"), default);
+
+        Assert.Equal(["DFAI-2", "aiagent-ready"], store.Find("DFAI-1")!.Flags.OrderBy(f => f, StringComparer.Ordinal));
+        Assert.Empty(store.Find("DFAI-4")!.Flags);
+
+        store.MoveTo("DFAI-2", TaskFlowSteps.Done);
+        await capability.RunCycleAsync(Context("DFAI"), default);
+
+        Assert.Equal(["aiagent-ready"], store.Find("DFAI-1")!.Flags);
+    }
+
+    [Fact]
     public async Task UnblocksTaskWhenAllBlockersDone()
     {
         var store = new InMemoryTaskStore();
