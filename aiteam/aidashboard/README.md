@@ -111,7 +111,7 @@ conversation refreshes every 15 seconds; Escape or × closes the dialog. Logged 
 Task actions live in the dialog (`task-actions`, logged in, hidden while editing): the **Move to** select and the
 Start, Approve, Merge, Retry, Close and Wont Fix buttons described below, each shown only when it applies. Merge is
 also available on eligible cards as described below.
-The panel always lists tasks of all projects (no project filter).
+The panel only lists tasks of the projects selected in the global project selector.
 The cards show the task, its badges, an eligible Merge button and the edit icon (far right of the title line). A task with the approval flag (`ApprovalLabel`, default `aiagent-awaiting-approval`) shows an **Awaiting approval** badge
 (`ai-task-awaiting-approval-badge`) next to the status badge. Cards of tasks in the `Backlog` step have a dotted
 border (`data-backlog="true"`).
@@ -152,10 +152,8 @@ are set. Without that, nothing below is shown and Jira is never called.
   The **Jira issues** panel in the right column, above Completed tasks (`jira-issues-panel`) shows them with a dotted border (to tell them
   apart from AI task cards) and polls every 30 seconds. The chevron next to the title (`jira-issues-toggle`) collapses
   and expands the list; it starts collapsed, and the state is kept in `localStorage` (`aidashboard.jiraIssuesCollapsed`).
-  With issues from more than one project, a row of project toggles (`jira-project-toggle`, `aria-pressed`, with the
-  issue count) filters the list; all projects are on by default, switched-off projects are struck through, and the title
-  shows "shown of total". The switched-off projects are kept in `localStorage` (`aidashboard.jiraHiddenProjects`), so a
-  new project shows up by default.
+  Only issues of the projects selected in the global project selector are listed (no per-panel selector); the title
+  shows "shown of total". The Completed tasks panel is filtered the same way.
 - `POST /api/jira/issues/{jiraKey}/import` (login): creates an AI task from an issue without one: title (the summary,
   at most 255 characters), description as plain text, and the flow step whose Jira status matches the issue's status
   (else `Backlog`). 201 `{ taskKey, jiraKey, step }`, 409 when the issue already has an AI task, 404 when the issue or

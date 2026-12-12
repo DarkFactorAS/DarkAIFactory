@@ -15,7 +15,7 @@ export default function ProjectSelector() {
       className="rounded-lg bg-white p-3 shadow dark:bg-slate-800"
     >
       <p className="mb-1 text-xs text-slate-500 dark:text-slate-400" data-testid="project-selector-scope">
-        Filters agent slots and Solved by project analytics
+        Filters agent slots, task panels, and Solved by project analytics
       </p>
       <div role="group" aria-label="Projects" className="flex flex-wrap gap-1">
         <button

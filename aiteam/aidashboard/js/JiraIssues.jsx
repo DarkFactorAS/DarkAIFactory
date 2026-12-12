@@ -3,7 +3,7 @@ import useApiData from "./useApiData.js";
 import { useAuth } from "./auth.jsx";
 import { POLL_INTERVAL_MS, connectJiraIssue, importJiraIssue, jiraIssueUrl } from "./agentApi.js";
 import { request } from "./TaskEditor.jsx";
-import ProjectFilter, { useHiddenProjects } from "./ProjectFilter.jsx";
+import { useProjectSelection } from "./useProjectSelection.jsx";
 
 export const JIRA_PANEL_COLLAPSED_STORAGE_KEY = "aidashboard.jiraIssuesCollapsed";
 
@@ -23,8 +23,6 @@ function storeCollapsed(collapsed) {
     // storage may be blocked; the collapse state then only lasts for this page
   }
 }
-
-export const JIRA_HIDDEN_PROJECTS_STORAGE_KEY = "aidashboard.jiraHiddenProjects";
 
 export function jiraProjectOf(key) {
   const text = String(key);
@@ -87,7 +85,7 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
   const [choice, setChoice] = useState({});
   // The list is hidden rather than unmounted, so a chosen "Connect to" task survives a collapse.
   const [collapsed, setCollapsed] = useState(readStoredCollapsed);
-  const [hiddenProjects, toggleProject] = useHiddenProjects(JIRA_HIDDEN_PROJECTS_STORAGE_KEY);
+  const { isSelected } = useProjectSelection();
   const toggleCollapsed = () => {
     const next = !collapsed;
     setCollapsed(next);
@@ -128,14 +126,7 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
   };
 
   const allIssues = state.data?.issues ?? [];
-  // Project filter: one toggle per project with open issues, with its issue count.
-  const projectCounts = allIssues.reduce((counts, issue) => {
-    const project = jiraProjectOf(issue.key);
-    counts.set(project, (counts.get(project) ?? 0) + 1);
-    return counts;
-  }, new Map());
-  const projects = [...projectCounts.keys()].sort();
-  const issues = allIssues.filter((issue) => !hiddenProjects.includes(jiraProjectOf(issue.key)));
+  const issues = allIssues.filter((issue) => isSelected(jiraProjectOf(issue.key)));
   return (
     <section data-testid="jira-issues-panel" className="rounded-lg bg-white p-4 shadow dark:bg-slate-800">
       <div className="mb-1 flex items-center gap-1">
@@ -174,17 +165,9 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
           Unable to load Jira issues: {state.error}
         </p>
       )}
-      <ProjectFilter
-        projects={projects}
-        hidden={hiddenProjects}
-        onToggle={toggleProject}
-        counts={projectCounts}
-        label="Filter Jira issues by project"
-        testId="jira-project"
-      />
       {enabled && allIssues.length === 0 && <p className="text-sm text-slate-500 dark:text-slate-400">No open Jira issues without an AI task.</p>}
       {allIssues.length > 0 && issues.length === 0 && (
-        <p className="text-sm text-slate-500 dark:text-slate-400">All projects are filtered out.</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">No issues in the selected projects.</p>
       )}
       <ul className="space-y-2">
         {issues.map((issue) => {
