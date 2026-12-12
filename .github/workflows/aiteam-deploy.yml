@@ -42,6 +42,7 @@ jobs:
 
   aiagent-config:
     name: Deploy aiagent config
+    needs: [migrate]
     permissions:
       contents: read
     uses: ./.github/workflows/aiagent-deploy-config.yml
