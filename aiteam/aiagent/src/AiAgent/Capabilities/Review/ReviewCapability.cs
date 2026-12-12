@@ -173,6 +173,47 @@ public sealed class ReviewCapability(
         }
     }
 
+    private Task TryCommentAutoMergedAsync(
+        StoredAgentPullRequest pullRequest, bool queued, CancellationToken cancellationToken) =>
+        PostAutoMergeCommentAsync(createTaskTracker, pullRequest.PullRequest, queued, options.MergeMethod, cancellationToken);
+
+    /// <summary>
+    /// Posts a separate Jira comment saying the agent merged (or queued) the pull request automatically.
+    /// A Jira failure is logged only; it never undoes or masks the merge.
+    /// </summary>
+    internal static async Task PostAutoMergeCommentAsync(
+        Func<ITaskTracker>? createTaskTracker, AgentPullRequestRecord pullRequest, bool queued,
+        string mergeMethod, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (createTaskTracker is null)
+            {
+                return;
+            }
+
+            var text = queued
+                ? $"Pull request #{pullRequest.PullRequestNumber} ({pullRequest.PullRequestUrl}) was added to the merge queue automatically " +
+                  "because the auto-merge setting of the project is on. GitHub merges it when the queue checks pass."
+                : $"Pull request #{pullRequest.PullRequestNumber} ({pullRequest.PullRequestUrl}) was merged automatically ({mergeMethod}) " +
+                  "because the auto-merge setting of the project is on.";
+            var jira = createTaskTracker();
+            try
+            {
+                await jira.AddCommentAsync(pullRequest.JiraKey, text, cancellationToken);
+            }
+            finally
+            {
+                (jira as IDisposable)?.Dispose();
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"{pullRequest.JiraKey}: could not comment on the automatic merge: {exception.Message}");
+        }
+    }
+
     private async Task TryUpdateReadinessLabelAsync(string issueKey, bool ready, CancellationToken cancellationToken)
     {
         try
@@ -340,12 +381,14 @@ public sealed class ReviewCapability(
             {
                 await client.EnqueueAsync(pullRequest, info.NodeId, info.HeadSha, cancellationToken);
                 Log($"{prefix} was added to the merge queue automatically.");
+                await TryCommentAutoMergedAsync(pullRequest, true, cancellationToken);
                 Blocked(null);
                 return;
             }
 
             await client.MergeAsync(pullRequest, info.HeadSha, options.MergeMethod, cancellationToken);
             Log($"{prefix} was merged automatically ({options.MergeMethod}).");
+            await TryCommentAutoMergedAsync(pullRequest, false, cancellationToken);
             Blocked(null);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)

@@ -253,7 +253,8 @@ comments until the next cycle.
   the dashboard `aiteam/aidashboard/` is not agent code; the deploy workflow passes `vars.AIAGENT_AGENT_CODE_PATHS`);
   the reason is logged and stored in `agent_pull_requests.auto_merge_blocked`, which the dashboard shows next to the
   Merge button. `AIAGENT_MERGE_METHOD` is `squash` (default),
-  `merge` or `rebase`. The merge is pinned to the checked head SHA. The ScrumMaster then moves the task to Done.
+  `merge` or `rebase`. The merge is pinned to the checked head SHA. The agent leaves a separate Jira comment on the task
+  saying the pull request was merged (or added to the merge queue) automatically (DFAI-360). The ScrumMaster then moves the task to Done.
   DFAI-272: it is also never merged automatically when its task needed human approval (the planner added the
   approval label, including held small plans and split proposals) or clarification during triage. This is recorded in the
   sticky `agent_plans.human_gated` flag (never cleared, even after a re-triage; sub-tasks of an approved split inherit it).

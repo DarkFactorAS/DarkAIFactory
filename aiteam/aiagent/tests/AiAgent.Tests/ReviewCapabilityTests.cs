@@ -44,6 +44,54 @@ public sealed class ReviewCapabilityTests
         public Task TransitionToAsync(string key, string status, CancellationToken ct) => throw new NotImplementedException();
     }
 
+    private sealed class CommentJira(bool throws = false) : ITaskTracker
+    {
+        public List<(string Key, string Text)> Comments { get; } = [];
+        public Task AddBlockerLabelAsync(string key, string label, CancellationToken ct) => throw new NotSupportedException();
+        public Task RemoveBlockerLabelAsync(string key, string label, CancellationToken ct) => throw new NotSupportedException();
+        public Task<TrackedIssue> GetIssueAsync(string key, CancellationToken ct) => throw new NotSupportedException();
+        public Task AddLabelAsync(string key, string label, CancellationToken ct) => throw new NotSupportedException();
+        public Task RemoveLabelAsync(string key, string label, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TrackedIssue>> SearchAsync(TaskQuery query, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<string>> GetCommentsAsync(string key, CancellationToken ct) => throw new NotSupportedException();
+        public Task AddCommentAsync(string key, string text, CancellationToken ct)
+        {
+            if (throws)
+            {
+                throw new InvalidOperationException("jira down");
+            }
+
+            Comments.Add((key, text));
+            return Task.CompletedTask;
+        }
+        public Task TransitionToAsync(string key, string status, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    [Theory]
+    [InlineData(false, "was merged automatically (squash)")]
+    [InlineData(true, "added to the merge queue automatically")]
+    public async Task AutoMergeAddsOneSeparateJiraComment(bool queued, string expected)
+    {
+        var jira = new CommentJira();
+
+        await ReviewCapability.PostAutoMergeCommentAsync(
+            () => jira, Pr().PullRequest, queued, "squash", CancellationToken.None);
+
+        var comment = Assert.Single(jira.Comments);
+        Assert.Equal(Pr().PullRequest.JiraKey, comment.Key);
+        Assert.Contains(expected, comment.Text);
+        Assert.Contains($"#{Pr().PullRequest.PullRequestNumber}", comment.Text);
+    }
+
+    [Fact]
+    public async Task AutoMergeCommentFailureOrMissingTrackerDoesNotThrow()
+    {
+        await ReviewCapability.PostAutoMergeCommentAsync(
+            () => new CommentJira(throws: true), Pr().PullRequest, false, "squash", CancellationToken.None);
+        await ReviewCapability.PostAutoMergeCommentAsync(
+            null, Pr().PullRequest, false, "squash", CancellationToken.None);
+    }
+
     [Fact]
     public async Task ReadinessLabelTracksWhetherReviewIsReadyToMerge()
     {
