@@ -17,7 +17,8 @@ public sealed class ScrumMasterCapability(
     IAgentPullRequestRepository pullRequests,
     IPullRequestMergeChecker mergeChecker,
     Func<string, Uri?> resolveRepository,
-    AiAgent.Metrics.IAgentRunRecorder? recorder = null) : IAgentCapability
+    AiAgent.Metrics.IAgentRunRecorder? recorder = null,
+    IPullRequestCleaner? pullRequestCleaner = null) : IAgentCapability
 {
     private const string Source = "ScrumMaster";
 
@@ -33,6 +34,9 @@ public sealed class ScrumMasterCapability(
             (pullRequest, token) => mergeChecker.IsMergedAsync(config.GitHubToken, pullRequest, token), record);
         var unblocker = new BlockedIssueUnblocker(config, tasks, record);
         var blockedByLabels = new BlockedByLabelSync(tasks);
+        var wontFix = pullRequestCleaner is null
+            ? null
+            : new WontFixCleanup(tasks, pullRequests, pullRequestCleaner, config.GitHubToken);
         var moves = config.AutomaticMoves.ToList();
         foreach (var projectKey in context.ProjectKeys)
         {
@@ -40,6 +44,12 @@ public sealed class ScrumMasterCapability(
                 () => recovery.RecoverAsync(projectKey, cancellationToken), cancellationToken);
             await RunStepAsync($"blocked-by labels for {projectKey}",
                 () => blockedByLabels.SyncAsync(projectKey, cancellationToken), cancellationToken);
+            if (wontFix is not null)
+            {
+                await RunStepAsync($"won't fix cleanup for {projectKey}",
+                    () => wontFix.RunAsync(projectKey, config.DoneStep, cancellationToken), cancellationToken);
+            }
+
             // A task moves at most one step per cycle, so a chain of automatic moves is visible step by step.
             var moved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (step, target, when) in moves)

@@ -112,6 +112,8 @@ Moves tasks between flow steps. Per cycle, for each of the agent's projects:
    `Done`). Rows already stored as `Merged` are not checked on GitHub again; a `Closed` row still blocks the move.
    For `BlockersDone`, tasks with the ignored or failed flag stay where they are. A task moves at most once per cycle.
 
+**Won't Fix cleanup.** For Done tasks flagged `aiagent-wontfix` (dashboard button), the ScrumMaster closes the task's open pull requests and deletes their head branches (`WontFixCleanup`, `GitHubPullRequestCleaner`). Merged pull requests, fork/base/default branches and branches still used by other open pull requests are left alone. The result is posted as a task comment and the task gets `aiagent-wontfix-cleaned`; on failure it gets `aiagent-wontfix-cleanup-failed` and is retried each cycle. The token needs Pull requests: write and Contents: write.
+
 The migration enables ScrumMaster for every agent that had the Jira capability. Tasks can also be moved by hand in
 the dashboard (`POST /api/tasks/{key}/move`).
 

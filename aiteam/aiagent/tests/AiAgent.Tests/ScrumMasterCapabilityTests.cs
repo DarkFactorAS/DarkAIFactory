@@ -309,6 +309,74 @@ public sealed class ScrumMasterCapabilityTests
         Assert.Empty(prs2.Records);
     }
 
+    private sealed class FakeCleaner(bool fail = false) : IPullRequestCleaner
+    {
+        public List<string> Cleaned { get; } = [];
+
+        public Task<string> CloseAndDeleteBranchAsync(string token, AgentPullRequestRecord pr, CancellationToken ct)
+        {
+            if (fail)
+            {
+                throw new InvalidOperationException("boom");
+            }
+
+            Cleaned.Add(pr.PullRequestUrl);
+            return Task.FromResult("closed, deleted branch.");
+        }
+    }
+
+    private static ScrumMasterCapability WithCleaner(InMemoryTaskStore store, FakePullRequests prs, IPullRequestCleaner cleaner) =>
+        new(() => Config(store), new DbTaskTracker(store), prs, new FakeMerge([]),
+            _ => new Uri("https://github.com/o/r"), null, cleaner);
+
+    [Fact]
+    public async Task WontFixTaskClosesOpenPullRequestsOnceAndMarksCleaned()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1", TaskFlowSteps.Done, WontFixCleanup.WontFixLabel);
+        store.Add("DFAI-2", TaskFlowSteps.Done);
+        var prs = new FakePullRequests();
+        prs.Records.Add(new(1, "DFAI-1", "https://github.com/o/r", 1, "u1"));
+        prs.Records.Add(new(1, "DFAI-1", "https://github.com/o/r", 2, "u2"));
+        prs.Records.Add(new(1, "DFAI-2", "https://github.com/o/r", 3, "u3"));
+        prs.States["u2"] = PullRequestState.Merged;
+        var cleaner = new FakeCleaner();
+        var capability = WithCleaner(store, prs, cleaner);
+
+        await capability.RunCycleAsync(Context("DFAI"), default);
+        await capability.RunCycleAsync(Context("DFAI"), default);
+
+        Assert.Equal(["u1"], cleaner.Cleaned);
+        Assert.Contains(WontFixCleanup.CleanedLabel, store.Find("DFAI-1")!.Flags);
+        Assert.Equal(PullRequestState.Closed, prs.States["u1"]);
+    }
+
+    [Fact]
+    public async Task WontFixCleanupFailureIsRetriedAndReportedOnce()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1", TaskFlowSteps.Done, WontFixCleanup.WontFixLabel);
+        var prs = new FakePullRequests();
+        prs.Records.Add(new(1, "DFAI-1", "https://github.com/o/r", 1, "u1"));
+        var capability = WithCleaner(store, prs, new FakeCleaner(fail: true));
+
+        await capability.RunCycleAsync(Context("DFAI"), default);
+        await capability.RunCycleAsync(Context("DFAI"), default);
+
+        var flags = store.Find("DFAI-1")!.Flags;
+        Assert.Contains(WontFixCleanup.FailedLabel, flags);
+        Assert.DoesNotContain(WontFixCleanup.CleanedLabel, flags);
+        Assert.Single(store.GetComments("DFAI-1"));
+    }
+
+    [Fact]
+    public void BranchIsKeptWhenForkedOrBase()
+    {
+        Assert.Null(GitHubPullRequestCleaner.BranchSkipReason("feat", "o/r", "o/r", "main"));
+        Assert.NotNull(GitHubPullRequestCleaner.BranchSkipReason("feat", "x/r", "o/r", "main"));
+        Assert.NotNull(GitHubPullRequestCleaner.BranchSkipReason("main", "o/r", "o/r", "main"));
+    }
+
     [Fact]
     public async Task OnlyRunsWhenScrumMasterCapabilityEnabled()
     {
