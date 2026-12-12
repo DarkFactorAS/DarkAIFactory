@@ -463,7 +463,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                     <span
                       key={l}
                       data-testid="ai-task-label-badge"
-                      className={`rounded ${subtaskBadgeClass(task.subtaskDone, task.subtaskTotal)} px-2 py-0.5 text-xs`}
+                      className={`rounded bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 px-2 py-0.5 text-xs`}
                     >
                       {l}
                     </span>
@@ -472,7 +472,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                     <span
                       data-testid="ai-task-awaiting-approval-badge"
                       title="Awaiting approval"
-                      className={`rounded ${subtaskBadgeClass(task.subtaskDone, task.subtaskTotal)} px-2 py-0.5 text-xs`}
+                      className={`rounded bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 px-2 py-0.5 text-xs`}
                     >
                       Awaiting approval
                     </span>
