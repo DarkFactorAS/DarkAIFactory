@@ -20,7 +20,7 @@ public interface IDoneTaskSource
 {
     // Done tasks of the given projects, newest first by completion time.
     Task<IReadOnlyList<DoneIssue>> GetRecentDoneIssuesAsync(
-        IReadOnlyCollection<string> projectKeys, int maxResults, CancellationToken cancellationToken,
+        IReadOnlyCollection<string> projectKeys, int? maxResults, CancellationToken cancellationToken,
         TimeSpan? window = null);
 }
 
@@ -28,7 +28,7 @@ public interface IDoneTaskSource
 public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null) : IDoneTaskSource
 {
     public Task<IReadOnlyList<DoneIssue>> GetRecentDoneIssuesAsync(
-        IReadOnlyCollection<string> projectKeys, int maxResults, CancellationToken cancellationToken,
+        IReadOnlyCollection<string> projectKeys, int? maxResults, CancellationToken cancellationToken,
         TimeSpan? window = null)
     {
         if (projectKeys.Count == 0)
@@ -36,29 +36,62 @@ public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null)
             return Task.FromResult<IReadOnlyList<DoneIssue>>([]);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         var since = window is { } span ? (clock ?? TimeProvider.System).GetUtcNow() - span : DateTimeOffset.MinValue;
-        var tasks = store.Search(new TaskQuery(projectKeys)
+        IReadOnlyList<WorkTask> tasks;
+        if (maxResults is null && window is not null)
         {
-            Categories = [TaskStepCategory.Done],
-            Order = TaskOrder.CompletedDescending,
-            Limit = maxResults
-        });
+            // The store has no completion-time predicate: read newest-first in growing
+            // limits and stop once a row older than the window appears, so only the
+            // requested window (plus at most one doubling) is ever loaded.
+            var limit = InitialWindowBatch;
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                tasks = SearchDone(projectKeys, limit);
+                var reachedOlder = tasks.Any(task => task.CompletedAt is null
+                    || ToUtc(task.CompletedAt.Value) < since);
+                if (tasks.Count < limit || reachedOlder)
+                {
+                    break;
+                }
+
+                limit *= 2;
+            }
+        }
+        else
+        {
+            tasks = SearchDone(projectKeys, maxResults);
+        }
+
         return Task.FromResult<IReadOnlyList<DoneIssue>>(tasks
             .Where(task => task.CompletedAt is not null)
             .Select(task => new DoneIssue(
                 task.Key, task.Title,
-                new DateTimeOffset(DateTime.SpecifyKind(task.CompletedAt!.Value, DateTimeKind.Utc)),
+                ToUtc(task.CompletedAt!.Value),
                 task.Flags.Contains(TaskActionEndpoints.WontFixLabel, StringComparer.OrdinalIgnoreCase), task.JiraKey))
             .Where(issue => issue.CompletedAt >= since)
             .ToList());
     }
+
+    private const int InitialWindowBatch = 200;
+
+    private static DateTimeOffset ToUtc(DateTime value) =>
+        new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+    private IReadOnlyList<WorkTask> SearchDone(IReadOnlyCollection<string> projectKeys, int? limit) =>
+        store.Search(new TaskQuery(projectKeys)
+        {
+            Categories = [TaskStepCategory.Done],
+            Order = TaskOrder.CompletedDescending,
+            Limit = limit
+        });
 }
 
 public static class CompletedTasksEndpoint
 {
-    // Done tasks fetched per poll; every candidate with agent runs inside the window is shown.
-    public const int CandidateLimit = 50;
     public const int RecentDays = 7;
+    private const int TotalsBatchSize = 500;
     public static readonly TimeSpan Last24Hours = TimeSpan.FromHours(24);
     public static readonly TimeSpan Last7Days = TimeSpan.FromDays(RecentDays);
 
@@ -88,7 +121,7 @@ public static class CompletedTasksEndpoint
         IReadOnlyList<DoneIssue> candidates;
         try
         {
-            candidates = await jira.GetRecentDoneIssuesAsync(projectKeys, CandidateLimit, cancellationToken,
+            candidates = await jira.GetRecentDoneIssuesAsync(projectKeys, null, cancellationToken,
                 window);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -117,10 +150,19 @@ public static class CompletedTasksEndpoint
             return Results.Ok(new List<CompletedTask>());
         }
 
-        IReadOnlyList<IssueRunTotals> totals;
+        var totals = new List<IssueRunTotals>();
         try
         {
-            totals = tasks.ListIssueTotals(candidates.Select(candidate => candidate.Key).ToList());
+            // Batch the lookups so a busy project never produces one oversized IN (...) query.
+            foreach (var batch in candidates.Select(candidate => candidate.Key).Chunk(TotalsBatchSize))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                totals.AddRange(tasks.ListIssueTotals(batch.ToList()));
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
         }
         catch (Exception ex)
         {
@@ -131,7 +173,6 @@ public static class CompletedTasksEndpoint
         var byKey = totals.ToDictionary(total => total.IssueKey, StringComparer.OrdinalIgnoreCase);
         var result = candidates
             .Where(candidate => byKey.ContainsKey(candidate.Key))
-            .Take(CandidateLimit)
             .Select(candidate =>
             {
                 var total = byKey[candidate.Key];
