@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { apiFetch, useAuth } from "./auth.jsx";
 import MicButton from "./MicButton.jsx";
+import { useProjectSelection } from "./useProjectSelection.jsx";
 
 export const PROJECT_KEY_STORAGE_KEY = "aidashboard.projectKey";
 
@@ -136,6 +137,7 @@ function TaskForm({ initial, submitLabel, onSubmit, onCancel, projectKeys = [], 
 // from anywhere without opening a dialog. Without a login only a login hint is shown. Cmd/Ctrl+Enter submits.
 export function NewTaskBar({ onCreated, focusSignal = 0 }) {
   const { canEdit, openLogin } = useAuth();
+  const { selected: selectedProjects } = useProjectSelection();
   const [projectKeys, setProjectKeys] = useState([]);
   const [defaultProjectKey, setDefaultProjectKey] = useState(null);
   const [chosenProject, setChosenProject] = useState(readStoredProjectKey);
@@ -148,6 +150,16 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
   const titleRef = useRef(null);
   const projectKey =
     chosenProject && projectKeys.includes(chosenProject) ? chosenProject : defaultProjectKey ?? projectKeys[0] ?? null;
+
+  // The task stays single-select, but when exactly one project is toggled on in the global selector it is pre-selected.
+  // The dropdown can still be changed afterwards; a new global selection pre-selects again.
+  const onlySelected = selectedProjects.length === 1 ? selectedProjects[0] : null;
+  // Depend on a primitive: whether the selection is available, not the projectKeys array identity, so a config refresh
+  // does not reset the user's dropdown choice.
+  const onlySelectedAvailable = onlySelected !== null && projectKeys.includes(onlySelected);
+  useEffect(() => {
+    if (onlySelectedAvailable) setChosenProject(onlySelected);
+  }, [onlySelected, onlySelectedAvailable]);
 
   useEffect(() => {
     const loadConfig = () =>

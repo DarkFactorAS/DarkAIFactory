@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import useApiData from "./useApiData.js";
 import { POLL_INTERVAL_MS } from "./agentApi.js";
 import { MetricsRangeToggle, formatCost, formatDuration } from "./AgentMetrics.jsx";
 import TaskDetail from "./TaskDetail.jsx";
-import { JiraLink, useJiraBaseUrl } from "./JiraIssues.jsx";
+import { JiraLink, jiraProjectOf, useJiraBaseUrl } from "./JiraIssues.jsx";
+import { useProjectSelection } from "./useProjectSelection.jsx";
 
 const COMPLETED_RANGES = [
   ["last24Hours", "24h", "Last 24 hours"],
@@ -80,7 +81,11 @@ export default function CompletedTasks() {
     setRange(next);
     setExpanded(false);
   };
-  const { data, loading, error } = useApiData(`/api/tasks/completed?range=${range}`, { pollMs: POLL_INTERVAL_MS });
+  const { isSelected, selected } = useProjectSelection();
+  // Ask the server for the selected projects before loading completed tasks.
+  const projectsParam = selected?.length ? `&projects=${encodeURIComponent(selected.join(","))}` : "";
+  const { data: allData, loading, error } = useApiData(`/api/tasks/completed?range=${range}${projectsParam}`, { pollMs: POLL_INTERVAL_MS });
+  const data = useMemo(() => allData?.filter((task) => isSelected(jiraProjectOf(task.key))) ?? null, [allData, isSelected]);
   const extra = data ? data.slice(VISIBLE_TASK_COUNT) : [];
   return (
     <section data-testid="completed-tasks" className="rounded-lg bg-white dark:bg-slate-800 p-4 shadow">

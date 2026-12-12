@@ -1,9 +1,10 @@
 import { Bar, BarChart, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useApiData from "./useApiData.js";
 import { NewTaskBar, request } from "./TaskEditor.jsx";
 import TaskDetail, { MergeButton, NeedsCloserLookBadge, hasFlag } from "./TaskDetail.jsx";
 import AgentSlots from "./AgentSlots.jsx";
+import ProjectSelector from "./ProjectSelector.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
 import CompletedTasks from "./CompletedTasks.jsx";
 import ActiveStatusesEditor from "./ActiveStatusesEditor.jsx";
@@ -21,10 +22,12 @@ import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
 import RulesEditor from "./RulesEditor.jsx";
 import FlowEditor from "./FlowEditor.jsx";
-import JiraIssuesPanel, { JiraLink } from "./JiraIssues.jsx";
+import JiraIssuesPanel, { JiraLink, jiraProjectOf } from "./JiraIssues.jsx";
 import UsagePanel from "./UsagePanel.jsx";
 import SideMenu from "./SideMenu.jsx";
 import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
+import { filterAgentsByProjects } from "./projectSelectionStore.js";
+import { ProjectSelectionProvider, useProjectSelection } from "./useProjectSelection.jsx";
 
 const CHART_TEXT = { light: "#334155", dark: "#e2e8f0" };
 
@@ -197,6 +200,7 @@ function SolvedByProjectPanel({ labelsVersion, onLabelsSaved, resolvedTheme }) {
   const state = useApiData("/api/stats/solved-by-project");
   useReloadOn(labelsVersion, state.reload);
   const { canEdit } = useAuth();
+  const { isSelected } = useProjectSelection();
   const [editingState, setEditing] = useState(false);
   const editing = editingState && canEdit;
   return (
@@ -228,7 +232,9 @@ function SolvedByProjectPanel({ labelsVersion, onLabelsSaved, resolvedTheme }) {
         )
       }
     >
-      {(items) => (
+      {(allItems) => {
+        const items = allItems.filter((item) => isSelected(item.project));
+        return (
         <div>
           <PieWithLegend
             resolvedTheme={resolvedTheme}
@@ -242,7 +248,8 @@ function SolvedByProjectPanel({ labelsVersion, onLabelsSaved, resolvedTheme }) {
           />
           <AiShareBarChart items={items} resolvedTheme={resolvedTheme} />
         </div>
-      )}
+        );
+      }}
     </Panel>
   );
 }
@@ -264,12 +271,18 @@ export function activeAiTasksTitle(total) {
 
 function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const { canEdit } = useAuth();
+  const { projects, isSelected } = useProjectSelection();
   // The task shown in the task dialog (edit + conversation); it stays open even if the task leaves the list.
   const [detailKey, setDetailKey] = useState(null);
   const [editingState, setEditing] = useState(false);
   // Without a login the panel is read-only: no status editor and no "add text" form on the cards.
   const editing = editingState && canEdit;
-  const state = useApiData("/api/tasks/active-ai", { pollMs: POLL_INTERVAL_MS });
+  // Hidden projects are excluded server-side so the five-task limit applies after the project filter.
+  const excluded = projects.filter((key) => !isSelected(key));
+  const activeAiUrl = excluded.length
+    ? `/api/tasks/active-ai?exclude=${encodeURIComponent(excluded.join(","))}`
+    : "/api/tasks/active-ai";
+  const state = useApiData(activeAiUrl, { pollMs: POLL_INTERVAL_MS });
   // Labels shown as badges on the cards (Dashboard.CardLabels); empty or unavailable means the defaults.
   const [cardLabels, setCardLabels] = useState(DEFAULT_CARD_BADGE_LABELS);
   const loadCardLabels = () =>
@@ -391,7 +404,12 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
         )
       }
     >
-      {(items) => { const itemKeys = new Set(items.map((t) => String(t.key).toLowerCase())); return (
+      {(allItems) => {
+        const items = allItems.filter((task) => isSelected(task.projectKey ?? jiraProjectOf(task.key)));
+        const itemKeys = new Set(items.map((t) => String(t.key).toLowerCase()));
+        return items.length === 0 ? (
+          <p className="text-slate-500 dark:text-slate-400">No active AI tasks in the selected projects.</p>
+        ) : (
         <ul className="space-y-3">
           {groupByParent(items, (k) => expandedSubtasks.has(k)).map(({ task, depth }) => {
             const subtask = depth > 0;
@@ -593,7 +611,8 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
             );
           })}
         </ul>
-      ); }}
+        );
+      }}
     </Panel>
     {detailKey && (
       <TaskDetail
@@ -621,6 +640,8 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
     fetchedAt: Date.now(),
     error: null,
   }));
+  const { isSelected } = useProjectSelection();
+  const visibleAgents = useMemo(() => filterAgentsByProjects(agentState.agents, isSelected), [agentState.agents, isSelected]);
   const agentReloadRef = useRef(() => {});
   const reloadAgents = useCallback(() => agentReloadRef.current(), []);
   const [labelsVersion, setLabelsVersion] = useState(0);
@@ -717,19 +738,25 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
       {activePage ? (
         <main ref={mainRef} data-testid={`page-${activePage}`} className="p-6">
           {activePage === "analytics" && (
-            <SolvedByProjectPanel labelsVersion={labelsVersion} onLabelsSaved={handleLabelsSaved} resolvedTheme={resolvedTheme} />
+            <div className="flex flex-col gap-6">
+              <ProjectSelector />
+              <SolvedByProjectPanel labelsVersion={labelsVersion} onLabelsSaved={handleLabelsSaved} resolvedTheme={resolvedTheme} />
+            </div>
           )}
           {activePage === "rules" && <RulesEditor />}
           {activePage === "flow" && <FlowEditor />}
         </main>
       ) : (
       <main ref={mainRef} className="grid min-h-full grid-cols-1 gap-6 p-6 xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">
-        <AgentSlots
-          agents={agentState.agents}
-          nowMs={agentState.nowMs}
-          error={agentState.error}
-          reloadAgents={reloadAgents}
-        />
+        <div data-testid="left-column" className="flex min-w-0 flex-col gap-6">
+          <ProjectSelector />
+          <AgentSlots
+            agents={visibleAgents}
+            nowMs={agentState.nowMs}
+            error={agentState.error}
+            reloadAgents={reloadAgents}
+          />
+        </div>
         {/* Middle column: the New task bar sticks to the bottom of the window while this column scrolls. */}
         <div data-testid="middle-column" className="flex min-w-0 flex-col gap-6">
           <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} />
@@ -774,7 +801,9 @@ export default function App() {
   return (
     <AuthProvider>
       <TeamNameProvider>
-        <AuthGate />
+        <ProjectSelectionProvider>
+          <AuthGate />
+        </ProjectSelectionProvider>
       </TeamNameProvider>
     </AuthProvider>
   );

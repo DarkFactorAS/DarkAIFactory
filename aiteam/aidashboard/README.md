@@ -113,7 +113,7 @@ conversation refreshes every 15 seconds; Escape or × closes the dialog. Logged 
 Task actions live in the dialog (`task-actions`, logged in, hidden while editing): the **Move to** select and the
 Start, Approve, Merge, Retry, Close and Wont Fix buttons described below, each shown only when it applies. Merge is
 also available on eligible cards as described below.
-The panel always lists tasks of all projects (no project filter).
+The panel only lists tasks of the projects selected in the global project selector.
 The cards show the task, its badges, an eligible Merge button and the edit icon (far right of the title line). A task with the approval flag (`ApprovalLabel`, default `aiagent-awaiting-approval`) shows an **Awaiting approval** badge
 (`ai-task-awaiting-approval-badge`) next to the status badge. Cards of tasks in the `Backlog` step have a dotted
 border (`data-backlog="true"`).
@@ -157,10 +157,8 @@ are set. Without that, nothing below is shown and Jira is never called.
   The **Jira issues** panel in the right column, above Completed tasks (`jira-issues-panel`) shows them with a dotted border (to tell them
   apart from AI task cards) and polls every 30 seconds. The chevron next to the title (`jira-issues-toggle`) collapses
   and expands the list; it starts collapsed, and the state is kept in `localStorage` (`aidashboard.jiraIssuesCollapsed`).
-  With issues from more than one project, a row of project toggles (`jira-project-toggle`, `aria-pressed`, with the
-  issue count) filters the list; all projects are on by default, switched-off projects are struck through, and the title
-  shows "shown of total". The switched-off projects are kept in `localStorage` (`aidashboard.jiraHiddenProjects`), so a
-  new project shows up by default.
+  Only issues of the projects selected in the global project selector are listed (no per-panel selector); the title
+  shows "shown of total". The Completed tasks panel is filtered the same way.
 - `POST /api/jira/issues/{jiraKey}/import` (login): creates an AI task from an issue without one: title (the summary,
   at most 255 characters), description as plain text, and the flow step whose Jira status matches the issue's status
   (else `Backlog`). 201 `{ taskKey, jiraKey, step }`, 409 when the issue already has an AI task, 404 when the issue or
@@ -189,7 +187,7 @@ The **Flow** page (side menu) edits the flow steps and flags:
   /api/flow/flags/{key}` (login; 409 for system flags and flags still set on a task).
 
 `GET /api/tasks/config` also returns `approvalLabel`, `approvedLabel`, `mergeRequestedLabel`, `readyToMergeLabel` and `needsCloserLookLabel` (`aiagent-needs-closer-look`, set by the Review capability while any PR comment says "Needs a closer look"; the Merge button then becomes "Force Merge" with a ⚠ warning and behaves like Merge; the ⚠ tooltip reads "Force merge because: <reason>" using the agent's `autoMergeBlocked` reason, or "Force merge: the PR stated it needs a closer look (no further reason recorded)" when none is stored), and returns the non-secret `projectKeys` from the `manager_projects` table and `projectKey` (the first one) used as the default by task creation.
-The New task form is a bar fixed at the bottom of the board's middle column (always visible whatever the window height; the content scrolls above it; Cmd/Ctrl+Enter creates the task). It has a project selector fed by `projectKeys`, defaulting to the first key; with only one project it shows the key as read-only text instead. A created task enters the flow at the initial step and appears in the AI tasks panel. `POST /api/agent-tasks` rejects a `projectKey` that is not in `manager_projects` (400).
+The New task form is a bar fixed at the bottom of the board's middle column (always visible whatever the window height; the content scrolls above it; Cmd/Ctrl+Enter creates the task). It has a project selector fed by `projectKeys`, defaulting to the first key (or to the only project toggled on in the global project selector); with only one project it shows the key as read-only text instead. A created task enters the flow at the initial step and appears in the AI tasks panel. `POST /api/agent-tasks` rejects a `projectKey` that is not in `manager_projects` (400).
 AI labels: `GET /api/settings/ai-labels` returns `{ labels }`; `PUT /api/settings/ai-labels` (`labels`, login
 required, 401 otherwise) validates (max 20 labels, 1-255 chars, no whitespace or commas; 400 otherwise), writes
 only `settings[aidashboard, Dashboard.AiLabels]` and updates the running app immediately, no restart needed. An empty
@@ -397,7 +395,7 @@ fails, the entered text is kept and the error is shown. Logged out, the bar show
 
 ## Theme
 
-The last project chosen in the New task form is remembered as a preference in the browser's localStorage (`aidashboard.projectKey`); the preference itself is not synced to the server, but the selected project key is sent to the server as part of the request body when a task is created.
+The New task form stays single-select. When exactly one project is toggled on in the global project selector, that project is pre-selected (it can still be changed in the dropdown); with none or several toggled on, the last chosen project is used. The last project chosen in the New task form is remembered as a preference in the browser's localStorage (`aidashboard.projectKey`); the preference itself is not synced to the server, but the selected project key is sent to the server as part of the request body when a task is created.
 
 The header has a Theme selector (System, Light, Dark). System, the default, follows the OS/browser
 `prefers-color-scheme` and updates live. The choice is stored only in the browser's `localStorage`
@@ -429,6 +427,8 @@ The JS bundle is built with `npm install && npm run build` in `aiteam/aidashboar
 touched: `[{"key", "summary", "completedAt", "costUsd", "aiDurationMs", "wallClockMs", "agents": [...], "wontFix"}]`.
 A red "Wont Fix" label is shown right after the task key when the task carries the `aiagent-wontfix` flag (`wontFix: true`).
 Optional query parameter `range`: `last24Hours` (default) or `last7Days`; any other value (including the former `allTime`) returns 400.
+Optional `projects` is a comma-separated list of configured project keys (case-insensitive); unknown or empty keys return 400.
+When omitted, all builder projects are included. Selected projects without a builder yield no tasks.
 The section header has its own "24h" / "7d" toggle (local state, not persisted, default "24h"); it is independent of
 the "All" / "7d" toggle of the Agents box.
 The header shows the count of listed tasks for the selected range, e.g. "Completed tasks (3)" (`data-testid="completed-tasks-count"`); it is hidden while loading or on error.
@@ -443,9 +443,8 @@ Selection and field semantics:
 - A completed task is one in a flow step of the Done category, in the builder projects (the same project set as
   "Tasks solved per project"). Only tasks with at least one `agent_runs` row are listed, so human-only tasks are left
   out.
-- The 50 most recently updated Done tasks are candidates; those updated before the window (24 hours / 7 days before
-  UTC now) are dropped, and every remaining task with runs is returned, newest first. `completedAt` is the time the
-  task last changed (normally the move to Done).
+- Done tasks completed within the window (24 hours / 7 days before UTC now) are candidates, and every task with runs
+  is returned, newest first. `completedAt` is the time the task entered Done.
 - `costUsd` is the sum of `agent_runs.cost_usd` over every run of the issue, across all capabilities. A value no run
   reported is `null` (shown as "N/A", never $0); when only some runs reported a cost the partial sum is returned.
 - `aiDurationMs` is the sum of `agent_runs.llm_duration_ms` (shown as h/m/s, "N/A" when null). `wallClockMs` is the
@@ -565,3 +564,11 @@ text is appended to the description; Cmd/Ctrl+Shift+M starts and stops):
     default `models/ggml-small.bin` next to the executable), as in ThorDashboard (`brew install whisper-cpp`).
   - `Whisper__Language` (default `no`) is used by whisper and mapped to the Web Speech language (`no` → `nb-NO`).
 - **Auto** (default) uses whisper.cpp when it is ready, otherwise Web Speech.
+
+### Global project selection
+
+`js/useProjectSelection.jsx` (`ProjectSelectionProvider`, `useProjectSelection()`) shares the project filter across the
+dashboard. It exposes `projects` (keys from the anonymous `/api/settings/projects`, so it works logged out), `selected`,
+`isSelected`, `toggle`, `setSelected` and `selectAll`. All projects are on by default. The switched-off projects are
+stored in `localStorage` under `aidashboard.projectSelection`; on first use `aidashboard.jiraHiddenProjects` is migrated
+(copied, the old key is left in place). The New task bar's own choice is a separate key, `aidashboard.projectKey`; it is overridden by the global selection when exactly one project is on. The logic lives in `js/projectSelectionStore.js`; run its tests with `npm test`.
