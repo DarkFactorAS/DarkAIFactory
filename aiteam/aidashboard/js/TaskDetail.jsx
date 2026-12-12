@@ -21,8 +21,9 @@ export const hasFlag = (flags, flag) =>
 const buttonBase = "rounded px-3 py-1 text-sm text-white disabled:opacity-50";
 
 // The purple Merge / Force Merge button (or "Merge requested" text once requested), shared by the task dialog and the
-// AI tasks cards.
-export function MergeButton({ needsCloserLook, requested, busy, disabled, onMerge }) {
+// AI tasks cards. autoMergeBlocked is the agent's reason for not merging the pull request by itself; it is shown as a
+// small hint so the button is not mistaken for "the agent will merge this".
+export function MergeButton({ needsCloserLook, requested, busy, disabled, onMerge, autoMergeBlocked }) {
   if (requested) {
     return (
       <span data-testid="ai-task-merge-requested" className="text-sm text-slate-600 dark:text-slate-300">
@@ -39,6 +40,12 @@ export function MergeButton({ needsCloserLook, requested, busy, disabled, onMerg
           ? (needsCloserLook ? "Requesting force merge..." : "Requesting merge...")
           : (needsCloserLook ? "Force Merge" : "Merge")}
       </button>
+      {autoMergeBlocked && (
+        <span data-testid="ai-task-auto-merge-blocked" role="img" title={`Not merged automatically: ${autoMergeBlocked}`}
+          aria-label={`Not merged automatically: ${autoMergeBlocked}`} className="cursor-help text-slate-500 dark:text-slate-400">
+          ⓘ
+        </span>
+      )}
       {needsCloserLook && (
         <span data-testid="ai-task-closer-look-warning" role="img" title="PR stated: Needs a closer look"
           aria-label="PR stated: Needs a closer look" className="cursor-help text-amber-500 dark:text-amber-400">
@@ -119,7 +126,8 @@ function TaskActions({ task, config, working, onDone }) {
         )}
         {readyToMerge && (
           <MergeButton needsCloserLook={needsCloserLook} requested={mergeAlreadyRequested} busy={busy === "merge"}
-            disabled={busy !== null} onMerge={() => run("merge", () => mergeTask(task.key))} />
+            disabled={busy !== null} onMerge={() => run("merge", () => mergeTask(task.key))}
+            autoMergeBlocked={task.autoMergeBlocked} />
         )}
         {failed && (
           <button type="button" data-testid="ai-task-retry-button" disabled={busy !== null}

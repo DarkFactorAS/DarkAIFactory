@@ -433,6 +433,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                         busy={mergeBusy === task.key}
                         disabled={mergeBusy !== null}
                         onMerge={() => requestMerge(task.key)}
+                        autoMergeBlocked={task.autoMergeBlocked}
                       />
                     )}
                   {mergeError?.key === task.key && (

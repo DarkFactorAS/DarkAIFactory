@@ -105,9 +105,16 @@ public static class AutoMergePolicy
 
     public const string DefaultApprovalPhrase = "Approval recommended";
 
+    /// <summary>
+    /// The agent itself, its shared libraries, configuration and database schema, plus the instructions and workflows
+    /// that steer it. The dashboard (<c>aiteam/aidashboard/</c>) is deliberately not listed so its pull requests can be
+    /// merged automatically.
+    /// </summary>
     public static readonly IReadOnlyList<string> DefaultAgentCodePaths =
     [
-        "aiteam/", ".agents/", "AGENTS.md", "CLAUDE.md", ".github/"
+        "aiteam/aiagent/", "aiteam/shared/", "aiteam/config/", "aiteam/aiteam-dbmigration/", "aiteam/dbmigration/",
+        "aiteam/aiworker/", "aiteam/aireviewworker/", "aiteam/aimanager/", "aiteam/aijiramanager/",
+        "aiteam/docker-compose.yml", ".agents/", "AGENTS.md", "CLAUDE.md", ".github/"
     ];
 
     /// <summary>

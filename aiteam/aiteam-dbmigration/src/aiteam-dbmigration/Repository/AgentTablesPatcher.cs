@@ -346,6 +346,12 @@ public static class AgentTablesPatcher
                 `calibrated_at` DATETIME NULL,
                 PRIMARY KEY (`provider`, `window_name`)
             )
+            """,
+            // Why a ready pull request was not merged automatically (null when nothing blocks it or it is not ready);
+            // aiagent writes it each review cycle and the dashboard shows it next to the Merge button.
+            """
+            ALTER TABLE `agent_pull_requests`
+                ADD COLUMN IF NOT EXISTS `auto_merge_blocked` VARCHAR(300) NULL
             """
         ];
 
