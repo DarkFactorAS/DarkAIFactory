@@ -547,6 +547,27 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   );
 }
 
+// Global project selector: one checkbox per project, shared with every panel through the selection context.
+function ProjectSelector() {
+  const { projects, isSelected, toggle } = useProjectSelection();
+  if (!projects.length) return null;
+  return (
+    <div data-testid="project-selector" role="group" aria-label="Projects" className="flex flex-wrap items-center gap-2 text-sm text-white">
+      {projects.map((key) => (
+        <label key={key} className="flex items-center gap-1">
+          <input
+            type="checkbox"
+            data-testid={`project-selector-${key}`}
+            checked={isSelected(key)}
+            onChange={() => toggle(key)}
+          />
+          {key}
+        </label>
+      ))}
+    </div>
+  );
+}
+
 function Dashboard({ theme, resolvedTheme, setTheme }) {
   const [tasksVersion, setTasksVersion] = useState(0);
   const { title } = useTeamName();
@@ -632,6 +653,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           </button>
         </h1>
         <div className="mt-2 flex flex-wrap items-center justify-center gap-3 lg:mt-0 lg:justify-end">
+          <ProjectSelector />
           <ThemeToggle theme={theme} onChange={setTheme} />
           <button
             type="button"
