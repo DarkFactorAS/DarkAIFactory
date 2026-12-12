@@ -265,6 +265,8 @@ Review comment counter (DFAI-270): when a Top 5 AI tasks card is in the `InRevie
 from the `agent_review_attempts` rows (solved = `status = 'Resolved'`) of all `agent_pull_requests` of the issue; nothing is shown
 when there are no tracked comments or the lookup fails. `/api/tasks/active-ai` returns them as `reviewResolved`/`reviewTotal`.
 
+Subtasks (DFAI-334): when a Top 5 AI tasks card has a `parentKey` that is also in the list, it is shown directly under its parent, indented (`data-subtask="true"`). A subtask whose parent is not visible stays top-level. Grouping is client-side (`js/groupByParent.js`, tests: `npm test`).
+
 Top 5 AI tasks cards get a highlighted blue border (same as working agent cards) while an
 enabled agent with a fresh heartbeat is Running on that issue in the Planning, Builder or Review
 capability (agents are polled every 30 seconds).
