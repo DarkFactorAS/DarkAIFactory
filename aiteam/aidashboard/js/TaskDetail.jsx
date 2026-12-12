@@ -304,12 +304,19 @@ export default function TaskDetail({ taskKey, working = false, readOnly = false,
     }
   }, [comments]);
 
+  // Focus the dialog once on mount (not on every re-render, which would steal focus from the comment field).
   useEffect(() => {
-    dialog.current?.focus();
-    const onKey = (e) => e.key === "Escape" && onClose();
+    if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus();
+  }, []);
+
+  // Keep the latest onClose in a ref so the Escape listener is registered only once.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onCloseRef.current();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
 
   const stepName = (config.steps ?? []).find((s) => s.key === task?.step)?.name ?? task?.step;
   const clarificationLabel = config.clarificationLabel ?? "aiagent-needs-clarification";
