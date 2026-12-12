@@ -466,6 +466,8 @@ open an explicit integration PR from the stage branch to the default branch once
 all sub-task PRs are merged, and mark the stage `Done` only after that PR is
 merged. The next stage is not released until then.
 
+With the planner's automatic split handling, the parent (master) task moves to `InReview` as soon as all its sub-tasks are `Done` and the parent pull request exists.
+
 ### Parent – aiAgent: new configurable agent (analysis and decisions)
 This plan, and the decisions in section 2.
 

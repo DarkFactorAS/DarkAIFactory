@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AiAgent.Core;
 using AiAgent.Providers;
+using AiTeam.Tasks;
 using DFCommonLib.Logger;
 
 namespace AiAgent.Capabilities.Planning;
@@ -793,6 +794,24 @@ internal sealed class AgentPlanner(
         if (!comments.Any(comment => comment.Contains(pullRequestUrl, StringComparison.Ordinal)))
         {
             await jira.AddCommentAsync(parentKey, completionComment, cancellationToken);
+        }
+
+        // The planner runs every cycle: only move the parent when it is not already in review or done.
+        if (string.Equals(parent.StatusName, TaskFlowSteps.InReview, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(parent.StatusName, configuration.DoneStatus, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        try
+        {
+            await jira.TransitionToAsync(parentKey, TaskFlowSteps.InReview, cancellationToken);
+            AgentLog.LogOutput(DFLogLevel.INFO, "Planner", $"All sub-tasks of {parentKey} are done; moved it to review.");
+        }
+        catch (Exception exception) when (exception is HttpRequestException or InvalidOperationException)
+        {
+            AgentLog.LogOutput(
+                DFLogLevel.WARNING, "Planner", $"Could not move {parentKey} to {TaskFlowSteps.InReview}: {exception.Message}");
         }
     }
 

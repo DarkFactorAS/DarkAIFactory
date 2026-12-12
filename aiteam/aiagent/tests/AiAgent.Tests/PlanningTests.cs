@@ -145,6 +145,7 @@ internal sealed class FakePlanningRunner(Func<JiraIssue, string> plan) : IPlanni
 {
     public Func<JiraIssue, string>? Respond { get; set; }
     public List<string> Planned { get; } = [];
+    public bool FailParentPullRequest { get; set; }
     public Task<string> GeneratePlanAsync(
         AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration,
         JiraIssue issue, CancellationToken cancellationToken)
@@ -156,7 +157,9 @@ internal sealed class FakePlanningRunner(Func<JiraIssue, string> plan) : IPlanni
     public Task<string> CreateParentPullRequestAsync(
         AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration,
         string headBranch, string issueKey, string summary, CancellationToken cancellationToken) =>
-        Task.FromResult("https://github.com/o/r/pull/1");
+        FailParentPullRequest
+            ? throw new HttpRequestException("PR failed.")
+            : Task.FromResult("https://github.com/o/r/pull/1");
 }
 
 internal sealed class OpenLock : IAgentClaimLock
@@ -585,6 +588,67 @@ public sealed class PlanningTests
             Assert.True(f.Plans.IsHumanGated(subtask.Key));
             Assert.Equal("split-parent", f.Plans.Gated[subtask.Key]);
         }
+    }
+
+    private static async Task<Fixture> SplitFixtureAsync()
+    {
+        var f = new Fixture(SplitPlan, true, Issue());
+        await f.RunAsync();
+        await f.Jira.AddLabelAsync("DFAI-1", PlanningConfiguration.DefaultApprovedLabel, default);
+        await f.RunAsync();
+        return f;
+    }
+
+    private static void SetSubtasks(Fixture f, params string[] statuses)
+    {
+        var keys = f.Jira.Issues.Values.Where(i => i.ParentKey == "DFAI-1").Select(i => i.Key).ToList();
+        for (var i = 0; i < keys.Count; i++)
+        {
+            f.Jira.Issues[keys[i]] = f.Jira.Issues[keys[i]] with { StatusName = statuses[i] };
+        }
+    }
+
+    [Fact]
+    public async Task ParentMovesToInReviewWhenAllSubtasksAreDoneAndOnlyOnce()
+    {
+        var f = await SplitFixtureAsync();
+        SetSubtasks(f, "Done", "Done");
+        await f.RunAsync();
+        Assert.Equal(TaskFlowSteps.InReview, f.Jira.Issues["DFAI-1"].StatusName);
+        Assert.Single(f.Jira.Transitions, t => t == "DFAI-1->InReview");
+
+        await f.RunAsync();
+        Assert.Single(f.Jira.Transitions, t => t == "DFAI-1->InReview");
+    }
+
+    [Fact]
+    public async Task ParentStaysWhenASubtaskIsNotDone()
+    {
+        var f = await SplitFixtureAsync();
+        SetSubtasks(f, "Done", "Selected");
+        await f.RunAsync();
+        Assert.DoesNotContain("DFAI-1->InReview", f.Jira.Transitions);
+    }
+
+    [Fact]
+    public async Task ParentAlreadyDoneIsNotMovedToInReview()
+    {
+        var f = await SplitFixtureAsync();
+        SetSubtasks(f, "Done", "Done");
+        f.Jira.Issues["DFAI-1"] = f.Jira.Issues["DFAI-1"] with { StatusName = "Done" };
+        await f.RunAsync();
+        Assert.DoesNotContain("DFAI-1->InReview", f.Jira.Transitions);
+    }
+
+    [Fact]
+    public async Task ParentStaysWhenParentPullRequestCreationFails()
+    {
+        var f = await SplitFixtureAsync();
+        SetSubtasks(f, "Done", "Done");
+        f.Runner.FailParentPullRequest = true;
+        await f.RunAsync();
+        Assert.DoesNotContain("DFAI-1->InReview", f.Jira.Transitions);
+        Assert.Equal("Selected", f.Jira.Issues["DFAI-1"].StatusName);
     }
 
     [Fact]
