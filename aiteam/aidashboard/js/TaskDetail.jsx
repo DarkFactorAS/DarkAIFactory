@@ -432,7 +432,7 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
           )}
           {editing && task ? (
             <TaskEditPanel
-              task={{ key: task.key, summary: task.title, description: task.description }}
+              task={{ key: task.key, summary: task.title, description: task.description, flags: task.flags }}
               onClose={() => setEditing(false)}
               onSaved={() => {
                 setEditing(false);
