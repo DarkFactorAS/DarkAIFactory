@@ -42,6 +42,9 @@ export function MergeButton({ needsCloserLook, requested, busy, disabled, onMerg
       </span>
     );
   }
+  const closerLookText = autoMergeBlocked
+    ? `Force merge because: ${autoMergeBlocked}`
+    : "Force merge: the PR stated it needs a closer look (no further reason recorded)";
   return (
     <span className="inline-flex items-center gap-1">
       <button type="button" data-testid={needsCloserLook ? "ai-task-force-merge-button" : "ai-task-merge-button"} disabled={disabled}
@@ -58,8 +61,8 @@ export function MergeButton({ needsCloserLook, requested, busy, disabled, onMerg
         </span>
       )}
       {needsCloserLook && (
-        <span data-testid="ai-task-closer-look-warning" role="img" title="PR stated: Needs a closer look"
-          aria-label="PR stated: Needs a closer look" className="cursor-help text-amber-500 dark:text-amber-400">
+        <span data-testid="ai-task-closer-look-warning" role="img" title={closerLookText}
+          aria-label={closerLookText} className="cursor-help text-amber-500 dark:text-amber-400">
           ⚠
         </span>
       )}
@@ -69,7 +72,7 @@ export function MergeButton({ needsCloserLook, requested, busy, disabled, onMerg
 
 // The task's actions: move to a step, Start (Backlog), Approve, Merge, Retry, Close and Wont Fix. Each button shows only
 // when it applies; Wont Fix is hidden while an agent works on the task.
-function TaskActions({ task, config, working, onDone }) {
+function TaskActions({ task, config, working, autoMergeBlocked, onDone }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const [mergeRequested, setMergeRequested] = useState(false);
@@ -138,7 +141,7 @@ function TaskActions({ task, config, working, onDone }) {
         {readyToMerge && (
           <MergeButton needsCloserLook={needsCloserLook} requested={mergeAlreadyRequested} busy={busy === "merge"}
             disabled={busy !== null} onMerge={() => run("merge", () => mergeTask(task.key))}
-            autoMergeBlocked={task.autoMergeBlocked} />
+            autoMergeBlocked={task.autoMergeBlocked ?? autoMergeBlocked} />
         )}
         {failed && (
           <button type="button" data-testid="ai-task-retry-button" disabled={busy !== null}
@@ -267,7 +270,7 @@ function ChatMessage({ comment, repliedTo, canReply, onReply }) {
 
 // The task in a dialog: title and description (editable when logged in) and the conversation between people and the
 // AI agents. Logged-in users can write comments and reply to an agent's comment; when the task waits for clarification
-export default function TaskDetail({ taskKey, reviewCounts = null, working = false, readOnly = false, onClose, onChanged }) {
+export default function TaskDetail({ taskKey, reviewCounts = null, working = false, readOnly = false, autoMergeBlocked, onClose, onChanged }) {
   const { canEdit: authCanEdit, openLogin } = useAuth();
   const canEdit = authCanEdit && !readOnly;
   const [task, setTask] = useState(null);
@@ -446,6 +449,7 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
               task={task}
               config={config}
               working={working}
+              autoMergeBlocked={autoMergeBlocked}
               onDone={async () => {
                 await Promise.all([loadTask(), loadConversation()]);
                 onChanged?.();
