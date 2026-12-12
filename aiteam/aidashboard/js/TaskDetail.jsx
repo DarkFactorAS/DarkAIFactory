@@ -160,7 +160,7 @@ function TaskActions({ task, config, working, autoMergeBlocked, onDone }) {
         {!working && (
           <button type="button" data-testid="ai-task-wontfix-button" disabled={busy !== null}
             onClick={() => {
-              if (window.confirm(`Close ${task.key} as Won't Fix? Its open pull requests will be closed and their branches deleted.`)) {
+              if (window.confirm(`Close ${task.key} as Won't Fix? Its open pull requests will be closed and their branches deleted, except branches of fork pull requests, base/default branches, and branches used by other open pull requests, which are kept.`)) {
                 run("wontfix", () => wontFixTask(task.key));
               }
             }}
