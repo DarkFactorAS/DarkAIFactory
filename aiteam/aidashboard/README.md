@@ -16,7 +16,9 @@ when Jira is configured, the aiagent Jira capability mirrors the changes made he
 used as a filter; the only filter is the configured active statuses (`Dashboard.ActiveStatuses`, step keys or names,
 set through the cogwheel; an empty list means every step that is not in the Done category). The 50 most recently
 updated tasks are chosen and then listed in a stable order by key (project key, then the number: DFAI-9 before DFAI-10).
-The dashboard's "AI tasks" panel polls this endpoint every 30 seconds. The list is capped at 50 tasks.
+The `X-Total-Count` response header carries the number of all matching tasks (not capped at 50); the panel title
+becomes "AI tasks (N)" only when N is greater than 50.
+The dashboard's "AI tasks" panel polls this endpoint every 30 seconds
 (background refreshes keep the current list; a failed poll keeps the last list
 and shows the error).
 Tests: `dotnet test aiteam/aidashboard/tests/aidashboard.Tests.csproj`.
