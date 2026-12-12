@@ -15,6 +15,7 @@ import ErrorIcon from "./ErrorIcon.jsx";
 import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, mergeTask, workingIssueKeys } from "./agentApi.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { groupByParent } from "./groupByParent.js";
+import { subtaskStatusClass } from "./subtaskStatusColor.js";
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
@@ -256,6 +257,11 @@ function hasLabelIgnoreCase(labels, label) {
 
 export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarification", "aiagent-ready-to-merge"];
 
+// Panel title; the total of all matching tasks is appended only when more than 50 tasks match.
+export function activeAiTasksTitle(total) {
+  return Number.isFinite(total) && total > 50 ? `AI tasks (${total})` : "AI tasks";
+}
+
 function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const { canEdit } = useAuth();
   // The task shown in the task dialog (edit + conversation); it stays open even if the task leaves the list.
@@ -344,7 +350,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   return (
     <>
     <Panel
-      title="AI tasks"
+      title={activeAiTasksTitle(state.total)}
       state={state}
       emptyText="No active AI tasks."
       extra={
@@ -560,7 +566,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                       >
                         <span className="font-semibold">{sub.key}</span> {sub.summary}
                       </button>
-                      <span className="shrink-0 rounded bg-slate-100 px-2 py-0.5 dark:bg-slate-700">{sub.status}</span>
+                      <span className={"shrink-0 rounded px-2 py-0.5 " + subtaskStatusClass(sub)}>{sub.status}</span>
                     </li>
                   ))}
                 </ul>
