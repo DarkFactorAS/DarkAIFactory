@@ -526,6 +526,10 @@ The "Usage" panel (right column, above Jira issues) polls `GET /api/usage` every
 - **Copilot**: monthly premium requests from GitHub's undocumented `copilot_internal/user` endpoint, called with
   `GitHub.AgentGitHubToken` (cached 5 minutes). Without an answer it shows the number of Copilot runs this month.
 
+The weekly Claude meter and the Copilot monthly meter also show an even-pace marker (how much of the window has
+passed) and a projection (`~N % by week end` / `~N % by month end`, hidden in the first 3 % of the window). The
+5-hour meter has no marker.
+
 `llm_rate_limits` is created by the `AgentTables` migration in aiteam-dbmigration.
 
 ## Speech to text
