@@ -15,26 +15,26 @@ public sealed class ManagerProjectEndpointsTests
 {
     private sealed class FakeRepository : IManagerProjectRepository
     {
-        public List<ManagerProjectView> Items { get; } = [new(1, "ABC", "https://example.com/a.git")];
+        public List<ManagerProjectView> Items { get; } = [new(1, "ABC", "https://example.com/a.git", false)];
         public HashSet<long> Referenced { get; } = [];
 
         public IReadOnlyList<ManagerProjectView> List() => Items.ToList();
 
-        public ProjectWriteResult Create(string key, string url)
+        public ProjectWriteResult Create(string key, string url, bool autoMerge)
         {
             if (Items.Any(p => p.JiraProjectKey == key)) return new(ProjectWriteStatus.Duplicate);
-            var project = new ManagerProjectView(Items.Max(p => p.Id) + 1, key, url);
+            var project = new ManagerProjectView(Items.Max(p => p.Id) + 1, key, url, autoMerge);
             Items.Add(project);
             return new(ProjectWriteStatus.Ok, project);
         }
 
-        public ProjectWriteResult Update(long id, string key, string url)
+        public ProjectWriteResult Update(long id, string key, string url, bool autoMerge)
         {
             var existing = Items.FirstOrDefault(p => p.Id == id);
             if (existing is null) return new(ProjectWriteStatus.NotFound);
             if (Items.Any(p => p.Id != id && p.JiraProjectKey == key)) return new(ProjectWriteStatus.Duplicate);
             if (existing.JiraProjectKey != key && Referenced.Contains(id)) return new(ProjectWriteStatus.Referenced);
-            var updated = new ManagerProjectView(id, key, url);
+            var updated = new ManagerProjectView(id, key, url, autoMerge);
             Items[Items.IndexOf(existing)] = updated;
             return new(ProjectWriteStatus.Ok, updated);
         }
@@ -84,6 +84,29 @@ public sealed class ManagerProjectEndpointsTests
         using var _c = client;
         var json = await client.GetFromJsonAsync<JsonElement>("/api/settings/projects");
         Assert.Equal("ABC", json[0].GetProperty("jiraProjectKey").GetString());
+        Assert.False(json[0].GetProperty("autoMerge").GetBoolean());
+    }
+
+    [Fact]
+    public async Task CreateAndUpdateStoreTheAutoMergeSetting()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var created = await client.SendAsync(Send(HttpMethod.Post, "/api/settings/projects", true,
+            new { jiraProjectKey = "NEW", targetRepositoryUrl = "https://example.com/n.git", autoMerge = true }));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Contains(repo.Items, p => p.JiraProjectKey == "NEW" && p.AutoMerge);
+
+        var updated = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true,
+            new { jiraProjectKey = "ABC", targetRepositoryUrl = "https://example.com/a.git", autoMerge = true }));
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        Assert.True(repo.Items[0].AutoMerge);
+
+        var omitted = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true,
+            Body("ABC", "https://example.com/a.git")));
+        Assert.Equal(HttpStatusCode.OK, omitted.StatusCode);
+        Assert.False(repo.Items[0].AutoMerge);
     }
 
     [Theory]

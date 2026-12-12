@@ -748,6 +748,25 @@ public sealed class ReviewCapabilityTests
         public void SetAutoMergeBlocked(long id, string? reason) => Blocked.Add((id, reason));
     }
 
+    [Fact]
+    public async Task AutoMergeFollowsTheProjectSetting()
+    {
+        var keys = new List<string>();
+        var repo = new PrRepo();
+        var capability = new ReviewCapability(
+            new ReviewOptions("t", "reviewer", 3), repo, new FakeStore { Attempts = { [10] = 3, [11] = 3, [12] = 3 } },
+            new FakeGit([]), new RunnerClient(new Uri("http://runner.invalid"), new GraphQlStub()),
+            new GraphQlStub(allResolved: true),
+            isAutoMergeEnabled: key => { keys.Add(key); return false; });
+        var context = new AgentContext(
+            new AgentDefinition(1, "a", "r", "b", "Claude", null, true, false), ["DFAI"], new NoLock());
+
+        await capability.RunCycleAsync(context, CancellationToken.None);
+
+        Assert.Contains("DFAI", keys);
+        Assert.Equal([(5L, ReviewCapability.AutoMergeDisabledReason)], repo.Blocked);
+    }
+
     [Theory]
     [InlineData(true, ReviewCapability.AutoMergeDisabledReason)]
     [InlineData(false, null)]

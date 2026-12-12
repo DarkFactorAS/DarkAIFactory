@@ -19,7 +19,6 @@ name: AiAgent - Deploy
 #   vars.AIAGENT_INSTANCES            orchestrator containers (default 3)
 #   vars.AIAGENT_AGENTS_PER_INSTANCE  agents per container, 1-3 (default: AgentsPerInstance in config)
 #   vars.AIAGENT_RUNNER_MAX_JOBS      runner slots (default 3); keep >= instances x agents per instance
-#   vars.AIAGENT_AUTO_MERGE           "true" enables automatic merge of agent pull requests
 #   vars.AIAGENT_AGENT_CODE_PATHS     comma-separated path prefixes never merged automatically
 #                                     (default: AutoMergePolicy.DefaultAgentCodePaths)
 # Also used: vars.CONFIG_SERVER_PATH, secrets.NUGET_TOKEN, secrets/vars.NUGET_USERNAME and
@@ -156,7 +155,6 @@ jobs:
       AIAGENT_INSTANCES: ${{ vars.AIAGENT_INSTANCES || '3' }}
       AIAGENT_AGENTS_PER_INSTANCE: ${{ vars.AIAGENT_AGENTS_PER_INSTANCE }}
       AIAGENT_RUNNER_MAX_JOBS: ${{ vars.AIAGENT_RUNNER_MAX_JOBS || '3' }}
-      AIAGENT_AUTO_MERGE: ${{ vars.AIAGENT_AUTO_MERGE }}
       AIAGENT_AGENT_CODE_PATHS: ${{ vars.AIAGENT_AGENT_CODE_PATHS }}
       NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
     steps:
@@ -316,7 +314,6 @@ jobs:
               --env AIAGENT_WORKSPACE_ROOT=/workspaces \
               --env AIAGENT_RUNNER_URL=http://aiagent-runner:8080/ \
               --env "AIAGENT_AGENTS_PER_INSTANCE=$AIAGENT_AGENTS_PER_INSTANCE" \
-              --env "AIAGENT_AUTO_MERGE=$AIAGENT_AUTO_MERGE" \
               --env "AIAGENT_AGENT_CODE_PATHS=$AIAGENT_AGENT_CODE_PATHS" \
               --env-file "$ENCRYPTION_ENV_FILE" \
               --volume "$CONFIG_PATH:/app/Config:ro" \

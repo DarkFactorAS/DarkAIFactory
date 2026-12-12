@@ -24,7 +24,7 @@ public sealed record MergeRequestResult(MergeRequestOutcome Outcome, string? Rea
 /// Carries out a merge requested from the dashboard: brings the head branch up to date with its base (resolving
 /// conflicts through the runner), then merges the pull request once it is not a draft, GitHub reports
 /// <c>clean</c> and every check is green. It never force-pushes and never bypasses branch protection. It does not
-/// require AIAGENT_AUTO_MERGE and ignores the parent-branch and agent-code exclusions of the automatic merge.
+/// require the project's auto-merge setting and ignores the parent-branch and agent-code exclusions of the automatic merge.
 /// </summary>
 public sealed class MergeRequestHandler(
     ReviewOptions options,

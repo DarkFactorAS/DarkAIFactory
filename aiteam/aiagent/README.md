@@ -59,7 +59,7 @@ rerun `aiagent-deploy.yml` so the orchestrators load it.
 Per environment it uses the network `aiagent-<environment>` (the runner has the alias `aiagent-runner`) and
 the volumes `aiteam_aiagent_workspaces_<environment>` and `aiteam_aiagent_claude_config_<environment>`.
 Only the orchestrators mount the config. Optional variables: `AIAGENT_INSTANCES` (default 3),
-`AIAGENT_AGENTS_PER_INSTANCE`, `AIAGENT_RUNNER_MAX_JOBS` (default 3) and `AIAGENT_AUTO_MERGE`.
+`AIAGENT_AGENTS_PER_INSTANCE`, and `AIAGENT_RUNNER_MAX_JOBS` (default 3). Automatic merge is a per-project setting (`manager_projects.auto_merge`, edited in the dashboard).
 
 ### Log in to Claude Code
 
@@ -239,7 +239,7 @@ comments until the next cycle.
 - Each scan logs how many comments are actionable, already handled and marked failed (warning), and which other
   reviewers were ignored. When a pull request has no unresolved review threads (outdated ones included) and no
   fix failed, `... is ready to be merged` is logged.
-- Automatic merge (opt-in, `AIAGENT_AUTO_MERGE=true`): a ready pull request is merged when it is not a draft, GitHub
+- Automatic merge (opt-in per project: `manager_projects.auto_merge`, off by default, set in the dashboard Projects settings): a ready pull request is merged when it is not a draft, GitHub
   reports `mergeable_state` `clean` (checks and branch protection are never bypassed), every check run and commit
   status on the head is green (success/skipped/neutral), and it has at least one review thread or the reviewer
   (`ReviewerLogin`) recommended approval (review body or PR comment containing `Approval recommended`, not older than
@@ -266,7 +266,7 @@ comments until the next cycle.
   contains the base nothing is pushed. After a push the request stays for later cycles until the checks finish. The pull
   request is merged (`AIAGENT_MERGE_METHOD`, pinned to the checked head SHA) only when it is not a draft,
   `mergeable_state` is `clean` and every check run and status is green; pending checks are retried next cycle. This
-  human-triggered merge does not need `AIAGENT_AUTO_MERGE` and ignores the parent-branch and `AIAGENT_AGENT_CODE_PATHS`
+  human-triggered merge does not need the project's auto-merge setting and ignores the parent-branch and `AIAGENT_AGENT_CODE_PATHS`
   exclusions, but never bypasses branch protection or force-pushes.
   **Merge queue:** when the base branch requires GitHub's merge queue (`isMergeQueueEnabled`), a direct merge is
   refused, so the pull request is handed to the queue instead (GraphQL `enqueuePullRequest`, pinned to the checked head
@@ -277,7 +277,7 @@ comments until the next cycle.
   merge uses the same rule (it enqueues and skips PRs already queued). On any failure (no open pull request, unresolved
   conflict, failed validation or push, red checks, GitHub merge error) the `FailureLabel` is added, the merge-requested
   flag removed and one task comment with the reason (no secrets) is posted. On success the merge-requested label is
-  removed and the ScrumMaster (`PullRequestCloser`) moves the task to Done. Each request is one `agent_runs` row (Merge capability). The automatic merge (`AIAGENT_AUTO_MERGE`) stays in the Review capability and shares the GitHub and Git helpers.
+  removed and the ScrumMaster (`PullRequestCloser`) moves the task to Done. Each request is one `agent_runs` row (Merge capability). The automatic merge (project setting `auto_merge`) stays in the Review capability and shares the GitHub and Git helpers.
 
 ## Capability prompt rules (`capability_rules`)
 

@@ -48,6 +48,7 @@ export default function ProjectsEditor({ canEdit }) {
   const [confirmingId, setConfirmingId] = useState(null);
   const [key, setKey] = useState("");
   const [url, setUrl] = useState("");
+  const [autoMerge, setAutoMerge] = useState(false);
 
   const load = useCallback(() => {
     getProjects()
@@ -84,12 +85,14 @@ export default function ProjectsEditor({ canEdit }) {
     }
     const wasEditing = editingId;
     const ok = await run(() =>
-      wasEditing === null ? createProject(key.trim(), url.trim()) : updateProject(wasEditing, key.trim(), url.trim()),
+      wasEditing === null ? createProject(key.trim(), url.trim(), autoMerge)
+        : updateProject(wasEditing, key.trim(), url.trim(), autoMerge),
     );
     if (ok) {
       setEditingId(null);
       setKey("");
       setUrl("");
+      setAutoMerge(false);
     }
   }
 
@@ -97,6 +100,7 @@ export default function ProjectsEditor({ canEdit }) {
     setEditingId(project.id);
     setKey(project.jiraProjectKey);
     setUrl(project.targetRepositoryUrl);
+    setAutoMerge(project.autoMerge === true);
     setConfirmingId(null);
     setError(null);
   }
@@ -105,6 +109,7 @@ export default function ProjectsEditor({ canEdit }) {
     setEditingId(null);
     setKey("");
     setUrl("");
+    setAutoMerge(false);
     setError(null);
   }
 
@@ -122,6 +127,9 @@ export default function ProjectsEditor({ canEdit }) {
                   <span className="font-semibold">{project.jiraProjectKey}</span>
                   <div className="break-all text-xs text-slate-500 dark:text-slate-400">
                     {project.targetRepositoryUrl}
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Auto merge: {project.autoMerge ? "on" : "off"}
                   </div>
                 </div>
                 {canEdit && (
@@ -200,6 +208,15 @@ export default function ProjectsEditor({ canEdit }) {
             className={inputClass}
             placeholder="https://github.com/org/repo.git"
           />
+          <label className="flex items-center gap-1 text-xs font-semibold" htmlFor="project-auto-merge-input">
+            <input
+              id="project-auto-merge-input"
+              type="checkbox"
+              checked={autoMerge}
+              onChange={(e) => setAutoMerge(e.target.checked)}
+            />
+            Auto merge
+          </label>
           <div className="flex gap-2">
             <button type="submit" disabled={busy} className={buttonClass}>
               {editingId === null ? "Add project" : "Save project"}

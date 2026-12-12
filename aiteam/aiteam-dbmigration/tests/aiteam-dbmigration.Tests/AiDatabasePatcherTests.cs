@@ -98,6 +98,10 @@ public sealed class AiDatabasePatcherTests
             ]);
             expectedCalls.AddRange(Enumerable.Range(1, 6)
                 .SelectMany(number => new[] { $"patch:MergeCapability:{number}", "successful" }));
+            expectedCalls.AddRange([
+                "init:ManagerProjectAutoMerge",
+                "patch:ManagerProjectAutoMerge:1", "successful"
+            ]);
         }
 
         Assert.Equal(expectedCalls, dbPatcher.Calls);

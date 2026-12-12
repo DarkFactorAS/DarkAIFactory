@@ -196,7 +196,7 @@ public static class CapabilityBuiltInRules
                 "A pull request is merged only when it is not a draft, GitHub reports it clean and every check is green; the merge is pinned to the checked commit.",
                 "Branch protection is never bypassed; when the base branch requires a merge queue, the pull request is queued instead."),
             Enforced("auto-merge-exclusions",
-                "Automatic merge is off unless AIAGENT_AUTO_MERGE=true, and never merges parent branches, agent code (aiteam/ except the dashboard, .agents/, AGENTS.md, CLAUDE.md, .github/; AIAGENT_AGENT_CODE_PATHS) or issues that needed human approval or clarification.",
+                "Automatic merge is off unless the project's auto-merge setting is on, and never merges parent branches, agent code (aiteam/ except the dashboard, .agents/, AGENTS.md, CLAUDE.md, .github/; AIAGENT_AGENT_CODE_PATHS) or issues that needed human approval or clarification.",
                 "A merge requested from the dashboard ignores the parent-branch and agent-code exclusions but not the merge conditions."),
             BuildAndTestValidation,
             NoPushOrGh,

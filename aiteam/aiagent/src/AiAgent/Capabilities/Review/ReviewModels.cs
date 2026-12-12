@@ -43,9 +43,6 @@ public sealed record ReviewOptions(
     /// <summary>Maximum duration of one runner call (LLM run plus build and test) for one review comment.</summary>
     public TimeSpan RunnerTimeout { get; init; } = TimeSpan.FromMinutes(30);
 
-    /// <summary>Merge a pull request automatically once every review thread is resolved. Off by default.</summary>
-    public bool AutoMergeEnabled { get; init; }
-
     /// <summary>GitHub merge method: merge, squash or rebase.</summary>
     public string MergeMethod { get; init; } = "squash";
 
