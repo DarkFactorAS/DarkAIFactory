@@ -18,7 +18,6 @@ internal sealed partial class BlockedByLabelSync(ITaskTracker tasks)
         var issues = await tasks.SearchAsync(
             TaskQuery.ForProject(projectKey) with
             {
-                ExcludedCategories = [TaskStepCategory.Done],
                 RequireJiraLabelsSynced = true
             },
             cancellationToken);
