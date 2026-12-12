@@ -21,11 +21,11 @@ public sealed class ActiveAiTaskServiceTests
 
         var tasks = await Service(store).GetActiveAsync(CancellationToken.None);
 
-        Assert.Equal(["DFAI-3", "DFAI-1"], tasks.Select(t => t.Key));
-        Assert.Equal("In Progress", tasks[1].Status);
-        Assert.Equal(TaskFlowSteps.InProgress, tasks[1].StatusKey);
-        Assert.Equal(["aiagent-picked"], tasks[1].Labels);
-        Assert.Equal("DFAI", tasks[1].ProjectKey);
+        Assert.Equal(["DFAI-1", "DFAI-3"], tasks.Select(t => t.Key));
+        Assert.Equal("In Progress", tasks[0].Status);
+        Assert.Equal(TaskFlowSteps.InProgress, tasks[0].StatusKey);
+        Assert.Equal(["aiagent-picked"], tasks[0].Labels);
+        Assert.Equal("DFAI", tasks[0].ProjectKey);
     }
 
     [Fact]
@@ -40,7 +40,37 @@ public sealed class ActiveAiTaskServiceTests
         var tasks = await Service(store).GetActiveAsync(CancellationToken.None);
 
         Assert.Equal(ActiveAiTaskService.MaxTasks, tasks.Count);
-        Assert.Equal("DFAI-7", tasks[0].Key);
+        Assert.Equal(["DFAI-3", "DFAI-4", "DFAI-5", "DFAI-6", "DFAI-7"], tasks.Select(t => t.Key));
+    }
+
+    [Fact]
+    public async Task Tasks_are_ordered_by_key_numerically_whatever_their_update_order()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-10");
+        store.Add("DFAI-2");
+        store.Add("DFAI-9");
+
+        var tasks = await Service(store).GetActiveAsync(CancellationToken.None);
+
+        Assert.Equal(["DFAI-2", "DFAI-9", "DFAI-10"], tasks.Select(t => t.Key));
+    }
+
+    [Fact]
+    public async Task Ordering_by_key_applies_to_the_five_most_recently_updated_tasks_only()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1");
+        store.Add("DFAI-20");
+        store.Add("DFAI-3");
+        store.Add("DFAI-11");
+        store.Add("DFAI-4");
+        store.Add("DFAI-10");
+        store.Add("DFAI-2");
+
+        var tasks = await Service(store).GetActiveAsync(CancellationToken.None);
+
+        Assert.Equal(["DFAI-2", "DFAI-3", "DFAI-4", "DFAI-10", "DFAI-11"], tasks.Select(t => t.Key));
     }
 
     [Fact]
@@ -53,7 +83,7 @@ public sealed class ActiveAiTaskServiceTests
         var settings = new IntegrationSettings();
         settings.Dashboard.ActiveStatuses = ["in progress", "InReview"];
 
-        Assert.Equal(["DFAI-2", "DFAI-1"],
+        Assert.Equal(["DFAI-1", "DFAI-2"],
             (await Service(store, settings).GetActiveAsync(CancellationToken.None)).Select(t => t.Key));
 
         settings.Dashboard.ActiveStatuses = ["No such status"];
