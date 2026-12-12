@@ -200,6 +200,20 @@ public sealed class ActiveAiTaskServiceTests
     }
 
     [Fact]
+    public async Task Subtask_exposes_its_flags()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1");
+        store.Add("DFAI-2", TaskFlowSteps.InReview);
+        store.SetSubtask("DFAI-2", "DFAI-1");
+        store.AddFlag("DFAI-2", "aiagent-merge-requested");
+
+        var task = await Service(store).FindAsync("DFAI-1", CancellationToken.None);
+
+        Assert.Contains("aiagent-merge-requested", task!.Subtasks.Single().Flags!);
+    }
+
+    [Fact]
     public async Task Parent_with_all_subtasks_done_counts_them_all()
     {
         var store = new InMemoryTaskStore();
