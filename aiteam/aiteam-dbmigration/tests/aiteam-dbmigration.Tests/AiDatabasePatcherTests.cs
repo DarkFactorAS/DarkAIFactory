@@ -5,7 +5,7 @@ namespace dbmigration.Tests;
 
 public sealed class AiDatabasePatcherTests
 {
-    private const int TaskTrackerPatchCount = 27;
+    private const int TaskTrackerPatchCount = 28;
 
     [Theory]
     [InlineData(true)]

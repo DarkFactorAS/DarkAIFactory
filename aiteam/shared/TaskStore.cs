@@ -62,6 +62,7 @@ public sealed record WorkTask(
     DateTime Created, DateTime Updated)
 {
     public IReadOnlyList<string> Flags { get; init; } = [];
+    public IReadOnlyList<string> BlockerManagedFlags { get; init; } = [];
     public IReadOnlyList<TaskBlocker> Blockers { get; init; } = [];
     public bool JiraLabelsSynced { get; init; } = true;
     public DateTime? CompletedAt { get; init; }
@@ -136,6 +137,8 @@ public interface ITaskStore
 
     bool AddFlag(string key, string flag);
     bool RemoveFlag(string key, string flag);
+    bool AddBlockerFlag(string key, string flag);
+    bool RemoveBlockerFlag(string key, string flag);
     int ClearFlags(string key);
     /// <summary>Adds a comment and returns its id. <paramref name="replyToId"/> must be a comment of the same task.</summary>
     long AddComment(
@@ -481,7 +484,11 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         return stepKey;
     }
 
-    public bool AddFlag(string key, string flag)
+    public bool AddFlag(string key, string flag) => AddFlagCore(key, flag, false);
+
+    public bool AddBlockerFlag(string key, string flag) => AddFlagCore(key, flag, true);
+
+    private bool AddFlagCore(string key, string flag, bool blockerManaged)
     {
         flag = flag.Trim();
         if (!TaskKeys.IsValidFlagKey(flag))
@@ -498,11 +505,16 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             register.ExecuteNonQuery();
         }
 
-        using var command = connectionFactory.CreateCommand(
-            """
-            INSERT IGNORE INTO `agent_task_flags` (`task_id`, `flag_key`)
-            SELECT `id`, @flag FROM `agent_tasks` WHERE `task_key` = @key
-            """);
+        using var command = connectionFactory.CreateCommand(blockerManaged
+            ? """
+              INSERT IGNORE INTO `agent_task_flags` (`task_id`, `flag_key`, `blocker_managed`)
+              SELECT `id`, @flag, TRUE FROM `agent_tasks` WHERE `task_key` = @key
+              """
+            : """
+              INSERT INTO `agent_task_flags` (`task_id`, `flag_key`, `blocker_managed`)
+              SELECT `id`, @flag, FALSE FROM `agent_tasks` WHERE `task_key` = @key
+              ON DUPLICATE KEY UPDATE `blocker_managed` = FALSE
+              """);
         command.AddParameter("@flag", flag);
         command.AddParameter("@key", key.Trim());
         var added = command.ExecuteNonQuery() > 0;
@@ -518,13 +530,17 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         return added;
     }
 
-    public bool RemoveFlag(string key, string flag)
+    public bool RemoveFlag(string key, string flag) => RemoveFlagCore(key, flag, false);
+
+    public bool RemoveBlockerFlag(string key, string flag) => RemoveFlagCore(key, flag, true);
+
+    private bool RemoveFlagCore(string key, string flag, bool blockerManaged)
     {
         using var command = connectionFactory.CreateCommand(
             """
             DELETE f FROM `agent_task_flags` f JOIN `agent_tasks` t ON t.`id` = f.`task_id`
             WHERE t.`task_key` = @key AND f.`flag_key` = @flag
-            """);
+            """ + (blockerManaged ? " AND f.`blocker_managed` = TRUE" : ""));
         command.AddParameter("@flag", flag.Trim());
         command.AddParameter("@key", key.Trim());
         var removed = command.ExecuteNonQuery() > 0;
@@ -768,8 +784,9 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 var addParameters = new List<(string Name, object Value)> { ("@task", expectedTask.Id) };
                 addParameters.AddRange(registerParameters);
                 using (var add = CreateTransactionCommand(
-                    "INSERT IGNORE INTO `agent_task_flags` (`task_id`, `flag_key`) VALUES " +
-                    string.Join(", ", flags.Select((_, index) => $"(@task, @flag{index})")),
+                    "INSERT INTO `agent_task_flags` (`task_id`, `flag_key`) VALUES " +
+                    string.Join(", ", flags.Select((_, index) => $"(@task, @flag{index})")) +
+                    " ON DUPLICATE KEY UPDATE `blocker_managed` = FALSE",
                     connection, transaction, addParameters.ToArray()))
                 {
                     add.ExecuteNonQuery();
@@ -977,8 +994,9 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         var parameters = new List<(string Name, object Value)>();
         var ids = AddList(parameters, "id", tasks.Select(task => (object)task.Id));
         var flags = new Dictionary<long, List<string>>();
+        var blockerFlags = new Dictionary<long, List<string>>();
         using (var command = connectionFactory.CreateCommand(
-            $"SELECT `task_id`, `flag_key` FROM `agent_task_flags` WHERE `task_id` IN ({ids}) ORDER BY `flag_key`"))
+            $"SELECT `task_id`, `flag_key`, `blocker_managed` FROM `agent_task_flags` WHERE `task_id` IN ({ids}) ORDER BY `flag_key`"))
         {
             foreach (var (name, value) in parameters)
             {
@@ -995,6 +1013,15 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 }
 
                 list.Add(reader.GetString(1));
+                if (Convert.ToBoolean(reader.GetValue(2)))
+                {
+                    if (!blockerFlags.TryGetValue(taskId, out var managed))
+                    {
+                        blockerFlags[taskId] = managed = [];
+                    }
+
+                    managed.Add(reader.GetString(1));
+                }
             }
         }
 
@@ -1030,6 +1057,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         return tasks.Select(task => task with
         {
             Flags = flags.TryGetValue(task.Id, out var taskFlags) ? taskFlags : [],
+            BlockerManagedFlags = blockerFlags.TryGetValue(task.Id, out var managedFlags) ? managedFlags : [],
             Blockers = blockers.TryGetValue(task.Id, out var taskBlockers) ? taskBlockers : []
         }).ToList();
     }
