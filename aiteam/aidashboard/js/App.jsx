@@ -18,7 +18,7 @@ import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
 import RulesEditor from "./RulesEditor.jsx";
 import FlowEditor from "./FlowEditor.jsx";
-import JiraIssuesPanel, { JiraLink } from "./JiraIssues.jsx";
+import JiraIssuesPanel, { JiraLink, jiraProjectOf } from "./JiraIssues.jsx";
 import UsagePanel from "./UsagePanel.jsx";
 import SideMenu from "./SideMenu.jsx";
 import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
@@ -261,6 +261,7 @@ export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarific
 
 function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const { canEdit } = useAuth();
+  const { isSelected } = useProjectSelection();
   // The task shown in the task dialog (edit + conversation); it stays open even if the task leaves the list.
   const [detailKey, setDetailKey] = useState(null);
   const [editingState, setEditing] = useState(false);
@@ -379,7 +380,11 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
         )
       }
     >
-      {(items) => (
+      {(allItems) => {
+        const items = allItems.filter((task) => isSelected(task.projectKey ?? jiraProjectOf(task.key)));
+        return items.length === 0 ? (
+          <p className="text-slate-500 dark:text-slate-400">No active AI tasks in the selected projects.</p>
+        ) : (
         <ul className="space-y-3">
           {items.map((task) => {
             const working = workingKeys.has(String(task.key).toLowerCase());
@@ -522,7 +527,8 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
             );
           })}
         </ul>
-      )}
+        );
+      }}
     </Panel>
     {detailKey && (
       <TaskDetail
