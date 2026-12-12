@@ -434,6 +434,10 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
             <TaskEditPanel
               task={{ key: task.key, summary: task.title, description: task.description, flags: task.flags }}
               onClose={() => setEditing(false)}
+              onLabelsChanged={() => {
+                loadTask();
+                onChanged?.();
+              }}
               onSaved={() => {
                 setEditing(false);
                 loadTask();

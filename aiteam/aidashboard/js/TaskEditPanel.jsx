@@ -3,13 +3,34 @@ import { request } from "./TaskEditor.jsx";
 import { activeLabels } from "./taskLabels.js";
 
 // Edits the summary and description of an AI task. The description is stored as plain text, exactly as typed.
-export default function TaskEditPanel({ task, onClose, onSaved }) {
+export default function TaskEditPanel({ task, onClose, onSaved, onLabelsChanged }) {
   const [summary, setSummary] = useState(task.summary ?? "");
   const [description, setDescription] = useState(task.description ?? "");
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
-  const labels = activeLabels(task.flags);
+  const [labels, setLabels] = useState(() => activeLabels(task.flags));
+  const [removing, setRemoving] = useState(() => new Set());
+
+  async function handleRemoveLabel(label) {
+    setError(null);
+    setRemoving((prev) => new Set(prev).add(label));
+    try {
+      await request(`/api/tasks/${encodeURIComponent(task.key)}/flags/${encodeURIComponent(label)}`, {
+        method: "DELETE",
+      });
+      setLabels((prev) => prev.filter((l) => l !== label));
+      onLabelsChanged?.();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setRemoving((prev) => {
+        const next = new Set(prev);
+        next.delete(label);
+        return next;
+      });
+    }
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -49,6 +70,16 @@ export default function TaskEditPanel({ task, onClose, onSaved }) {
                 className="rounded-full bg-slate-200 px-2 py-0.5 text-xs text-slate-800 dark:bg-slate-700 dark:text-slate-200"
               >
                 {label}
+                <button
+                  type="button"
+                  data-testid={`ai-task-edit-remove-label-${label}`}
+                  aria-label={`Remove label ${label}`}
+                  disabled={removing.has(label)}
+                  onClick={() => handleRemoveLabel(label)}
+                  className="ml-1 text-slate-500 hover:text-red-600 disabled:opacity-50 dark:text-slate-400 dark:hover:text-red-400"
+                >
+                  ×
+                </button>
               </li>
             ))}
           </ul>
