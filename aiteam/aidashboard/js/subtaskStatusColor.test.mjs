@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { subtaskStatusClass, subtaskStatusLabel } from "./subtaskStatusColor.js";
+import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass } from "./subtaskStatusColor.js";
 
 test("done is green", () => {
   assert.match(subtaskStatusClass({ status: "Done", done: true }), /green/);
@@ -30,4 +30,18 @@ test("merge requested but not in review keeps status", () => {
 
 test("in review without flag keeps In Review", () => {
   assert.equal(subtaskStatusLabel({ status: "In Review", statusKey: "inreview", flags: [] }), "In Review");
+});
+
+test("subtask badge: 0 done is grey", () => {
+  assert.match(subtaskBadgeClass(0, 3), /slate/);
+  assert.match(subtaskBadgeClass(1, 300), /yellow/);
+});
+
+test("subtask badge: partial is yellow/orange", () => {
+  assert.match(subtaskBadgeClass(1, 3), /yellow/);
+  assert.match(subtaskBadgeClass(299, 300), /yellow/);
+});
+
+test("subtask badge: all done is green", () => {
+  assert.match(subtaskBadgeClass(3, 3), /green/);
 });

@@ -15,7 +15,7 @@ import ErrorIcon from "./ErrorIcon.jsx";
 import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, mergeTask, workingIssueKeys } from "./agentApi.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { groupByParent } from "./groupByParent.js";
-import { subtaskStatusClass, subtaskStatusLabel } from "./subtaskStatusColor.js";
+import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass } from "./subtaskStatusColor.js";
 import useTheme from "./useTheme.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
@@ -463,7 +463,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                     <span
                       key={l}
                       data-testid="ai-task-label-badge"
-                      className="rounded bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 px-2 py-0.5 text-xs"
+                      className={`rounded bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 px-2 py-0.5 text-xs`}
                     >
                       {l}
                     </span>
@@ -472,7 +472,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                     <span
                       data-testid="ai-task-awaiting-approval-badge"
                       title="Awaiting approval"
-                      className="rounded bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 px-2 py-0.5 text-xs"
+                      className={`rounded bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 px-2 py-0.5 text-xs`}
                     >
                       Awaiting approval
                     </span>
@@ -529,7 +529,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                       data-testid="ai-task-subtask-badge"
                       title={text}
                       aria-label={text}
-                      className="rounded bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 px-2 py-0.5 text-xs"
+                      className={`rounded ${subtaskBadgeClass(task.subtaskDone, task.subtaskTotal)} px-2 py-0.5 text-xs`}
                     >
                       ● {task.subtaskTotal} {task.subtaskTotal === 1 ? "subtask" : "subtasks"} · {pct}%
                     </span>
