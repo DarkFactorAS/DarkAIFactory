@@ -29,6 +29,9 @@ internal sealed class FakePlanningJira : IPlanningTasks
     public Dictionary<string, List<string>> Comments { get; } = [];
     public List<string> Transitions { get; } = [];
     public List<TaskQuery> Queries { get; } = [];
+
+    // Keys returned by every search regardless of the step filter (to exercise issues outside the queried step).
+    public HashSet<string> AlwaysReturned { get; } = [];
     private const string CorrelationPrefix = "test-correlation-";
     private int _nextSubtask = 100;
 
@@ -42,7 +45,8 @@ internal sealed class FakePlanningJira : IPlanningTasks
         Queries.Add(query);
         // Like the task store, a step filter only returns tasks in that step.
         return Task.FromResult<IReadOnlyList<JiraIssue>>(Issues.Values
-            .Where(issue => query.Steps.Count == 0 || query.Steps.Contains(issue.StatusName))
+            .Where(issue => query.Steps.Count == 0 || query.Steps.Contains(issue.StatusName)
+                || AlwaysReturned.Contains(issue.Key))
             .ToList());
     }
 
@@ -617,6 +621,8 @@ public sealed class PlanningTests
         Assert.Equal(TaskFlowSteps.InReview, f.Jira.Issues["DFAI-1"].StatusName);
         Assert.Single(f.Jira.Transitions, t => t == "DFAI-1->InReview");
 
+        // Keep the InReview parent in the search results so the release path sees it again.
+        f.Jira.AlwaysReturned.Add("DFAI-1");
         await f.RunAsync();
         Assert.Single(f.Jira.Transitions, t => t == "DFAI-1->InReview");
     }
