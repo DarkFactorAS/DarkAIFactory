@@ -22,6 +22,7 @@ import JiraIssuesPanel, { JiraLink } from "./JiraIssues.jsx";
 import UsagePanel from "./UsagePanel.jsx";
 import SideMenu from "./SideMenu.jsx";
 import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
+import { ProjectSelectionProvider, useProjectSelection } from "./useProjectSelection.jsx";
 
 const CHART_TEXT = { light: "#334155", dark: "#e2e8f0" };
 
@@ -194,6 +195,7 @@ function SolvedByProjectPanel({ labelsVersion, onLabelsSaved, resolvedTheme }) {
   const state = useApiData("/api/stats/solved-by-project");
   useReloadOn(labelsVersion, state.reload);
   const { canEdit } = useAuth();
+  const { isSelected } = useProjectSelection();
   const [editingState, setEditing] = useState(false);
   const editing = editingState && canEdit;
   return (
@@ -225,7 +227,9 @@ function SolvedByProjectPanel({ labelsVersion, onLabelsSaved, resolvedTheme }) {
         )
       }
     >
-      {(items) => (
+      {(allItems) => {
+        const items = allItems.filter((item) => isSelected(item.project));
+        return (
         <div>
           <PieWithLegend
             resolvedTheme={resolvedTheme}
@@ -239,7 +243,8 @@ function SolvedByProjectPanel({ labelsVersion, onLabelsSaved, resolvedTheme }) {
           />
           <AiShareBarChart items={items} resolvedTheme={resolvedTheme} />
         </div>
-      )}
+        );
+      }}
     </Panel>
   );
 }
@@ -694,7 +699,9 @@ export default function App() {
   return (
     <AuthProvider>
       <TeamNameProvider>
-        <AuthGate />
+        <ProjectSelectionProvider>
+          <AuthGate />
+        </ProjectSelectionProvider>
       </TeamNameProvider>
     </AuthProvider>
   );
