@@ -156,6 +156,11 @@ parent, sub-tasks created with dependency links after approval, at most 10) and 
   removing `aiagent-failed`) without duplicates. The new tasks start in `Backlog` until a human starts them; the
   source task gets a comment listing them and is moved to `Done`.
 
+- `split` completion: when every sub-task is `Done`, the planner creates the parent-to-default pull request, comments its
+  URL on the parent and moves the parent to `InReview` (skipped if it is already `InReview` or `Done`; a failed
+  pull request creation leaves the parent unchanged, a rejected transition is logged as a warning). The parent
+  is then closed by the normal merge flow.
+
 - The plan is stored in `agent_plans` together with the requirements fingerprint (`requirements_hash`:
   SHA-256 of summary, description and repository URL). A stored plan is reused until the title or
   description changes. `human_gated` / `human_gated_reason` record that the issue ever needed approval or
