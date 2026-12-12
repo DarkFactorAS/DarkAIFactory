@@ -83,6 +83,9 @@ public static class TaskActionEndpoints
 
     public const string WontFixCommentText = "Closed as Won't Fix from the AI Dashboard.";
     public const string CloseCommentText = "Closed from the AI Dashboard.";
+    public const string ApproveCommentText = "Approved from the AI Dashboard.";
+    public const string MergeCommentText = "Merge requested from the AI Dashboard.";
+    public const string StartCommentText = "Started from the AI Dashboard.";
 
     public static void Map(IEndpointRouteBuilder app)
     {
@@ -296,8 +299,15 @@ public static class TaskActionEndpoints
                 return Results.Conflict(new { error = "The task is not awaiting approval." });
             }
 
+            // AddFlag is idempotent but AddComment is not: only comment on the absent -> present transition.
+            var commentAdded = !Has(task, labels.ApprovedLabel);
             store.AddFlag(task.Key, labels.ApprovedLabel);
-            return Results.Ok(new { key = task.Key, label = labels.ApprovedLabel });
+            if (commentAdded)
+            {
+                store.AddComment(task.Key, DashboardAuthor, ApproveCommentText, TaskCommentAuthor.System);
+            }
+
+            return Results.Ok(new { key = task.Key, label = labels.ApprovedLabel, commentAdded });
         });
 
     // Requests the merge of a ready pull request; the agent performs the merge when it sees the flag.
@@ -312,8 +322,15 @@ public static class TaskActionEndpoints
                 return Results.Conflict(new { error = "The task is not ready to merge." });
             }
 
+            // AddFlag is idempotent but AddComment is not: only comment on the absent -> present transition.
+            var commentAdded = !Has(task, labels.MergeRequestedLabel);
             store.AddFlag(task.Key, labels.MergeRequestedLabel);
-            return Results.Ok(new { key = task.Key, label = labels.MergeRequestedLabel });
+            if (commentAdded)
+            {
+                store.AddComment(task.Key, DashboardAuthor, MergeCommentText, TaskCommentAuthor.System);
+            }
+
+            return Results.Ok(new { key = task.Key, label = labels.MergeRequestedLabel, commentAdded });
         });
 
     // Retries a failed task by clearing all of its flags.
@@ -370,7 +387,8 @@ public static class TaskActionEndpoints
             }
 
             store.MoveTo(task.Key, TaskFlowSteps.Selected);
-            return Results.Ok(new { key = task.Key });
+            store.AddComment(task.Key, DashboardAuthor, StartCommentText, TaskCommentAuthor.System);
+            return Results.Ok(new { key = task.Key, commentAdded = true });
         });
 
     private static bool Has(ActiveAiTask task, string flag) => task.Labels.Contains(flag, StringComparer.OrdinalIgnoreCase);

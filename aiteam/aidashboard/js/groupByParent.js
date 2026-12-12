@@ -1,7 +1,7 @@
 // DFAI-334: orders tasks so that a subtask is listed directly under its parent (when both are in the list).
 // Returns a flat list of { task, depth }. A task whose parent is not in the list (or that is part of a
 // parent cycle / self-parented) stays top-level with depth 0.
-// DFAI-344: optional isExpanded(lowercaseParentKey) - when it returns false, the descendants of that task are omitted.
+// DFAI-344/354: optional isExpanded(lowercaseParentKey) - when it returns false, the descendants of that task are omitted.
 export function groupByParent(items, isExpanded) {
   const list = items ?? [];
   const keyOf = (t) => String(t.key).toLowerCase();
