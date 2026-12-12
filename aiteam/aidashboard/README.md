@@ -101,7 +101,7 @@ dashboard carry the user name as author.
   line, at most 255 characters; description optional, at most 32767). Any task can be edited; a changed title or
   description makes the planner plan it again.
 
-**Task dialog** (`js/TaskDetail.jsx`, `task-detail`): clicking a AI task card or its edit icon
+**Task dialog** (`js/TaskDetail.jsx`, `task-detail`): clicking an AI task card or its edit icon
 (pencil icon on the title line, `ai-task-chat-button`) opens the task: key, step, Jira link, title and description (with **Edit** when logged in, form
 `ai-task-edit-form`) and the conversation as a chat (`task-chat`). Each line shows the author, date/time and text; agent
 messages are on the left (🤖), people on the right, system notes centred, and a reply shows the quoted comment. Each user/agent comment has a collapse/expand toggle (`chat-toggle`, `aria-expanded`) on its header line; collapsed it shows the header and the first line of the text (`chat-collapsed-preview`), and comments of more than 5 lines start collapsed (the state is kept across refreshes). Logged in,
@@ -261,7 +261,7 @@ backdrop instead of below the agent list. Close it with the × button, a backdro
 unsaved input. Save and Delete close it too, and the 30 s poll does not reset it.
 There is no frontend test runner; API tests are in `tests/AgentEndpointsTests.cs`.
 
-Review comment counter (DFAI-270): when a AI tasks card is in the `InReview` flow step, its status badge shows `solved/total`, e.g. "In Review 2/5". The counts are read
+Review comment counter (DFAI-270): when an AI tasks card is in the `InReview` flow step, its status badge shows `solved/total`, e.g. "In Review 2/5". The counts are read
 from the `agent_review_attempts` rows (solved = `status = 'Resolved'`) of all `agent_pull_requests` of the issue; nothing is shown
 when there are no tracked comments or the lookup fails. `/api/tasks/active-ai` returns them as `reviewResolved`/`reviewTotal`.
 
@@ -346,7 +346,7 @@ default.
 The page checks `/api/auth/me`. Without a session it shows the dashboard read-only: the header shows
 the cogwheel only (the "Read-only" status and the Log in button are in the settings overlay), and the editing controls are hidden
 (the New task form, task and agent Edit buttons, the AI task Edit button, Add agent, the statuses cogwheel, Edit AI labels, and
-adding text to a AI task). Log in opens the sign-in form (`js/LoginPage.jsx`); Back to dashboard
+adding text to an AI task). Log in opens the sign-in form (`js/LoginPage.jsx`); Back to dashboard
 returns without logging in. Logged in, the settings overlay shows the user and a Log out button. A write that
 returns 401 (for example an expired session) switches to read-only and opens the sign-in form with a
 "session has expired" note (`js/auth.jsx`). The password and the account token are never stored or logged.
