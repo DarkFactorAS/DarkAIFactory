@@ -28,6 +28,25 @@ public sealed class ActiveAiTaskServiceTests
         Assert.Equal("DFAI", tasks[1].ProjectKey);
     }
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(5, 5)]
+    [InlineData(8, 5)]
+    public async Task Counts_all_matching_tasks_while_the_list_stays_capped(int added, int listed)
+    {
+        var store = new InMemoryTaskStore();
+        for (var i = 1; i <= added; i++)
+        {
+            store.Add($"DFAI-{i}");
+        }
+        store.Add("DFAI-100", TaskFlowSteps.Done);
+
+        var service = Service(store);
+
+        Assert.Equal(added, await service.CountActiveAsync(CancellationToken.None));
+        Assert.Equal(listed, (await service.GetActiveAsync(CancellationToken.None)).Count);
+    }
+
     [Fact]
     public async Task Is_limited_to_five_tasks()
     {

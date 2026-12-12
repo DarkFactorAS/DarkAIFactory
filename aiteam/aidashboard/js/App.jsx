@@ -254,6 +254,11 @@ function hasLabelIgnoreCase(labels, label) {
 
 export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarification", "aiagent-ready-to-merge"];
 
+// Panel title; the total of all matching tasks is appended only when more than 5 tasks match.
+export function activeAiTasksTitle(total) {
+  return Number.isFinite(total) && total > 5 ? `Top 5 AI tasks (${total})` : "Top 5 AI tasks";
+}
+
 function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const { canEdit } = useAuth();
   // The task shown in the task dialog (edit + conversation); it stays open even if the task leaves the list.
@@ -333,7 +338,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   return (
     <>
     <Panel
-      title="Top 5 AI tasks"
+      title={activeAiTasksTitle(state.total)}
       state={state}
       emptyText="No active AI tasks."
       extra={
