@@ -81,3 +81,13 @@ export function createProjectSelectionStore(storage) {
     selectAll: () => persist([]),
   };
 }
+
+// Agents shown for the current selection: an agent stays visible when it has no project link or when at least one of
+// its projects (agent_projects, exposed as `agent.projects`) is selected.
+export function filterAgentsByProjects(agents, isSelected) {
+  if (!Array.isArray(agents)) return agents;
+  return agents.filter((agent) => {
+    const keys = Array.isArray(agent?.projects) ? agent.projects : [];
+    return keys.length === 0 || keys.some((key) => isSelected(key));
+  });
+}
