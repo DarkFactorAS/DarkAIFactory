@@ -173,6 +173,36 @@ public sealed class ReviewCapability(
         }
     }
 
+    /// <summary>
+    /// Adds the merge-requested label after a successful enqueue. A Jira failure is logged only.
+    /// </summary>
+    private async Task TryAddMergeRequestedLabelAsync(
+        StoredAgentPullRequest pullRequest, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (createTaskTracker is null || string.IsNullOrWhiteSpace(options.MergeRequestedLabel))
+            {
+                return;
+            }
+
+            var jira = createTaskTracker();
+            try
+            {
+                await jira.AddLabelAsync(pullRequest.PullRequest.JiraKey, options.MergeRequestedLabel, cancellationToken);
+            }
+            finally
+            {
+                (jira as IDisposable)?.Dispose();
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"{pullRequest.PullRequest.JiraKey}: could not add the merge-requested label: {exception.Message}");
+        }
+    }
+
     private Task TryCommentAutoMergedAsync(
         StoredAgentPullRequest pullRequest, bool queued, CancellationToken cancellationToken, bool subTask = false) =>
         PostAutoMergeCommentAsync(
@@ -397,6 +427,12 @@ public sealed class ReviewCapability(
                 return;
             }
 
+            if (info.InMergeQueue)
+            {
+                // Re-apply the label every cycle while queued, so a transient failure after enqueue is retried.
+                await TryAddMergeRequestedLabelAsync(pullRequest, cancellationToken);
+            }
+
             var reason = AutoMergePolicy.BlockReason(info, threads.Total, threads.Unresolved, failedCount, options.AgentCodePaths);
             if (reason is not null)
             {
@@ -410,6 +446,7 @@ public sealed class ReviewCapability(
                 await client.EnqueueAsync(pullRequest, info.NodeId, info.HeadSha, cancellationToken);
                 Log($"{prefix} was added to the merge queue automatically.");
                 await TryCommentAutoMergedAsync(pullRequest, true, cancellationToken, isSubTaskPr);
+                await TryAddMergeRequestedLabelAsync(pullRequest, cancellationToken);
                 await Blocked(null);
                 return;
             }
