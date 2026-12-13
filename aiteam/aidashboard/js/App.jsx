@@ -440,7 +440,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                       autoMergeBlocked={task.autoMergeBlocked}
                     />
                   )}
-                {layout.level !== "small" && sparring?.canApprove && canEdit && (
+                {sparring?.canApprove && canEdit && (
                   <button
                     type="button"
                     data-testid="ai-task-approve-plan-button"
@@ -457,7 +457,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                     {mergeError.message}
                   </span>
                 )}
-                {layout.level !== "small" && approveError?.key === task.key && (
+                {approveError?.key === task.key && (
                   <span data-testid="ai-task-approve-error" role="alert" className="text-xs text-red-600 dark:text-red-400">
                     {approveError.message}
                   </span>

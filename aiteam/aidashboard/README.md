@@ -318,8 +318,8 @@ those cards get `data-child-working="true"` (and `data-working` stays `false` un
 Card right-hand order (DFAI-395), identical in the small, medium and full views: badges · percentage · status ·
 buttons · human-input icon (`ai-task-right-group`). The percentage of completed subtasks (`ai-task-pct`) is shown in
 the small view. In the small view a task waiting for human input shows an amber person icon
-(`ai-task-human-input-icon`, "Requires your input") at the far right; the small view has no edit icon or Approve Plan
-button. In the medium and full views an eligible task (planning ready for approval, `sparring.canApprove`, logged in)
+(`ai-task-human-input-icon`, "Requires your input") at the far right; the small view has no edit icon.
+In the small, medium and full views an eligible task (planning ready for approval, `sparring.canApprove`, logged in)
 shows a green **Approve Plan** button (`ai-task-approve-plan-button`) among the buttons.
 
 Subtasks (DFAI-337): an AI task card with subtasks shows a badge (colours, DFAI-352 and DFAI-400, `subtaskBadgeClass`: green when all subtasks are done; yellow/orange when partly done; purple at 0% done when at least one subtask is started, i.e. has any status other than To Do, Backlog or Done; grey only at 0% with nothing started. These colours apply to the full "● N subtasks · %" badge, whether the subtask list is collapsed or expanded; the % chip in the small-card view does not receive the subtask list, so a 0%-done started task stays grey there instead of purple) at the bottom
