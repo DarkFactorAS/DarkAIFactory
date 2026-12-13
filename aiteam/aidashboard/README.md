@@ -179,7 +179,8 @@ are set. Without that, nothing below is shown and Jira is never called.
   apart from AI task cards) and polls every 30 seconds. The chevron next to the title (`jira-issues-toggle`) collapses
   and expands the list; it starts collapsed, and the state is kept in `localStorage` (`aidashboard.jiraIssuesCollapsed`).
   Only issues of the projects selected in the global project selector are listed (no per-panel selector); the title
-  shows "shown of total". The Completed tasks panel is filtered the same way.
+  shows "shown of total". The whole panel is hidden when it has 0 issues, also when the project filter hides all of them
+  (DFAI-388); a load error still shows it. The Completed tasks panel is filtered the same way.
 - `POST /api/jira/issues/{jiraKey}/import` (login): creates an AI task from an issue without one: title (the summary,
   at most 255 characters), description as plain text, and the flow step whose Jira status matches the issue's status
   (else `Backlog`). 201 `{ taskKey, jiraKey, step }`, 409 when the issue already has an AI task, 404 when the issue or

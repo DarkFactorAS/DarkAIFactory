@@ -3,6 +3,7 @@ import useApiData from "./useApiData.js";
 import { useAuth } from "./auth.jsx";
 import { POLL_INTERVAL_MS, connectJiraIssue, importJiraIssue, jiraIssueUrl } from "./agentApi.js";
 import { request } from "./TaskEditor.jsx";
+import { shouldHideJiraPanel } from "./jiraPanelVisibility.js";
 import { useProjectSelection } from "./useProjectSelection.jsx";
 
 export const JIRA_PANEL_COLLAPSED_STORAGE_KEY = "aidashboard.jiraIssuesCollapsed";
@@ -109,7 +110,11 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
       .catch(() => setUnlinkedTasks([]));
   }, [enabled, canEdit, state.data]);
 
-  if (!state.data?.enabled && !state.error) return null;
+  const allIssues = state.data?.issues ?? [];
+  const issues = allIssues.filter((issue) => isSelected(jiraProjectOf(issue.key)));
+
+  // Hidden when Jira is off, or when nothing is left to show (no open issues, or all filtered out by the project selection).
+  if (shouldHideJiraPanel(state.data, state.error, issues.length)) return null;
 
   const run = async (jiraKey, action) => {
     setBusy(jiraKey);
@@ -125,8 +130,6 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
     }
   };
 
-  const allIssues = state.data?.issues ?? [];
-  const issues = allIssues.filter((issue) => isSelected(jiraProjectOf(issue.key)));
   return (
     <section data-testid="jira-issues-panel" className="rounded-lg bg-white p-4 shadow dark:bg-slate-800">
       <div className="mb-1 flex items-center gap-1">
@@ -164,10 +167,6 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
         <p role="alert" className="text-red-600 dark:text-red-400">
           Unable to load Jira issues: {state.error}
         </p>
-      )}
-      {enabled && allIssues.length === 0 && <p className="text-sm text-slate-500 dark:text-slate-400">No open Jira issues without an AI task.</p>}
-      {allIssues.length > 0 && issues.length === 0 && (
-        <p className="text-sm text-slate-500 dark:text-slate-400">No issues in the selected projects.</p>
       )}
       <ul className="space-y-2">
         {issues.map((issue) => {
