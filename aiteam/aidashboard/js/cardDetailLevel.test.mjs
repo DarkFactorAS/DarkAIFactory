@@ -76,3 +76,10 @@ test("truncateTitle truncates a long title", () => {
   assert.equal(mod.truncateTitle(title), "Add a very long summ…");
   assert.equal(mod.truncateTitle(title, 5), "Add a…");
 });
+
+test("truncateTitle caps at max characters and appends an ellipsis", async () => {
+  const { truncateTitle } = await import("./cardDetailLevel.js");
+  assert.equal(truncateTitle("short", 20), "short");
+  assert.equal(truncateTitle("a".repeat(20), 20), "a".repeat(20));
+  assert.equal(truncateTitle("a".repeat(25), 20), "a".repeat(20) + "…");
+});

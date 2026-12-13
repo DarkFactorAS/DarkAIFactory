@@ -22,7 +22,7 @@ import { isSubtasksOpen } from "./subtaskExpand.js";
 import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass } from "./subtaskStatusColor.js";
 import useTheme from "./useTheme.js";
 import useCardDetailLevel from "./useCardDetailLevel.js";
-import { CARD_DETAIL_LEVELS, detailLevelLayout } from "./cardDetailLevel.js";
+import { CARD_DETAIL_LEVELS, detailLevelLayout, truncateTitle } from "./cardDetailLevel.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
 import RulesEditor from "./RulesEditor.jsx";
@@ -441,9 +441,21 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                 {task.status}{task.reviewTotal > 0 ? ` ${task.reviewResolved}/${task.reviewTotal}` : ''}
               </span>
             );
+            // Small view only: percentage of completed subtasks, shown when the task has subtasks.
+            const pctLabel = layout.level === "small" && task.subtaskTotal > 0 ? (
+              <span
+                data-testid="ai-task-pct"
+                title={`${task.subtaskDone} of ${task.subtaskTotal} subtasks completed`}
+                aria-label={`${Math.round((task.subtaskDone / task.subtaskTotal) * 100)}%, ${task.subtaskDone} of ${task.subtaskTotal} subtasks completed`}
+                className={`rounded ${subtaskBadgeClass(task.subtaskDone, task.subtaskTotal)} px-1.5 py-0.5 text-xs`}
+              >
+                {Math.round((task.subtaskDone / task.subtaskTotal) * 100)}%
+              </span>
+            ) : null;
             const rightGroup = (
               <span data-testid="ai-task-right-group" className="ml-auto flex flex-wrap items-center justify-end min-w-0 gap-1">
                 {extraBadges}
+                {pctLabel}
                 {statusBadge}
               </span>
             );
@@ -498,8 +510,8 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                 <div data-testid="ai-task-line" className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   {keyButton}
                   {workingDot}
-                  <button {...openProps} data-testid="ai-task-open" className="line-clamp-1 min-w-0 break-words text-left text-sm">
-                    {task.summary}
+                  <button {...openProps} data-testid="ai-task-open" className="min-w-0 break-words text-left text-sm">
+                    {truncateTitle(task.summary, 20)}
                   </button>
                   {rightGroup}
                 </div>
@@ -558,7 +570,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
               </div>
                 </>
               )}
-              {task.subtaskTotal > 0 && (() => {
+              {layout.level !== "small" && task.subtaskTotal > 0 && (() => {
                 const pct = Math.round((task.subtaskDone / task.subtaskTotal) * 100);
                 const text = `${task.subtaskDone} of ${task.subtaskTotal} subtasks completed (${pct}%)`;
                 const open = isSubtasksOpen(task, subtaskOverrides);
@@ -588,7 +600,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                   </div>
                 );
               })()}
-              {task.subtaskTotal > 0 && (() => {
+              {layout.level !== "small" && task.subtaskTotal > 0 && (() => {
                 // DFAI-354: collapsed shows no subtask list; expanded shows the short list (subtask cards stay hidden).
                 if (!isSubtasksOpen(task, subtaskOverrides)) return null;
                 const shown = task.subtasks ?? [];
