@@ -130,6 +130,32 @@ public sealed class TaskActionEndpointsTests
         Assert.DoesNotContain(TaskActionEndpoints.TechDiscussionFlag, store.Find("DFAI-2")!.Flags);
     }
 
+    [Fact]
+    public async Task Create_tasks_flags_the_task_and_comments_once()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1");
+        store.AddComment("DFAI-1", "alice", "Please split this into tasks", TaskCommentAuthor.User);
+
+        Assert.Equal(200, Status(await TaskActionEndpoints.CreateTasks(store, tasks, "DFAI-1", None)));
+        Assert.Equal(409, Status(await TaskActionEndpoints.CreateTasks(store, tasks, "DFAI-1", None)));
+
+        Assert.Contains(TaskActionEndpoints.CreateTasksFlag, store.Find("DFAI-1")!.Flags);
+        Assert.Single(store.GetComments("DFAI-1"), c => c.Body == TaskActionEndpoints.CreateTasksCommentText);
+    }
+
+    [Fact]
+    public async Task Create_tasks_needs_a_discussion_and_a_known_task()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1");
+
+        Assert.Equal(409, Status(await TaskActionEndpoints.CreateTasks(store, tasks, "DFAI-1", None)));
+        Assert.DoesNotContain(TaskActionEndpoints.CreateTasksFlag, store.Find("DFAI-1")!.Flags);
+        Assert.Equal(404, Status(await TaskActionEndpoints.CreateTasks(store, tasks, "OTH-1", None)));
+        Assert.Equal(400, Status(await TaskActionEndpoints.CreateTasks(store, tasks, "bad key", None)));
+    }
+
     [Theory]
     [InlineData("bogus")]
     [InlineData("tech")]
