@@ -16,7 +16,7 @@ import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
 import { pageRequiresLogin } from "./navPages.js";
 import ErrorIcon from "./ErrorIcon.jsx";
-import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, approveTask, mergeTask, workingIssueKeys } from "./agentApi.js";
+import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, mergeTask, workingIssueKeys } from "./agentApi.js";
 import { sparringState } from "./sparringState.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { ancestorsOfWorking, groupByParent } from "./groupByParent.js";
@@ -331,10 +331,13 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
       state.reload();
     },
   });
-  const { busyKey: approveBusy, error: approveError, run: requestApprove } = useCardAction(approveTask, {
-    fallbackMessage: "approve failed",
-    onSuccess: () => state.reload(),
-  });
+  const { busyKey: approveBusy, error: approveError, run: requestApprove } = useCardAction(
+    (key) => request(`/api/tasks/${encodeURIComponent(key)}/approve-plan`, { method: "POST" }),
+    {
+      fallbackMessage: "approve failed",
+      onSuccess: () => state.reload(),
+    },
+  );
   return (
     <>
     <Panel
