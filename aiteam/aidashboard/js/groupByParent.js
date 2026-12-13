@@ -48,3 +48,49 @@ export function groupByParent(items, isExpanded) {
   for (const t of list) if (!listed.has(t) && !hidden.has(t)) result.push({ task: t, depth: 0 });
   return result;
 }
+
+// DFAI-402: returns the Set of lowercase task keys that have at least one descendant in workingKeys.
+// Walks the whole ancestor chain of every working task (so grandparents are marked too). A working task
+// is only included when it also has a working descendant. Missing parents and cycles are handled safely.
+// NOTE: standalone utility - the UI integration is intentionally deferred. App.jsx (cards and detail view) still
+// derives `working` from workingKeys only; a follow-up must also check ancestorsOfWorking(items, workingKeys).
+export function ancestorsOfWorking(items, workingKeys) {
+  const list = items ?? [];
+  const lower = (k) => String(k).toLowerCase();
+  const working = new Set([...(workingKeys ?? [])].map(lower));
+  const parentOf = new Map();
+  for (const t of list) {
+    if (t?.key == null || !t.parentKey) continue;
+    const k = lower(t.key);
+    if (!parentOf.has(k)) parentOf.set(k, lower(t.parentKey));
+  }
+  const result = new Set();
+  for (const w of working) {
+    const seen = new Set([w]);
+    let cur = parentOf.get(w);
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      result.add(cur);
+      cur = parentOf.get(cur);
+    }
+  }
+  // A task in a cycle that reaches itself via a working descendant is still its own ancestor-less root; drop self-only marks.
+  for (const w of working) {
+    if (result.has(w) && !hasWorkingDescendant(w, parentOf, working)) result.delete(w);
+  }
+  return result;
+}
+
+function hasWorkingDescendant(key, parentOf, working) {
+  for (const w of working) {
+    if (w === key) continue;
+    const seen = new Set([w]);
+    let cur = parentOf.get(w);
+    while (cur && !seen.has(cur)) {
+      if (cur === key) return true;
+      seen.add(cur);
+      cur = parentOf.get(cur);
+    }
+  }
+  return false;
+}
