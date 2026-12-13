@@ -110,6 +110,7 @@ public static class TaskActionEndpoints
         app.MapPost("/api/tasks/{key}/close", Close).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/start", Start).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/create-tasks", CreateTasks).RequireAuthorization();
+        app.MapPost("/api/tasks/{key}/approve-plan", ApprovePlan).RequireAuthorization();
     }
 
     // Valid projects come from the agents' projects; projectKey is the first one (default for new tasks).
@@ -189,7 +190,10 @@ public static class TaskActionEndpoints
     public const string TechDiscussionMode = "tech_discussion";
 
     /// <summary>Flag that tells the Tech lead agent a user comment awaits its reply. The mode is not stored on the comment.</summary>
-    public const string TechDiscussionFlag = "aiagent-tech-discussion";
+    public const string TechDiscussionFlag = SparringFlags.TechDiscussion;
+
+    public const string ApprovePlanCommentText =
+        "Plan approved from the AI Dashboard. The Tech lead creates the sub-tasks from the discussion.";
 
     // Missing mode defaults to quick_task; returns null for an unknown value. The dashboard composer sends the hyphenated
     // values (quick-task / tech-discussion), which are accepted as aliases of the underscore wire values.
@@ -201,7 +205,8 @@ public static class TaskActionEndpoints
     /// <summary>
     /// Adds a comment of the logged-in user, optionally as a reply to another comment of the task. When the task waits
     /// for clarification (clarification flag), the comment is the answer: the flag is removed so the agent plans the
-    /// task again with the conversation (<c>resumed: true</c>).
+    /// task again with the conversation (<c>resumed: true</c>). On a sparring task every comment is a tech discussion
+    /// comment and withdraws the "no more questions" state until the Tech lead has answered it.
     /// </summary>
     public static Task<IResult> AddComment(
         ITaskStore store, IActiveAiTaskService tasks, IApprovalLabelSource labelSource, ClaimsPrincipal user, string key,
@@ -218,12 +223,17 @@ public static class TaskActionEndpoints
                 }
 
                 var id = store.AddComment(task.Key, Author(user), request.Text!.Trim(), TaskCommentAuthor.User, request.ReplyToId);
-                var mode = NormalizeMode(request.Mode)!;
+                var sparring = Has(task, SparringFlags.Sparring);
+                var mode = sparring ? TechDiscussionMode : NormalizeMode(request.Mode)!;
                 var resumed = false;
                 if (mode == TechDiscussionMode)
                 {
                     // Only the comment and the flag: the flow step and the clarification flag stay untouched.
                     store.AddFlag(task.Key, TechDiscussionFlag);
+                    if (sparring)
+                    {
+                        store.RemoveFlag(task.Key, SparringFlags.Ready);
+                    }
                 }
                 else
                 {
@@ -453,6 +463,40 @@ public static class TaskActionEndpoints
 
             store.AddComment(task.Key, DashboardAuthor, CreateTasksCommentText, TaskCommentAuthor.User);
             return Results.Ok(new { key = task.Key, flag = CreateTasksFlag, commentAdded = true });
+        });
+
+    /// <summary>
+    /// Approves the plan of a sparring task once the Tech lead has no more questions (ready flag). The task moves to
+    /// Selected and gets the approved flag; Planning then creates the sub-tasks. A second approval is rejected.
+    /// </summary>
+    public static Task<IResult> ApprovePlan(
+        ITaskStore store, IActiveAiTaskService tasks, ClaimsPrincipal user, string key, CancellationToken cancellationToken) =>
+        WithTaskAsync("TaskApprovePlan", tasks, key, cancellationToken, task =>
+        {
+            if (!Has(task, SparringFlags.Sparring))
+            {
+                return Results.Conflict(new { error = "Only a sparring task has a plan to approve." });
+            }
+
+            if (Has(task, SparringFlags.Approved))
+            {
+                return Results.Conflict(new { error = "The plan was already approved." });
+            }
+
+            if (!Has(task, SparringFlags.Ready) || Has(task, TechDiscussionFlag))
+            {
+                return Results.Conflict(new { error = "The Tech lead still has questions." });
+            }
+
+            // AddFlag returns false when a concurrent request already approved: reject the losing request.
+            if (!store.AddFlag(task.Key, SparringFlags.Approved))
+            {
+                return Results.Conflict(new { error = "The plan was already approved." });
+            }
+
+            store.MoveTo(task.Key, TaskFlowSteps.Selected);
+            store.AddComment(task.Key, Author(user), ApprovePlanCommentText, TaskCommentAuthor.System);
+            return Results.Ok(new { key = task.Key, flag = SparringFlags.Approved, step = TaskFlowSteps.Selected });
         });
 
     private static bool Has(ActiveAiTask task, string flag) => task.Labels.Contains(flag, StringComparer.OrdinalIgnoreCase);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_NEW_TASK_MODE, NEW_TASK_MODES, SPARRING_MODE, TASK_MODE, modeCreatesTask } from "./newTaskMode.js";
+import { DEFAULT_NEW_TASK_MODE, NEW_TASK_MODES, SPARRING_MODE, TASK_MODE, newTaskBody, newTaskMode } from "./newTaskMode.js";
 
 test("the dropdown lists Task first and Sparring second", () => {
   assert.deepEqual(
@@ -10,8 +10,13 @@ test("the dropdown lists Task first and Sparring second", () => {
   assert.equal(DEFAULT_NEW_TASK_MODE, TASK_MODE);
 });
 
-test("only Task creates an AI task; Sparring does nothing yet", () => {
-  assert.equal(modeCreatesTask(TASK_MODE), true);
-  assert.equal(modeCreatesTask(SPARRING_MODE), false);
-  assert.equal(modeCreatesTask(undefined), false);
+test("the request body carries the mode; unknown modes create a normal task", () => {
+  assert.deepEqual(newTaskBody(SPARRING_MODE, "P", "t", "d"), { projectKey: "P", title: "t", description: "d", mode: "sparring" });
+  assert.equal(newTaskBody(TASK_MODE, "P", "t", "d").mode, "task");
+  assert.equal(newTaskBody("chat", "P", "t", "d").mode, "task");
+});
+
+test("sparring has its own button label", () => {
+  assert.equal(newTaskMode(SPARRING_MODE).submitLabel, "Start sparring");
+  assert.equal(newTaskMode(TASK_MODE).submitLabel, "Create task");
 });

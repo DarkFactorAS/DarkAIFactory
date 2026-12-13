@@ -278,6 +278,53 @@ public sealed class TaskActionEndpointsTests
     }
 
     [Fact]
+    public async Task Sparring_comment_is_always_a_discussion_and_withdraws_the_ready_state()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1", TaskFlowSteps.Backlog, SparringFlags.Sparring, SparringFlags.Ready);
+
+        var result = await TaskActionEndpoints.AddComment(store, tasks, new FixedLabels(), User, "DFAI-1", new("One more thing", null, "quick_task"), None);
+
+        Assert.Equal(201, Status(result));
+        var task = store.Find("DFAI-1")!;
+        Assert.Contains(SparringFlags.TechDiscussion, task.Flags);
+        Assert.DoesNotContain(SparringFlags.Ready, task.Flags);
+    }
+
+    [Fact]
+    public async Task Approve_plan_moves_a_ready_sparring_task_to_selected_once()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1", TaskFlowSteps.Backlog, SparringFlags.Sparring, SparringFlags.Ready);
+
+        Assert.Equal(200, Status(await TaskActionEndpoints.ApprovePlan(store, tasks, User, "DFAI-1", None)));
+        Assert.Equal(409, Status(await TaskActionEndpoints.ApprovePlan(store, tasks, User, "DFAI-1", None)));
+
+        var task = store.Find("DFAI-1")!;
+        Assert.Contains(SparringFlags.Approved, task.Flags);
+        Assert.Equal(TaskFlowSteps.Selected, task.StepKey);
+        var comment = Assert.Single(store.GetComments("DFAI-1"));
+        Assert.Equal(TaskActionEndpoints.ApprovePlanCommentText, comment.Body);
+        Assert.Equal(TaskCommentAuthor.System, comment.AuthorType);
+    }
+
+    [Fact]
+    public async Task Approve_plan_needs_a_sparring_task_without_open_questions()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1", TaskFlowSteps.Selected);
+        store.Add("DFAI-2", TaskFlowSteps.Backlog, SparringFlags.Sparring);
+        store.Add("DFAI-3", TaskFlowSteps.Backlog, SparringFlags.Sparring, SparringFlags.Ready, SparringFlags.TechDiscussion);
+
+        Assert.Equal(409, Status(await TaskActionEndpoints.ApprovePlan(store, tasks, User, "DFAI-1", None)));
+        Assert.Equal(409, Status(await TaskActionEndpoints.ApprovePlan(store, tasks, User, "DFAI-2", None)));
+        Assert.Equal(409, Status(await TaskActionEndpoints.ApprovePlan(store, tasks, User, "DFAI-3", None)));
+        Assert.Equal(404, Status(await TaskActionEndpoints.ApprovePlan(store, tasks, User, "OTH-1", None)));
+        Assert.Equal(400, Status(await TaskActionEndpoints.ApprovePlan(store, tasks, User, "bad key", None)));
+        Assert.All(new[] { "DFAI-2", "DFAI-3" }, key => Assert.DoesNotContain(SparringFlags.Approved, store.Find(key)!.Flags));
+    }
+
+    [Fact]
     public async Task Start_moves_a_backlog_task_to_selected()
     {
         var (store, tasks) = Setup();

@@ -21,6 +21,26 @@ public static class TaskFlowSteps
     public const string Done = "Done";
 }
 
+/// <summary>
+/// Flags of a sparring task: a task created from the dashboard to discuss a technical solution with the agent that has
+/// the Planning capability until it has no more questions. A person then approves the plan and Planning creates fully
+/// specified sub-tasks that go straight to the builder.
+/// </summary>
+public static class SparringFlags
+{
+    /// <summary>The task is a sparring task. Planning discusses it and never triages it the normal way.</summary>
+    public const string Sparring = "aiagent-sparring";
+
+    /// <summary>Planning has no more questions: the dashboard shows "Approve Plan". Removed when a person comments again.</summary>
+    public const string Ready = "aiagent-sparring-ready";
+
+    /// <summary>A person approved the plan: Planning creates the sub-tasks.</summary>
+    public const string Approved = "aiagent-sparring-approved";
+
+    /// <summary>A person's comment (or the new task itself) waits for the tech lead's reply.</summary>
+    public const string TechDiscussion = "aiagent-tech-discussion";
+}
+
 public static class TaskIssueTypes
 {
     public const string Task = "Task";

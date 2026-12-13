@@ -103,6 +103,11 @@ dashboard carry the user name as author.
   above. `tech_discussion` (`tech-discussion`) only stores the comment and sets the flag `aiagent-tech-discussion`
   so the Tech lead replies in the thread; the flow step and the clarification flag stay untouched (`resumed` is false).
   Any other mode returns 400. The response carries the normalised `mode`.
+- `POST /api/tasks/{key}/approve-plan`: approves the plan of a sparring task (`aiagent-sparring`) whose Tech lead has no
+  more questions (`aiagent-sparring-ready`, and no `aiagent-tech-discussion` comment waiting for a reply). Sets
+  `aiagent-sparring-approved`, moves the task to `Selected` and adds a system comment; Planning then creates the
+  sub-tasks. 409 for a task that is not sparring, still has questions or was already approved. On a sparring task
+  `POST /api/tasks/{key}/comments` always uses `tech_discussion` and removes `aiagent-sparring-ready`.
 - `POST /api/tasks/{key}/create-tasks`: manual request, from the discussion, that the Tech lead creates tasks. Sets
   the flag `aiagent-create-tasks` and adds a comment of the dashboard. The flag is only a request marker: the planner
   does not read it, so it does not force a `create_tasks` triage decision and the planner may still return a normal
@@ -252,8 +257,9 @@ See the configuration guide for migrating existing credentials into the database
 
 Task API (table `agent_tasks`, created only by dbmigration): `GET /api/agent-tasks[?step=&project=]` (newest first, at
 most 200, configured projects only), `GET /api/agent-tasks/{key}`, `POST /api/agent-tasks` (login; `projectKey`,
-`title`, `description`, optional `step`; returns 201 with the new key, e.g. `DFAI-13`, created in the initial step
-unless `step` is given) and `PUT`/`PATCH /api/agent-tasks/{key}` (login; `title`, `description`). Invalid input returns
+`title`, `description`, optional `step` and `mode` (`task`, the default, or `sparring`: created in `Backlog` with the
+sparring flags, see New task bar); returns 201 with the new key, e.g. `DFAI-13`, created in the initial step unless
+`step` is given) and `PUT`/`PATCH /api/agent-tasks/{key}` (login; `title`, `description`). Invalid input returns
 400, unknown keys 404.
 
 Dashboard columns (DFAI-263): on `xl` screens the grid is `minmax(20rem,1fr) 2fr minmax(20rem,1fr)`, so the agents column and the right column both autosize (AI tasks is in the wider middle column, Completed tasks in the right column since DFAI-304, below the Jira issues panel since DFAI-306) (at least 20rem, no fixed width).
@@ -410,9 +416,25 @@ overlay, backdrop, Esc, × or Cancel flow. After a task is created successfully 
 focused again, a short confirmation is shown and the task list refreshes (Ctrl/Cmd+Enter also submits). If creation
 fails, the entered text is kept and the error is shown. Logged out, the bar shows a login hint with a Log in button.
 
-A mode dropdown (`js/newTaskMode.js`) sits before the project selector. **Task** (the default) creates an AI task as
-described above. **Sparring** is a placeholder for a later feature: it can be selected, but the Create task button
-and Ctrl/Cmd+Enter do nothing and the hint reads "Sparring is not available yet". The choice is not persisted.
+A mode dropdown (`js/newTaskMode.js`) sits before the project selector; the choice is not persisted. **Task** (the
+default) creates an AI task as described above. **Sparring** (button "Start sparring") sends `mode: "sparring"`, which
+creates a sparring task to work out a technical solution with the agent that has the Planning capability:
+
+1. The task starts in `Backlog` (never the step Planning triages) with the flags `aiagent-sparring` and
+   `aiagent-tech-discussion`. The Tech lead answers the description in the task's conversation.
+2. In the task dialog every comment is a tech discussion comment (the comment mode dropdown and the Create AI tasks
+   button are hidden; a hint shows the sparring state from `js/sparringState.js`). A new comment removes
+   `aiagent-sparring-ready`.
+3. When the Tech lead has no more questions it sets `aiagent-sparring-ready` and the dialog shows **Approve Plan**
+   (`task-approve-plan`), which calls `POST /api/tasks/{key}/approve-plan`.
+4. Approving sets `aiagent-sparring-approved` and moves the task to `Selected`. Planning turns the discussion into
+   sub-tasks that each describe the files, behaviour and acceptance criteria. They are created like an approved split:
+   their plans are their descriptions, so they skip triage, never ask questions and go straight to the builder as their
+   dependencies finish.
+
+Manual check: create a Sparring task, see the Tech lead's first reply, answer until the reply ends with "No more
+questions" and Approve Plan appears, comment once more (the button disappears until the next reply), approve, and see
+the sub-tasks appear under the task with the first one picked up by the builder.
 
 ## Theme
 

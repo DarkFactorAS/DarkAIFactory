@@ -3,6 +3,7 @@ using AiAgent.Metrics;
 using AiAgent.Providers;
 using AiAgent.Repositories;
 using AiAgent.Runner;
+using AiTeam.Tasks;
 using DFCommonLib.Logger;
 
 namespace AiAgent.Capabilities.Planning;
@@ -16,6 +17,11 @@ internal interface IPlanningRunner
 
     /// <summary>Runs the tech lead in read-only mode and returns its reply to the discussion comment.</summary>
     Task<string> DiscussAsync(
+        AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration,
+        JiraIssue issue, CancellationToken cancellationToken);
+
+    /// <summary>Runs the tech lead in read-only mode and returns the sub-tasks (split JSON) of an approved sparring plan.</summary>
+    Task<string> GenerateSparringSubtasksAsync(
         AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration,
         JiraIssue issue, CancellationToken cancellationToken);
 
@@ -100,13 +106,15 @@ internal sealed class PlanningCapability(
             (config, head, key, summary, token) =>
                 runner.CreateParentPullRequestAsync(context, settings, config, head, key, summary, token));
         var discussed = await DiscussAsync(context, settings, configuration, jira, record, cancellationToken);
+        await SparAsync(context, settings, configuration, jira, planner, project.Id, record, cancellationToken);
         await planner.ReportExcludedIssuesAsync(project.JiraProjectKey, cancellationToken);
         foreach (var issue in await jira.SearchAsync(configuration.Query, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (discussed.Contains(issue.Key))
+            if (discussed.Contains(issue.Key) || issue.Labels.Contains(SparringFlags.Sparring))
             {
                 // The task was just discussed: the discussion never advances it, so it is not planned in this cycle.
+                // Sparring tasks are never triaged: they are discussed, and approved ones are handled by SparAsync.
                 continue;
             }
 
@@ -116,7 +124,7 @@ internal sealed class PlanningCapability(
                 continue;
             }
 
-            try
+            await RunPlanningAsync(jira, configuration, issue.Key, async () =>
             {
                 // Resume gate scoped to tasks that went through tech discussion: the waiting label is set after a
                 // discussion reply and cleared once a person comments again.
@@ -126,7 +134,7 @@ internal sealed class PlanningCapability(
                     var last = conversation.LastOrDefault(comment => !string.IsNullOrWhiteSpace(comment.Body));
                     if (last is null || last.AuthorType != TaskCommentAuthor.User)
                     {
-                        continue;
+                        return;
                     }
 
                     await jira.RemoveLabelAsync(issue.Key, WaitingLabel, cancellationToken);
@@ -138,36 +146,92 @@ internal sealed class PlanningCapability(
                     await planner.PlanAsync(project.Id, issue, cancellationToken, run);
                     run.Succeed();
                 }, deferStart: true);
-            }
-            catch (RunnerBusyException exception)
+            }, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Approved sparring tasks: creates their sub-tasks once and then releases them as their dependencies finish.
+    /// </summary>
+    private async Task SparAsync(
+        AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration, IPlanningTasks jira,
+        AgentPlanner planner, long projectId, AiAgent.Metrics.RecordRun record, CancellationToken cancellationToken)
+    {
+        var query = TaskQuery.ForProject(configuration.Query.ProjectKeys.First()) with
+        {
+            RequiredFlags = [SparringFlags.Sparring, SparringFlags.Approved],
+            ExcludedFlags = configuration.Query.ExcludedFlags,
+            ExcludedCategories = [TaskStepCategory.Done],
+            ExcludeEpics = true,
+            RequireJiraLabelsSynced = true,
+            Order = TaskOrder.Created
+        };
+        foreach (var issue in await jira.SearchAsync(query, cancellationToken))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var claim = context.ClaimLock.TryAcquire(context.AgentId, issue.Key);
+            if (claim is null)
             {
-                AgentLog.LogOutput(DFLogLevel.INFO, "Planning", $"Planning {issue.Key} deferred: {exception.Message}");
+                continue;
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+
+            await RunPlanningAsync(jira, configuration, issue.Key, async () =>
             {
-                throw;
+                if (issue.Labels.Contains(WaitingLabel))
+                {
+                    await jira.RemoveLabelAsync(issue.Key, WaitingLabel, cancellationToken);
+                }
+
+                await record(issue.Key, async run =>
+                {
+                    await planner.ApplySparringAsync(projectId, issue, (candidate, token) =>
+                    {
+                        run.Begin();
+                        return runner.GenerateSparringSubtasksAsync(context, settings, configuration, candidate, token);
+                    }, cancellationToken, run);
+                    run.Succeed();
+                }, deferStart: true);
+            }, cancellationToken);
+        }
+    }
+
+    // Runs one planning unit of work. A failure pauses automatic retries with the failure label and a comment.
+    private static async Task RunPlanningAsync(
+        IPlanningTasks jira, PlanningConfiguration configuration, string issueKey, Func<Task> work,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await work();
+        }
+        catch (RunnerBusyException exception)
+        {
+            AgentLog.LogOutput(DFLogLevel.INFO, "Planning", $"Planning {issueKey} deferred: {exception.Message}");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            AgentLog.LogOutput(
+                DFLogLevel.ERROR, "Planning",
+                $"Planning {issueKey} failed: {exception.Message}. Pausing automatic retries with the failure label.");
+            try
+            {
+                await jira.AddLabelAsync(issueKey, configuration.FailureLabel, cancellationToken);
+                await jira.AddCommentAsync(
+                    issueKey,
+                    $"aiAgent could not complete planning: {PlanningPrompts.LimitForComment(exception.Message)}\n\n" +
+                    $"No code was implemented. Remove the `{configuration.FailureLabel}` label after resolving the failure to retry planning. " +
+                    "Any saved plan will be reused.",
+                    cancellationToken);
             }
-            catch (Exception exception)
+            catch (Exception notification) when (!cancellationToken.IsCancellationRequested)
             {
                 AgentLog.LogOutput(
                     DFLogLevel.ERROR, "Planning",
-                    $"Planning {issue.Key} failed: {exception.Message}. Pausing automatic retries with the failure label.");
-                try
-                {
-                    await jira.AddLabelAsync(issue.Key, configuration.FailureLabel, cancellationToken);
-                    await jira.AddCommentAsync(
-                        issue.Key,
-                        $"aiAgent could not complete planning: {PlanningPrompts.LimitForComment(exception.Message)}\n\n" +
-                        $"No code was implemented. Remove the `{configuration.FailureLabel}` label after resolving the failure to retry planning. " +
-                        "Any saved plan will be reused.",
-                        cancellationToken);
-                }
-                catch (Exception notification) when (!cancellationToken.IsCancellationRequested)
-                {
-                    AgentLog.LogOutput(
-                        DFLogLevel.ERROR, "Planning",
-                        $"Could not report planning failure for {issue.Key}: {notification.Message}");
-                }
+                    $"Could not report planning failure for {issueKey}: {notification.Message}");
             }
         }
     }

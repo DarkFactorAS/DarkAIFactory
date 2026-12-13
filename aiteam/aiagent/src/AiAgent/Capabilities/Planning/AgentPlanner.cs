@@ -336,6 +336,64 @@ internal sealed class AgentPlanner(
         AgentLog.LogOutput(DFLogLevel.INFO, "Planner", $"Plan for {issue.Key} stored in Jira and agent_plans.");
     }
 
+    /// <summary>
+    /// A sparring task whose plan a person approved: generates fully specified sub-tasks from the discussion and creates
+    /// them like an approved split (their plans are the approved descriptions, so they skip triage and never ask
+    /// questions). Later cycles only release the sub-tasks as their dependencies finish.
+    /// </summary>
+    public async Task ApplySparringAsync(
+        long projectId, JiraIssue candidate, Func<JiraIssue, CancellationToken, Task<string>> generateSubtasks,
+        CancellationToken cancellationToken, AiAgent.Metrics.IAgentRun? run = null)
+    {
+        var issue = await jira.GetIssueAsync(candidate.Key, cancellationToken);
+        if (!issue.Labels.Contains(SparringFlags.Sparring) || !issue.Labels.Contains(SparringFlags.Approved) ||
+            issue.Labels.Contains(configuration.WorkerPickupLabel) || issue.Labels.Contains(configuration.FailureLabel))
+        {
+            return;
+        }
+
+        var requirementsHash = ManagerPlan.Fingerprint(issue.Summary, issue.Description, configuration.GitHubRepositoryUrl);
+        var storedPlan = plans.Find(issue.Key);
+        if (storedPlan is not null &&
+            storedPlan.IsCurrent(issue.Summary, issue.Description, configuration.GitHubRepositoryUrl) &&
+            TriageResult.ReadMarker(storedPlan.Plan) == TriageDecision.Split)
+        {
+            if (storedPlan.PostedToJira)
+            {
+                await ReleaseSubtasksAsync(issue.Key, storedPlan.Plan, requirementsHash, cancellationToken);
+            }
+            else
+            {
+                await CompleteSplitAsync(issue.Key, storedPlan.Plan, requirementsHash, cancellationToken);
+            }
+
+            return;
+        }
+
+        issue = issue with { Conversation = await jira.GetConversationAsync(issue.Key, cancellationToken) };
+        var output = await generateSubtasks(issue, cancellationToken);
+        if (!TriageResult.TryParse(output, out var triage) || triage is null || triage.Decision != TriageDecision.Split)
+        {
+            run?.Fail("The agent did not return valid sub-tasks for the approved sparring plan.");
+            throw new InvalidDataException("The agent did not return valid sub-tasks for the approved sparring plan.");
+        }
+
+        var latest = await jira.GetIssueAsync(issue.Key, cancellationToken);
+        var reason = latest.Labels.Contains(SparringFlags.Approved)
+            ? DiscardReason(issue, latest, requirementsHash)
+            : "the approval was withdrawn";
+        if (reason is not null)
+        {
+            AgentLog.LogOutput(DFLogLevel.INFO, "Planner",
+                $"Discarding sparring sub-tasks for {issue.Key}: the task changed during planning ({reason}).");
+            return;
+        }
+
+        await ApplySplitAsync(projectId, issue, triage, requirementsHash, cancellationToken);
+        // A person approved the plan in the dashboard; the parent pull request is never merged automatically.
+        plans.MarkHumanGated(issue.Key, "sparring");
+    }
+
     public async Task ReportExcludedIssuesAsync(string jiraProjectKey, CancellationToken cancellationToken)
     {
         var issues = await jira.SearchAsync(

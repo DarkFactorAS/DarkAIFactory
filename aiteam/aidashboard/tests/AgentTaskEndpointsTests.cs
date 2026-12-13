@@ -49,6 +49,45 @@ public sealed class AgentTaskEndpointsTests
     }
 
     [Fact]
+    public void Create_sparring_starts_in_the_backlog_flagged_for_the_tech_lead()
+    {
+        var store = new InMemoryTaskStore();
+
+        var result = AgentTaskEndpoints.Create(store, Projects,
+            new AgentTaskRequest("P", "Pick a cache", "How should we cache the board?", "Selected", "sparring"));
+
+        Assert.Equal(201, Status(result));
+        var task = store.Find("P-1")!;
+        // Never the triaged step, even when a step is given, so Planning only discusses it.
+        Assert.Equal(TaskFlowSteps.Backlog, task.StepKey);
+        Assert.Contains(SparringFlags.Sparring, task.Flags);
+        Assert.Contains(SparringFlags.TechDiscussion, task.Flags);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("task")]
+    public void Create_task_mode_is_the_default_and_adds_no_flags(string? mode)
+    {
+        var store = new InMemoryTaskStore();
+
+        Assert.Equal(201, Status(AgentTaskEndpoints.Create(store, Projects, new AgentTaskRequest("P", "t", "d", null, mode))));
+
+        var task = store.Find("P-1")!;
+        Assert.Equal(TaskFlowSteps.Selected, task.StepKey);
+        Assert.Empty(task.Flags);
+    }
+
+    [Fact]
+    public void Create_rejects_an_unknown_mode()
+    {
+        var store = new InMemoryTaskStore();
+
+        Assert.Equal(400, Status(AgentTaskEndpoints.Create(store, Projects, new AgentTaskRequest("P", "t", "d", null, "chat"))));
+        Assert.Null(store.Find("P-1"));
+    }
+
+    [Fact]
     public void Create_accepts_a_known_step_and_rejects_an_unknown_one()
     {
         var store = new InMemoryTaskStore();

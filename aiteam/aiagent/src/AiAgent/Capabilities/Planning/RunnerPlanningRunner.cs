@@ -30,6 +30,14 @@ internal sealed class RunnerPlanningRunner(
             TechDiscussion.BuildPrompt(issue, context.Rules.For(CapabilityRulesets.PlanningTriage)),
             cancellationToken);
 
+    public Task<string> GenerateSparringSubtasksAsync(
+        AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration,
+        JiraIssue issue, CancellationToken cancellationToken) =>
+        RunReadOnlyAsync(
+            context, settings, configuration, issue, "the sparring sub-tasks of",
+            SparringPrompts.BuildSubtasksPrompt(issue, context.Rules.For(CapabilityRulesets.PlanningTriage)),
+            cancellationToken);
+
     private async Task<string> RunReadOnlyAsync(
         AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration,
         JiraIssue issue, string activity, string prompt, CancellationToken cancellationToken)
