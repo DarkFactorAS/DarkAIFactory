@@ -729,9 +729,9 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           {activePage === "flow" && <FlowEditor />}
           {activePage === "config" && (
             <div className="flex flex-col gap-6">
-              <ActiveStatusesEditor onCancel={() => {}} onSaved={() => setTasksVersion((v) => v + 1)} />
-              <CardLabelsEditor onCancel={() => {}} onSaved={handleLabelsSaved} />
-              <AiLabelsEditor onCancel={() => {}} onSaved={handleLabelsSaved} />
+              <ActiveStatusesEditor onCancel={() => setActivePage(null)} onSaved={() => setTasksVersion((v) => v + 1)} />
+              <CardLabelsEditor onCancel={() => setActivePage(null)} onSaved={handleLabelsSaved} />
+              <AiLabelsEditor onCancel={() => setActivePage(null)} onSaved={handleLabelsSaved} />
             </div>
           )}
         </main>
