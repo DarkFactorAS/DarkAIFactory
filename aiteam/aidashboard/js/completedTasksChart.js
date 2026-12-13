@@ -60,6 +60,6 @@ const TITLE_MAX = 20;
 /** Caps a task title to `max` characters (including the trailing ellipsis). */
 export function truncateTitle(title, max = TITLE_MAX) {
   if (title == null) return "";
-  const text = String(title);
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+  const chars = Array.from(String(title));
+  return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : chars.join("");
 }
