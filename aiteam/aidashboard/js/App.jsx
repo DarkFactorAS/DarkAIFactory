@@ -5,6 +5,7 @@ import useCardAction from "./useCardAction.js";
 import { NewTaskBar, request } from "./TaskEditor.jsx";
 import TaskDetail, { MergeButton, NeedsCloserLookBadge, hasFlag } from "./TaskDetail.jsx";
 import AgentSlots from "./AgentSlots.jsx";
+import AgentsPage from "./AgentsPage.jsx";
 import ProjectSelector from "./ProjectSelector.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
 import CompletedTasks from "./CompletedTasks.jsx";
@@ -734,7 +735,6 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const { autoHide: autoHideAgents, toggleAutoHide: toggleAutoHideAgents } = useAutoHideAgents();
   const visibleAgents = useMemo(() => filterAgentsByProjects(agentState.agents, isSelected), [agentState.agents, isSelected]);
   const agentReloadRef = useRef(() => {});
-  const reloadAgents = useCallback(() => agentReloadRef.current(), []);
   const [labelsVersion, setLabelsVersion] = useState(0);
   const handleLabelsSaved = () => setLabelsVersion(bumpVersion);
   const headerRef = useRef(null);
@@ -839,6 +839,14 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
               <SolvedByProjectPanel labelsVersion={labelsVersion} resolvedTheme={resolvedTheme} />
             </div>
           )}
+          {activePage === "agents" && (
+            <AgentsPage
+              agents={agentState.agents}
+              nowMs={agentState.nowMs}
+              error={agentState.error}
+              reloadAgents={reloadAgents}
+            />
+          )}
           {activePage === "rules" && <RulesEditor />}
           {activePage === "flow" && <FlowEditor />}
           {activePage === "config" && (
@@ -858,7 +866,6 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
             autoHide={autoHideAgents}
             nowMs={agentState.nowMs}
             error={agentState.error}
-            reloadAgents={reloadAgents}
           />
         </div>
         {/* Middle column: the New task bar sticks to the bottom of the window while this column scrolls. */}

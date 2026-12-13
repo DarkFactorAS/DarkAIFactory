@@ -346,10 +346,9 @@ Manual check: set the `ai-approved` flag on an active task (`PUT /api/tasks/{key
 with ⚠ when the needs-closer-look label is on), changes to "Merge requested" after it is clicked, and is hidden when the
 failed label is on or when not logged in; check light and dark themes.
 
-The Agents heading has an `Edit` toggle button (`data-testid="agent-edit-toggle"`, `aria-pressed`) shown only when logged in. It is off by default and not persisted (it resets on logout); the per-card Edit buttons appear only while it is on. The `+` Add agent tile, like the per-card Edit buttons, only appears while the toggle is on.
+The Agents heading has a Full / Medium / Small selector (`data-testid="agent-view-selector"`, `aria-pressed` buttons). The choice is stored in localStorage (`aidashboard.agentView`, via `js/useAgentView.js`) and defaults to Small; invalid stored values fall back to Small. Full shows name, role, capability chips, status badge, model/provider line, projects, error icon and all-time metrics. Medium drops the model/provider line and the metrics. Small shows only name, capability chips and the status badge. The main page has no Edit, Add agent or All/7d controls.
 
-Manual check: cards appear above the task editor; the Edit buttons on cards and the `+` tile only appear after turning the toggle on; create via `+` (the form opens as a modal overlay; close with ×, backdrop, Escape or Cancel); edit (also a modal overlay); toggle enable/disable; delete is only available
-in the edit form (Edit → Delete → inline Confirm/Cancel) and is not shown on cards or in the create form; status changes within one poll after updating `agent_status`; Offline after a stale
+Manual check: switch between the three views and reload to confirm the choice persists; a new browser profile shows Small; status changes within one poll after updating `agent_status`; Offline after a stale
 heartbeat; setting `agent_status.state` to Running with a fresh heartbeat highlights the card border within one poll, while a stale heartbeat or disabling the agent removes it.
 
 Error icons (DFAI-268): `GET /api/agents` adds `status.lastError { at, capability, issueKey, message }` (null when there is
@@ -407,7 +406,7 @@ default.
 
 The page checks `/api/auth/me`. Without a session it shows the dashboard read-only: the header shows
 the cogwheel only (the "Read-only" status and the Log in button are in the settings overlay), and the editing controls are hidden
-(the New task form, task and agent Edit buttons, the AI task Edit button, Add agent, the statuses cogwheel, Edit AI labels, and
+(the New task form, task Edit buttons, the AI task Edit button, the statuses cogwheel, Edit AI labels, and
 adding text to an AI task). Log in opens the sign-in form (`js/LoginPage.jsx`); Back to dashboard
 returns without logging in. Logged in, the settings overlay shows the user and a Log out button. A write that
 returns 401 (for example an expired session) switches to read-only and opens the sign-in form with a
@@ -482,9 +481,9 @@ A value that no run reported is `null` (shown as "N/A"), never 0. Averages cover
 The route is registered before `/api/agents/{id:long}` and does not clash with it.
 
 Each agent card (`js/AgentMetrics.jsx`) shows a compact row with "x/(x+y) ok" (succeeded/total finished runs),
-wall-clock time and cost for the selected range. A single All / 7d toggle (`data-testid="agent-metrics-range-toggle"`)
-sits in the Agents header next to the Edit button and applies to every agent card. It is visible to all users
-(including anonymous ones), defaults to All, is not persisted and resets on reload. An info icon after the ok text shows, on hover or focus, the tokens
+wall-clock time and cost (all-time). The metrics row is only shown in the Full agent view; the Medium and Small views
+omit it (see the Full / Medium / Small selector in the Agents heading). There is no All / 7d toggle
+(`agent-metrics-range-toggle`) and no Edit control on the main page any more. An info icon after the ok text shows, on hover or focus, the tokens
 (input/output/total), tool calls, averages and LLM vs wall-clock time. Metrics refresh on the 30 s agent poll.
 The JS bundle is built with `npm install && npm run build` in `aiteam/aidashboard` (output `dist`, git-ignored).
 

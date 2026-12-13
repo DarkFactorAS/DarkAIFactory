@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONFIG_PAGE, pageRequiresLogin, visibleMenuItems } from "./navPages.js";
+import { AGENTS_PAGE, CONFIG_PAGE, isProtectedPage, pageRequiresLogin, visibleMenuItems } from "./navPages.js";
 
-const items = [{ id: "rules" }, { id: CONFIG_PAGE }];
+const items = [{ id: "rules" }, { id: AGENTS_PAGE }, { id: CONFIG_PAGE }];
 
 test("Config nav entry is hidden when logged out and shown when logged in", () => {
-  assert.deepEqual(visibleMenuItems(items, false).map((i) => i.id), ["rules"]);
-  assert.deepEqual(visibleMenuItems(items, true).map((i) => i.id), ["rules", CONFIG_PAGE]);
+  assert.deepEqual(visibleMenuItems(items, false).map((i) => i.id), ["rules", AGENTS_PAGE]);
+  assert.deepEqual(visibleMenuItems(items, true).map((i) => i.id), ["rules", AGENTS_PAGE, CONFIG_PAGE]);
 });
 
 test("config page requires login only when logged out", () => {
@@ -14,4 +14,11 @@ test("config page requires login only when logged out", () => {
   assert.equal(pageRequiresLogin(CONFIG_PAGE, true), false);
   assert.equal(pageRequiresLogin("rules", false), false);
   assert.equal(pageRequiresLogin(null, false), false);
+});
+
+test("agents is protected but stays visible when logged out", () => {
+  assert.equal(isProtectedPage(AGENTS_PAGE), true);
+  assert.equal(pageRequiresLogin(AGENTS_PAGE, false), true);
+  assert.equal(pageRequiresLogin(AGENTS_PAGE, true), false);
+  assert.ok(visibleMenuItems(items, false).some((i) => i.id === AGENTS_PAGE));
 });

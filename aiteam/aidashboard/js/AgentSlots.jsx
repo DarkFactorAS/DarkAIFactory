@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import AgentEditor from "./AgentEditor.jsx";
-import AgentMetrics, { MetricsRangeToggle } from "./AgentMetrics.jsx";
+import { useCallback, useEffect, useState } from "react";
+import AgentEditorDialog from "./AgentEditorDialog.jsx";
 import { useAuth } from "./auth.jsx";
+import AgentMetrics from "./AgentMetrics.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
 import { shouldShowAgent } from "./autoHideAgents.js";
+import { AGENT_VIEWS, agentViewFields } from "./agentView.js";
+import useAgentView from "./useAgentView.js";
 import { POLL_INTERVAL_MS, activeCapability, agentLastError, errorLines, compareByContainer, isWorking, listAgentMetrics, statusLabel } from "./agentApi.js";
 
 const ACTIVE_HIGHLIGHT = "bg-blue-600 text-white font-semibold ring-2 ring-blue-300";
@@ -15,7 +17,27 @@ function statusBadgeColors(label, highlightKey) {
   return "bg-slate-100 dark:bg-slate-700";
 }
 
-function AgentCard({ agent, metrics, range, nowMs, onEdit, canEdit }) {
+const VIEW_LABELS = { full: "Full", medium: "Medium", small: "Small" };
+
+function AgentViewSelector({ view, onChange }) {
+  return (
+    <div
+      data-testid="agent-view-selector"
+      role="group"
+      aria-label="Agent card view"
+      className="inline-flex shrink-0 overflow-hidden rounded border border-slate-300 text-xs dark:border-slate-600"
+    >
+      {AGENT_VIEWS.map((key) => (
+        <button key={key} type="button" aria-pressed={view === key} onClick={() => onChange(key)} className={"px-2 py-0.5 " + (view === key ? "bg-blue-600 text-white" : "")}>
+          {VIEW_LABELS[key]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function AgentCard({ agent, metrics, view, nowMs, onEdit }) {
+  const show = agentViewFields(view);
   const label = statusLabel(agent, nowMs);
   const active = activeCapability(agent, nowMs);
   const working = isWorking(agent, nowMs);
@@ -37,9 +59,14 @@ function AgentCard({ agent, metrics, range, nowMs, onEdit, canEdit }) {
       <div className="flex items-start justify-between gap-2">
         <span className="flex items-center gap-1 font-semibold">
           {agent.name}
-          {lastError && <ErrorIcon label={`${agent.name} error`} lines={errorLines(lastError)} className="font-normal" />}
+          {show.errorIcon && lastError && <ErrorIcon label={`${agent.name} error`} lines={errorLines(lastError)} className="font-normal" />}
         </span>
           <div className="flex flex-wrap items-center justify-end gap-1">
+            {onEdit && (
+              <button type="button" aria-label={`Edit ${agent.name}`} onClick={() => onEdit(agent)} className="rounded border px-2 py-0.5 text-xs">
+                Edit
+              </button>
+            )}
             {chips.map((c) =>
               active && c.toLowerCase() === active.toLowerCase() ? (
                 <span
@@ -70,83 +97,33 @@ function AgentCard({ agent, metrics, range, nowMs, onEdit, canEdit }) {
             )}
           </div>
       </div>
-      <p className="text-slate-600 dark:text-slate-300">{agent.role}</p>
-      <p className="text-xs text-slate-500 dark:text-slate-400">
-        {agent.llmProvider} / {agent.llmModel || "default"}
-        {agent.container ? ` / ${agent.container}` : ""}
-      </p>
-      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Projects: {agent.projects.join(", ") || "none"}</p>
-      <AgentMetrics metrics={metrics} range={range} />
-      {canEdit && (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => onEdit(agent)} className="rounded border px-2 py-0.5 text-xs">
-            Edit
-          </button>
-        </div>
+      {show.role && <p className="text-slate-600 dark:text-slate-300">{agent.role}</p>}
+      {show.modelLine && (
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          {agent.llmProvider} / {agent.llmModel || "default"}
+          {agent.container ? ` / ${agent.container}` : ""}
+        </p>
       )}
+      {show.projects && (
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Projects: {agent.projects.join(", ") || "none"}</p>
+      )}
+      {show.metrics && <AgentMetrics metrics={metrics} range="allTime" />}
     </li>
   );
 }
 
-// Modal overlay around the agent editor. A native <dialog> opened with showModal()
-// renders in the top layer, makes the page inert, traps focus and restores focus
-// to the opener when closed.
-function AgentEditorDialog({ agent, onCancel, children }) {
-  const ref = useRef(null);
-  const titleId = "agent-editor-title";
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return undefined;
-    if (!dialog.open) dialog.showModal();
-    dialog.querySelector("form input")?.focus();
-    return () => {
-      if (dialog.open) dialog.close();
-    };
-  }, []);
-
-  return (
-    <dialog
-      ref={ref}
-      data-testid="agent-editor-dialog"
-      aria-labelledby={titleId}
-      onCancel={(e) => {
-        e.preventDefault();
-        onCancel();
-      }}
-      onClick={(e) => {
-        if (e.target === ref.current) onCancel();
-      }}
-      className="m-auto w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg bg-white p-0 text-inherit shadow-xl backdrop:bg-black/30 dark:bg-slate-800 dark:text-slate-100"
-    >
-      <div className="p-4">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <h2 id={titleId} className="text-lg font-semibold">
-            {agent ? `Edit ${agent.name}` : "Create agent"}
-          </h2>
-          <button type="button" aria-label="Close agent editor" onClick={onCancel} className="rounded border px-2 py-0.5 text-sm">
-            ×
-          </button>
-        </div>
-        {children}
-      </div>
-    </dialog>
-  );
-}
-
-// Agents are visible to everyone; adding and editing them needs a login.
-export default function AgentSlots({ agents, nowMs, error, reloadAgents, autoHide = false }) {
+// Agents are visible to everyone; logged-in users can also create and edit them.
+// The card detail level is a browser-only preference.
+export default function AgentSlots({ agents, nowMs, error, autoHide = false, reloadAgents }) {
+  const { agentView, setAgentView } = useAgentView();
   const { canEdit } = useAuth();
   const [metrics, setMetrics] = useState({});
-  const [editorState, setEditor] = useState(null); // null | { agent }
-  const editor = canEdit ? editorState : null;
-  const [showEdit, setShowEdit] = useState(false);
-  const [metricsRange, setMetricsRange] = useState("allTime");
-
-  // Reset on logout so the Edit buttons do not return automatically after the next login.
-  useEffect(() => {
-    if (!canEdit) setShowEdit(false);
-  }, [canEdit]);
+  const [editor, setEditor] = useState({ open: false, agent: null });
+  const closeEditor = () => setEditor({ open: false, agent: null });
+  const closeAndReload = () => {
+    closeEditor();
+    reloadAgents?.();
+  };
 
   const loadMetrics = useCallback(() => {
     listAgentMetrics()
@@ -160,35 +137,20 @@ export default function AgentSlots({ agents, nowMs, error, reloadAgents, autoHid
     return () => clearInterval(timer);
   }, [loadMetrics]);
 
-  const refresh = () => {
-    reloadAgents();
-    loadMetrics();
-  };
   const statusHelpers = { isWorking, agentLastError };
-  // Keep the card open in the editor visible even when auto-hide would hide it.
-  const shownAgents = (agents ?? []).filter(
-    (a) => shouldShowAgent(a, autoHide, nowMs, statusHelpers) || a.id === editor?.agent?.id,
-  );
+  const shownAgents = (agents ?? []).filter((a) => shouldShowAgent(a, autoHide, nowMs, statusHelpers));
   const hiddenCount = (agents?.length ?? 0) - shownAgents.length;
   return (
     <section data-testid="agent-slots" className="space-y-3 rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">Agents</h2>
         <div className="flex items-center gap-2">
-          <MetricsRangeToggle range={metricsRange} onChange={setMetricsRange} />
           {canEdit && (
-            <button
-              type="button"
-              data-testid="agent-edit-toggle"
-              aria-pressed={showEdit}
-              title={showEdit ? "Hide edit buttons" : "Show edit buttons"}
-              onClick={() => setShowEdit((v) => !v)}
-              className={"rounded border px-2 py-0.5 text-xs" + (showEdit ? " bg-slate-200 dark:bg-slate-600" : "")}
-            >
-              Edit
-              <span className="sr-only">{showEdit ? " (hide edit buttons)" : " (show edit buttons)"}</span>
+            <button type="button" onClick={() => setEditor({ open: true, agent: null })} className="rounded border px-2 py-0.5 text-xs">
+              Add agent
             </button>
           )}
+          <AgentViewSelector view={agentView} onChange={setAgentView} />
         </div>
       </div>
       {!agents && !error && (
@@ -204,55 +166,16 @@ export default function AgentSlots({ agents, nowMs, error, reloadAgents, autoHid
       {agents && (
         <ul className="flex flex-col gap-3">
           {[...shownAgents].sort(compareByContainer).map((agent) => (
-            <AgentCard
-              key={agent.id}
-              agent={agent}
-              metrics={metrics[agent.id]}
-              range={metricsRange}
-              nowMs={nowMs}
-              onEdit={(a) => setEditor({ agent: a })}
-              canEdit={canEdit && showEdit}
-            />
+            <AgentCard key={agent.id} agent={agent} metrics={metrics[agent.id]} view={agentView} nowMs={nowMs} />
           ))}
           {hiddenCount > 0 && shownAgents.length === 0 && (
             <li data-testid="agents-all-hidden" className="text-sm text-slate-500 dark:text-slate-400">
               No active agents ({hiddenCount} hidden)
             </li>
           )}
-          {canEdit && showEdit && (
-            <li>
-              <button
-                type="button"
-                aria-label="Add agent"
-                onClick={() => setEditor({ agent: null })}
-                className="flex h-full min-h-24 w-full items-center justify-center rounded border-2 border-dashed border-slate-300 dark:border-slate-600 text-3xl text-slate-400 dark:text-slate-500"
-              >
-                +
-              </button>
-            </li>
-          )}
         </ul>
       )}
-      {editor && (
-        <AgentEditorDialog agent={editor.agent} onCancel={() => setEditor(null)}>
-        <AgentEditor
-          key={editor.agent?.id ?? "new"}
-          agent={editor.agent}
-          onCancel={() => setEditor(null)}
-          onSaved={() => {
-            setEditor(null);
-            refresh();
-          }}
-          onDeleted={() => {
-            // Only close the editor if it is still the selection that started
-            // the delete; the user may have opened another draft meanwhile.
-            const deletingEditor = editor;
-            setEditor((current) => (current === deletingEditor ? null : current));
-            refresh();
-          }}
-        />
-        </AgentEditorDialog>
-      )}
+      <AgentEditorDialog open={editor.open} agent={editor.agent} onSave={closeAndReload} onCancel={closeEditor} onDeleted={closeAndReload} />
     </section>
   );
 }

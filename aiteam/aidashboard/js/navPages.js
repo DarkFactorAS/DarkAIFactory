@@ -1,15 +1,25 @@
 export const CONFIG_PAGE = "config";
 
-// Pages that require a logged-in user (the Config page edits settings).
-const PROTECTED_PAGES = new Set([CONFIG_PAGE]);
+export const AGENTS_PAGE = "agents";
+
+// Pages that require a logged-in user (Config edits settings, Agents manages agents).
+const PROTECTED_PAGES = new Set([CONFIG_PAGE, AGENTS_PAGE]);
+
+// Menu entries hidden from logged-out users. Independent of protection: a protected page
+// (Agents) stays visible so clicking it shows the login page.
+const HIDDEN_WHEN_LOGGED_OUT = new Set([CONFIG_PAGE]);
 
 export function isProtectedPage(page) {
   return PROTECTED_PAGES.has(page);
 }
 
-// Menu entries visible to the user; protected entries (Config) only when logged in.
+export function isHiddenWhenLoggedOut(page) {
+  return HIDDEN_WHEN_LOGGED_OUT.has(page);
+}
+
+// Menu entries visible to the user; Config only when logged in.
 export function visibleMenuItems(items, canEdit) {
-  return items.filter((item) => canEdit || !isProtectedPage(item.id));
+  return items.filter((item) => canEdit || !isHiddenWhenLoggedOut(item.id));
 }
 
 // A logged-out user reaching a protected page gets the login page instead.
