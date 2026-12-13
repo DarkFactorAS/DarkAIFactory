@@ -188,19 +188,13 @@ internal sealed class BuilderCapability(
     private void MarkPlanAwaitingApproval(AgentContext context, string issueKey, AgentPlan storedPlan)
     {
         var marker = AiAgent.Capabilities.Planning.TriageResult.MarkerFor(AiAgent.Capabilities.Planning.TriageDecision.NeedsApproval);
-        try
+        // Failures propagate so the run is treated as failed instead of releasing an ungated issue.
+        if (storedPlan.AgentId == context.AgentId &&
+            AiAgent.Capabilities.Planning.TriageResult.ReadMarker(storedPlan.Plan) != AiAgent.Capabilities.Planning.TriageDecision.NeedsApproval)
         {
-            if (storedPlan.AgentId == context.AgentId &&
-                AiAgent.Capabilities.Planning.TriageResult.ReadMarker(storedPlan.Plan) != AiAgent.Capabilities.Planning.TriageDecision.NeedsApproval)
-            {
-                plans.ReplacePlan(context.AgentId, issueKey, storedPlan.RequirementsHash!, $"{marker}\n{storedPlan.Plan}");
-            }
-            plans.MarkHumanGated(context.AgentId, issueKey, "approval");
+            plans.ReplacePlan(context.AgentId, issueKey, storedPlan.RequirementsHash!, $"{marker}\n{storedPlan.Plan}");
         }
-        catch (Exception exception) when (exception is InvalidOperationException or System.Data.Common.DbException)
-        {
-            AgentLog.LogOutput(DFLogLevel.ERROR, Log, $"Could not mark the plan of {issueKey} as awaiting approval: {exception.Message}");
-        }
+        plans.MarkHumanGated(context.AgentId, issueKey, "approval");
     }
 
     private static Task IgnoreAsync(
