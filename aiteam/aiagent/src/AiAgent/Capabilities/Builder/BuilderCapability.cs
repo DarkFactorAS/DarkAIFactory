@@ -196,12 +196,12 @@ internal sealed class BuilderCapability(
     {
         var marker = AiAgent.Capabilities.Planning.TriageResult.MarkerFor(AiAgent.Capabilities.Planning.TriageDecision.NeedsApproval);
         // Failures propagate so the run is treated as failed instead of releasing an ungated issue.
-        if (storedPlan.AgentId == context.AgentId &&
-            AiAgent.Capabilities.Planning.TriageResult.ReadMarker(storedPlan.Plan) != AiAgent.Capabilities.Planning.TriageDecision.NeedsApproval)
+        // The plan may belong to another agent (FindPostedForIssue), so update the row that actually stores it.
+        if (AiAgent.Capabilities.Planning.TriageResult.ReadMarker(storedPlan.Plan) != AiAgent.Capabilities.Planning.TriageDecision.NeedsApproval)
         {
-            plans.ReplacePlan(context.AgentId, issueKey, storedPlan.RequirementsHash!, $"{marker}\n{ResumeMarker}\n{StripResumeMarker(storedPlan.Plan)}");
+            plans.ReplacePlan(storedPlan.AgentId, issueKey, storedPlan.RequirementsHash!, $"{marker}\n{ResumeMarker}\n{StripResumeMarker(storedPlan.Plan)}");
         }
-        plans.MarkHumanGated(context.AgentId, issueKey, "approval");
+        plans.MarkHumanGated(storedPlan.AgentId, issueKey, "approval");
     }
 
     private static Task IgnoreAsync(
