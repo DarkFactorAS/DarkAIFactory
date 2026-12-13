@@ -5,7 +5,7 @@ using DFCommonLib.Logger;
 
 namespace AiDashboard.Tasks;
 
-public sealed record TaskCommentRequest(string? Text, long? ReplyToId = null);
+public sealed record TaskCommentRequest(string? Text, long? ReplyToId = null, string? Mode = null);
 
 public sealed record TaskEditRequest(string? Summary, string? Description);
 
@@ -168,10 +168,28 @@ public static class TaskActionEndpoints
             return "key must be a valid task key.";
         }
 
-        return request is null || string.IsNullOrWhiteSpace(request.Text) || request.Text.Trim().Length > MaxCommentLength
-            ? $"text is required and must be at most {MaxCommentLength} characters."
+        if (request is null || string.IsNullOrWhiteSpace(request.Text) || request.Text.Trim().Length > MaxCommentLength)
+        {
+            return $"text is required and must be at most {MaxCommentLength} characters.";
+        }
+
+        return NormalizeMode(request.Mode) is null
+            ? $"mode must be '{QuickTaskMode}' or '{TechDiscussionMode}'."
             : null;
     }
+
+    public const string QuickTaskMode = "quick_task";
+    public const string TechDiscussionMode = "tech_discussion";
+
+    /// <summary>Flag that tells the Tech lead agent a user comment awaits its reply. The mode is not stored on the comment.</summary>
+    public const string TechDiscussionFlag = "aiagent-tech-discussion";
+
+    // Missing mode defaults to quick_task; returns null for an unknown value. The dashboard composer sends the hyphenated
+    // values (quick-task / tech-discussion), which are accepted as aliases of the underscore wire values.
+    private static string? NormalizeMode(string? mode) =>
+        string.IsNullOrWhiteSpace(mode) ? QuickTaskMode
+        : mode.Trim().ToLowerInvariant().Replace('-', '_') is var m && (m == QuickTaskMode || m == TechDiscussionMode) ? m
+        : null;
 
     /// <summary>
     /// Adds a comment of the logged-in user, optionally as a reply to another comment of the task. When the task waits
@@ -193,14 +211,26 @@ public static class TaskActionEndpoints
                 }
 
                 var id = store.AddComment(task.Key, Author(user), request.Text!.Trim(), TaskCommentAuthor.User, request.ReplyToId);
-                var clarification = labelSource.Get().ClarificationLabel;
-                var resumed = Has(task, clarification) && store.RemoveFlag(task.Key, clarification);
+                var mode = NormalizeMode(request.Mode)!;
+                var resumed = false;
+                if (mode == TechDiscussionMode)
+                {
+                    // Only the comment and the flag: the flow step and the clarification flag stay untouched.
+                    store.AddFlag(task.Key, TechDiscussionFlag);
+                }
+                else
+                {
+                    var clarification = labelSource.Get().ClarificationLabel;
+                    resumed = Has(task, clarification) && store.RemoveFlag(task.Key, clarification);
+                }
+
                 var comment = store.GetComments(task.Key, 1).FirstOrDefault(c => c.Id == id);
                 return Results.Created($"/api/tasks/{task.Key}/conversation", new
                 {
                     key = task.Key,
                     id,
                     resumed,
+                    mode,
                     comment = comment is null ? null : ToDto(comment)
                 });
             });

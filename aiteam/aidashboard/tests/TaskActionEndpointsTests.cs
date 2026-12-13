@@ -99,6 +99,50 @@ public sealed class TaskActionEndpointsTests
     }
 
     [Fact]
+    public async Task Tech_discussion_comment_keeps_step_and_clarification_and_flags_the_tech_lead()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1", TaskFlowSteps.Selected, Labels.ClarificationLabel);
+
+        var result = await TaskActionEndpoints.AddComment(store, tasks, new FixedLabels(), User, "DFAI-1", new("Why?", null, "tech_discussion"), None);
+
+        Assert.Equal(201, Status(result));
+        var value = ((IValueHttpResult)result).Value!;
+        Assert.Equal("False", value.GetType().GetProperty("resumed")!.GetValue(value)!.ToString());
+        var task = store.Find("DFAI-1")!;
+        Assert.Contains(TaskActionEndpoints.TechDiscussionFlag, task.Flags);
+        Assert.Contains(Labels.ClarificationLabel, task.Flags);
+        Assert.Single(store.GetComments("DFAI-1"));
+    }
+
+    [Fact]
+    public async Task Quick_task_mode_is_the_default_and_does_not_flag_the_tech_lead()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1", TaskFlowSteps.Selected, Labels.ClarificationLabel);
+        store.Add("DFAI-2", TaskFlowSteps.Selected);
+
+        Assert.Equal(201, Status(await TaskActionEndpoints.AddComment(store, tasks, new FixedLabels(), User, "DFAI-1", new("a", null, "quick_task"), None)));
+        Assert.Equal(201, Status(await TaskActionEndpoints.AddComment(store, tasks, new FixedLabels(), User, "DFAI-2", new("b"), None)));
+
+        Assert.DoesNotContain(Labels.ClarificationLabel, store.Find("DFAI-1")!.Flags);
+        Assert.DoesNotContain(TaskActionEndpoints.TechDiscussionFlag, store.Find("DFAI-1")!.Flags);
+        Assert.DoesNotContain(TaskActionEndpoints.TechDiscussionFlag, store.Find("DFAI-2")!.Flags);
+    }
+
+    [Theory]
+    [InlineData("bogus")]
+    [InlineData("tech")]
+    public async Task Invalid_mode_is_rejected_without_adding_a_comment(string mode)
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1");
+
+        Assert.Equal(400, Status(await TaskActionEndpoints.AddComment(store, tasks, new FixedLabels(), User, "DFAI-1", new("x", null, mode), None)));
+        Assert.Empty(store.GetComments("DFAI-1"));
+    }
+
+    [Fact]
     public async Task Dashboard_notes_are_system_comments()
     {
         var (store, tasks) = Setup();
