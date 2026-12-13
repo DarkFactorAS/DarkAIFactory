@@ -8,6 +8,9 @@ using AiTeam.Tasks;
 public sealed record ActiveAiTask(string Key, string Summary, string Status, string Description,
     IReadOnlyList<string> Labels, int? ReviewResolved = null, int? ReviewTotal = null)
 {
+    /// <summary>The flag keys under the name the client helpers (sparringState(task.flags)) expect; same as <see cref="Labels"/>.</summary>
+    public IReadOnlyList<string> Flags => Labels;
+
     public string StatusKey { get; init; } = string.Empty;
     public IReadOnlyList<string> FlagNames { get; init; } = [];
     public string? JiraKey { get; init; }
