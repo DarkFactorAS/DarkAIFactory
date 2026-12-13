@@ -100,7 +100,18 @@ function TaskActions({ task, config, working, autoMergeBlocked, onDone }) {
   const showApprove = hasFlag(flags, labels.approvalLabel) && !hasFlag(flags, labels.approvedLabel);
   const readyToMerge = hasFlag(flags, labels.readyToMergeLabel) && !failed;
   const needsCloserLook = hasFlag(flags, labels.needsCloserLookLabel);
-  const mergeAlreadyRequested = hasFlag(flags, labels.mergeRequestedLabel) || mergeRequested;
+  const labelRequested = hasFlag(flags, labels.mergeRequestedLabel);
+  const mergeAlreadyRequested = labelRequested || mergeRequested;
+  // Same reconciliation as the AI task cards: once the label has been seen and is later removed (merged or dequeued),
+  // drop the optimistic local state so the normal Merge button returns.
+  const sawLabel = useRef(false);
+  useEffect(() => {
+    if (labelRequested) sawLabel.current = true;
+    else if (sawLabel.current) {
+      sawLabel.current = false;
+      setMergeRequested(false);
+    }
+  }, [labelRequested]);
 
   return (
     <div data-testid="task-actions" className="mt-4 space-y-3 rounded border border-slate-200 p-3 dark:border-slate-700">
