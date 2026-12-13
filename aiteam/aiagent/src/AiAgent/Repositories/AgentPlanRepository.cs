@@ -34,6 +34,9 @@ public interface IAgentPlanRepository
     /// issue has no plan row. Callers must treat null as gated (fail closed).
     /// </summary>
     bool? IsHumanGated(string jiraKey);
+
+    /// <summary>True when the issue is a master task: its stored plan is a 'split' decision that created sub-tasks.</summary>
+    bool HasSubTasks(string jiraKey) => false;
 }
 
 /// <summary>agent_plans.</summary>
@@ -163,5 +166,16 @@ public sealed class AgentPlanRepository(IDbConnectionFactory connectionFactory) 
         }
 
         return Convert.ToInt64(reader.GetValue(1)) != 0;
+    }
+
+    public bool HasSubTasks(string jiraKey)
+    {
+        var marker = AiAgent.Capabilities.Planning.TriageResult.MarkerFor(AiAgent.Capabilities.Planning.TriageDecision.Split);
+        using var command = connectionFactory.CreateCommand(
+            "SELECT COUNT(*) FROM `agent_plans` WHERE `jira_key` = @jira_key AND LEFT(`plan`, @length) = @marker");
+        command.AddParameter("@jira_key", jiraKey);
+        command.AddParameter("@length", marker.Length);
+        command.AddParameter("@marker", marker);
+        return Convert.ToInt64(command.ExecuteScalar()) > 0;
     }
 }
