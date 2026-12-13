@@ -120,14 +120,26 @@ internal sealed class FakePlanningJira : IPlanningTasks
         return Task.CompletedTask;
     }
 
+    public int? FailCreateSubtaskAttempt { get; set; }
+    private int _createSubtaskAttempts;
+    public List<string> CreatedSubtasks { get; } = [];
+
     public Task<string> CreateSubtaskAsync(
-        string parentKey, string summary, string description, CancellationToken cancellationToken)
+        string parentKey, string summary, string description, CancellationToken cancellationToken,
+        string? correlationId = null)
     {
+        if (++_createSubtaskAttempts == FailCreateSubtaskAttempt)
+        {
+            throw new HttpRequestException("Create sub-task failed.");
+        }
+
         var key = $"DFAI-{_nextSubtask++}";
         Issues[key] = new JiraIssue(key, summary, description, "Selected")
         {
-            ParentKey = parentKey, UpdatedAt = "u"
+            ParentKey = parentKey, UpdatedAt = "u",
+            Labels = correlationId is null ? [] : [CorrelationPrefix + correlationId]
         };
+        CreatedSubtasks.Add(key);
         return Task.FromResult(key);
     }
 
@@ -427,6 +439,72 @@ public sealed class PlanningTests
         await f.RunAsync();
         Assert.Equal(["DFAI-1"], f.Runner.Sparred);
         Assert.Empty(f.Runner.Planned);
+    }
+
+    private const string ThreeSparringSubtasks = """
+        {"decision":"split","plan":"Cache the board.","subtasks":[
+          {"title":"A","description":"Do A in a.cs.","dependsOn":[]},
+          {"title":"B","description":"Do B in b.cs.","dependsOn":["A"]},
+          {"title":"C","description":"Do C in c.cs.","dependsOn":[]}]}
+        """;
+
+    [Fact]
+    public async Task ApprovedSparringResumesAfterAFailureWithoutDuplicatingSubtasks()
+    {
+        var f = new Fixture(SmallPlan, true, SparringIssue("Selected", SparringFlags.Approved));
+        f.Runner.SparringSubtasks = _ => ThreeSparringSubtasks;
+        f.Jira.FailCreateSubtaskAttempt = 2;
+
+        await f.RunAsync();
+
+        // The first sub-task is created and recorded on the main task before the failure.
+        Assert.Single(f.Jira.CreatedSubtasks);
+        Assert.Contains("aiagent-failed", f.Jira.Issues["DFAI-1"].Labels);
+        var checkpoint = f.Plans.Plans["DFAI-1"].Plan;
+        Assert.StartsWith("[triage:sparring_subtasks]", checkpoint);
+        Assert.Contains(f.Jira.CreatedSubtasks[0], checkpoint);
+
+        await f.Jira.RemoveLabelAsync("DFAI-1", "aiagent-failed", default);
+        await f.RunAsync();
+
+        Assert.Equal(["DFAI-1"], f.Runner.Sparred);
+        Assert.Equal(3, f.Jira.Issues.Values.Count(issue => issue.ParentKey == "DFAI-1"));
+        Assert.Equal(3, f.Jira.CreatedSubtasks.Count);
+        Assert.StartsWith(TriageResult.MarkerFor(TriageDecision.Split), f.Plans.Plans["DFAI-1"].Plan);
+    }
+
+    [Fact]
+    public async Task ApprovedSparringFindsASubtaskCreatedButNotRecorded()
+    {
+        var f = new Fixture(SmallPlan, true, SparringIssue("Selected", SparringFlags.Approved));
+        f.Runner.SparringSubtasks = _ => ThreeSparringSubtasks;
+        f.Jira.FailCreateSubtaskAttempt = 2;
+        await f.RunAsync();
+        // Simulate a crash between creating the sub-task and recording its key: forget the key in the checkpoint.
+        var recorded = f.Jira.CreatedSubtasks[0];
+        var stored = f.Plans.Plans["DFAI-1"];
+        f.Plans.Plans["DFAI-1"] = stored with { Plan = stored.Plan.Replace($"\"{recorded}\"", "null") };
+
+        await f.Jira.RemoveLabelAsync("DFAI-1", "aiagent-failed", default);
+        await f.RunAsync();
+
+        Assert.Equal(3, f.Jira.Issues.Values.Count(issue => issue.ParentKey == "DFAI-1"));
+        Assert.Single(f.Jira.Comments[recorded], comment => comment.Contains("Do A in a.cs."));
+    }
+
+    [Fact]
+    public async Task ApprovedSparringNeverCreatesASecondSetAfterTheTaskChanged()
+    {
+        var f = new Fixture(SmallPlan, true, SparringIssue("Selected", SparringFlags.Approved));
+        f.Runner.SparringSubtasks = _ => ThreeSparringSubtasks;
+        await f.RunAsync();
+        f.Jira.Issues["DFAI-1"] = f.Jira.Issues["DFAI-1"] with { Description = "Changed." };
+
+        await f.RunAsync();
+
+        Assert.Equal(3, f.Jira.CreatedSubtasks.Count);
+        Assert.Equal(["DFAI-1"], f.Runner.Sparred);
+        Assert.Contains("aiagent-failed", f.Jira.Issues["DFAI-1"].Labels);
     }
 
     [Fact]

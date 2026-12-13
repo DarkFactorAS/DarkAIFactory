@@ -13,7 +13,13 @@ internal interface IPlanningTasks
     Task RemoveLabelAsync(string issueKey, string label, CancellationToken cancellationToken);
     Task AddCommentAsync(string issueKey, string text, CancellationToken cancellationToken);
     Task TransitionToAsync(string issueKey, string statusName, CancellationToken cancellationToken);
-    Task<string> CreateSubtaskAsync(string parentKey, string summary, string description, CancellationToken cancellationToken);
+    /// <summary>
+    /// Creates a sub-task. A <paramref name="correlationId"/> lets a rerun find a sub-task that was created before a
+    /// failure (<see cref="FindTaskByCorrelationIdAsync"/>) instead of creating it again.
+    /// </summary>
+    Task<string> CreateSubtaskAsync(
+        string parentKey, string summary, string description, CancellationToken cancellationToken,
+        string? correlationId = null);
     Task<string> CreateTaskAsync(
         string projectKey, string summary, string description, string correlationId, CancellationToken cancellationToken);
     Task<string?> FindTaskByCorrelationIdAsync(string projectKey, string correlationId, CancellationToken cancellationToken);
@@ -56,11 +62,13 @@ internal sealed class PlanningTaskTracker(ITaskStore store) : IPlanningTasks
         _tracker.TransitionToAsync(issueKey, statusName, cancellationToken);
 
     public Task<string> CreateSubtaskAsync(
-        string parentKey, string summary, string description, CancellationToken cancellationToken)
+        string parentKey, string summary, string description, CancellationToken cancellationToken,
+        string? correlationId = null)
     {
         var parent = DbTaskTracker.Require(store, parentKey);
         return Task.FromResult(store.Create(new NewWorkTask(
-            parent.ProjectKey, summary, description, SubtaskStep, TaskIssueTypes.SubTask, parent.Key)).Key);
+            parent.ProjectKey, summary, description, SubtaskStep, TaskIssueTypes.SubTask, parent.Key,
+            CorrelationId: correlationId)).Key);
     }
 
     public Task<string> CreateTaskAsync(
