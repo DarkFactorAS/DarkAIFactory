@@ -410,6 +410,10 @@ overlay, backdrop, Esc, × or Cancel flow. After a task is created successfully 
 focused again, a short confirmation is shown and the task list refreshes (Ctrl/Cmd+Enter also submits). If creation
 fails, the entered text is kept and the error is shown. Logged out, the bar shows a login hint with a Log in button.
 
+A mode dropdown (`js/newTaskMode.js`) sits before the project selector. **Task** (the default) creates an AI task as
+described above. **Sparring** is a placeholder for a later feature: it can be selected, but the Create task button
+and Ctrl/Cmd+Enter do nothing and the hint reads "Sparring is not available yet". The choice is not persisted.
+
 ## Theme
 
 The New task form stays single-select. When exactly one project is toggled on in the global project selector, that project is pre-selected (it can still be changed in the dropdown); with none or several toggled on, the last chosen project is used. The last project chosen in the New task form is remembered as a preference in the browser's localStorage (`aidashboard.projectKey`); the preference itself is not synced to the server, but the selected project key is sent to the server as part of the request body when a task is created.

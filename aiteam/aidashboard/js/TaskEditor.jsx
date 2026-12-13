@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { apiFetch, useAuth } from "./auth.jsx";
 import MicButton from "./MicButton.jsx";
+import { DEFAULT_NEW_TASK_MODE, NEW_TASK_MODES, modeCreatesTask } from "./newTaskMode.js";
 import { useProjectSelection } from "./useProjectSelection.jsx";
 
 export const PROJECT_KEY_STORAGE_KEY = "aidashboard.projectKey";
@@ -147,7 +148,10 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
   const [saving, setSaving] = useState(false);
   const [created, setCreated] = useState(null);
   const [expanded, setExpanded] = useState(false);
+  const [mode, setMode] = useState(DEFAULT_NEW_TASK_MODE);
   const titleRef = useRef(null);
+  // Only "Task" creates an AI task; "Sparring" is a placeholder that does nothing yet.
+  const createsTask = modeCreatesTask(mode);
   const projectKey =
     chosenProject && projectKeys.includes(chosenProject) ? chosenProject : defaultProjectKey ?? projectKeys[0] ?? null;
 
@@ -188,7 +192,7 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
     return () => clearTimeout(timer);
   }, [created]);
 
-  const canSubmit = !saving && title.trim() && description.trim() && projectKey;
+  const canSubmit = createsTask && !saving && title.trim() && description.trim() && projectKey;
 
   async function submit(event) {
     event?.preventDefault();
@@ -249,7 +253,20 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold">New task</span>
+            <span className="text-sm font-semibold">New</span>
+            <select
+              aria-label="Mode"
+              data-testid="new-task-mode"
+              className={`${field} py-1 text-sm`}
+              value={mode}
+              onChange={(e) => setMode(e.target.value)}
+            >
+              {NEW_TASK_MODES.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
             {projectKeys.length > 1 ? (
               <select
                 aria-label="Project"
@@ -306,7 +323,9 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
               >
                 {saving ? "Creating..." : "Create task"}
               </button>
-              <span className="text-xs text-slate-500 dark:text-slate-400">⌘↵ to create</span>
+              <span data-testid="new-task-mode-hint" className="text-xs text-slate-500 dark:text-slate-400">
+                {createsTask ? "⌘↵ to create" : "Sparring is not available yet"}
+              </span>
             </div>
           </div>
           {created && (
