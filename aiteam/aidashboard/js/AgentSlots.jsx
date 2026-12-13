@@ -162,7 +162,7 @@ export default function AgentSlots({ agents, nowMs, error, autoHide = false }) {
       {agents && (
         <ul className="flex flex-col gap-3">
           {[...shownAgents].sort(compareByContainer).map((agent) => (
-            <AgentCard key={agent.id} agent={agent} metrics={metrics[agent.id]} view={agentView} nowMs={nowMs} onEdit={canEdit ? (a) => setEditor({ open: true, agent: a }) : undefined} />
+            <AgentCard key={agent.id} agent={agent} metrics={metrics[agent.id]} view={agentView} nowMs={nowMs} />
           ))}
           {hiddenCount > 0 && shownAgents.length === 0 && (
             <li data-testid="agents-all-hidden" className="text-sm text-slate-500 dark:text-slate-400">
