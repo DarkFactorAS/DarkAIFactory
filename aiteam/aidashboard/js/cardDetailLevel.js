@@ -34,11 +34,3 @@ export function detailLevelLayout(level) {
       return { level: "full", jiraKey: true, description: true, editIcon: true, lines: 0 };
   }
 }
-
-// Shortens a card title to `max` characters, adding a single '…' when it was cut.
-export function truncateTitle(summary, max = 20) {
-  if (summary == null) return "";
-  const text = String(summary);
-  const chars = Array.from(text);
-  return chars.length <= max ? text : chars.slice(0, max).join("") + "…";
-}
