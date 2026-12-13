@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "./auth.jsx";
 import { request } from "./TaskEditor.jsx";
+import { sparringState } from "./sparringState.js";
 import TaskEditPanel from "./TaskEditPanel.jsx";
 import { JiraLink } from "./JiraIssues.jsx";
 import { subtaskStatusClass, subtaskStatusLabel } from "./subtaskStatusColor.js";
@@ -307,6 +308,8 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
   const [mode, setMode] = useState(readStoredMode);
   const [creatingTasks, setCreatingTasks] = useState(false);
   const creatingTasksRef = useRef(false);
+  const [approving, setApproving] = useState(false);
+  const approvingRef = useRef(false);
   const chatEnd = useRef(null);
   const textArea = useRef(null);
   const dialog = useRef(null);
@@ -389,6 +392,7 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
   const stepName = (config.steps ?? []).find((s) => s.key === task?.step)?.name ?? task?.step;
   const clarificationLabel = config.clarificationLabel ?? "aiagent-needs-clarification";
   const waitingForAnswer = (task?.flags ?? []).some((f) => String(f).toLowerCase() === clarificationLabel.toLowerCase());
+  const sparring = sparringState(task?.flags);
   const byId = new Map(comments.map((c) => [c.id, c]));
 
   const startReply = (comment) => {
@@ -406,7 +410,8 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
     try {
       const result = await request(`/api/tasks/${path}/comments`, {
         method: "POST",
-        body: JSON.stringify({ text: body, replyToId: replyTo?.id ?? null, mode }),
+        // Every comment on a sparring task is part of the discussion (the server enforces this as well).
+        body: JSON.stringify({ text: body, replyToId: replyTo?.id ?? null, mode: sparring ? "tech-discussion" : mode }),
       });
       setText("");
       setReplyTo(null);
@@ -443,6 +448,27 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
   }
 
   const createTasksRequested = (task?.flags ?? []).some((f) => String(f).toLowerCase() === "aiagent-create-tasks");
+
+  // Approves the plan of a sparring task; the Tech lead then creates the sub-tasks. The ref guards double clicks.
+  async function approvePlan() {
+    if (approvingRef.current) return;
+    approvingRef.current = true;
+    setApproving(true);
+    setSendError(null);
+    setNotice(null);
+    try {
+      await request(`/api/tasks/${path}/approve-plan`, { method: "POST" });
+      setNotice("Plan approved. The Tech lead creates the sub-tasks.");
+      await Promise.all([loadConversation(), loadTask()]);
+      onChanged?.();
+    } catch (e) {
+      if (e.status === 401) openLogin?.();
+      setSendError(e.message);
+    } finally {
+      approvingRef.current = false;
+      setApproving(false);
+    }
+  }
 
   return (
     <div
@@ -578,7 +604,12 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
             </p>
           ) : canEdit ? (
             <form onSubmit={send} data-testid="task-chat-form" className="space-y-2">
-              {waitingForAnswer && (
+              {sparring && (
+                <p data-testid="task-sparring-hint" className="text-xs text-sky-700 dark:text-sky-300">
+                  {sparring.text}
+                </p>
+              )}
+              {waitingForAnswer && !sparring && (
                 <p className="text-xs text-yellow-700 dark:text-yellow-300">
                   The agent asked for clarification. Your comment is sent as the answer and the agent plans the task again.
                 </p>
@@ -608,6 +639,11 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
               />
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
+                  {sparring ? (
+                    <span data-testid="task-sparring-status" className="text-xs font-semibold text-sky-700 dark:text-sky-300">
+                      Sparring
+                    </span>
+                  ) : (
                   <select
                     aria-label="Mode"
                     data-testid="task-chat-mode"
@@ -628,9 +664,21 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
                       </option>
                     ))}
                   </select>
+                  )}
                   <span className="text-xs text-slate-500 dark:text-slate-400">Ctrl/⌘ + Enter to send</span>
                 </div>
-                {mode === "tech-discussion" && (
+                {sparring?.canApprove && (
+                  <button
+                    type="button"
+                    data-testid="task-approve-plan"
+                    onClick={approvePlan}
+                    disabled={approving}
+                    className="rounded bg-emerald-600 px-3 py-1 text-sm font-semibold text-white disabled:opacity-50"
+                  >
+                    {approving ? "Approving..." : "Approve Plan"}
+                  </button>
+                )}
+                {!sparring && mode === "tech-discussion" && (
                   <button
                     type="button"
                     data-testid="task-create-tasks"

@@ -336,6 +336,156 @@ internal sealed class AgentPlanner(
         AgentLog.LogOutput(DFLogLevel.INFO, "Planner", $"Plan for {issue.Key} stored in Jira and agent_plans.");
     }
 
+    /// <summary>
+    /// A sparring task whose plan a person approved: generates fully specified sub-tasks from the discussion and creates
+    /// them like an approved split (their plans are the approved descriptions, so they skip triage and never ask
+    /// questions). Later cycles only release the sub-tasks as their dependencies finish.
+    /// </summary>
+    public async Task ApplySparringAsync(
+        long projectId, JiraIssue candidate, Func<JiraIssue, CancellationToken, Task<string>> generateSubtasks,
+        CancellationToken cancellationToken, AiAgent.Metrics.IAgentRun? run = null)
+    {
+        var issue = await jira.GetIssueAsync(candidate.Key, cancellationToken);
+        if (!issue.Labels.Contains(SparringFlags.Sparring) || !issue.Labels.Contains(SparringFlags.Approved) ||
+            issue.Labels.Contains(configuration.WorkerPickupLabel) || issue.Labels.Contains(configuration.FailureLabel))
+        {
+            return;
+        }
+
+        var requirementsHash = ManagerPlan.Fingerprint(issue.Summary, issue.Description, configuration.GitHubRepositoryUrl);
+        var storedPlan = plans.Find(issue.Key);
+        if (storedPlan is not null &&
+            storedPlan.IsCurrent(issue.Summary, issue.Description, configuration.GitHubRepositoryUrl) &&
+            TriageResult.ReadMarker(storedPlan.Plan) == TriageDecision.Split)
+        {
+            if (storedPlan.PostedToJira)
+            {
+                await ReleaseSubtasksAsync(issue.Key, storedPlan.Plan, requirementsHash, cancellationToken);
+            }
+            else
+            {
+                await CompleteSplitAsync(issue.Key, storedPlan.Plan, requirementsHash, cancellationToken);
+            }
+
+            return;
+        }
+
+        if (storedPlan is not null && TriageResult.ReadMarker(storedPlan.Plan) == TriageDecision.Split)
+        {
+            // The sub-tasks exist but the title or description changed since: never create a second set.
+            throw new InvalidOperationException(
+                $"The title or description of {issue.Key} changed after its sparring sub-tasks were created. " +
+                "Reconcile the existing sub-tasks before retrying.");
+        }
+
+        // The sub-tasks to create are checkpointed on the main task before the first one is created, with a correlation id
+        // each; every created key is recorded right away. A rerun resumes from the checkpoint and never asks the model again.
+        SparringState? state = null;
+        if (storedPlan is not null && IsSparringCheckpoint(storedPlan.Plan))
+        {
+            var checkpoint = ReadSparringCheckpoint(storedPlan.Plan);
+            if (storedPlan.IsCurrent(issue.Summary, issue.Description, configuration.GitHubRepositoryUrl))
+            {
+                state = checkpoint;
+            }
+            else if (checkpoint.Subtasks.Any(subtask => subtask.Key is not null))
+            {
+                throw new InvalidOperationException(
+                    $"The title or description of {issue.Key} changed after some of its sparring sub-tasks were created " +
+                    $"({string.Join(", ", checkpoint.Subtasks.Where(subtask => subtask.Key is not null).Select(subtask => subtask.Key))}). " +
+                    "Reconcile the existing sub-tasks before retrying.");
+            }
+        }
+
+        if (state is null)
+        {
+            issue = issue with { Conversation = await jira.GetConversationAsync(issue.Key, cancellationToken) };
+            var output = await generateSubtasks(issue, cancellationToken);
+            if (!TriageResult.TryParse(output, out var triage) || triage is null || triage.Decision != TriageDecision.Split)
+            {
+                run?.Fail("The agent did not return valid sub-tasks for the approved sparring plan.");
+                throw new InvalidDataException("The agent did not return valid sub-tasks for the approved sparring plan.");
+            }
+
+            var latest = await jira.GetIssueAsync(issue.Key, cancellationToken);
+            var reason = latest.Labels.Contains(SparringFlags.Approved)
+                ? DiscardReason(issue, latest, requirementsHash)
+                : "the approval was withdrawn";
+            if (reason is not null)
+            {
+                AgentLog.LogOutput(DFLogLevel.INFO, "Planner",
+                    $"Discarding sparring sub-tasks for {issue.Key}: the task changed during planning ({reason}).");
+                return;
+            }
+
+            // Execution order, so the dependencies of a sub-task are created (and have keys) before it.
+            state = new SparringState(triage.Plan, triage.ExecutionOrder()
+                .Select(index => triage.Subtasks[index])
+                .Select(subtask => new SparringSubtask(
+                    subtask.Title, subtask.Description, subtask.DependsOn.ToArray(), Guid.NewGuid().ToString("N"), null))
+                .ToArray());
+            plans.Save(projectId, issue.Key, SparringCheckpoint(state), requirementsHash, issue.UpdatedAt);
+        }
+
+        // A person approved the plan in the dashboard; the parent pull request is never merged automatically.
+        plans.MarkHumanGated(issue.Key, "sparring");
+        await CreateSparringSubtasksAsync(projectId, issue, state, requirementsHash, cancellationToken);
+    }
+
+    private async Task CreateSparringSubtasksAsync(
+        long projectId, JiraIssue issue, SparringState state, string requirementsHash, CancellationToken cancellationToken)
+    {
+        var projectKey = TaskKeys.ProjectOf(issue.Key);
+        var subtasks = state.Subtasks.ToArray();
+        var keyByTitle = subtasks
+            .Where(subtask => subtask.Key is not null)
+            .ToDictionary(subtask => NormalizeTitle(subtask.Title), subtask => subtask.Key!);
+        for (var index = 0; index < subtasks.Length; index++)
+        {
+            var subtask = subtasks[index];
+            var dependencies = subtask.DependsOn.Select(title => keyByTitle[NormalizeTitle(title)]).ToArray();
+            var key = subtask.Key;
+            if (key is null)
+            {
+                // Created before a failure but not recorded yet: found by its correlation id instead of created again.
+                key = await jira.FindTaskByCorrelationIdAsync(projectKey, subtask.CorrelationId, cancellationToken)
+                    ?? await jira.CreateSubtaskAsync(
+                        issue.Key, subtask.Title, SubtaskDescription(issue.Key, subtask.Description, dependencies),
+                        cancellationToken, subtask.CorrelationId);
+                subtasks[index] = subtask with { Key = key };
+                keyByTitle[NormalizeTitle(subtask.Title)] = key;
+                plans.ReplacePlan(issue.Key, requirementsHash, SparringCheckpoint(state with { Subtasks = subtasks }));
+                AgentLog.LogOutput(DFLogLevel.INFO, "Planner", $"Created sparring sub-task {key} \"{subtask.Title}\" of {issue.Key}.");
+            }
+
+            await SetUpSubtaskAsync(projectId, issue, key, subtask.Description, dependencies, cancellationToken);
+        }
+
+        var split = new SplitState(state.Plan, subtasks.Select(subtask => new SplitSubtask(
+            subtask.Key!, subtask.Title, subtask.DependsOn.Select(title => keyByTitle[NormalizeTitle(title)]).ToArray())).ToArray());
+        SaveTriaged(projectId, issue, TriageDecision.Split, JsonSerializer.Serialize(split), requirementsHash);
+        await CompleteSplitAsync(
+            issue.Key, ManagerPlanMarker(TriageDecision.Split, JsonSerializer.Serialize(split)), requirementsHash, cancellationToken);
+        AgentLog.LogOutput(DFLogLevel.INFO, "Planner", $"Created {subtasks.Length} sparring sub-task(s) of {issue.Key}.");
+    }
+
+    private const string SparringCheckpointMarker = "[triage:sparring_subtasks]";
+
+    private static string SparringCheckpoint(SparringState state) =>
+        $"{SparringCheckpointMarker}\n{JsonSerializer.Serialize(state)}";
+
+    private static bool IsSparringCheckpoint(string plan) =>
+        plan.StartsWith(SparringCheckpointMarker, StringComparison.Ordinal);
+
+    private static SparringState ReadSparringCheckpoint(string plan) =>
+        JsonSerializer.Deserialize<SparringState>(plan[SparringCheckpointMarker.Length..].TrimStart('\r', '\n'))
+            ?? throw new InvalidDataException("The stored sparring sub-tasks are invalid.");
+
+    private sealed record SparringSubtask(
+        string Title, string Description, string[] DependsOn, string CorrelationId, string? Key);
+
+    private sealed record SparringState(string Plan, SparringSubtask[] Subtasks);
+
     public async Task ReportExcludedIssuesAsync(string jiraProjectKey, CancellationToken cancellationToken)
     {
         var issues = await jira.SearchAsync(
@@ -513,41 +663,10 @@ internal sealed class AgentPlanner(
         {
             var subtask = triage.Subtasks[index];
             var dependencies = subtask.DependsOn.Select(title => keys[titleToIndex[title.Trim().ToLowerInvariant()]]).ToArray();
-            var description = subtask.Description +
-                $"\n\nParent task: {issue.Key}" +
-                (dependencies.Length == 0 ? string.Empty : $"\nDepends on: {string.Join(", ", dependencies)}") +
-                "\n\n" + BuildBranchInstructions(issue.Key);
-            var key = await jira.CreateSubtaskAsync(issue.Key, subtask.Title, description, cancellationToken);
+            var key = await jira.CreateSubtaskAsync(
+                issue.Key, subtask.Title, SubtaskDescription(issue.Key, subtask.Description, dependencies), cancellationToken);
             keys[index] = key;
-            var created = await jira.GetIssueAsync(key, cancellationToken);
-            var subtaskPlan = $"{subtask.Description}\n\nThis is part of {issue.Key}: {issue.Summary}." +
-                (dependencies.Length == 0 ? string.Empty : $" Its dependencies are {string.Join(", ", dependencies)}.") +
-                "\n\n" + BuildBranchInstructions(issue.Key);
-            var storedSubtaskPlan = dependencies.Length == 0
-                ? subtaskPlan
-                : DependencyHoldPlan(subtaskPlan, dependencies);
-            plans.Save(projectId, key, storedSubtaskPlan,
-                ManagerPlan.Fingerprint(created.Summary, created.Description, configuration.GitHubRepositoryUrl),
-                created.UpdatedAt);
-            // The sub-task plan was approved by a human as part of the split proposal.
-            plans.MarkHumanGated(key, "split-parent");
-            foreach (var comment in PlanningPrompts.BuildPlanComments(subtaskPlan))
-            {
-                await jira.AddCommentAsync(key, comment, cancellationToken);
-            }
-            plans.MarkPostedToJira(
-                key, ManagerPlan.Fingerprint(created.Summary, created.Description, configuration.GitHubRepositoryUrl));
-            foreach (var dependency in dependencies)
-            {
-                try
-                {
-                    await jira.LinkIssuesAsync(dependency, key, cancellationToken);
-                }
-                catch (HttpRequestException exception)
-                {
-                    AgentLog.LogOutput(DFLogLevel.ERROR, "Planner", $"Could not link {dependency} as blocking {key}: {exception.Message}");
-                }
-            }
+            await SetUpSubtaskAsync(projectId, issue, key, subtask.Description, dependencies, cancellationToken);
         }
 
         var state = new SplitState(triage.Plan, order.Select(index => new SplitSubtask(
@@ -564,6 +683,55 @@ internal sealed class AgentPlanner(
         await CompleteSplitAsync(
             issue.Key, ManagerPlanMarker(TriageDecision.Split, JsonSerializer.Serialize(state)), requirementsHash, cancellationToken);
         AgentLog.LogOutput(DFLogLevel.INFO, "Planner", $"Split {issue.Key} into {keys.Length} sub-tasks.");
+    }
+
+    private static string SubtaskDescription(string parentKey, string description, string[] dependencies) =>
+        description +
+        $"\n\nParent task: {parentKey}" +
+        (dependencies.Length == 0 ? string.Empty : $"\nDepends on: {string.Join(", ", dependencies)}") +
+        "\n\n" + BuildBranchInstructions(parentKey);
+
+    // Stores the approved plan of a created sub-task, posts it and links its dependencies. Every step is skipped when it
+    // was already done, so a rerun after a failure completes a half set-up sub-task without duplicating anything.
+    private async Task SetUpSubtaskAsync(
+        long projectId, JiraIssue parent, string key, string subtaskDescription, string[] dependencies,
+        CancellationToken cancellationToken)
+    {
+        var created = await jira.GetIssueAsync(key, cancellationToken);
+        var hash = ManagerPlan.Fingerprint(created.Summary, created.Description, configuration.GitHubRepositoryUrl);
+        var subtaskPlan = $"{subtaskDescription}\n\nThis is part of {parent.Key}: {parent.Summary}." +
+            (dependencies.Length == 0 ? string.Empty : $" Its dependencies are {string.Join(", ", dependencies)}.") +
+            "\n\n" + BuildBranchInstructions(parent.Key);
+        var existing = plans.Find(key);
+        if (existing is null)
+        {
+            plans.Save(projectId, key, dependencies.Length == 0 ? subtaskPlan : DependencyHoldPlan(subtaskPlan, dependencies),
+                hash, created.UpdatedAt);
+            // The sub-task plan was approved by a human as part of the split proposal.
+            plans.MarkHumanGated(key, "split-parent");
+        }
+
+        if (existing is null || !existing.PostedToJira)
+        {
+            foreach (var comment in PlanningPrompts.BuildPlanComments(subtaskPlan))
+            {
+                await jira.AddCommentAsync(key, comment, cancellationToken);
+            }
+            plans.MarkPostedToJira(key, hash);
+        }
+
+        foreach (var dependency in dependencies.Where(dependency =>
+            !created.Blockers.Any(blocker => string.Equals(blocker.Key, dependency, StringComparison.OrdinalIgnoreCase))))
+        {
+            try
+            {
+                await jira.LinkIssuesAsync(dependency, key, cancellationToken);
+            }
+            catch (HttpRequestException exception)
+            {
+                AgentLog.LogOutput(DFLogLevel.ERROR, "Planner", $"Could not link {dependency} as blocking {key}: {exception.Message}");
+            }
+        }
     }
 
     private async Task ProposeSplitAsync(
@@ -701,7 +869,7 @@ internal sealed class AgentPlanner(
             var current = await jira.GetIssueAsync(subtask.Key, cancellationToken);
             var isDone = string.Equals(
                 current.StatusName, configuration.DoneStatus, StringComparison.OrdinalIgnoreCase);
-            allSubtasksDone &= isDone;
+            allSubtasksDone &= isDone && !current.Labels.Contains(configuration.FailureLabel);
             if (isDone ||
                 current.Labels.Contains(configuration.AnalyzedLabel) ||
                 current.Labels.Contains(configuration.FailureLabel) ||

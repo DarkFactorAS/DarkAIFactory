@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { apiFetch, useAuth } from "./auth.jsx";
 import MicButton from "./MicButton.jsx";
+import { DEFAULT_NEW_TASK_MODE, NEW_TASK_MODES, SPARRING_MODE, newTaskBody, newTaskMode } from "./newTaskMode.js";
 import { useProjectSelection } from "./useProjectSelection.jsx";
 
 export const PROJECT_KEY_STORAGE_KEY = "aidashboard.projectKey";
@@ -147,7 +148,10 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
   const [saving, setSaving] = useState(false);
   const [created, setCreated] = useState(null);
   const [expanded, setExpanded] = useState(false);
+  const [mode, setMode] = useState(DEFAULT_NEW_TASK_MODE);
   const titleRef = useRef(null);
+  // "Task" creates a task Planning triages; "Sparring" creates a task the Tech lead discusses until the plan is approved.
+  const modeInfo = newTaskMode(mode);
   const projectKey =
     chosenProject && projectKeys.includes(chosenProject) ? chosenProject : defaultProjectKey ?? projectKeys[0] ?? null;
 
@@ -198,9 +202,9 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
     try {
       await request("/api/agent-tasks", {
         method: "POST",
-        body: JSON.stringify({ projectKey, title, description }),
+        body: JSON.stringify(newTaskBody(mode, projectKey, title, description)),
       });
-      setCreated(title.trim());
+      setCreated({ title: title.trim(), sparring: mode === SPARRING_MODE });
       setTitle("");
       setDescription("");
       onCreated?.();
@@ -249,7 +253,20 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold">New task</span>
+            <span className="text-sm font-semibold">New</span>
+            <select
+              aria-label="Mode"
+              data-testid="new-task-mode"
+              className={`${field} py-1 text-sm`}
+              value={mode}
+              onChange={(e) => setMode(e.target.value)}
+            >
+              {NEW_TASK_MODES.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
             {projectKeys.length > 1 ? (
               <select
                 aria-label="Project"
@@ -289,7 +306,7 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
           <div className="flex items-end gap-2">
             <textarea
               aria-label="Description"
-              placeholder="What should the AI team do?"
+              placeholder={modeInfo.placeholder}
               className={`${field} flex-1 resize-y`}
               rows={expanded ? 10 : 2}
               value={description}
@@ -304,14 +321,16 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
                 disabled={!canSubmit}
                 className="rounded bg-slate-900 px-3 py-2 text-white disabled:opacity-50 dark:bg-sky-600"
               >
-                {saving ? "Creating..." : "Create task"}
+                {saving ? "Creating..." : modeInfo.submitLabel}
               </button>
               <span className="text-xs text-slate-500 dark:text-slate-400">⌘↵ to create</span>
             </div>
           </div>
           {created && (
             <p role="status" className="text-sm text-emerald-600 dark:text-emerald-400">
-              Created “{created}”.
+              {created.sparring
+                ? `Started sparring on “${created.title}”. Open the task to discuss the solution with the Tech lead.`
+                : `Created “${created.title}”.`}
             </p>
           )}
           {error && (

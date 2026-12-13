@@ -87,6 +87,7 @@ public class AiDatabasePatcher : StartupDatabasePatcher
             && TaskTrackerPatcher.Run(_dbPatcher)
             && TaskCompletionPatcher.Run(_dbPatcher)
             && MergeCapabilityPatcher.Run(_dbPatcher)
-            && ManagerProjectAutoMergePatcher.Run(_dbPatcher);
+            && ManagerProjectAutoMergePatcher.Run(_dbPatcher)
+            && TaskModeFlagsPatcher.Run(_dbPatcher);
     }
 }

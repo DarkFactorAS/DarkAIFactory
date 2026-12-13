@@ -21,6 +21,26 @@ public static class TaskFlowSteps
     public const string Done = "Done";
 }
 
+/// <summary>
+/// Flags of a sparring task: a task created from the dashboard to discuss a technical solution with the agent that has
+/// the Planning capability until it has no more questions. A person then approves the plan and Planning creates fully
+/// specified sub-tasks that go straight to the builder.
+/// </summary>
+public static class SparringFlags
+{
+    /// <summary>The task is a sparring task. Planning discusses it and never triages it the normal way.</summary>
+    public const string Sparring = "aiagent-sparring";
+
+    /// <summary>Planning has no more questions: the dashboard shows "Approve Plan". Removed when a person comments again.</summary>
+    public const string Ready = "aiagent-sparring-ready";
+
+    /// <summary>A person approved the plan: Planning creates the sub-tasks.</summary>
+    public const string Approved = "aiagent-sparring-approved";
+
+    /// <summary>A person's comment (or the new task itself) waits for the tech lead's reply.</summary>
+    public const string TechDiscussion = "aiagent-tech-discussion";
+}
+
 public static class TaskIssueTypes
 {
     public const string Task = "Task";
@@ -144,6 +164,8 @@ public interface ITaskStore
     long AddComment(
         string key, string author, string body, TaskCommentAuthor authorType = TaskCommentAuthor.Agent,
         long? replyToId = null);
+    long? AddSparringComment(string key, string author, string body, long? replyToId = null);
+    bool ApproveSparringPlan(string key, string author, string body);
     IReadOnlyList<TaskComment> GetComments(string key, int? latest = null);
     void Link(string blockerKey, string blockedKey);
 
@@ -485,6 +507,122 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
     }
 
     public bool AddFlag(string key, string flag) => AddFlagCore(key, flag, false);
+
+    public long? AddSparringComment(string key, string author, string body, long? replyToId = null) =>
+        UpdateSparring(key, author, body, replyToId, approve: false);
+
+    public bool ApproveSparringPlan(string key, string author, string body) =>
+        UpdateSparring(key, author, body, null, approve: true) is not null;
+
+    private long? UpdateSparring(string key, string author, string body, long? replyToId, bool approve)
+    {
+        using var connection = connectionFactory.CreateConnection();
+        if (connection.State != ConnectionState.Open)
+        {
+            connection.Open();
+        }
+
+        using var transaction = connection.BeginTransaction();
+        long taskId;
+        using (var read = CreateTransactionCommand(
+            "SELECT `id` FROM `agent_tasks` WHERE `task_key` = @key FOR UPDATE",
+            connection, transaction, ("@key", key.Trim())))
+        {
+            var id = read.ExecuteScalar();
+            if (id is null || id is DBNull)
+            {
+                throw new KeyNotFoundException($"Task {key} does not exist.");
+            }
+            taskId = Convert.ToInt64(id);
+        }
+
+        var flags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var read = CreateTransactionCommand(
+            "SELECT `flag_key` FROM `agent_task_flags` WHERE `task_id` = @task FOR UPDATE",
+            connection, transaction, ("@task", taskId)))
+        using (var reader = read.ExecuteReader())
+        {
+            while (reader.Read()) flags.Add(reader.GetString(0));
+        }
+
+        if (!flags.Contains(SparringFlags.Sparring) || flags.Contains(SparringFlags.Approved) ||
+            (approve && (!flags.Contains(SparringFlags.Ready) || flags.Contains(SparringFlags.TechDiscussion))))
+        {
+            transaction.Rollback();
+            return null;
+        }
+
+        var flag = approve ? SparringFlags.Approved : SparringFlags.TechDiscussion;
+        using (var register = CreateTransactionCommand(
+            "INSERT IGNORE INTO `task_flags` (`flag_key`, `name`, `description`) VALUES (@flag, @flag, '')",
+            connection, transaction, ("@flag", flag)))
+        {
+            register.ExecuteNonQuery();
+        }
+        using (var add = CreateTransactionCommand(
+            "INSERT INTO `agent_task_flags` (`task_id`, `flag_key`, `blocker_managed`) VALUES (@task, @flag, FALSE) " +
+            "ON DUPLICATE KEY UPDATE `blocker_managed` = FALSE",
+            connection, transaction, ("@task", taskId), ("@flag", flag)))
+        {
+            add.ExecuteNonQuery();
+        }
+        if (!approve)
+        {
+            using var remove = CreateTransactionCommand(
+                "DELETE FROM `agent_task_flags` WHERE `task_id` = @task AND `flag_key` = @flag",
+                connection, transaction, ("@task", taskId), ("@flag", SparringFlags.Ready));
+            remove.ExecuteNonQuery();
+        }
+
+        using (var update = CreateTransactionCommand(
+            approve
+                ? """
+                  UPDATE `agent_tasks` t
+                  JOIN `task_flow_steps` target ON target.`step_key` = @step
+                  LEFT JOIN `task_flow_steps` source_step ON source_step.`step_key` = t.`flow_step`
+                  SET t.`flow_step` = @step, t.`updated` = CURRENT_TIMESTAMP,
+                      t.`completed_at` = CASE
+                          WHEN target.`category` = 'Done' AND COALESCE(source_step.`category`, 'ToDo') <> 'Done'
+                              THEN CURRENT_TIMESTAMP
+                          WHEN target.`category` <> 'Done' THEN NULL
+                          ELSE t.`completed_at`
+                      END
+                  WHERE t.`id` = @task
+                  """
+                : "UPDATE `agent_tasks` SET `updated` = CURRENT_TIMESTAMP WHERE `id` = @task",
+            connection, transaction, ("@step", TaskFlowSteps.Selected), ("@task", taskId)))
+        {
+            if (update.ExecuteNonQuery() == 0 && approve)
+            {
+                using var step = CreateTransactionCommand(
+                    "SELECT `step_key` FROM `task_flow_steps` WHERE `step_key` = @step",
+                    connection, transaction, ("@step", TaskFlowSteps.Selected));
+                if (step.ExecuteScalar() is null)
+                {
+                    throw new InvalidOperationException("The selected flow step does not exist.");
+                }
+            }
+        }
+        using (var comment = CreateTransactionCommand(
+            """
+            INSERT INTO `agent_task_comments` (`task_id`, `author`, `body`, `author_type`, `reply_to_id`)
+            SELECT @task, @author, @body, @type,
+                (SELECT r.`id` FROM `agent_task_comments` r WHERE r.`id` = @reply AND r.`task_id` = @task)
+            """,
+            connection, transaction, ("@task", taskId), ("@author", author), ("@body", body),
+            ("@type", (approve ? TaskCommentAuthor.System : TaskCommentAuthor.User).ToString()),
+            ("@reply", (object?)replyToId ?? DBNull.Value)))
+        {
+            comment.ExecuteNonQuery();
+        }
+        long commentId;
+        using (var id = CreateTransactionCommand("SELECT LAST_INSERT_ID()", connection, transaction))
+        {
+            commentId = Convert.ToInt64(id.ExecuteScalar());
+        }
+        transaction.Commit();
+        return commentId;
+    }
 
     public bool AddBlockerFlag(string key, string flag) => AddFlagCore(key, flag, true);
 

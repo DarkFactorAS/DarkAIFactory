@@ -36,6 +36,13 @@ public sealed class TaskActionEndpointsTests
 
     private static readonly CancellationToken None = CancellationToken.None;
 
+    private sealed class SnapshotTasks(ActiveAiTask snapshot) : IActiveAiTaskService
+    {
+        public Task<ActiveAiTask?> FindAsync(string key, CancellationToken cancellationToken) => Task.FromResult<ActiveAiTask?>(snapshot);
+        public Task<IReadOnlyList<ActiveAiTask>> GetActiveAsync(CancellationToken cancellationToken, IReadOnlyCollection<string>? excludedProjects = null) => throw new NotSupportedException();
+        public Task<int> CountActiveAsync(CancellationToken cancellationToken, IReadOnlyCollection<string>? excludedProjects = null) => throw new NotSupportedException();
+    }
+
     [Fact]
     public async Task Comments_are_added_with_the_user_as_author_and_the_latest_are_listed()
     {
@@ -275,6 +282,102 @@ public sealed class TaskActionEndpointsTests
         Assert.Equal(200, Status(await TaskActionEndpoints.Close(store, tasks, new FixedLabels(), "DFAI-2", None)));
         Assert.Equal(TaskFlowSteps.Done, store.Find("DFAI-2")!.StepKey);
         Assert.DoesNotContain(TaskActionEndpoints.WontFixLabel, store.Find("DFAI-2")!.Flags);
+    }
+
+    [Fact]
+    public async Task Sparring_comment_is_always_a_discussion_and_withdraws_the_ready_state()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1", TaskFlowSteps.Backlog, SparringFlags.Sparring, SparringFlags.Ready);
+
+        var result = await TaskActionEndpoints.AddComment(store, tasks, new FixedLabels(), User, "DFAI-1", new("One more thing", null, "quick_task"), None);
+
+        Assert.Equal(201, Status(result));
+        var task = store.Find("DFAI-1")!;
+        Assert.Contains(SparringFlags.TechDiscussion, task.Flags);
+        Assert.DoesNotContain(SparringFlags.Ready, task.Flags);
+    }
+
+    [Fact]
+    public async Task Approve_plan_moves_a_ready_sparring_task_to_selected_once()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1", TaskFlowSteps.Backlog, SparringFlags.Sparring, SparringFlags.Ready);
+
+        Assert.Equal(200, Status(await TaskActionEndpoints.ApprovePlan(store, tasks, User, "DFAI-1", None)));
+        Assert.Equal(409, Status(await TaskActionEndpoints.ApprovePlan(store, tasks, User, "DFAI-1", None)));
+
+        var task = store.Find("DFAI-1")!;
+        Assert.Contains(SparringFlags.Approved, task.Flags);
+        Assert.Equal(TaskFlowSteps.Selected, task.StepKey);
+        var comment = Assert.Single(store.GetComments("DFAI-1"));
+        Assert.Equal(TaskActionEndpoints.ApprovePlanCommentText, comment.Body);
+        Assert.Equal(TaskCommentAuthor.System, comment.AuthorType);
+    }
+
+    [Fact]
+    public async Task Approve_plan_needs_a_sparring_task_without_open_questions()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1", TaskFlowSteps.Selected);
+        store.Add("DFAI-2", TaskFlowSteps.Backlog, SparringFlags.Sparring);
+        store.Add("DFAI-3", TaskFlowSteps.Backlog, SparringFlags.Sparring, SparringFlags.Ready, SparringFlags.TechDiscussion);
+
+        Assert.Equal(409, Status(await TaskActionEndpoints.ApprovePlan(store, tasks, User, "DFAI-1", None)));
+        Assert.Equal(409, Status(await TaskActionEndpoints.ApprovePlan(store, tasks, User, "DFAI-2", None)));
+        Assert.Equal(409, Status(await TaskActionEndpoints.ApprovePlan(store, tasks, User, "DFAI-3", None)));
+        Assert.Equal(404, Status(await TaskActionEndpoints.ApprovePlan(store, tasks, User, "OTH-1", None)));
+        Assert.Equal(400, Status(await TaskActionEndpoints.ApprovePlan(store, tasks, User, "bad key", None)));
+        Assert.All(new[] { "DFAI-2", "DFAI-3" }, key => Assert.DoesNotContain(SparringFlags.Approved, store.Find(key)!.Flags));
+    }
+
+    [Fact]
+    public async Task Sparring_comment_is_rejected_after_approval_even_with_a_stale_snapshot()
+    {
+        var (store, _) = Setup();
+        store.Add("DFAI-1", TaskFlowSteps.Backlog, SparringFlags.Sparring, SparringFlags.Ready);
+        var snapshot = new SnapshotTasks(new ActiveAiTask("DFAI-1", "s", "Backlog", "d", [SparringFlags.Sparring, SparringFlags.Ready]));
+        Assert.True(store.ApproveSparringPlan("DFAI-1", "alice", "approved"));
+
+        var result = await TaskActionEndpoints.AddComment(store, snapshot, new FixedLabels(), User, "DFAI-1", new("Too late"), None);
+
+        Assert.Equal(409, Status(result));
+        Assert.Single(store.GetComments("DFAI-1"));
+        Assert.DoesNotContain(SparringFlags.TechDiscussion, store.Find("DFAI-1")!.Flags);
+    }
+
+    [Fact]
+    public async Task Approve_plan_rechecks_ready_state_after_a_comment_with_a_stale_snapshot()
+    {
+        var (store, _) = Setup();
+        store.Add("DFAI-1", TaskFlowSteps.Backlog, SparringFlags.Sparring, SparringFlags.Ready);
+        var snapshot = new SnapshotTasks(new ActiveAiTask("DFAI-1", "s", "Backlog", "d", [SparringFlags.Sparring, SparringFlags.Ready]));
+        Assert.NotNull(store.AddSparringComment("DFAI-1", "alice", "One more question"));
+
+        var result = await TaskActionEndpoints.ApprovePlan(store, snapshot, User, "DFAI-1", None);
+
+        Assert.Equal(409, Status(result));
+        var task = store.Find("DFAI-1")!;
+        Assert.Contains(SparringFlags.TechDiscussion, task.Flags);
+        Assert.DoesNotContain(SparringFlags.Approved, task.Flags);
+        Assert.Equal(TaskFlowSteps.Backlog, task.StepKey);
+        Assert.Single(store.GetComments("DFAI-1"));
+    }
+
+    [Fact]
+    public async Task Concurrent_sparring_comment_and_approval_cannot_both_succeed()
+    {
+        var (store, _) = Setup();
+        store.Add("DFAI-1", TaskFlowSteps.Backlog, SparringFlags.Sparring, SparringFlags.Ready);
+        using var start = new ManualResetEventSlim();
+        var comment = Task.Run(() => { start.Wait(); return store.AddSparringComment("DFAI-1", "alice", "question"); });
+        var approval = Task.Run(() => { start.Wait(); return store.ApproveSparringPlan("DFAI-1", "alice", "approved"); });
+        start.Set();
+
+        var commentId = await comment;
+        var approved = await approval;
+        Assert.NotEqual(commentId is not null, approved);
+        Assert.Single(store.GetComments("DFAI-1"));
     }
 
     [Fact]

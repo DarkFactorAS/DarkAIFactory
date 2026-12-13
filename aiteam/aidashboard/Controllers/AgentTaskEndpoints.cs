@@ -4,13 +4,15 @@ using DFCommonLib.Logger;
 
 namespace AiDashboard.Tasks;
 
-public sealed record AgentTaskRequest(string? ProjectKey, string? Title, string? Description, string? Step = null);
+public sealed record AgentTaskRequest(
+    string? ProjectKey, string? Title, string? Description, string? Step = null, string? Mode = null);
 
 public sealed record AgentTaskEditRequest(string? Title, string? Description);
 
 /// <summary>
 /// Creates and lists tasks. A new task gets its key (PROJECT-n) and enters the flow at the initial step (or the given
-/// step); the agents pick it up from there. Jira is not involved.
+/// step); the agents pick it up from there. Jira is not involved. A sparring task (<c>mode: "sparring"</c>) starts in
+/// the Backlog with the sparring and tech discussion flags, so Planning discusses it instead of triaging it.
 /// </summary>
 public static class AgentTaskEndpoints
 {
@@ -18,6 +20,9 @@ public static class AgentTaskEndpoints
     public const int MaxTitleLength = 255;
     public const int MaxDescriptionLength = 20000;
     public const int MaxListCount = 200;
+
+    public const string TaskMode = "task";
+    public const string SparringMode = "sparring";
 
     public static void Map(IEndpointRouteBuilder app)
     {
@@ -82,15 +87,25 @@ public static class AgentTaskEndpoints
                 return Results.BadRequest(new { error = UnknownProjectMessage });
             }
 
-            if (request.Step is { Length: > 0 } step &&
-                !store.GetSteps().Any(candidate => string.Equals(candidate.Key, step.Trim(), StringComparison.OrdinalIgnoreCase)))
+            var sparring = NormalizeMode(request.Mode) == SparringMode;
+            var requestedStep = request.Step?.Trim();
+            if (requestedStep is { Length: > 0 } step &&
+                !store.GetSteps().Any(candidate => string.Equals(candidate.Key, step, StringComparison.OrdinalIgnoreCase)))
             {
                 return Results.BadRequest(new { error = "step must be one of the flow steps." });
             }
 
             var task = store.Create(new NewWorkTask(
                 projectKey, request.Title!.Trim(), request.Description!.Trim(),
-                string.IsNullOrWhiteSpace(request.Step) ? null : request.Step.Trim()));
+                sparring ? TaskFlowSteps.Backlog : string.IsNullOrWhiteSpace(requestedStep) ? null : requestedStep));
+            if (sparring)
+            {
+                store.AddFlag(task.Key, SparringFlags.Sparring);
+                // The tech discussion flag makes Planning open the discussion from the description.
+                store.AddFlag(task.Key, SparringFlags.TechDiscussion);
+                task = store.Find(task.Key) ?? task;
+            }
+
             return Results.Created($"/api/agent-tasks/{task.Key}", ToDto(task));
         });
     }
@@ -136,8 +151,19 @@ public static class AgentTaskEndpoints
             return $"projectKey is required and must be at most {MaxProjectKeyLength} characters.";
         }
 
+        if (NormalizeMode(request.Mode) is null)
+        {
+            return $"mode must be '{TaskMode}' or '{SparringMode}'.";
+        }
+
         return ValidateEditableFields(request.Title, request.Description);
     }
+
+    // Missing mode means "task"; returns null for an unknown value.
+    private static string? NormalizeMode(string? mode) =>
+        string.IsNullOrWhiteSpace(mode) ? TaskMode
+        : mode.Trim().ToLowerInvariant() is var m && (m == TaskMode || m == SparringMode) ? m
+        : null;
 
     private static string? ValidateEditableFields(string? title, string? description)
     {

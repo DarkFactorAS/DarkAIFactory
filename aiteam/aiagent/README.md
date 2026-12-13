@@ -168,6 +168,22 @@ parent, sub-tasks created with dependency links after approval, at most 10) and 
   not read the `aiagent-create-tasks` flag, so only the comment influences the triage and the model still makes the
   final triage decision.
 
+- Sparring (`SparringFlags` in `shared/TaskStore.cs`, `SparringPrompts.cs`): a task created in the dashboard's Sparring
+  mode has `aiagent-sparring` and starts in `Backlog`. Planning never triages it; it discusses it like a tech
+  discussion, starting with a reply to the description, and challenges the solution until every sub-task could be
+  written without open questions. A reply that ends with the no-more-questions marker sets `aiagent-sparring-ready`
+  (the dashboard then shows **Approve Plan**); a later reply with questions removes it. Once a person approves
+  (`aiagent-sparring-approved`, task moved to `Selected`), Planning runs the read-only runner once more with the
+  sub-task prompt and creates the sub-tasks through the approved split path: each sub-task's plan is its self-contained
+  description, so it skips triage and is released to the builder as its dependencies finish. Invalid output sets
+  `aiagent-failed` with a comment, like any planning failure. Later cycles only release sub-tasks.
+  Duplicates are avoided like `create_tasks`: before the first sub-task is created, the list of sub-tasks is stored on
+  the main task (`agent_plans`, marker `[triage:sparring_subtasks]`) with a correlation id per sub-task, and every
+  created key is recorded there right away. A rerun after a failure resumes from that list without asking the model
+  again, finds a sub-task that was created but not yet recorded by its correlation id, and completes its set-up
+  (plan, comment, links) only where it is missing. If the main task's title or description changes after sub-tasks
+  exist, the run fails with a request to reconcile them instead of creating a second set.
+
 - `split` completion: when every sub-task is `Done`, the planner creates the parent-to-default pull request, comments its
   URL on the parent and moves the parent to `InReview` (skipped if it is already `InReview` or `Done`; a failed
   pull request creation leaves the parent unchanged, a rejected transition is logged as a warning). The parent

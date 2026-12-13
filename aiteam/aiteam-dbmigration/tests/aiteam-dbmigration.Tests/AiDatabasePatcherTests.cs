@@ -100,7 +100,10 @@ public sealed class AiDatabasePatcherTests
                 .SelectMany(number => new[] { $"patch:MergeCapability:{number}", "successful" }));
             expectedCalls.AddRange([
                 "init:ManagerProjectAutoMerge",
-                "patch:ManagerProjectAutoMerge:1", "successful"
+                "patch:ManagerProjectAutoMerge:1", "successful",
+                "init:TaskModeFlags",
+                "patch:TaskModeFlags:1", "successful",
+                "patch:TaskModeFlags:2", "successful"
             ]);
         }
 

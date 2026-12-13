@@ -1,3 +1,4 @@
+using AiTeam.Tasks;
 using AiAgent.Capabilities.Planning;
 using AiAgent.Core;
 using AiAgent.Providers;
@@ -119,14 +120,26 @@ internal sealed class FakePlanningJira : IPlanningTasks
         return Task.CompletedTask;
     }
 
+    public int? FailCreateSubtaskAttempt { get; set; }
+    private int _createSubtaskAttempts;
+    public List<string> CreatedSubtasks { get; } = [];
+
     public Task<string> CreateSubtaskAsync(
-        string parentKey, string summary, string description, CancellationToken cancellationToken)
+        string parentKey, string summary, string description, CancellationToken cancellationToken,
+        string? correlationId = null)
     {
+        if (++_createSubtaskAttempts == FailCreateSubtaskAttempt)
+        {
+            throw new HttpRequestException("Create sub-task failed.");
+        }
+
         var key = $"DFAI-{_nextSubtask++}";
         Issues[key] = new JiraIssue(key, summary, description, "Selected")
         {
-            ParentKey = parentKey, UpdatedAt = "u"
+            ParentKey = parentKey, UpdatedAt = "u",
+            Labels = correlationId is null ? [] : [CorrelationPrefix + correlationId]
         };
+        CreatedSubtasks.Add(key);
         return Task.FromResult(key);
     }
 
@@ -167,6 +180,17 @@ internal sealed class FakePlanningRunner(Func<JiraIssue, string> plan) : IPlanni
     {
         Discussed.Add(issue.Key);
         return Task.FromResult(Discuss(issue));
+    }
+
+    public List<string> Sparred { get; } = [];
+    public Func<JiraIssue, string> SparringSubtasks { get; set; } = _ => "";
+
+    public Task<string> GenerateSparringSubtasksAsync(
+        AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration,
+        JiraIssue issue, CancellationToken cancellationToken)
+    {
+        Sparred.Add(issue.Key);
+        return Task.FromResult(SparringSubtasks(issue));
     }
 
     public Task<string> CreateParentPullRequestAsync(
@@ -314,6 +338,198 @@ public sealed class PlanningTests
         Assert.Contains("never hand the task to the builder", prompt);
         Assert.Contains("do not implement code", prompt);
         Assert.Contains(TechDiscussion.NoMoreQuestionsMarker, prompt);
+    }
+
+    private static JiraIssue SparringIssue(string step, params string[] labels) =>
+        new("DFAI-1", "Pick a cache", "Discuss how to cache the board.", step)
+        {
+            UpdatedAt = "2026-01-01", Labels = [SparringFlags.Sparring, .. labels]
+        };
+
+    [Fact]
+    public async Task SparringTaskOpensTheDiscussionFromItsDescription()
+    {
+        var f = new Fixture(SmallPlan, true, SparringIssue("Backlog", TechDiscussion.Flag));
+        string? prompt = null;
+        f.Runner.Discuss = issue =>
+        {
+            prompt = TechDiscussion.BuildPrompt(issue);
+            return "Which data changes most often?";
+        };
+
+        await f.RunAsync();
+
+        Assert.Equal(["DFAI-1"], f.Runner.Discussed);
+        Assert.Contains("Reply to the task description", prompt);
+        Assert.Contains("sparring task", prompt);
+        Assert.Contains("Which data changes most often?", Assert.Single(f.Jira.Comments["DFAI-1"]));
+        var issue = f.Jira.Issues["DFAI-1"];
+        Assert.DoesNotContain(SparringFlags.Ready, issue.Labels);
+        Assert.DoesNotContain(TechDiscussion.Flag, issue.Labels);
+        Assert.Empty(f.Runner.Planned);
+        Assert.Empty(f.Jira.Transitions);
+    }
+
+    [Fact]
+    public async Task SparringTaskBecomesReadyWhenThereAreNoMoreQuestions()
+    {
+        var f = new Fixture(SmallPlan, true, SparringIssue("Backlog", TechDiscussion.Flag));
+        f.Jira.Conversations["DFAI-1"] = [UserComment("Use Redis with a 5 minute TTL.")];
+        f.Runner.Discuss = _ => "Agreed.\n" + TechDiscussion.NoMoreQuestionsMarker;
+
+        await f.RunAsync();
+
+        Assert.Contains(SparringFlags.Ready, f.Jira.Issues["DFAI-1"].Labels);
+        var reply = Assert.Single(f.Jira.Comments["DFAI-1"]);
+        Assert.Contains("Approve Plan", reply);
+        Assert.DoesNotContain(TechDiscussion.NoMoreQuestionsMarker, reply);
+    }
+
+    [Fact]
+    public async Task SparringTaskLosesReadyWhenNewQuestionsComeUp()
+    {
+        var f = new Fixture(SmallPlan, true, SparringIssue("Backlog", TechDiscussion.Flag, SparringFlags.Ready));
+        f.Jira.Conversations["DFAI-1"] =
+        [
+            new(1, 1, "aiAgent", "Earlier reply", DateTime.UtcNow, false),
+            UserComment("Actually, it must also work offline.")
+        ];
+        f.Runner.Discuss = _ => "How long may offline data be stale?";
+
+        await f.RunAsync();
+
+        Assert.DoesNotContain(SparringFlags.Ready, f.Jira.Issues["DFAI-1"].Labels);
+    }
+
+    [Fact]
+    public async Task SparringTaskWithoutApprovalIsNeverTriaged()
+    {
+        var f = new Fixture(SmallPlan, true, SparringIssue("Selected", SparringFlags.Ready));
+
+        await f.RunAsync();
+
+        Assert.Empty(f.Runner.Planned);
+        Assert.Empty(f.Runner.Sparred);
+        Assert.DoesNotContain("aiagent-analyzed", f.Jira.Issues["DFAI-1"].Labels);
+    }
+
+    [Fact]
+    public async Task ApprovedSparringCreatesSubtasksThatGoStraightToTheBuilder()
+    {
+        var f = new Fixture(SmallPlan, true, SparringIssue("Selected", SparringFlags.Ready, SparringFlags.Approved));
+        f.Runner.SparringSubtasks = _ => """
+            {"decision":"split","plan":"Cache the board in Redis.","subtasks":[
+              {"title":"Add cache","description":"Add RedisCache in shared/Cache.cs. Done when tests pass.","dependsOn":[]},
+              {"title":"Use cache","description":"Read the board through RedisCache in BoardService.cs.","dependsOn":["Add cache"]}]}
+            """;
+
+        await f.RunAsync();
+
+        Assert.Equal(["DFAI-1"], f.Runner.Sparred);
+        Assert.Empty(f.Runner.Planned);
+        var subtasks = f.Jira.Issues.Values.Where(issue => issue.ParentKey == "DFAI-1").OrderBy(issue => issue.Key).ToList();
+        Assert.Equal(2, subtasks.Count);
+        // No triage and no questions: the first sub-task is released to the builder with the approved description.
+        Assert.Contains("aiagent-analyzed", subtasks[0].Labels);
+        Assert.DoesNotContain("aiagent-analyzed", subtasks[1].Labels);
+        Assert.Contains("Add RedisCache", f.Plans.Plans[subtasks[0].Key].Plan);
+        Assert.StartsWith(TriageResult.MarkerFor(TriageDecision.Split), f.Plans.Plans["DFAI-1"].Plan);
+
+        // Later cycles only release sub-tasks; the sub-tasks are never generated again.
+        await f.RunAsync();
+        Assert.Equal(["DFAI-1"], f.Runner.Sparred);
+        Assert.Empty(f.Runner.Planned);
+    }
+
+    private const string ThreeSparringSubtasks = """
+        {"decision":"split","plan":"Cache the board.","subtasks":[
+          {"title":"A","description":"Do A in a.cs.","dependsOn":[]},
+          {"title":"B","description":"Do B in b.cs.","dependsOn":["A"]},
+          {"title":"C","description":"Do C in c.cs.","dependsOn":[]}]}
+        """;
+
+    [Fact]
+    public async Task ApprovedSparringResumesAfterAFailureWithoutDuplicatingSubtasks()
+    {
+        var f = new Fixture(SmallPlan, true, SparringIssue("Selected", SparringFlags.Approved));
+        f.Runner.SparringSubtasks = _ => ThreeSparringSubtasks;
+        f.Jira.FailCreateSubtaskAttempt = 2;
+
+        await f.RunAsync();
+
+        // The first sub-task is created and recorded on the main task before the failure.
+        Assert.Single(f.Jira.CreatedSubtasks);
+        Assert.Contains("aiagent-failed", f.Jira.Issues["DFAI-1"].Labels);
+        var checkpoint = f.Plans.Plans["DFAI-1"].Plan;
+        Assert.StartsWith("[triage:sparring_subtasks]", checkpoint);
+        Assert.Contains(f.Jira.CreatedSubtasks[0], checkpoint);
+
+        await f.Jira.RemoveLabelAsync("DFAI-1", "aiagent-failed", default);
+        await f.RunAsync();
+
+        Assert.Equal(["DFAI-1"], f.Runner.Sparred);
+        Assert.Equal(3, f.Jira.Issues.Values.Count(issue => issue.ParentKey == "DFAI-1"));
+        Assert.Equal(3, f.Jira.CreatedSubtasks.Count);
+        Assert.StartsWith(TriageResult.MarkerFor(TriageDecision.Split), f.Plans.Plans["DFAI-1"].Plan);
+    }
+
+    [Fact]
+    public async Task ApprovedSparringFindsASubtaskCreatedButNotRecorded()
+    {
+        var f = new Fixture(SmallPlan, true, SparringIssue("Selected", SparringFlags.Approved));
+        f.Runner.SparringSubtasks = _ => ThreeSparringSubtasks;
+        f.Jira.FailCreateSubtaskAttempt = 2;
+        await f.RunAsync();
+        // Simulate a crash between creating the sub-task and recording its key: forget the key in the checkpoint.
+        var recorded = f.Jira.CreatedSubtasks[0];
+        var stored = f.Plans.Plans["DFAI-1"];
+        f.Plans.Plans["DFAI-1"] = stored with { Plan = stored.Plan.Replace($"\"{recorded}\"", "null") };
+
+        await f.Jira.RemoveLabelAsync("DFAI-1", "aiagent-failed", default);
+        await f.RunAsync();
+
+        Assert.Equal(3, f.Jira.Issues.Values.Count(issue => issue.ParentKey == "DFAI-1"));
+        Assert.Single(f.Jira.Comments[recorded], comment => comment.Contains("Do A in a.cs."));
+    }
+
+    [Fact]
+    public async Task ApprovedSparringNeverCreatesASecondSetAfterTheTaskChanged()
+    {
+        var f = new Fixture(SmallPlan, true, SparringIssue("Selected", SparringFlags.Approved));
+        f.Runner.SparringSubtasks = _ => ThreeSparringSubtasks;
+        await f.RunAsync();
+        f.Jira.Issues["DFAI-1"] = f.Jira.Issues["DFAI-1"] with { Description = "Changed." };
+
+        await f.RunAsync();
+
+        Assert.Equal(3, f.Jira.CreatedSubtasks.Count);
+        Assert.Equal(["DFAI-1"], f.Runner.Sparred);
+        Assert.Contains("aiagent-failed", f.Jira.Issues["DFAI-1"].Labels);
+    }
+
+    [Fact]
+    public async Task ApprovedSparringWithoutValidSubtasksFails()
+    {
+        var f = new Fixture(SmallPlan, true, SparringIssue("Selected", SparringFlags.Approved));
+        f.Runner.SparringSubtasks = _ => "I have a question first.";
+
+        await f.RunAsync();
+
+        Assert.Contains("aiagent-failed", f.Jira.Issues["DFAI-1"].Labels);
+        Assert.DoesNotContain(f.Jira.Issues.Values, issue => issue.ParentKey == "DFAI-1");
+    }
+
+    [Fact]
+    public void SparringSubtaskPromptAsksForSelfContainedSubtasks()
+    {
+        var prompt = SparringPrompts.BuildSubtasksPrompt(SparringIssue("Selected") with
+        {
+            Conversation = [UserComment("Use Redis.")]
+        });
+        Assert.Contains("approved the plan", prompt);
+        Assert.Contains("no open questions", prompt);
+        Assert.Contains("\"split\"", prompt);
+        Assert.Contains("Use Redis.", prompt);
     }
 
     [Fact]
@@ -708,6 +924,36 @@ public sealed class PlanningTests
         SetSubtasks(f, "Done", "Selected");
         await f.RunAsync();
         Assert.DoesNotContain("DFAI-1->InReview", f.Jira.Transitions);
+    }
+
+    [Fact]
+    public async Task ParentStaysWhenADoneSubtaskHasFailed()
+    {
+        var f = await SplitFixtureAsync();
+        SetSubtasks(f, "Done", "Done");
+        var child = f.Jira.Issues.Values.First(i => i.ParentKey == "DFAI-1");
+        await f.Jira.AddLabelAsync(child.Key, "aiagent-failed", default);
+
+        await f.RunAsync();
+
+        Assert.DoesNotContain("DFAI-1->InReview", f.Jira.Transitions);
+        Assert.DoesNotContain(f.Jira.Comments.GetValueOrDefault("DFAI-1", []), c => c.Contains("parent-to-default pull request"));
+    }
+
+    [Fact]
+    public async Task SparringParentStaysWhenADoneSubtaskHasFailed()
+    {
+        var f = new Fixture(SmallPlan, true, SparringIssue("Selected", SparringFlags.Approved));
+        f.Runner.SparringSubtasks = _ => ThreeSparringSubtasks;
+        await f.RunAsync();
+        SetSubtasks(f, "Done", "Done", "Done");
+        var child = f.Jira.Issues.Values.First(i => i.ParentKey == "DFAI-1");
+        await f.Jira.AddLabelAsync(child.Key, "aiagent-failed", default);
+
+        await f.RunAsync();
+
+        Assert.DoesNotContain("DFAI-1->InReview", f.Jira.Transitions);
+        Assert.DoesNotContain("https://github.com/o/r/pull/1", f.Plans.Plans["DFAI-1"].Plan);
     }
 
     [Fact]

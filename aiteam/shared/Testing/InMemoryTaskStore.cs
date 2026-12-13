@@ -8,6 +8,7 @@ public sealed class InMemoryTaskStore : ITaskStore
     private readonly HashSet<(long Blocker, long Blocked)> _links = [];
     private readonly Dictionary<string, long> _counters = new(StringComparer.OrdinalIgnoreCase);
     private DateTime _clock = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private readonly object _sparringLock = new();
 
     public List<TaskFlowStep> Steps { get; } =
     [
@@ -163,6 +164,33 @@ public sealed class InMemoryTaskStore : ITaskStore
         var added = row.Flags.Add(flag);
         if (added) Touch(row);
         return added;
+    }
+
+    public long? AddSparringComment(string key, string author, string body, long? replyToId = null)
+    {
+        lock (_sparringLock)
+        {
+            var row = RowOf(key) ?? throw new KeyNotFoundException(key);
+            if (!row.Flags.Contains(SparringFlags.Sparring) || row.Flags.Contains(SparringFlags.Approved)) return null;
+            var id = AddComment(key, author, body, TaskCommentAuthor.User, replyToId);
+            AddFlag(key, SparringFlags.TechDiscussion);
+            RemoveFlag(key, SparringFlags.Ready);
+            return id;
+        }
+    }
+
+    public bool ApproveSparringPlan(string key, string author, string body)
+    {
+        lock (_sparringLock)
+        {
+            var row = RowOf(key) ?? throw new KeyNotFoundException(key);
+            if (!row.Flags.Contains(SparringFlags.Sparring) || row.Flags.Contains(SparringFlags.Approved) ||
+                !row.Flags.Contains(SparringFlags.Ready) || row.Flags.Contains(SparringFlags.TechDiscussion)) return false;
+            AddFlag(key, SparringFlags.Approved);
+            MoveTo(key, TaskFlowSteps.Selected);
+            AddComment(key, author, body, TaskCommentAuthor.System);
+            return true;
+        }
     }
 
     public bool RemoveFlag(string key, string flag)
