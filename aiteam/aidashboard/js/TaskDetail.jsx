@@ -199,6 +199,22 @@ function snippet(text, max = 80) {
   return line.length > max ? `${line.slice(0, max)}...` : line;
 }
 
+const MODE_STORAGE_KEY = "aiagent.composer.mode";
+const COMMENT_MODES = [
+  { value: "quick-task", label: "Quick task" },
+  { value: "tech-discussion", label: "Tech discussion" },
+];
+
+function readStoredMode() {
+  try {
+    const stored = localStorage.getItem(MODE_STORAGE_KEY);
+    if (COMMENT_MODES.some((m) => m.value === stored)) return stored;
+  } catch {
+    // storage unavailable
+  }
+  return COMMENT_MODES[0].value;
+}
+
 // One chat line: author, date/time and text. Agents on the left, people on the right, system notes centred.
 function ChatMessage({ comment, repliedTo, canReply, onReply }) {
   const lines = String(comment.body ?? "").split(/\r?\n/);
@@ -287,6 +303,9 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [mode, setMode] = useState(readStoredMode);
+  const [creatingTasks, setCreatingTasks] = useState(false);
+  const creatingTasksRef = useRef(false);
   const chatEnd = useRef(null);
   const textArea = useRef(null);
   const dialog = useRef(null);
@@ -364,7 +383,7 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
     try {
       const result = await request(`/api/tasks/${path}/comments`, {
         method: "POST",
-        body: JSON.stringify({ text: body, replyToId: replyTo?.id ?? null }),
+        body: JSON.stringify({ text: body, replyToId: replyTo?.id ?? null, mode }),
       });
       setText("");
       setReplyTo(null);
@@ -378,6 +397,29 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
       setSending(false);
     }
   }
+
+  // Manual trigger of the create_tasks triage. The ref guards double clicks before the state re-renders.
+  async function createTasks() {
+    if (creatingTasksRef.current) return;
+    creatingTasksRef.current = true;
+    setCreatingTasks(true);
+    setSendError(null);
+    setNotice(null);
+    try {
+      await request(`/api/tasks/${path}/create-tasks`, { method: "POST" });
+      setNotice("Create AI tasks requested. The Tech lead creates the tasks from the discussion.");
+      await Promise.all([loadConversation(), loadTask()]);
+      onChanged?.();
+    } catch (e) {
+      if (e.status === 401) openLogin?.();
+      setSendError(e.message);
+    } finally {
+      creatingTasksRef.current = false;
+      setCreatingTasks(false);
+    }
+  }
+
+  const createTasksRequested = (task?.flags ?? []).some((f) => String(f).toLowerCase() === "aiagent-create-tasks");
 
   return (
     <div
@@ -519,7 +561,40 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
                 className="w-full rounded border border-slate-300 p-2 text-sm dark:border-slate-600 dark:bg-slate-900"
               />
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-slate-500 dark:text-slate-400">Ctrl/⌘ + Enter to send</span>
+                <div className="flex items-center gap-2">
+                  <select
+                    aria-label="Mode"
+                    data-testid="task-chat-mode"
+                    value={mode}
+                    onChange={(e) => {
+                      setMode(e.target.value);
+                      try {
+                        localStorage.setItem(MODE_STORAGE_KEY, e.target.value);
+                      } catch {
+                        // storage unavailable; keep the choice for this session only
+                      }
+                    }}
+                    className="rounded border border-slate-300 p-1 text-xs dark:border-slate-600 dark:bg-slate-900"
+                  >
+                    {COMMENT_MODES.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">Ctrl/⌘ + Enter to send</span>
+                </div>
+                {mode === "tech-discussion" && (
+                  <button
+                    type="button"
+                    data-testid="task-create-tasks"
+                    onClick={createTasks}
+                    disabled={creatingTasks || createTasksRequested}
+                    className="rounded border border-slate-400 px-3 py-1 text-sm font-semibold disabled:opacity-50"
+                  >
+                    {creatingTasks ? "Requesting..." : createTasksRequested ? "Tasks requested" : "Create AI tasks"}
+                  </button>
+                )}
                 <button
                   type="submit"
                   data-testid="task-chat-send"
