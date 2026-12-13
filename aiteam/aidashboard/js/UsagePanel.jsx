@@ -47,9 +47,13 @@ function resetText(m, now) {
   return `${m.resetKnown ? "resets" : "resets approx."} ${when} (in ${until(at, now)})`;
 }
 
-export function meterLevel(percent) {
+// Bar colour. 5-hour: yellow from 80 %, red above 90 %. Weekly/monthly: red above 80 %, yellow when the bar has crossed the pace marker.
+export function meterLevel(m, pace) {
+  const percent = m?.percent;
   if (percent == null) return "none";
-  return percent >= 90 ? "danger" : percent >= 70 ? "warn" : "ok";
+  if (m.window === "five_hour") return percent > 90 ? "danger" : percent >= 80 ? "warn" : "ok";
+  if (percent > 80) return "danger";
+  return pace && pace.diff > 0 ? "warn" : "ok";
 }
 
 // Window pace (monthly and weekly meters): how much of the window has passed compared with how much of the quota is used.
@@ -142,7 +146,7 @@ function MeterRow({ m, now }) {
         aria-valuenow={p ?? undefined}
         className="relative h-2 overflow-hidden rounded bg-slate-200 dark:bg-slate-700"
       >
-        <div className={`h-full ${BAR_CLASS[meterLevel(p)]}`} style={{ width: `${p ?? 0}%` }} />
+        <div className={`h-full ${BAR_CLASS[meterLevel(m, pace)]}`} style={{ width: `${p ?? 0}%` }} />
         {pace && (
           <div
             data-testid="usage-pace-marker"
