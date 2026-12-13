@@ -580,7 +580,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                       data-testid="ai-task-subtask-badge"
                       title={text}
                       aria-label={text}
-                      className={`rounded ${subtaskBadgeClass(task.subtaskDone, task.subtaskTotal)} px-2 py-0.5 text-xs`}
+                      className={`rounded ${subtaskBadgeClass(task.subtaskDone, task.subtaskTotal, task.subtasks)} px-2 py-0.5 text-xs`}
                     >
                       ● {task.subtaskTotal} {task.subtaskTotal === 1 ? "subtask" : "subtasks"} · {pct}%
                     </span>
