@@ -5,6 +5,7 @@ import useCardAction from "./useCardAction.js";
 import { NewTaskBar, request } from "./TaskEditor.jsx";
 import TaskDetail, { MergeButton, NeedsCloserLookBadge, hasFlag } from "./TaskDetail.jsx";
 import AgentSlots from "./AgentSlots.jsx";
+import AgentsPage from "./AgentsPage.jsx";
 import ProjectSelector from "./ProjectSelector.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
 import CompletedTasks from "./CompletedTasks.jsx";
@@ -823,6 +824,14 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
               <ProjectSelector />
               <SolvedByProjectPanel labelsVersion={labelsVersion} resolvedTheme={resolvedTheme} />
             </div>
+          )}
+          {activePage === "agents" && (
+            <AgentsPage
+              agents={agentState.agents}
+              nowMs={agentState.nowMs}
+              error={agentState.error}
+              reloadAgents={reloadAgents}
+            />
           )}
           {activePage === "rules" && <RulesEditor />}
           {activePage === "flow" && <FlowEditor />}
