@@ -312,6 +312,9 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
   const dialog = useRef(null);
   const lastCount = useRef(0);
   const path = encodeURIComponent(taskKey);
+  // Always holds the path of the task currently shown, so responses for a previously selected task can be ignored.
+  const currentPath = useRef(path);
+  currentPath.current = path;
 
   // Switching to another task (e.g. via a subtask link) must not carry over state of the previous one.
   useEffect(() => {
@@ -328,17 +331,25 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
     () =>
       request(`/api/agent-tasks/${path}`)
         .then((data) => {
+          if (currentPath.current !== path) return;
           setTask(data);
           setError(null);
         })
-        .catch((e) => setError(e.message)),
+        .catch((e) => {
+          if (currentPath.current === path) setError(e.message);
+        }),
     [path],
   );
   const loadConversation = useCallback(
     () =>
       request(`/api/tasks/${path}/conversation`)
-        .then((data) => setComments(Array.isArray(data) ? data : []))
-        .catch((e) => setError(e.message)),
+        .then((data) => {
+          if (currentPath.current !== path) return;
+          setComments(Array.isArray(data) ? data : []);
+        })
+        .catch((e) => {
+          if (currentPath.current === path) setError(e.message);
+        }),
     [path],
   );
 
