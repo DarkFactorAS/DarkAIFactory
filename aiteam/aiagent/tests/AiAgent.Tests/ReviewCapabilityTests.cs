@@ -971,6 +971,177 @@ public sealed class ReviewCapabilityTests
         Assert.Equal([(5L, ReviewCapability.AutoMergeDisabledReason)], repo.Blocked);
     }
 
+    private sealed class LabelJira(bool addLabelThrows = false) : ITaskTracker
+    {
+        public List<(string Key, string Label)> Added { get; } = [];
+        public List<string> Comments { get; } = [];
+        public Task AddBlockerLabelAsync(string key, string label, CancellationToken ct) => throw new NotSupportedException();
+        public Task RemoveBlockerLabelAsync(string key, string label, CancellationToken ct) => throw new NotSupportedException();
+        public Task<TrackedIssue> GetIssueAsync(string key, CancellationToken ct) =>
+            Task.FromResult(new TrackedIssue(key, "", ""));
+        public Task AddLabelAsync(string key, string label, CancellationToken ct)
+        {
+            if (addLabelThrows && label == "aiagent-merge-requested")
+            {
+                throw new InvalidOperationException("jira down");
+            }
+
+            Added.Add((key, label));
+            return Task.CompletedTask;
+        }
+        public Task RemoveLabelAsync(string key, string label, CancellationToken ct) => Task.CompletedTask;
+        public Task<IReadOnlyList<TrackedIssue>> SearchAsync(TaskQuery query, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<string>> GetCommentsAsync(string key, CancellationToken ct) => throw new NotSupportedException();
+        public Task AddCommentAsync(string key, string text, CancellationToken ct) { Comments.Add(text); return Task.CompletedTask; }
+        public Task TransitionToAsync(string key, string status, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    /// <summary>A pull request with one resolved review thread whose merge is attempted by the review cycle.</summary>
+    private sealed class AutoMergeStub(bool queueRequired, string mergeableState = "clean", bool enqueueFails = false)
+        : HttpMessageHandler
+    {
+        public int EnqueueRequests { get; private set; }
+        public int MergeRequests { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            string json;
+            if (path == "/graphql")
+            {
+                var body = await request.Content!.ReadAsStringAsync(ct);
+                if (body.Contains("isMergeQueueEnabled", StringComparison.Ordinal))
+                {
+                    json = """
+                        {"data":{"repository":{"pullRequest":{"id":"PR_node1","state":"OPEN",
+                        "isMergeQueueEnabled":QUEUE,"isInMergeQueue":false,
+                        "mergeQueueEntry":null,"timelineItems":{"nodes":[]}}}}}
+                        """.Replace("QUEUE", queueRequired ? "true" : "false");
+                }
+                else if (body.Contains("enqueuePullRequest", StringComparison.Ordinal))
+                {
+                    EnqueueRequests++;
+                    if (enqueueFails)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                        { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+                    }
+
+                    json = """{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"id":"MQE_1"}}}}""";
+                }
+                else
+                {
+                    json = """
+                        {"data":{"repository":{"pullRequest":{"state":"OPEN","headRefName":"aiagent/DFAI-1",
+                        "baseRefName":"main","headRefOid":"SHA",
+                        "reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
+                        {"id":"t2","line":4,"isResolved":true,"isOutdated":false,
+                         "comments":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
+                         {"fullDatabaseId":"20","body":"note","path":"src/a.cs","author":{"login":"reviewer"}}]}}]}}}}}
+                        """.Replace("SHA", Sha);
+                }
+            }
+            else
+            {
+                if (path.EndsWith("/merge", StringComparison.Ordinal))
+                {
+                    MergeRequests++;
+                }
+
+                json = path switch
+                {
+                    "/repos/o/r/pulls/7" =>
+                        """{"draft":false,"mergeable_state":"STATE","changed_files":1,"head":{"sha":"SHA","ref":"aiagent/DFAI-1"},"base":{"ref":"main"}}"""
+                            .Replace("SHA", Sha).Replace("STATE", mergeableState),
+                    "/repos/o/r/pulls/7/files" => "[]",
+                    "/repos/o/r/pulls/7/reviews" => "[]",
+                    _ when path.EndsWith("/merge", StringComparison.Ordinal) => """{"merged":true,"sha":"abc"}""",
+                    _ when path.Contains("/compare/", StringComparison.Ordinal) => """{"behind_by":0}""",
+                    _ when path.EndsWith("/check-runs", StringComparison.Ordinal) => """{"total_count":0,"check_runs":[]}""",
+                    _ when path.EndsWith("/status", StringComparison.Ordinal) => """{"state":"success","total_count":0}""",
+                    _ => throw new InvalidOperationException($"Unexpected request path: {path}")
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        }
+    }
+
+    private sealed class UngatedPlans : FakePlanRepositoryBase
+    {
+        public override bool? IsHumanGated(string jiraKey) => false;
+    }
+
+    private static async Task<(LabelJira Jira, AutoMergeStub Stub)> RunAutoMergeCycleAsync(
+        bool queueRequired, string mergeableState = "clean", bool enqueueFails = false, bool labelThrows = false)
+    {
+        var stub = new AutoMergeStub(queueRequired, mergeableState, enqueueFails);
+        var jira = new LabelJira(labelThrows);
+        var capability = new ReviewCapability(
+            new ReviewOptions("t", "reviewer", 3) { ApprovalPhrase = "" }, new PrRepo(), new FakeStore(),
+            new FakeGit([]), new RunnerClient(new Uri("http://runner.invalid"), new GraphQlStub()), stub,
+            createTaskTracker: () => jira, plans: new UngatedPlans(), isAutoMergeEnabled: _ => true);
+        var context = new AgentContext(
+            new AgentDefinition(1, "a", "r", "b", "Claude", null, true, false), ["DFAI"], new NoLock());
+        await capability.RunCycleAsync(context, CancellationToken.None);
+        return (jira, stub);
+    }
+
+    private static bool HasMergeRequestedLabel(LabelJira jira) =>
+        jira.Added.Any(added => added.Label == "aiagent-merge-requested");
+
+    [Fact]
+    public async Task SuccessfulEnqueueAddsTheMergeRequestedLabelAlongsideTheComment()
+    {
+        var (jira, stub) = await RunAutoMergeCycleAsync(queueRequired: true);
+
+        Assert.Equal(1, stub.EnqueueRequests);
+        Assert.Contains(("DFAI-1", "aiagent-merge-requested"), jira.Added);
+        Assert.Contains(jira.Comments, comment => comment.Contains("merge queue"));
+    }
+
+    [Fact]
+    public async Task DirectMergeDoesNotAddTheMergeRequestedLabel()
+    {
+        var (jira, stub) = await RunAutoMergeCycleAsync(queueRequired: false);
+
+        Assert.Equal(1, stub.MergeRequests);
+        Assert.Equal(0, stub.EnqueueRequests);
+        Assert.False(HasMergeRequestedLabel(jira));
+        Assert.Contains(jira.Comments, comment => comment.Contains("merged automatically"));
+    }
+
+    [Fact]
+    public async Task BlockedAutoMergeDoesNotAddTheMergeRequestedLabel()
+    {
+        var (jira, stub) = await RunAutoMergeCycleAsync(queueRequired: true, mergeableState: "dirty");
+
+        Assert.Equal(0, stub.EnqueueRequests);
+        Assert.Equal(0, stub.MergeRequests);
+        Assert.False(HasMergeRequestedLabel(jira));
+    }
+
+    [Fact]
+    public async Task FailedEnqueueDoesNotAddTheMergeRequestedLabel()
+    {
+        var (jira, stub) = await RunAutoMergeCycleAsync(queueRequired: true, enqueueFails: true);
+
+        Assert.Equal(1, stub.EnqueueRequests);
+        Assert.False(HasMergeRequestedLabel(jira));
+        Assert.Empty(jira.Comments);
+    }
+
+    [Fact]
+    public async Task FailureToAddTheMergeRequestedLabelDoesNotBreakTheFlow()
+    {
+        var (jira, stub) = await RunAutoMergeCycleAsync(queueRequired: true, labelThrows: true);
+
+        Assert.Equal(1, stub.EnqueueRequests);
+        Assert.False(HasMergeRequestedLabel(jira));
+        Assert.Contains(jira.Comments, comment => comment.Contains("merge queue"));
+    }
+
     [Fact]
     public async Task TerminalRowsAreNotQueriedOnGitHub()
     {
