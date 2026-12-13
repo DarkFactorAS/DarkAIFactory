@@ -623,6 +623,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
         })()}
         working={workingKeys.has(String(detailKey).toLowerCase())}
         onClose={() => setDetailKey(null)}
+        onOpenTask={setDetailKey}
         onChanged={state.reload}
       />
     )}

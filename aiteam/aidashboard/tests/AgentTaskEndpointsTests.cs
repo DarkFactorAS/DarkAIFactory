@@ -104,6 +104,25 @@ public sealed class AgentTaskEndpointsTests
     }
 
     [Fact]
+    public void Get_includes_the_subtasks_of_the_task()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("P-1", TaskFlowSteps.InProgress);
+        store.Add("P-2", TaskFlowSteps.Done);
+        store.Add("P-3", TaskFlowSteps.Backlog);
+        store.SetSubtask("P-2", "P-1");
+
+        var parent = ((IValueHttpResult)AgentTaskEndpoints.Get(store, Projects, "P-1")).Value!;
+        var subtasks = ((IEnumerable<ActiveAiSubtask>)parent.GetType().GetProperty("subtasks")!.GetValue(parent)!).ToList();
+        var only = Assert.Single(subtasks);
+        Assert.Equal("P-2", only.Key);
+        Assert.True(only.Done);
+
+        var other = ((IValueHttpResult)AgentTaskEndpoints.Get(store, Projects, "P-3")).Value!;
+        Assert.Empty((IEnumerable<ActiveAiSubtask>)other.GetType().GetProperty("subtasks")!.GetValue(other)!);
+    }
+
+    [Fact]
     public void Edit_changes_title_and_description()
     {
         var store = new InMemoryTaskStore();

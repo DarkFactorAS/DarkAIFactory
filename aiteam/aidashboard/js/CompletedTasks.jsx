@@ -153,7 +153,7 @@ export default function CompletedTasks() {
           </button>
         </>
       )}
-      {detailKey && <TaskDetail taskKey={detailKey} readOnly onClose={() => setDetailKey(null)} />}
+      {detailKey && <TaskDetail taskKey={detailKey} readOnly onOpenTask={setDetailKey} onClose={() => setDetailKey(null)} />}
     </section>
   );
 }

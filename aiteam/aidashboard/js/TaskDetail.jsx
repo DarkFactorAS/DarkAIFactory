@@ -3,6 +3,7 @@ import { useAuth } from "./auth.jsx";
 import { request } from "./TaskEditor.jsx";
 import TaskEditPanel from "./TaskEditPanel.jsx";
 import { JiraLink } from "./JiraIssues.jsx";
+import { subtaskStatusClass, subtaskStatusLabel } from "./subtaskStatusColor.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { approveTask, closeTask, mergeTask, moveTask, retryTask, startTask, wontFixTask } from "./agentApi.js";
 
@@ -290,7 +291,7 @@ function ChatMessage({ comment, repliedTo, canReply, onReply }) {
 
 // The task in a dialog: title and description (editable when logged in) and the conversation between people and the
 // AI agents. Logged-in users can write comments and reply to an agent's comment; when the task waits for clarification
-export default function TaskDetail({ taskKey, reviewCounts = null, working = false, readOnly = false, autoMergeBlocked, onClose, onChanged }) {
+export default function TaskDetail({ taskKey, reviewCounts = null, working = false, readOnly = false, autoMergeBlocked, onClose, onChanged, onOpenTask }) {
   const { canEdit: authCanEdit, openLogin } = useAuth();
   const canEdit = authCanEdit && !readOnly;
   const [task, setTask] = useState(null);
@@ -311,22 +312,44 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
   const dialog = useRef(null);
   const lastCount = useRef(0);
   const path = encodeURIComponent(taskKey);
+  // Always holds the path of the task currently shown, so responses for a previously selected task can be ignored.
+  const currentPath = useRef(path);
+  currentPath.current = path;
+
+  // Switching to another task (e.g. via a subtask link) must not carry over state of the previous one.
+  useEffect(() => {
+    setTask(null);
+    setComments([]);
+    setEditing(false);
+    setReplyTo(null);
+    setText("");
+    setSendError(null);
+    setNotice(null);
+  }, [taskKey]);
 
   const loadTask = useCallback(
     () =>
       request(`/api/agent-tasks/${path}`)
         .then((data) => {
+          if (currentPath.current !== path) return;
           setTask(data);
           setError(null);
         })
-        .catch((e) => setError(e.message)),
+        .catch((e) => {
+          if (currentPath.current === path) setError(e.message);
+        }),
     [path],
   );
   const loadConversation = useCallback(
     () =>
       request(`/api/tasks/${path}/conversation`)
-        .then((data) => setComments(Array.isArray(data) ? data : []))
-        .catch((e) => setError(e.message)),
+        .then((data) => {
+          if (currentPath.current !== path) return;
+          setComments(Array.isArray(data) ? data : []);
+        })
+        .catch((e) => {
+          if (currentPath.current === path) setError(e.message);
+        }),
     [path],
   );
 
@@ -492,6 +515,29 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
                 {task.description || <span className="italic text-slate-400">No description.</span>}
               </p>
             )
+          )}
+
+          {!editing && task?.subtasks?.length > 0 && (
+            <div className="mt-4">
+              <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Subtasks ({task.subtasks.length})
+              </h3>
+              <ul data-testid="task-detail-subtasks" className="space-y-1">
+                {task.subtasks.map((sub) => (
+                  <li key={sub.key}>
+                    <button type="button" data-testid="task-detail-subtask" onClick={() => onOpenTask?.(sub.key)}
+                      className="flex w-full items-center gap-2 text-left text-sm text-sky-700 hover:underline dark:text-sky-400">
+                      <span className={`min-w-0 truncate ${sub.done ? "line-through" : ""}`}>
+                        <span className="font-semibold">{sub.key}</span> {sub.summary}
+                      </span>
+                      <span className={`shrink-0 rounded px-2 py-0.5 text-xs no-underline ${subtaskStatusClass(sub)}`}>
+                        {subtaskStatusLabel(sub, config.mergeRequestedLabel)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
 
           {canEdit && task && !editing && (

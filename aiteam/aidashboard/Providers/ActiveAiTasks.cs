@@ -158,7 +158,7 @@ public sealed class ActiveAiTaskService(
             .ToLookup(child => child.ParentKey!, child => ToSubtask(child, steps), StringComparer.OrdinalIgnoreCase);
     }
 
-    private static int CompareKeys(string left, string right)
+    internal static int CompareKeys(string left, string right)
     {
         var leftNumber = NumberOf(left);
         var rightNumber = NumberOf(right);
@@ -167,7 +167,7 @@ public sealed class ActiveAiTaskService(
             : string.CompareOrdinal(left, right);
     }
 
-    private static ActiveAiSubtask ToSubtask(WorkTask task, IReadOnlyList<TaskFlowStep> steps)
+    internal static ActiveAiSubtask ToSubtask(WorkTask task, IReadOnlyList<TaskFlowStep> steps)
     {
         var step = steps.FirstOrDefault(s => s.Key == task.StepKey);
         return new ActiveAiSubtask(task.Key, task.Title, step?.Name ?? task.StepKey, task.StepKey,

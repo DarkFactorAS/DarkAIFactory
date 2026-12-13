@@ -45,8 +45,27 @@ public static class AgentTaskEndpoints
 
     public static IResult Get(ITaskStore store, IAgentDefinitionRepository projects, string key) =>
         Guard(() => TaskKeys.IsValid(key) && store.Find(key) is { } task && InScope(projects, task.ProjectKey)
-            ? Results.Ok(ToDto(task))
+            ? Results.Ok(WithSubtasks(store, projects, task))
             : Results.NotFound());
+
+    // The task DTO plus its subtasks (same shape as the board's ActiveAiSubtask), so the task dialog can link them.
+    private static object WithSubtasks(ITaskStore store, IAgentDefinitionRepository projects, WorkTask task)
+    {
+        var steps = store.GetSteps();
+        // Subtasks live in the parent's project, so only that project is searched instead of every configured one.
+        var subtasks = store.Search(TaskQuery.ForProject(task.ProjectKey))
+                .Where(child => child.IsSubTask && string.Equals(child.ParentKey, task.Key, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(child => child.Key, Comparer<string>.Create(ActiveAiTaskService.CompareKeys))
+                .Select(child => ActiveAiTaskService.ToSubtask(child, steps))
+                .ToList();
+        return new
+        {
+            id = task.Id, key = task.Key, projectKey = task.ProjectKey, title = task.Title, description = task.Description,
+            step = task.StepKey, issueType = task.IssueType, parentKey = task.ParentKey, flags = task.Flags,
+            blockers = task.Blockers.Select(blocker => blocker.Key), jiraKey = task.JiraKey, created = task.Created,
+            updated = task.Updated, subtasks
+        };
+    }
 
     public static IResult Create(ITaskStore store, IAgentDefinitionRepository projects, AgentTaskRequest? request)
     {
