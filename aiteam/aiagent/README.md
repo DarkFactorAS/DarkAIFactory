@@ -270,6 +270,7 @@ comments until the next cycle.
   sticky `agent_plans.human_gated` flag (never cleared, even after a re-triage; sub-tasks of an approved split inherit it).
   Issues without a plan row, with an unreadable flag, or planned before the flag existed (migration `AgentTables` 21 sets
   existing rows to gated) fail closed. Dashboard merge requests are not affected.
+  Sub-task pull requests (base branch `aiagent/parent/<KEY>`) are the exception: they are merged automatically as soon as they are ready, whatever the project's auto-merge setting, human-gating or agent-code paths say; all other readiness checks (not a draft, review resolved or approved, clean, green builds, branch up to date) still apply. The final check happens when the parent task's own pull request is merged, which is never merged automatically.
 - Dashboard merge requests (`Capabilities/Merge`, `MergeCapability` and `MergeRequestHandler`; formerly part of Review): each cycle the Merge capability searches the agent's
   projects for tasks with the `MergeRequestedLabel` flag (default `aiagent-merge-requested`, set by the
   dashboard). For every open `agent_pull_requests` row of such an issue: a head branch behind its base (`aiagent/parent/<KEY>`

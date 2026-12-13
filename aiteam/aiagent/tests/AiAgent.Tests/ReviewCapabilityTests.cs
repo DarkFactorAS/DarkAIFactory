@@ -84,6 +84,17 @@ public sealed class ReviewCapabilityTests
     }
 
     [Fact]
+    public async Task SubTaskAutoMergeCommentNamesTheParentBranch()
+    {
+        var jira = new CommentJira();
+
+        await ReviewCapability.PostAutoMergeCommentAsync(
+            () => jira, Pr().PullRequest, false, "squash", CancellationToken.None, subTask: true);
+
+        Assert.Contains("sub-task", Assert.Single(jira.Comments).Text);
+    }
+
+    [Fact]
     public async Task AutoMergeCommentFailureOrMissingTrackerDoesNotThrow()
     {
         await ReviewCapability.PostAutoMergeCommentAsync(
@@ -1032,6 +1043,38 @@ public class AutoMergePolicyTests
     [Fact]
     public void Blocks_PullRequestAlreadyInTheMergeQueue() =>
         Assert.NotNull(Reason(Info(files: ["src/Foo.cs"]) with { MergeQueueRequired = true, InMergeQueue = true }));
+
+    private static PullRequestMergeInfo SubTask(string state = "clean", bool draft = false, params string[] files) =>
+        Info(state: state, draft: draft, files: files) with { BaseBranch = "aiagent/parent/DFAI-1" };
+
+    [Fact]
+    public void SubTaskPullRequest_MayChangeAgentCode() =>
+        Assert.Null(Reason(SubTask(files: ["aiteam/aiagent/src/Foo.cs"])));
+
+    [Fact]
+    public void PullRequestIntoMain_StillBlockedForAgentCode() =>
+        Assert.NotNull(Reason(Info(files: ["aiteam/aiagent/src/Foo.cs"]) with { BaseBranch = "main" }));
+
+    [Fact]
+    public void SubTaskPullRequest_StillNeedsReadiness()
+    {
+        Assert.NotNull(Reason(SubTask(draft: true)));
+        Assert.NotNull(Reason(SubTask(state: "blocked")));
+        Assert.NotNull(Reason(SubTask(), total: 0));
+        Assert.NotNull(Reason(SubTask(), unresolved: 1));
+        Assert.NotNull(Reason(SubTask() with { ChecksProblem = "red" }));
+    }
+
+    [Fact]
+    public void ParentPullRequest_IsNeverMerged() =>
+        Assert.NotNull(Reason(Info(branch: "aiagent/parent/DFAI-1", files: ["src/Foo.cs"]) with { BaseBranch = "main" }));
+
+    [Theory]
+    [InlineData("aiagent/parent/DFAI-1", true)]
+    [InlineData("main", false)]
+    [InlineData("", false)]
+    public void DetectsSubTaskByBaseBranch(string baseBranch, bool expected) =>
+        Assert.Equal(expected, AutoMergePolicy.IsSubTaskPullRequest(baseBranch));
 
     [Fact]
     public void Allows_CleanResolvedNonAgentPullRequest() =>
