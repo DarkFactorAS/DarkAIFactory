@@ -184,10 +184,11 @@ public static class TaskActionEndpoints
     /// <summary>Flag that tells the Tech lead agent a user comment awaits its reply. The mode is not stored on the comment.</summary>
     public const string TechDiscussionFlag = "aiagent-tech-discussion";
 
-    // Missing mode defaults to quick_task; returns null for an unknown value.
+    // Missing mode defaults to quick_task; returns null for an unknown value. The dashboard composer sends the hyphenated
+    // values (quick-task / tech-discussion), which are accepted as aliases of the underscore wire values.
     private static string? NormalizeMode(string? mode) =>
         string.IsNullOrWhiteSpace(mode) ? QuickTaskMode
-        : mode.Trim().ToLowerInvariant() is var m && (m == QuickTaskMode || m == TechDiscussionMode) ? m
+        : mode.Trim().ToLowerInvariant().Replace('-', '_') is var m && (m == QuickTaskMode || m == TechDiscussionMode) ? m
         : null;
 
     /// <summary>
