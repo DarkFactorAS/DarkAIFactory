@@ -47,6 +47,19 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
           }
         }
         """;
+    private const string PullRequestMetadataQuery =
+        """
+        query($owner: String!, $name: String!, $number: Int!) {
+          repository(owner: $owner, name: $name) {
+            pullRequest(number: $number) {
+              state
+              headRefName
+              baseRefName
+              headRefOid
+            }
+          }
+        }
+        """;
     private const string ThreadCommentsQuery =
         """
         query($threadId: ID!, $cursor: String) {
@@ -118,7 +131,7 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
         var open = new List<StoredAgentPullRequest>();
         foreach (var pullRequest in pullRequests)
         {
-            var page = await FetchThreadsPageAsync(pullRequest, null, cancellationToken);
+            var page = await FetchThreadsPageAsync(pullRequest, null, cancellationToken, metadataOnly: true);
             if (string.Equals(page.State, "OPEN", StringComparison.OrdinalIgnoreCase))
             {
                 open.Add(pullRequest);
@@ -135,7 +148,7 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
         var states = new Dictionary<long, string>();
         foreach (var pullRequest in pullRequests)
         {
-            var page = await FetchThreadsPageAsync(pullRequest, null, cancellationToken);
+            var page = await FetchThreadsPageAsync(pullRequest, null, cancellationToken, metadataOnly: true);
             states[pullRequest.Id] = page.State;
         }
 
@@ -198,7 +211,7 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
     public async Task<(string Branch, string BaseBranch, string Sha)> GetBranchesAsync(
         StoredAgentPullRequest pullRequest, CancellationToken cancellationToken)
     {
-        var page = await FetchThreadsPageAsync(pullRequest, null, cancellationToken);
+        var page = await FetchThreadsPageAsync(pullRequest, null, cancellationToken, metadataOnly: true);
         return (page.HeadBranch, page.BaseBranch, page.HeadSha);
     }
 
@@ -206,7 +219,7 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
     public async Task<(string Branch, string Sha)> GetHeadAsync(
         StoredAgentPullRequest pullRequest, CancellationToken cancellationToken)
     {
-        var page = await FetchThreadsPageAsync(pullRequest, null, cancellationToken);
+        var page = await FetchThreadsPageAsync(pullRequest, null, cancellationToken, metadataOnly: true);
         return (page.HeadBranch, page.HeadSha);
     }
 
@@ -794,7 +807,8 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
     public void Dispose() => _httpClient.Dispose();
 
     private async Task<ThreadsPage> FetchThreadsPageAsync(
-        StoredAgentPullRequest pullRequest, string? cursor, CancellationToken cancellationToken)
+        StoredAgentPullRequest pullRequest, string? cursor, CancellationToken cancellationToken,
+        bool metadataOnly = false)
     {
         var segments = new Uri(pullRequest.PullRequest.RepositoryUrl).AbsolutePath.Trim('/').Split('/');
         if (segments.Length < 2)
@@ -805,15 +819,18 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
         var name = segments[1].EndsWith(".git", StringComparison.OrdinalIgnoreCase) ? segments[1][..^4] : segments[1];
         var body = new JsonObject
         {
-            ["query"] = PullRequestQuery,
+            ["query"] = metadataOnly ? PullRequestMetadataQuery : PullRequestQuery,
             ["variables"] = new JsonObject
             {
                 ["owner"] = segments[0],
                 ["name"] = name,
-                ["number"] = pullRequest.PullRequest.PullRequestNumber,
-                ["cursor"] = cursor
+                ["number"] = pullRequest.PullRequest.PullRequestNumber
             }
         };
+        if (!metadataOnly)
+        {
+            body["variables"]!["cursor"] = cursor;
+        }
         var root = await SendGraphQlAsync(body, pullRequest.PullRequest.PullRequestUrl, cancellationToken);
         var node = root["data"]?["repository"]?["pullRequest"]
             ?? throw new InvalidDataException($"Pull request {pullRequest.PullRequest.PullRequestUrl} not found.");
