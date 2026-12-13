@@ -7,6 +7,7 @@ import AgentSlots from "./AgentSlots.jsx";
 import ProjectSelector from "./ProjectSelector.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
 import CompletedTasks from "./CompletedTasks.jsx";
+import { bumpVersion } from "./versionBump.js";
 import ActiveStatusesEditor from "./ActiveStatusesEditor.jsx";
 import CardLabelsEditor from "./CardLabelsEditor.jsx";
 import AiLabelsEditor from "./AiLabelsEditor.jsx";
@@ -55,14 +56,16 @@ function useReloadOn(refreshKey, reload) {
   }, [refreshKey, reload]);
 }
 
-function Panel({ title, state, emptyText, children, actions, extra, before }) {
+function Panel({ title, state, emptyText, children, actions, extra, before, bare = false }) {
   const { data, loading, error } = state;
   return (
-    <section className="rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">{title}</h2>
-        {actions}
-      </div>
+    <section className={bare ? undefined : "rounded-lg bg-white dark:bg-slate-800 p-4 shadow"}>
+      {!bare && (
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">{title}</h2>
+          {actions}
+        </div>
+      )}
       {extra}
       {before}
       {loading && <p role="status" className="text-slate-500 dark:text-slate-400">Loading...</p>}
@@ -241,19 +244,11 @@ function hasLabelIgnoreCase(labels, label) {
 
 export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarification", "aiagent-ready-to-merge"];
 
-// Panel title; the total of all matching tasks is appended only when more than 50 tasks match.
-export function activeAiTasksTitle(total) {
-  return Number.isFinite(total) && total > 50 ? `AI tasks (${total})` : "AI tasks";
-}
-
 function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const { canEdit } = useAuth();
   const { projects, isSelected } = useProjectSelection();
   // The task shown in the task dialog (edit + conversation); it stays open even if the task leaves the list.
   const [detailKey, setDetailKey] = useState(null);
-  const [editingState, setEditing] = useState(false);
-  // Without a login the panel is read-only: no status editor and no "add text" form on the cards.
-  const editing = editingState && canEdit;
   // Hidden projects are excluded server-side so the five-task limit applies after the project filter.
   const excluded = projects.filter((key) => !isSelected(key));
   const activeAiUrl = excluded.length
@@ -266,9 +261,10 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
     getCardLabels()
       .then((data) => setCardLabels(data.labels?.length ? data.labels : DEFAULT_CARD_BADGE_LABELS))
       .catch(() => {});
+  // Reload when labels are saved on the config page (labelsVersion bumped in App level state).
   useEffect(() => {
     loadCardLabels();
-  }, []);
+  }, [labelsVersion]);
   // Label names that gate the Approve button (from workflow_labels); defaults until loaded.
   const [approvalLabels, setApprovalLabels] = useState({
     approvalLabel: "aiagent-awaiting-approval",
@@ -340,46 +336,9 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   return (
     <>
     <Panel
-      title={activeAiTasksTitle(state.total)}
+      bare
       state={state}
       emptyText="No active AI tasks."
-      extra={
-        editing && (
-          <>
-            <ActiveStatusesEditor
-              onCancel={() => setEditing(false)}
-              onSaved={() => {
-                setEditing(false);
-                state.reload();
-              }}
-            />
-            <CardLabelsEditor
-              onCancel={() => setEditing(false)}
-              onSaved={() => {
-                setEditing(false);
-                loadCardLabels();
-              }}
-            />
-          </>
-        )
-      }
-      actions={
-        canEdit &&
-        !editing && (
-          <button
-            type="button"
-            aria-label="Configure statuses and labels"
-            title="Configure statuses and labels"
-            onClick={() => setEditing(true)}
-            className="rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-sm"
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
-          </button>
-        )
-      }
     >
       {(allItems) => {
         const items = allItems.filter((task) => isSelected(task.projectKey ?? jiraProjectOf(task.key)));
@@ -622,7 +581,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const agentReloadRef = useRef(() => {});
   const reloadAgents = useCallback(() => agentReloadRef.current(), []);
   const [labelsVersion, setLabelsVersion] = useState(0);
-  const handleLabelsSaved = () => setLabelsVersion((v) => v + 1);
+  const handleLabelsSaved = () => setLabelsVersion(bumpVersion);
   const headerRef = useRef(null);
   const mainRef = useRef(null);
   const navRef = useRef(null);
@@ -729,7 +688,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           {activePage === "flow" && <FlowEditor />}
           {activePage === "config" && (
             <div className="flex flex-col gap-6">
-              <ActiveStatusesEditor onCancel={() => setActivePage(null)} onSaved={() => setTasksVersion((v) => v + 1)} />
+              <ActiveStatusesEditor onCancel={() => setActivePage(null)} onSaved={() => setTasksVersion(bumpVersion)} />
               <CardLabelsEditor onCancel={() => setActivePage(null)} onSaved={handleLabelsSaved} />
               <AiLabelsEditor onCancel={() => setActivePage(null)} onSaved={handleLabelsSaved} />
             </div>
@@ -751,13 +710,13 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         <div data-testid="middle-column" className="flex min-w-0 flex-col gap-6">
           <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} />
           <div className="sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950">
-            <NewTaskBar onCreated={() => setTasksVersion((v) => v + 1)} />
+            <NewTaskBar onCreated={() => setTasksVersion(bumpVersion)} />
           </div>
         </div>
         <div className="space-y-6">
           <ModelOrbs agents={agentState.agents} nowMs={agentState.nowMs} />
           <UsagePanel />
-          <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion((v) => v + 1)} />
+          <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion(bumpVersion)} />
           <CompletedTasks />
         </div>
       </main>
