@@ -90,8 +90,9 @@ internal sealed class BuilderCapability(
             Steps = [settings.SelectedStatus],
             ExcludeEpics = true,
             RequiredFlags = [settings.AnalyzedLabel],
-            // The approval label is not excluded here: approved (resumed) issues are eligible, see IsHeldForApproval.
-            ExcludedFlags = [settings.PickupLabel],
+            // The configured approval label is excluded at query level so a customized label still holds the issue
+            // even when IsHeldForApproval is evaluated with the default label.
+            ExcludedFlags = [settings.PickupLabel, approvalLabel],
             RequireJiraLabelsSynced = true,
             Order = TaskOrder.PriorityThenCreated
         };
