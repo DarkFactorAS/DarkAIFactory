@@ -20,9 +20,13 @@ internal sealed class BuilderCapability(
     Func<Uri, BuilderSettings, GitHubCore> gitHubFactory,
     IRunnerClient runner,
     string workspaceRoot,
-    AiAgent.Metrics.IAgentRunRecorder? recorder = null) : IAgentCapability
+    AiAgent.Metrics.IAgentRunRecorder? recorder = null,
+    Func<string>? loadApprovalLabel = null) : IAgentCapability
 {
     private const string Log = "Builder";
+
+    /// <summary>The configured approval label (workflow_labels), so the planner recognizes the hold.</summary>
+    private string ApprovalLabel => loadApprovalLabel?.Invoke() ?? AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovalLabel;
 
     public AgentCapabilityKind Kind => AgentCapabilityKind.Builder;
 
@@ -39,7 +43,7 @@ internal sealed class BuilderCapability(
             IReadOnlyList<BuilderIssue> candidates;
             try
             {
-                candidates = await jira.FindWorkAsync(BuildQuery(settings, project.JiraProjectKey), cancellationToken);
+                candidates = await jira.FindWorkAsync(BuildQuery(settings, project.JiraProjectKey, ApprovalLabel), cancellationToken);
             }
             catch (Exception exception) when (
                 !cancellationToken.IsCancellationRequested && exception is HttpRequestException or OperationCanceledException)
@@ -64,13 +68,14 @@ internal sealed class BuilderCapability(
         }
     }
 
-    internal static TaskQuery BuildQuery(BuilderSettings settings, string projectKey) =>
+    internal static TaskQuery BuildQuery(
+        BuilderSettings settings, string projectKey, string approvalLabel = AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovalLabel) =>
         TaskQuery.ForProject(projectKey) with
         {
             Steps = [settings.SelectedStatus],
             ExcludeEpics = true,
             RequiredFlags = [settings.AnalyzedLabel],
-            ExcludedFlags = [settings.PickupLabel, AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovalLabel],
+            ExcludedFlags = [settings.PickupLabel, approvalLabel],
             RequireJiraLabelsSynced = true,
             Order = TaskOrder.PriorityThenCreated
         };
@@ -101,7 +106,7 @@ internal sealed class BuilderCapability(
 
         if (issue.Labels.Contains(settings.PickupLabel) || issue.Labels.Contains(settings.FailureLabel) ||
             issue.Labels.Contains(settings.IgnoredLabel) ||
-            issue.Labels.Contains(AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovalLabel) ||
+            issue.Labels.Contains(ApprovalLabel) ||
             !issue.Labels.Contains(settings.AnalyzedLabel) ||
             !string.Equals(issue.StatusName, candidate.StatusName, StringComparison.Ordinal))
         {
@@ -217,7 +222,7 @@ internal sealed class BuilderCapability(
                 // Nothing was committed or pushed (the branch only exists locally), so discarding the workspace
                 // removes the partial work and a resumed run starts clean.
                 await jira.AddCommentAsync(issue.Key, output.Question!, cancellationToken);
-                await jira.AddLabelAsync(issue.Key, AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovalLabel, cancellationToken);
+                await jira.AddLabelAsync(issue.Key, ApprovalLabel, cancellationToken);
                 await ReleaseAsync(settings, jira, issue, inProgressCompleted, cancellationToken);
                 DeleteWorkspace(workspacePath);
                 workspacePath = null;
