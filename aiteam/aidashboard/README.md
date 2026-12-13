@@ -16,9 +16,8 @@ when Jira is configured, the aiagent Jira capability mirrors the changes made he
 used as a filter; the only filter is the configured active statuses (`Dashboard.ActiveStatuses`, step keys or names,
 set through the cogwheel; an empty list means every step that is not in the Done category). The 50 most recently
 updated tasks are chosen and then listed in a stable order by key (project key, then the number: DFAI-9 before DFAI-10).
-The `X-Total-Count` response header carries the number of all matching tasks (not capped at 50); the panel title
-becomes "AI tasks (N)" only when N is greater than 50.
-The dashboard's "AI tasks" panel polls this endpoint every 30 seconds
+The `X-Total-Count` response header carries the number of all matching tasks (not capped at 50).
+The dashboard's task view (no title, frame or gear since DFAI-376) polls this endpoint every 30 seconds
 (background refreshes keep the current list; a failed poll keeps the last list
 and shows the error).
 Tests: `dotnet test aiteam/aidashboard/tests/aidashboard.Tests.csproj`.
@@ -219,8 +218,8 @@ panel on the Analytics page uses it and redraws the graph.
 Active statuses: `GET /api/settings/active-statuses` returns `{ statuses }`; `PUT /api/settings/active-statuses`
 (`statuses`, login required, 401 otherwise) validates (max 20 statuses, 1-255 chars, no commas; spaces
 are allowed; 400 otherwise), writes only `settings[aidashboard, Dashboard.ActiveStatuses]` and updates the running app
-immediately. An empty list means: show every non-Done status. The cogwheel button in the "AI tasks" header
-opens the editor and reloads the panel after saving.
+immediately. An empty list means: show every non-Done status. The editor lives on the config page; saving there bumps
+`tasksVersion`/`labelsVersion` in `App.jsx`, so the task view refetches without a page reload.
 
 Card labels: `GET /api/settings/card-labels` returns `{ labels }`; `PUT /api/settings/card-labels` (`labels`,
 login required, 401 otherwise) validates like the AI labels (max 20, 1-255 chars, no whitespace or commas; 400
