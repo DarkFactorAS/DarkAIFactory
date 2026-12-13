@@ -52,10 +52,8 @@ public static class AgentTaskEndpoints
     private static object WithSubtasks(ITaskStore store, IAgentDefinitionRepository projects, WorkTask task)
     {
         var steps = store.GetSteps();
-        var scope = projects.ListProjectKeys().ToList();
-        var subtasks = scope.Count == 0
-            ? []
-            : store.Search(new TaskQuery(scope))
+        // Subtasks live in the parent's project, so only that project is searched instead of every configured one.
+        var subtasks = store.Search(TaskQuery.ForProject(task.ProjectKey))
                 .Where(child => child.IsSubTask && string.Equals(child.ParentKey, task.Key, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(child => child.Key, Comparer<string>.Create(ActiveAiTaskService.CompareKeys))
                 .Select(child => ActiveAiTaskService.ToSubtask(child, steps))
