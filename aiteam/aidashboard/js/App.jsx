@@ -24,6 +24,8 @@ import { isSubtasksOpen } from "./subtaskExpand.js";
 import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass } from "./subtaskStatusColor.js";
 import useTheme from "./useTheme.js";
 import useCardDetailLevel from "./useCardDetailLevel.js";
+import useTaskSortMode from "./useTaskSortMode.js";
+import { sortTasks } from "./taskSort.js";
 import { CARD_DETAIL_LEVELS, detailLevelLayout, truncateTitle } from "./cardDetailLevel.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
@@ -280,6 +282,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
     clarificationLabel: NEEDS_CLARIFICATION_LABEL,
   });
   const { level: detailLevel, setLevel: setDetailLevel } = useCardDetailLevel();
+  const { mode: sortMode, setMode: setSortMode } = useTaskSortMode();
   const layout = detailLevelLayout(detailLevel);
   const [jiraBaseUrl, setJiraBaseUrl] = useState(null);
   useEffect(() => {
@@ -354,6 +357,17 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
         ) : (
         <>
         <div className="mb-2 flex items-center justify-end gap-2 text-xs">
+          <label htmlFor="ai-task-sort" className="text-slate-500 dark:text-slate-400">Sort by</label>
+          <select
+            id="ai-task-sort"
+            data-testid="ai-task-sort"
+            value={sortMode}
+            onChange={(e) => setSortMode(e.target.value)}
+            className="rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-800"
+          >
+            <option value="id">AI task ID</option>
+            <option value="status">Status</option>
+          </select>
           <label htmlFor="ai-card-detail-level" className="text-slate-500 dark:text-slate-400">Detail level</label>
           <select
             id="ai-card-detail-level"
@@ -368,7 +382,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
           </select>
         </div>
         <ul className="space-y-3">
-          {groupByParent(items, () => false).map(({ task, depth }) => {
+          {groupByParent(sortTasks(items, sortMode, approvalLabels.mergeRequestedLabel), () => false).map(({ task, depth }) => {
             const subtask = depth > 0;
             const working = workingKeys.has(String(task.key).toLowerCase());
             const childWorking = childWorkingKeys.has(String(task.key).toLowerCase());
