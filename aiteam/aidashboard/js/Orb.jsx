@@ -65,11 +65,11 @@ function makeSprite() {
   return c;
 }
 
-// With paused (or prefers-reduced-motion) a single still frame is drawn.
-export default function Orb({ state, rgb, intensity = 1, paused, size = 120, label }) {
+// With prefers-reduced-motion a single still frame is drawn.
+export default function Orb({ state, rgb, intensity = 1, size = 120, label }) {
   const ref = useRef(null);
-  const live = useRef({ state, rgb, intensity, paused });
-  live.current = { state, rgb, intensity, paused };
+  const live = useRef({ state, rgb, intensity });
+  live.current = { state, rgb, intensity };
   const redraw = useRef(() => {});
 
   useEffect(() => {
@@ -198,7 +198,7 @@ export default function Orb({ state, rgb, intensity = 1, paused, size = 120, lab
     const frame = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      if (live.current.paused || reduced.matches) {
+      if (reduced.matches) {
         raf = 0;
         return;
       }
@@ -209,7 +209,7 @@ export default function Orb({ state, rgb, intensity = 1, paused, size = 120, lab
     };
 
     const kick = () => {
-      if (live.current.paused || reduced.matches) {
+      if (reduced.matches) {
         // Still frame: jump straight to the target state.
         Object.assign(cur, TARGET[live.current.state]);
         cur.col = [...(STATE_RGB[live.current.state] ?? live.current.rgb)];
@@ -231,7 +231,7 @@ export default function Orb({ state, rgb, intensity = 1, paused, size = 120, lab
   }, [size]);
 
   // Redraw / restart the animation when state or pause changes.
-  useEffect(() => redraw.current(), [state, paused, intensity, rgb]);
+  useEffect(() => redraw.current(), [state, intensity, rgb]);
 
   return <canvas ref={ref} style={{ width: size, height: size, display: "block" }} role="img" aria-label={label} />;
 }
