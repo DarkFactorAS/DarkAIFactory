@@ -158,6 +158,17 @@ internal sealed class FakePlanningRunner(Func<JiraIssue, string> plan) : IPlanni
         return Task.FromResult((Respond ?? plan)(issue));
     }
 
+    public List<string> Discussed { get; } = [];
+    public Func<JiraIssue, string> Discuss { get; set; } = _ => "reply";
+
+    public Task<string> DiscussAsync(
+        AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration,
+        JiraIssue issue, CancellationToken cancellationToken)
+    {
+        Discussed.Add(issue.Key);
+        return Task.FromResult(Discuss(issue));
+    }
+
     public Task<string> CreateParentPullRequestAsync(
         AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration,
         string headBranch, string issueKey, string summary, CancellationToken cancellationToken) =>
@@ -245,6 +256,69 @@ public sealed class PlanningTests
         Assert.Contains("aiagent-planned", f.Jira.Issues["DFAI-1"].Labels);
         Assert.Contains(f.Jira.Comments["DFAI-1"], c => c.Contains("Change file X."));
     }
+
+    private static TaskComment UserComment(string body) =>
+        new(1, 1, "thor", body, DateTime.UtcNow, false) { AuthorType = TaskCommentAuthor.User };
+
+    private const string SmallPlan = "{\"decision\":\"small\",\"plan\":\"P\"}";
+
+    [Fact]
+    public async Task TechDiscussionRepliesInTheThreadAndDoesNotAdvanceTheTask()
+    {
+        var f = new Fixture(SmallPlan, true, Issue("DFAI-1", TechDiscussion.Flag, "aiagent-planned"));
+        f.Jira.Conversations["DFAI-1"] = [UserComment("Should we cache this?")];
+        f.Runner.Discuss = _ => "Which cache layer do you prefer?";
+
+        await f.RunAsync();
+
+        Assert.Equal(["DFAI-1"], f.Runner.Discussed);
+        Assert.Contains("Which cache layer do you prefer?", Assert.Single(f.Jira.Comments["DFAI-1"]));
+        var issue = f.Jira.Issues["DFAI-1"];
+        Assert.DoesNotContain(TechDiscussion.Flag, issue.Labels);
+        Assert.DoesNotContain("aiagent-analyzed", issue.Labels);
+        Assert.Equal("Selected", issue.StatusName);
+        Assert.Empty(f.Jira.Transitions);
+    }
+
+    [Fact]
+    public async Task TechDiscussionSignalsWhenThereAreNoMoreQuestions()
+    {
+        var f = new Fixture(SmallPlan, true, Issue("DFAI-1", TechDiscussion.Flag, "aiagent-planned"));
+        f.Jira.Conversations["DFAI-1"] = [UserComment("Use Redis.")];
+        f.Runner.Discuss = _ => "Plan updated to use Redis.\n" + TechDiscussion.NoMoreQuestionsMarker;
+
+        await f.RunAsync();
+
+        var reply = Assert.Single(f.Jira.Comments["DFAI-1"]);
+        Assert.Contains("Plan updated to use Redis.", reply);
+        Assert.Contains("No more questions", reply);
+        Assert.DoesNotContain(TechDiscussion.NoMoreQuestionsMarker, reply);
+        Assert.Empty(f.Jira.Transitions);
+    }
+
+    [Fact]
+    public async Task TechDiscussionIsSkippedWithoutTheFlag()
+    {
+        var f = new Fixture(SmallPlan, true, Issue("DFAI-1", "aiagent-planned"));
+        f.Jira.Conversations["DFAI-1"] = [UserComment("hello")];
+
+        await f.RunAsync();
+
+        Assert.Empty(f.Runner.Discussed);
+    }
+
+    [Fact]
+    public void TechDiscussionPromptForbidsImplementingAndHandingOver()
+    {
+        var prompt = TechDiscussion.BuildPrompt(Issue());
+        Assert.Contains("never hand the task to the builder", prompt);
+        Assert.Contains("do not implement code", prompt);
+        Assert.Contains(TechDiscussion.NoMoreQuestionsMarker, prompt);
+    }
+
+    [Fact]
+    public void TechDiscussionRejectsAnEmptyReply() =>
+        Assert.Throws<InvalidOperationException>(() => TechDiscussion.FormatReply("  "));
 
     [Fact]
     public async Task PlanningReleasesTheIssueClaimWhenDone()

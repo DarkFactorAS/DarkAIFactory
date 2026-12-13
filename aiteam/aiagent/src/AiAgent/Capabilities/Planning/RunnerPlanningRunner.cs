@@ -14,9 +14,25 @@ internal sealed class RunnerPlanningRunner(
 {
     private readonly string _workspaceRoot = workspaceRoot ?? RunnerPolicy.WorkspaceRoot;
 
-    public async Task<string> GeneratePlanAsync(
+    public Task<string> GeneratePlanAsync(
         AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration,
-        JiraIssue issue, CancellationToken cancellationToken)
+        JiraIssue issue, CancellationToken cancellationToken) =>
+        RunReadOnlyAsync(
+            context, settings, configuration, issue, "planning",
+            PlanningPrompts.BuildTriagePrompt(issue, context.Rules.For(CapabilityRulesets.PlanningTriage)),
+            cancellationToken);
+
+    public Task<string> DiscussAsync(
+        AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration,
+        JiraIssue issue, CancellationToken cancellationToken) =>
+        RunReadOnlyAsync(
+            context, settings, configuration, issue, "the tech discussion of",
+            TechDiscussion.BuildPrompt(issue, context.Rules.For(CapabilityRulesets.PlanningTriage)),
+            cancellationToken);
+
+    private async Task<string> RunReadOnlyAsync(
+        AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration,
+        JiraIssue issue, string activity, string prompt, CancellationToken cancellationToken)
     {
         var id = Guid.NewGuid().ToString("N");
         var workspace = Path.Combine(_workspaceRoot, $"plan-{id}");
@@ -37,14 +53,13 @@ internal sealed class RunnerPlanningRunner(
                     context.Agent.LlmModel?.Trim() ?? string.Empty,
                     RunnerModes.Plan,
                     workspace,
-                    PromptComposer.Compose(context.Agent, PlanningPrompts.BuildTriagePrompt(
-                        issue, context.Rules.For(CapabilityRulesets.PlanningTriage))),
+                    PromptComposer.Compose(context.Agent, prompt),
                     CopilotToken: provider == "copilot" ? settings.GitHub.AgentGitHubToken : null),
                 cancellationToken);
             if (response.ExitCode != 0)
             {
                 throw new InvalidOperationException(
-                    $"The runner failed planning {issue.Key} with exit code {response.ExitCode}: " +
+                    $"The runner failed {activity} {issue.Key} with exit code {response.ExitCode}: " +
                     PlanningPrompts.LimitForComment(response.Output));
             }
 

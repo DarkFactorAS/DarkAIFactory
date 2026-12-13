@@ -14,6 +14,11 @@ internal interface IPlanningRunner
         AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration,
         JiraIssue issue, CancellationToken cancellationToken);
 
+    /// <summary>Runs the tech lead in read-only mode and returns its reply to the discussion comment.</summary>
+    Task<string> DiscussAsync(
+        AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration,
+        JiraIssue issue, CancellationToken cancellationToken);
+
     Task<string> CreateParentPullRequestAsync(
         AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration,
         string headBranch, string issueKey, string summary, CancellationToken cancellationToken);
@@ -34,6 +39,9 @@ internal sealed class PlanningCapability(
     AiAgent.Metrics.IAgentRunRecorder? recorder = null) : IAgentCapability
 {
     public const string AgentName = "aiagent";
+
+    /// <summary>Set after a tech discussion reply so the task waits for the person's next comment.</summary>
+    public const string WaitingLabel = "aiagent-tech-discussion-waiting";
 
     public AgentCapabilityKind Kind => AgentCapabilityKind.Planning;
 
@@ -91,10 +99,17 @@ internal sealed class PlanningCapability(
             },
             (config, head, key, summary, token) =>
                 runner.CreateParentPullRequestAsync(context, settings, config, head, key, summary, token));
+        var discussed = await DiscussAsync(context, settings, configuration, jira, record, cancellationToken);
         await planner.ReportExcludedIssuesAsync(project.JiraProjectKey, cancellationToken);
         foreach (var issue in await jira.SearchAsync(configuration.Query, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (discussed.Contains(issue.Key))
+            {
+                // The task was just discussed: the discussion never advances it, so it is not planned in this cycle.
+                continue;
+            }
+
             using var claim = context.ClaimLock.TryAcquire(context.AgentId, issue.Key);
             if (claim is null)
             {
@@ -103,6 +118,20 @@ internal sealed class PlanningCapability(
 
             try
             {
+                // Resume gate scoped to tasks that went through tech discussion: the waiting label is set after a
+                // discussion reply and cleared once a person comments again.
+                if (issue.Labels.Contains(WaitingLabel))
+                {
+                    var conversation = await jira.GetConversationAsync(issue.Key, cancellationToken);
+                    var last = conversation.LastOrDefault(comment => !string.IsNullOrWhiteSpace(comment.Body));
+                    if (last is null || last.AuthorType != TaskCommentAuthor.User)
+                    {
+                        continue;
+                    }
+
+                    await jira.RemoveLabelAsync(issue.Key, WaitingLabel, cancellationToken);
+                }
+
                 await record(issue.Key, async run =>
                 {
                     currentRun.Value = run;
@@ -141,5 +170,58 @@ internal sealed class PlanningCapability(
                 }
             }
         }
+    }
+
+    /// <summary>Replies to tasks with new tech discussion comments. The task never advances.</summary>
+    private async Task<HashSet<string>> DiscussAsync(
+        AgentContext context, IntegrationSettings settings, PlanningConfiguration configuration, IPlanningTasks jira,
+        AiAgent.Metrics.RecordRun record, CancellationToken cancellationToken)
+    {
+        var discussed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var candidate in await jira.SearchAsync(TechDiscussion.BuildQuery(configuration), cancellationToken))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!candidate.Labels.Contains(TechDiscussion.Flag))
+            {
+                continue;
+            }
+
+            using var claim = context.ClaimLock.TryAcquire(context.AgentId, candidate.Key);
+            if (claim is null)
+            {
+                continue;
+            }
+
+            discussed.Add(candidate.Key);
+            try
+            {
+                await record(candidate.Key, async run =>
+                {
+                    await TechDiscussion.ReplyAsync(jira, candidate, (issue, token) =>
+                    {
+                        run.Begin();
+                        return runner.DiscussAsync(context, settings, configuration, issue, token);
+                    }, cancellationToken);
+                    await jira.AddLabelAsync(candidate.Key, WaitingLabel, cancellationToken);
+                    run.Succeed();
+                }, true);
+            }
+            catch (RunnerBusyException exception)
+            {
+                AgentLog.LogOutput(DFLogLevel.INFO, "Planning", $"Discussion of {candidate.Key} deferred: {exception.Message}");
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                AgentLog.LogOutput(
+                    DFLogLevel.ERROR, "Planning",
+                    $"Discussion of {candidate.Key} failed: {exception.Message}. Retrying next cycle.");
+            }
+        }
+
+        return discussed;
     }
 }
