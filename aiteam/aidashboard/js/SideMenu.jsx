@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useAuth } from "./auth.jsx";
+import { visibleMenuItems } from "./navPages.js";
 
 export const SIDE_MENU_STORAGE_KEY = "aidashboard.sideMenuExpanded";
 
@@ -74,12 +76,14 @@ export const MENU_ITEMS = [
   { id: "rules", label: "Rules", icon: RulesIcon },
   { id: "flow", label: "Flow", icon: FlowIcon },
   { id: "analytics", label: "Analytics", icon: ChartIcon },
+  { id: "config", label: "Config", icon: CogIcon },
 ];
 
 // Left navigation. Expanded shows icon + text, collapsed shows icons only. Below the lg
 // breakpoint it is always collapsed so it does not squeeze the dashboard grid.
 export default function SideMenu({ activePage, onSelect, navRef, autoHideAgents = false, onToggleAutoHideAgents }) {
   const [expanded, setExpanded] = useState(readStoredExpanded);
+  const { canEdit } = useAuth();
 
   const toggle = () => {
     const next = !expanded;
@@ -121,7 +125,7 @@ export default function SideMenu({ activePage, onSelect, navRef, autoHideAgents 
         </svg>
       </button>
       <ul className="space-y-1">
-        {MENU_ITEMS.map(({ id, label, icon: Icon }) => {
+        {visibleMenuItems(MENU_ITEMS, canEdit).map(({ id, label, icon: Icon }) => {
           const active = activePage === id;
           return (
             <li key={id}>

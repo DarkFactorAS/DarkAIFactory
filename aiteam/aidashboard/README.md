@@ -14,11 +14,10 @@ when Jira is configured, the aiagent Jira capability mirrors the changes made he
 `GET /api/tasks/active-ai` returns at most 50 tasks (`key`, `summary`, `status` (readable step name), `statusKey`,
 `description`, `labels` (flag keys), `flagNames`, `jiraKey`, `parentKey`) of the configured projects. Flags are not
 used as a filter; the only filter is the configured active statuses (`Dashboard.ActiveStatuses`, step keys or names,
-set through the cogwheel; an empty list means every step that is not in the Done category). The 50 most recently
+set on the Config page; an empty list means every step that is not in the Done category). The 50 most recently
 updated tasks are chosen and then listed in a stable order by key (project key, then the number: DFAI-9 before DFAI-10).
-The `X-Total-Count` response header carries the number of all matching tasks (not capped at 50); the panel title
-becomes "AI tasks (N)" only when N is greater than 50.
-The dashboard's "AI tasks" panel polls this endpoint every 30 seconds
+The `X-Total-Count` response header carries the number of all matching tasks (not capped at 50).
+The dashboard's task view (no title, frame or gear since DFAI-376) polls this endpoint every 30 seconds
 (background refreshes keep the current list; a failed poll keeps the last list
 and shows the error).
 Tests: `dotnet test aiteam/aidashboard/tests/aidashboard.Tests.csproj`.
@@ -219,13 +218,13 @@ panel on the Analytics page uses it and redraws the graph.
 Active statuses: `GET /api/settings/active-statuses` returns `{ statuses }`; `PUT /api/settings/active-statuses`
 (`statuses`, login required, 401 otherwise) validates (max 20 statuses, 1-255 chars, no commas; spaces
 are allowed; 400 otherwise), writes only `settings[aidashboard, Dashboard.ActiveStatuses]` and updates the running app
-immediately. An empty list means: show every non-Done status. The cogwheel button in the "AI tasks" header
-opens the editor and reloads the panel after saving.
+immediately. An empty list means: show every non-Done status. The editor lives on the config page; saving there bumps
+`tasksVersion`/`labelsVersion` in `App.jsx`, so the task view refetches without a page reload.
 
 Card labels: `GET /api/settings/card-labels` returns `{ labels }`; `PUT /api/settings/card-labels` (`labels`,
 login required, 401 otherwise) validates like the AI labels (max 20, 1-255 chars, no whitespace or commas; 400
 otherwise), writes only `settings[aidashboard, Dashboard.CardLabels]` and updates the running app immediately.
-The same cogwheel editor has a "Labels to show on cards" field. An empty list means the defaults below.
+The Config page editor also has a "Labels to show on cards" field. An empty list means the defaults below.
 
 Team name (DFAI-251): `GET /api/settings/team-name` (public) returns `{ teamName }`; `PUT /api/settings/team-name`
 (`teamName`, login required, 401 otherwise) trims the value and accepts 0-100 characters without control
@@ -252,7 +251,7 @@ Manual check (team name): logged out, the cogwheel opens the overlay with a read
 `Alpha` and the header and tab show "DarkAIFactory - Alpha" without a reload, also after a reload; an empty name
 restores "AI Team workflow"; 101 characters shows an error; check light and dark themes.
 
-Manual check (cogwheel): open the cogwheel, save `In Progress` and the list narrows without a reload;
+Manual check (active statuses): open the Config page, save `In Progress` and the list narrows without a reload;
 an empty value restores all non-Done statuses; saving with an expired session opens the login page; the list survives a reload.
 See the configuration guide for migrating existing credentials into the database.
 
