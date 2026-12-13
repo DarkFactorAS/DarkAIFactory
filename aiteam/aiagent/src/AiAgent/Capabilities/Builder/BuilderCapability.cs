@@ -180,6 +180,24 @@ internal sealed class BuilderCapability(
             ImplementAsync(context, settings, repositoryUrl, jira, issue, plan, run, resumed, cancellationToken));
     }
 
+    private void MarkPlanAwaitingApproval(AgentContext context, string issueKey, AgentPlan storedPlan)
+    {
+        var marker = AiAgent.Capabilities.Planning.TriageResult.MarkerFor(AiAgent.Capabilities.Planning.TriageDecision.NeedsApproval);
+        try
+        {
+            if (storedPlan.AgentId == context.AgentId &&
+                AiAgent.Capabilities.Planning.TriageResult.ReadMarker(storedPlan.Plan) != AiAgent.Capabilities.Planning.TriageDecision.NeedsApproval)
+            {
+                plans.ReplacePlan(context.AgentId, issueKey, storedPlan.RequirementsHash!, $"{marker}\n{storedPlan.Plan}");
+            }
+            plans.MarkHumanGated(context.AgentId, issueKey, "approval");
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or System.Data.Common.DbException)
+        {
+            AgentLog.LogOutput(DFLogLevel.ERROR, Log, $"Could not mark the plan of {issueKey} as awaiting approval: {exception.Message}");
+        }
+    }
+
     private static Task IgnoreAsync(
         AgentContext context, IBuilderTasks jira, BuilderIssue issue, string reason, CancellationToken cancellationToken)
     {
@@ -223,7 +241,7 @@ internal sealed class BuilderCapability(
             branchName = await gitHub.CloneAndBranchAsync(
                 workspacePath, issue.Key, issue.Summary, baseBranch, cancellationToken);
 
-            var plan = storedPlan.Plan;
+            var plan = AiAgent.Capabilities.Planning.TriageResult.StripMarker(storedPlan.Plan);
 
             var before = await jira.GetIssueAsync(issue.Key, cancellationToken);
             if (ManagerPlan.Fingerprint(before.Summary, before.Description, repositoryUrl) !=
@@ -248,6 +266,9 @@ internal sealed class BuilderCapability(
                 // removes the partial work and a resumed run starts clean.
                 await jira.AddCommentAsync(issue.Key, output.Question!, cancellationToken);
                 await jira.AddLabelAsync(issue.Key, ApprovalLabel, cancellationToken);
+                // Planning runs before the Builder and clears approval labels on a posted plan that is not gated.
+                // Mark the plan as awaiting approval so Planning leaves the issue gated until a human approves.
+                MarkPlanAwaitingApproval(context, issue.Key, storedPlan);
                 await ReleaseAsync(settings, jira, issue, inProgressCompleted, cancellationToken);
                 DeleteWorkspace(workspacePath);
                 workspacePath = null;
