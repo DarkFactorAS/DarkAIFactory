@@ -21,14 +21,16 @@ internal sealed class BuilderCapability(
     IRunnerClient runner,
     string workspaceRoot,
     AiAgent.Metrics.IAgentRunRecorder? recorder = null,
-    Func<string>? loadApprovalLabel = null) : IAgentCapability
+    Func<string>? loadApprovalLabel = null,
+    Func<string>? loadApprovedLabel = null) : IAgentCapability
 {
     private const string Log = "Builder";
 
     /// <summary>The configured approval label (workflow_labels), so the planner recognizes the hold.</summary>
     private string ApprovalLabel => loadApprovalLabel?.Invoke() ?? AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovalLabel;
 
-    private const string ApprovedLabel = AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovedLabel;
+    /// <summary>The configured approved label (workflow_labels) a human adds to release a held issue.</summary>
+    private string ApprovedLabel => loadApprovedLabel?.Invoke() ?? AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovedLabel;
 
     /// <summary>
     /// A held issue (approval label) is only eligible again once a human added the approved label; failed
