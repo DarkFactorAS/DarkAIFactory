@@ -62,7 +62,8 @@ public enum PullRequestState
 }
 
 /// <summary>A pull request row from agent_pull_requests including its database ID and state.</summary>
-public sealed record StoredAgentPullRequest(long Id, AgentPullRequestRecord PullRequest, PullRequestState State = PullRequestState.Open);
+public sealed record StoredAgentPullRequest(long Id, AgentPullRequestRecord PullRequest, PullRequestState State = PullRequestState.Open,
+    string? AutoMergeBlocked = null);
 
 /// <summary>agent_pull_requests.</summary>
 public sealed class AgentPullRequestRepository(IDbConnectionFactory connectionFactory) : IAgentPullRequestRepository
@@ -89,7 +90,7 @@ public sealed class AgentPullRequestRepository(IDbConnectionFactory connectionFa
         GetAllStored().Select(stored => stored.PullRequest).ToList();
 
     private const string SelectColumns =
-        "SELECT `id`, `agent_id`, `jira_key`, `repository_url`, `pr_number`, `pr_url`, `state` FROM `agent_pull_requests` ";
+        "SELECT `id`, `agent_id`, `jira_key`, `repository_url`, `pr_number`, `pr_url`, `state`, `auto_merge_blocked` FROM `agent_pull_requests` ";
 
     public IReadOnlyList<StoredAgentPullRequest> GetStoredForAgent(long agentId)
     {
@@ -127,12 +128,15 @@ public sealed class AgentPullRequestRepository(IDbConnectionFactory connectionFa
 
     public const int MaxAutoMergeBlockedLength = 300;
 
+    /// <summary>The form of <paramref name="reason"/> that is stored: cut to <see cref="MaxAutoMergeBlockedLength"/>.</summary>
+    public static string? TruncateAutoMergeBlocked(string? reason) =>
+        reason is { Length: > MaxAutoMergeBlockedLength }
+            ? reason[..(MaxAutoMergeBlockedLength - 3)] + "..."
+            : reason;
+
     public void SetAutoMergeBlocked(long id, string? reason)
     {
-        if (reason is { Length: > MaxAutoMergeBlockedLength })
-        {
-            reason = reason[..(MaxAutoMergeBlockedLength - 3)] + "...";
-        }
+        reason = TruncateAutoMergeBlocked(reason);
 
         using var command = connectionFactory.CreateCommand(reason is null
             ? "UPDATE `agent_pull_requests` SET `auto_merge_blocked` = NULL WHERE `id` = @id"
@@ -156,7 +160,8 @@ public sealed class AgentPullRequestRepository(IDbConnectionFactory connectionFa
                 reader.GetInt64(0),
                 new AgentPullRequestRecord(
                     reader.GetInt64(1), reader.GetString(2), reader.GetString(3), reader.GetInt64(4), reader.GetString(5)),
-                Enum.Parse<PullRequestState>(reader.GetString(6))));
+                Enum.Parse<PullRequestState>(reader.GetString(6)),
+                reader.IsDBNull(7) ? null : reader.GetString(7)));
         }
 
         return result;

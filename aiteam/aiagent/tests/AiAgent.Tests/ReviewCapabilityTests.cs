@@ -916,6 +916,61 @@ public sealed class ReviewCapabilityTests
         Assert.Equal([(5L, expected)], repo.Blocked);
     }
 
+    private static async Task RunBlockedCycleAsync(PrRepo repo, CommentJira jira, bool allResolved = true)
+    {
+        var capability = new ReviewCapability(
+            new ReviewOptions("t", "reviewer", 3), repo, new FakeStore { Attempts = { [10] = 3, [11] = 3, [12] = 3 } },
+            new FakeGit([]), new RunnerClient(new Uri("http://runner.invalid"), new GraphQlStub()),
+            new GraphQlStub(allResolved: allResolved),
+            createTaskTracker: () => jira);
+        var context = new AgentContext(
+            new AgentDefinition(1, "a", "r", "b", "Claude", null, true, false), ["DFAI"], new NoLock());
+        await capability.RunCycleAsync(context, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BlockedReasonPostsOneJiraCommentOnlyWhenItIsNewOrChanged()
+    {
+        var repo = new PrRepo();
+        var jira = new CommentJira();
+
+        await RunBlockedCycleAsync(repo, jira);
+        var comment = Assert.Single(jira.Comments);
+        Assert.Contains(ReviewCapability.AutoMergeDisabledReason, comment.Text);
+        Assert.Contains("Merge button", comment.Text);
+
+        // Same reason already stored: no new comment.
+        repo.All[0] = repo.All[0] with { AutoMergeBlocked = ReviewCapability.AutoMergeDisabledReason };
+        await RunBlockedCycleAsync(repo, jira);
+        Assert.Single(jira.Comments);
+
+        // Changed reason: new comment.
+        repo.All[0] = repo.All[0] with { AutoMergeBlocked = "something else" };
+        await RunBlockedCycleAsync(repo, jira);
+        Assert.Equal(2, jira.Comments.Count);
+    }
+
+    [Fact]
+    public async Task ClearedBlockedReasonPostsNoComment()
+    {
+        var repo = new PrRepo();
+        var jira = new CommentJira();
+
+        await RunBlockedCycleAsync(repo, jira, allResolved: false);
+
+        Assert.Empty(jira.Comments);
+    }
+
+    [Fact]
+    public async Task JiraFailureWhileCommentingOnBlockedReasonDoesNotBreakTheReview()
+    {
+        var repo = new PrRepo();
+
+        await RunBlockedCycleAsync(repo, new CommentJira(throws: true));
+
+        Assert.Equal([(5L, ReviewCapability.AutoMergeDisabledReason)], repo.Blocked);
+    }
+
     [Fact]
     public async Task TerminalRowsAreNotQueriedOnGitHub()
     {

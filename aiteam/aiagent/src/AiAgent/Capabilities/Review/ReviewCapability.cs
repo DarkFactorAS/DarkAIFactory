@@ -342,11 +342,11 @@ public sealed class ReviewCapability(
         await TryUpdateReadinessLabelAsync(pullRequest.PullRequest.JiraKey, readyToMerge, cancellationToken);
 
         // The dashboard shows the stored reason next to the Merge button, so it is only kept while the PR is ready.
-        void Blocked(string? reason) => TrySetAutoMergeBlocked(pullRequest, readyToMerge ? reason : null);
+        Task Blocked(string? reason) => TrySetAutoMergeBlockedAsync(pullRequest, readyToMerge ? reason : null, cancellationToken);
 
         if (!candidate)
         {
-            Blocked(null);
+            await Blocked(null);
             return;
         }
 
@@ -357,7 +357,7 @@ public sealed class ReviewCapability(
 
         if (!autoMergeEnabled)
         {
-            Blocked(AutoMergeDisabledReason);
+            await Blocked(AutoMergeDisabledReason);
             return;
         }
 
@@ -385,7 +385,7 @@ public sealed class ReviewCapability(
             {
                 await client.UpdateBranchAsync(pullRequest, info.HeadSha, cancellationToken);
                 Log($"{prefix}: branch was {info.BehindBy} commit(s) behind '{info.BaseBranch}'; updated it. Merging after the builds are green.");
-                Blocked($"the branch was behind '{info.BaseBranch}' and was updated; it is merged once the builds are green");
+                await Blocked($"the branch was behind '{info.BaseBranch}' and was updated; it is merged once the builds are green");
                 return;
             }
 
@@ -393,7 +393,7 @@ public sealed class ReviewCapability(
             if (gatedReason is not null)
             {
                 Log($"{prefix}: not merged automatically: {gatedReason}.");
-                Blocked(gatedReason);
+                await Blocked(gatedReason);
                 return;
             }
 
@@ -401,7 +401,7 @@ public sealed class ReviewCapability(
             if (reason is not null)
             {
                 Log($"{prefix}: not merged automatically: {reason}.");
-                Blocked(reason);
+                await Blocked(reason);
                 return;
             }
 
@@ -410,14 +410,14 @@ public sealed class ReviewCapability(
                 await client.EnqueueAsync(pullRequest, info.NodeId, info.HeadSha, cancellationToken);
                 Log($"{prefix} was added to the merge queue automatically.");
                 await TryCommentAutoMergedAsync(pullRequest, true, cancellationToken, isSubTaskPr);
-                Blocked(null);
+                await Blocked(null);
                 return;
             }
 
             await client.MergeAsync(pullRequest, info.HeadSha, options.MergeMethod, cancellationToken);
             Log($"{prefix} was merged automatically ({options.MergeMethod}).");
             await TryCommentAutoMergedAsync(pullRequest, false, cancellationToken, isSubTaskPr);
-            Blocked(null);
+            await Blocked(null);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -442,7 +442,8 @@ public sealed class ReviewCapability(
         }
     }
 
-    private void TrySetAutoMergeBlocked(StoredAgentPullRequest pullRequest, string? reason)
+    private async Task TrySetAutoMergeBlockedAsync(
+        StoredAgentPullRequest pullRequest, string? reason, CancellationToken cancellationToken)
     {
         try
         {
@@ -452,6 +453,55 @@ public sealed class ReviewCapability(
         {
             AgentLog.LogOutput(DFLogLevel.WARNING, Category,
                 $"{pullRequest.PullRequest.JiraKey}: could not store the automatic-merge status: {exception.Message}");
+            return;
+        }
+
+        // Comment only when the reason first appears or changes; the stored value is truncated, so compare that form too.
+        if (reason is null)
+        {
+            return;
+        }
+
+        var storedReason = AgentPullRequestRepository.TruncateAutoMergeBlocked(reason) ?? reason;
+        if (reason == pullRequest.AutoMergeBlocked || storedReason == pullRequest.AutoMergeBlocked)
+        {
+            return;
+        }
+
+        await PostAutoMergeBlockedCommentAsync(createTaskTracker, pullRequest.PullRequest, storedReason, cancellationToken);
+    }
+
+    /// <summary>
+    /// Posts a Jira comment saying why a ready pull request is not merged automatically. A Jira failure is logged only.
+    /// </summary>
+    internal static async Task PostAutoMergeBlockedCommentAsync(
+        Func<ITaskTracker>? createTaskTracker, AgentPullRequestRecord pullRequest, string reason,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (createTaskTracker is null)
+            {
+                return;
+            }
+
+            var text = $"Pull request #{pullRequest.PullRequestNumber} ({pullRequest.PullRequestUrl}) is ready to merge " +
+                       $"but could not be merged automatically: {reason}. " +
+                       "Use the Merge button on the dashboard to merge it manually.";
+            var jira = createTaskTracker();
+            try
+            {
+                await jira.AddCommentAsync(pullRequest.JiraKey, text, cancellationToken);
+            }
+            finally
+            {
+                (jira as IDisposable)?.Dispose();
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"{pullRequest.JiraKey}: could not comment on the blocked automatic merge: {exception.Message}");
         }
     }
 
