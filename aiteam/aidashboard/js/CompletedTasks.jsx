@@ -10,8 +10,13 @@ import { bucketByLocalDay } from "./completedTasksChart.js";
 const CHART_HEIGHT_PX = 96;
 const MIN_BAR_PX = 4;
 
+const isReported = (v) => typeof v === "number" && Number.isFinite(v);
+
 function barTooltip(bucket) {
-  return `AI time: ${formatDuration(bucket.aiDurationMs)} · Cost: ${formatCost(bucket.costUsd)} · ${bucket.count} ${bucket.count === 1 ? "task" : "tasks"}`;
+  // Show N/A (not 0) when no task in the bucket reported the metric.
+  const hasDuration = bucket.tasks.some((t) => isReported(t.aiDurationMs));
+  const hasCost = bucket.tasks.some((t) => isReported(t.costUsd));
+  return `AI time: ${formatDuration(hasDuration ? bucket.aiDurationMs : null)} · Cost: ${formatCost(hasCost ? bucket.costUsd : null)} · ${bucket.count} ${bucket.count === 1 ? "task" : "tasks"}`;
 }
 
 // Completed AI tasks of the last 7 local days as a bar chart; selecting a day lists its task keys.
