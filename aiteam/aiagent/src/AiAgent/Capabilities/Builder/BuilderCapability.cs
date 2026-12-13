@@ -176,7 +176,10 @@ internal sealed class BuilderCapability(
             issue.Key, issue.Labels, jira.RemoveLabelAsync,
             message => AgentLog.LogOutput(DFLogLevel.WARNING, Log, message), cancellationToken);
         AgentLog.LogOutput(DFLogLevel.INFO, Log, $"Claiming {issue.Key}: {issue.Summary}");
-        var resumed = issue.Labels.Contains(ApprovalLabel) && issue.Labels.Contains(ApprovedLabel);
+        // Planning runs first and consumes both approval labels once approved, so the labels alone are not a reliable
+        // signal. MarkPlanAwaitingApproval leaves the NeedsApproval marker on the stored plan until Builder consumes it.
+        var resumed = (issue.Labels.Contains(ApprovalLabel) && issue.Labels.Contains(ApprovedLabel)) ||
+            AiAgent.Capabilities.Planning.TriageResult.ReadMarker(plan.Plan) == AiAgent.Capabilities.Planning.TriageDecision.NeedsApproval;
         var record = (recorder ?? AiAgent.Metrics.NullAgentRunRecorder.Instance).Bind(context, Kind);
         await record(issue.Key, run =>
             ImplementAsync(context, settings, repositoryUrl, jira, issue, plan, run, resumed, cancellationToken));
