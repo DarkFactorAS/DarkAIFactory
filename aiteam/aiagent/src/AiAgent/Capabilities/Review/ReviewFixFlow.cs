@@ -26,7 +26,8 @@ public static class FixDecision
 /// Fixes a pull request's review comments one at a time. For each comment: prompt with only that comment, the
 /// runner, bounds check (only the comment's file), build/test, then a separate commit and push whose message
 /// says what was fixed and where. A comment with nothing to fix gets a reply in its thread. Pushes only to the PR head branch, never forced, and never when nothing changed.
-/// After the run, review threads whose comments were all pushed are resolved on GitHub.
+/// After the run, review threads whose comments were all handled are resolved on GitHub. A comment with
+/// nothing to fix counts as handled, except for a master task that has sub-tasks: its thread stays open for a human.
 /// </summary>
 public sealed class ReviewFixFlow(
     long agentId,
@@ -38,14 +39,17 @@ public sealed class ReviewFixFlow(
     int maxAttempts,
     string? buildCommand,
     string? testCommand,
-    IReadOnlyList<string>? rules = null)
+    IReadOnlyList<string>? rules = null,
+    Func<StoredAgentPullRequest, bool>? isMasterTaskWithSubTasks = null)
 {
     private const string Category = "ReviewFix";
 
     /// <summary>Reply posted in the review thread when the AI agent finds nothing to change.</summary>
     public const string NoFixReplyText =
-        "The AI agent reviewed this comment but did not find any fix to make, so no changes were pushed. " +
-        "Leaving this thread open for a human reviewer.";
+        "The AI agent reviewed this comment but did not find any fix to make, so no changes were pushed.";
+
+    /// <summary>Wording used before no-change threads were resolved; still recognised as the agent's own reply.</summary>
+    private const string LegacyNoFixReplyText = NoFixReplyText + " Leaving this thread open for a human reviewer.";
 
     public async Task<FixResult> RunAsync(
         StoredAgentPullRequest pullRequest,
@@ -87,6 +91,7 @@ public sealed class ReviewFixFlow(
         var quarantineWorkspace = false;
         string? lastError = null;
         var pushedIds = new HashSet<long>();
+        var noChangeIds = new HashSet<long>();
         try
         {
             for (var index = 0; index < eligible.Count; index++)
@@ -103,6 +108,9 @@ public sealed class ReviewFixFlow(
                     case FixOutcome.Pushed:
                         pushed++;
                         pushedIds.Add(comment.Id);
+                        break;
+                    case FixOutcome.NoChanges:
+                        noChangeIds.Add(comment.Id);
                         break;
                     case FixOutcome.Failed:
                         failed++;
@@ -124,7 +132,7 @@ public sealed class ReviewFixFlow(
             if (!cancellationToken.IsCancellationRequested)
             {
                 await ResolveCompletedThreadsAsync(
-                    pullRequest, comments, pushedIds, used, threadMembers, cancellationToken);
+                    pullRequest, comments, pushedIds, noChangeIds, used, threadMembers, cancellationToken);
             }
         }
 
@@ -134,7 +142,7 @@ public sealed class ReviewFixFlow(
 
     /// <summary>True when the comment is a no-fix reply this flow posted itself.</summary>
     public static bool IsGeneratedReply(ReviewComment comment) =>
-        string.Equals(comment.Body?.Trim(), NoFixReplyText, StringComparison.Ordinal);
+        comment.Body?.Trim() is NoFixReplyText or LegacyNoFixReplyText;
 
     private async Task<CommentResult> FixCommentAsync(
         StoredAgentPullRequest pullRequest,
@@ -261,14 +269,14 @@ public sealed class ReviewFixFlow(
 
     /// <summary>
     /// Nothing to fix is not an error: the comment is Resolved (not retried), a reply in its thread says the AI
-    /// agent found no fix, and the thread stays open for a human.
+    /// agent found no fix, and the thread is resolved afterwards unless the PR belongs to a master task with sub-tasks.
     /// </summary>
     private async Task<CommentResult> NoChangesAsync(
         StoredAgentPullRequest pullRequest, ReviewComment comment, string reason, CancellationToken cancellationToken)
     {
         AgentLog.LogOutput(DFLogLevel.INFO, Category,
             $"PR #{pullRequest.PullRequest.PullRequestNumber}: comment {comment.Id}: {reason}; nothing to push. " +
-            "The review thread is left open for a human.");
+            "The review thread is resolved unless this is a master task with sub-tasks.");
         attempts.Record(agentId, pullRequest.Id, [comment.Id], "Resolved", countAttempt: false, error: null);
         if (!string.IsNullOrEmpty(comment.ThreadId))
         {
@@ -293,10 +301,11 @@ public sealed class ReviewFixFlow(
     }
 
     /// <summary>
-    /// Resolves each review thread whose outstanding comments were all pushed in this run. A thread with any
-    /// sibling comment that failed, made no changes, was skipped for exhausted attempts, or was not reached
-    /// stays open. A comment that made no changes is marked Resolved in the database (it is not retried), but
-    /// its thread is deliberately left open on GitHub for a human, with a reply explaining that no fix was found.
+    /// Resolves each review thread whose outstanding comments were all handled in this run: pushed, or found to
+    /// need no change. A thread with any sibling comment that failed, was skipped for exhausted attempts, or was
+    /// not reached stays open. A no-change comment is marked Resolved in the database (it is not retried) and
+    /// answered with a reply; its thread is resolved on GitHub too, except when the PR belongs to a master task
+    /// that has sub-tasks: then the thread is deliberately left open for a human to close.
     /// A thread containing a retried comment also stays open: an earlier cycle may have handled a sibling (for
     /// example one that made no changes) that later polls no longer return, so this run cannot see it.
     /// </summary>
@@ -304,11 +313,18 @@ public sealed class ReviewFixFlow(
         StoredAgentPullRequest pullRequest,
         IReadOnlyList<ReviewComment> comments,
         IReadOnlySet<long> pushedIds,
+        IReadOnlySet<long> noChangeIds,
         IReadOnlyDictionary<long, int> priorAttempts,
         IReadOnlyList<ReviewThreadMember>? threadMembers,
         CancellationToken cancellationToken)
     {
-        if (pushedIds.Count == 0)
+        var completedIds = new HashSet<long>(pushedIds);
+        if (noChangeIds.Count > 0 && !IsMasterTaskWithSubTasks(pullRequest))
+        {
+            completedIds.UnionWith(noChangeIds);
+        }
+
+        if (completedIds.Count == 0)
         {
             return;
         }
@@ -329,13 +345,13 @@ public sealed class ReviewFixFlow(
                     Members: thread.Select(c => (c.Id, c.Status)).ToList()));
         foreach (var thread in threads)
         {
-            if (!thread.Members.Any(c => pushedIds.Contains(c.Id)))
+            if (!thread.Members.Any(c => completedIds.Contains(c.Id)))
             {
                 continue;
             }
 
             var unfinished = thread.Members
-                .Where(c => c.Status != "Actionable" || !pushedIds.Contains(c.Id))
+                .Where(c => c.Status != "Actionable" || !completedIds.Contains(c.Id))
                 .Select(c => c.Id)
                 .ToList();
             if (unfinished.Count > 0)
@@ -360,6 +376,27 @@ public sealed class ReviewFixFlow(
             // A failure to resolve must not turn a pushed fix into a failure.
             await ResolveThreadAsync(
                 pullRequest, thread.ThreadId, thread.Members.Select(c => c.Id).ToList(), cancellationToken);
+        }
+    }
+
+    /// <summary>Fails closed: when the lookup throws, the PR is treated as a master task and its threads stay open.</summary>
+    private bool IsMasterTaskWithSubTasks(StoredAgentPullRequest pullRequest)
+    {
+        if (isMasterTaskWithSubTasks is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            return isMasterTaskWithSubTasks(pullRequest);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"PR #{pullRequest.PullRequest.PullRequestNumber}: could not check for sub-tasks; " +
+                $"leaving no-change threads open: {exception.Message}");
+            return true;
         }
     }
 

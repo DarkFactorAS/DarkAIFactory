@@ -631,7 +631,8 @@ public sealed class ReviewCapability(
             var flow = new ReviewFixFlow(
                 context.AgentId, runner, git, NoLocalCommands.Instance, attempts, client,
                 options.MaxAttempts, buildCommand: null, testCommand: null,
-                rules: context.Rules.For(CapabilityRulesets.ReviewFixComments));
+                rules: context.Rules.For(CapabilityRulesets.ReviewFixComments),
+                isMasterTaskWithSubTasks: pr => plans?.HasSubTasks(pr.PullRequest.JiraKey) ?? false);
             Log($"PR #{number}: fixing {comments.Count} comment(s) one at a time.");
             var result = await flow.RunAsync(pullRequest, branch, comments, workspace, cancellationToken, threadMembers);
             quarantineWorkspace = result.QuarantineWorkspace;
