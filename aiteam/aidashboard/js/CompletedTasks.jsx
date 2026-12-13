@@ -5,7 +5,7 @@ import { formatCost, formatDuration } from "./AgentMetrics.jsx";
 import TaskDetail from "./TaskDetail.jsx";
 import { jiraProjectOf } from "./JiraIssues.jsx";
 import { useProjectSelection } from "./useProjectSelection.jsx";
-import { bucketByLocalDay } from "./completedTasksChart.js";
+import { bucketByLocalDay, truncateTitle } from "./completedTasksChart.js";
 
 const CHART_HEIGHT_PX = 96;
 const MIN_BAR_PX = 4;
@@ -60,12 +60,18 @@ export default function CompletedTasks() {
               ? MIN_BAR_PX
               : Math.max(MIN_BAR_PX, Math.round((bucket.count / maxCount) * CHART_HEIGHT_PX));
             return (
-              <div key={bucket.dateKey} className="flex flex-1 flex-col items-center gap-1">
+              <div
+                key={bucket.dateKey}
+                data-testid="completed-day-column"
+                data-today={bucket.isToday ? "true" : undefined}
+                aria-current={bucket.isToday ? "date" : undefined}
+                className="flex flex-1 flex-col items-center gap-1"
+              >
                 <span className="text-xs text-slate-600 dark:text-slate-300">{bucket.count}</span>
                 <button
                   type="button"
                   data-testid="completed-day-bar"
-                  aria-label={`${bucket.label}: ${bucket.count} ${bucket.count === 1 ? "task" : "tasks"}`}
+                  aria-label={`${bucket.label}${bucket.isToday ? " (today)" : ""}: ${bucket.count} ${bucket.count === 1 ? "task" : "tasks"}`}
                   aria-pressed={active}
                   title={barTooltip(bucket)}
                   onClick={() => setSelectedDayKey(bucket.dateKey)}
@@ -80,7 +86,15 @@ export default function CompletedTasks() {
                       : "bg-slate-300 group-hover:bg-slate-400 dark:bg-slate-600 dark:group-hover:bg-slate-500"}`}
                   />
                 </button>
-                <span aria-hidden="true" className="text-xs font-medium text-slate-600 dark:text-slate-300">{bucket.letter}</span>
+                <span
+                  aria-hidden="true"
+                  data-testid="completed-day-letter"
+                  className={bucket.isToday
+                    ? "text-xs font-bold text-blue-600 underline underline-offset-2 dark:text-blue-400"
+                    : "text-xs font-medium text-slate-600 dark:text-slate-300"}
+                >
+                  {bucket.letter}
+                </span>
               </div>
             );
           })}
@@ -105,7 +119,7 @@ export default function CompletedTasks() {
           ) : (
             <ul data-testid="completed-tasks-list" className="divide-y divide-slate-200 dark:divide-slate-700">
               {selectedBucket.tasks.map((task) => (
-                <li key={task.key} data-testid="completed-task-row" className="py-2 text-sm">
+                <li key={task.key} data-testid="completed-task-row" className="flex min-w-0 items-baseline gap-2 whitespace-nowrap py-2 text-sm">
                   <button
                     type="button"
                     data-testid="completed-task-key"
@@ -114,6 +128,9 @@ export default function CompletedTasks() {
                   >
                     {task.key}
                   </button>
+                  <span data-testid="completed-task-title" title={task.summary ?? ""} className="text-slate-700 dark:text-slate-200">
+                    {truncateTitle(task.summary)}
+                  </span>
                 </li>
               ))}
             </ul>
