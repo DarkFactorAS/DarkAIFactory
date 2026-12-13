@@ -472,14 +472,11 @@ A red "Wont Fix" label is shown right after the task key when the task carries t
 Optional query parameter `range`: `last24Hours` (default) or `last7Days`; any other value (including the former `allTime`) returns 400.
 Optional `projects` is a comma-separated list of configured project keys (case-insensitive); unknown or empty keys return 400.
 When omitted, all builder projects are included. Selected projects without a builder yield no tasks.
-The section header has its own "24h" / "7d" toggle (local state, not persisted, default "24h"); it is independent of
-the "All" / "7d" toggle of the Agents box.
-The header shows the count of listed tasks for the selected range, e.g. "Completed tasks (3)" (`data-testid="completed-tasks-count"`); it is hidden while loading or on error.
-The first 5 tasks (`VISIBLE_TASK_COUNT`, API order) are always shown. When there are more, a "Show N more" button below the list (`data-testid="completed-tasks-toggle"`, `aria-expanded`) expands the rest as one section ("Show less" collapses it; state is not persisted and resets when the 24h/7d range changes). No toggle is shown with 5 or fewer tasks.
-Each row has an info button (`completed-task-info`, `aria-label` "View details of KEY") that opens the task dialog (`js/TaskDetail.jsx` with `readOnly`): title, description, status, Jira link and conversation, read-only. No Edit, Move to, Start, merge/approve, comment input or other mutating control is shown, even when logged in; it only calls GET endpoints. Esc, ×, or a backdrop click closes it.
+The view shows a vertical bar chart of tasks completed per local day for the last 7 days, with weekday letters under the bars
+and a tooltip with the AI time, cost and task count of the day. Clicking a day opens a list of that day's task keys, which can be closed
+with "×". Clicking a key opens the read-only task details dialog (`js/TaskDetail.jsx` with `readOnly`): title, description, status, Jira link
+and conversation. No Edit, Move to, Start, merge/approve, comment input or other mutating control is shown, even when logged in; it only calls GET endpoints. Esc, ×, or a backdrop click closes it.
 The "Completed tasks" section sits in the right column (below the Jira issues panel) and refreshes on the 30 s poll.
-Each row shows the task key followed by the task title, trimmed and capped at 20 characters with "..." appended when
-it was cut (`truncateTitle` in `js/CompletedTasks.jsx`); the full title stays in the tooltip.
 
 Selection and field semantics:
 
@@ -504,12 +501,12 @@ Code: `Controllers/CompletedTasks.cs` (Done task source and endpoint), `Reposito
 
 Manual check (after `npm install && npm run build` and starting the dashboard):
 
-1. Complete an issue that an agent worked on: it appears at the top of "Completed tasks" within 30 s with its cost,
-   AI time and agent names; hovering the key shows the summary, hovering the cost/time block shows the wall-clock time.
-2. A Done issue worked on only by a Copilot agent (no cost reported) shows "Cost: N/A".
+1. Complete an issue that an agent worked on: today's bar of the "Completed tasks" chart grows within 30 s; the tooltip shows the AI time, cost
+   and task count, and clicking the bar lists the task key.
+2. A day with only a Copilot-agent task (no cost reported) shows "N/A" as cost in the tooltip.
 3. Check the section in the light and dark themes (Theme selector in the header): text, dividers and card background
    remain readable in both.
-4. Click the "i" button on a completed row: the read-only dialog opens with the task information and no Edit, Move to,
+4. Click a task key in the day list (close the list with "×"): the read-only dialog opens with the task information and no Edit, Move to,
    Start, merge/approve or comment controls (also when logged in); Esc closes it.
 
 ## Left menu (DFAI-284)

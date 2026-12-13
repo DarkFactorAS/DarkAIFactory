@@ -1,0 +1,55 @@
+// Pure helper for the "completed tasks" 7-day chart. No React imports.
+
+const DAYS = 7;
+const LETTERS = ["S", "M", "T", "W", "T", "F", "S"]; // indexed by Date#getDay() (0 = Sunday)
+
+const pad = (n) => String(n).padStart(2, "0");
+
+const toDateKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+/**
+ * Buckets completed tasks into the last 7 LOCAL calendar days (oldest first,
+ * last entry = today).
+ *
+ * NOTE: the server window is 7×24h, not 7 local calendar days, so the oldest
+ * local day may be partial and therefore undercount.
+ */
+export function bucketByLocalDay(tasks, now = new Date()) {
+  const buckets = [];
+  const byKey = new Map();
+  for (let i = DAYS - 1; i >= 0; i--) {
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    const bucket = {
+      dateKey: toDateKey(date),
+      date,
+      letter: LETTERS[date.getDay()],
+      label: date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }).replace(",", ""),
+      count: 0,
+      costUsd: 0,
+      aiDurationMs: 0,
+      tasks: [],
+    };
+    buckets.push(bucket);
+    byKey.set(bucket.dateKey, bucket);
+  }
+
+  for (const task of tasks ?? []) {
+    if (!task || task.completedAt == null) continue;
+    const completed = new Date(task.completedAt);
+    const time = completed.getTime();
+    if (Number.isNaN(time)) continue;
+    const bucket = byKey.get(toDateKey(completed));
+    if (!bucket) continue;
+    bucket.count += 1;
+    bucket.costUsd += num(task.costUsd);
+    bucket.aiDurationMs += num(task.aiDurationMs);
+    bucket.tasks.push(task);
+  }
+
+  for (const bucket of buckets) {
+    bucket.tasks.sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime());
+  }
+  return buckets;
+}
