@@ -60,7 +60,7 @@ internal static class TechDiscussion
     public static string FormatReply(string output)
     {
         var lines = output.Trim().Split('\n').Select(line => line.TrimEnd()).ToList();
-        var done = lines.Any(line => line.Trim() == NoMoreQuestionsMarker);
+        var done = lines.LastOrDefault(line => line.Trim().Length > 0)?.Trim() == NoMoreQuestionsMarker;
         var body = string.Join('\n', lines.Where(line => line.Trim() != NoMoreQuestionsMarker)).Trim();
         if (body.Length == 0 && !done)
         {
