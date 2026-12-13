@@ -124,6 +124,15 @@ public static class AutoMergePolicy
             && (string.Equals(info.MergeableState, "blocked", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(info.MergeableState, "has_hooks", StringComparison.OrdinalIgnoreCase)));
 
+    /// <summary>
+    /// True for the pull request of a sub-task: its base is the parent task's integration branch. These are merged
+    /// as soon as they are ready; the final check happens when the parent task's own pull request is merged.
+    /// </summary>
+    public static bool IsSubTaskPullRequest(string? baseBranch) =>
+        baseBranch is not null && baseBranch.StartsWith(ParentBranchPrefix, StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsSubTaskPullRequest(PullRequestMergeInfo info) => IsSubTaskPullRequest(info.BaseBranch);
+
     /// <summary>Returns null when the pull request may be merged, otherwise the reason it may not.</summary>
     public static string? BlockReason(
         PullRequestMergeInfo info, int totalThreads, int unresolvedThreads, int failedCount,
@@ -167,6 +176,11 @@ public static class AutoMergePolicy
         if (info.HeadBranch.StartsWith(ParentBranchPrefix, StringComparison.OrdinalIgnoreCase))
         {
             return "it is the pull request of a parent task with sub-tasks";
+        }
+
+        if (IsSubTaskPullRequest(info))
+        {
+            return null;
         }
 
         var agentFile = info.ChangedFiles.FirstOrDefault(file => agentCodePaths.Any(prefix =>

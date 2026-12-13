@@ -174,8 +174,9 @@ public sealed class ReviewCapability(
     }
 
     private Task TryCommentAutoMergedAsync(
-        StoredAgentPullRequest pullRequest, bool queued, CancellationToken cancellationToken) =>
-        PostAutoMergeCommentAsync(createTaskTracker, pullRequest.PullRequest, queued, options.MergeMethod, cancellationToken);
+        StoredAgentPullRequest pullRequest, bool queued, CancellationToken cancellationToken, bool subTask = false) =>
+        PostAutoMergeCommentAsync(
+            createTaskTracker, pullRequest.PullRequest, queued, options.MergeMethod, cancellationToken, subTask);
 
     /// <summary>
     /// Posts a separate Jira comment saying the agent merged (or queued) the pull request automatically.
@@ -183,7 +184,7 @@ public sealed class ReviewCapability(
     /// </summary>
     internal static async Task PostAutoMergeCommentAsync(
         Func<ITaskTracker>? createTaskTracker, AgentPullRequestRecord pullRequest, bool queued,
-        string mergeMethod, CancellationToken cancellationToken)
+        string mergeMethod, CancellationToken cancellationToken, bool subTask = false)
     {
         try
         {
@@ -192,11 +193,14 @@ public sealed class ReviewCapability(
                 return;
             }
 
+            var reasonText = subTask
+                ? "because it is a sub-task pull request, which is merged into the parent branch as soon as it is ready"
+                : "because the auto-merge setting of the project is on";
             var text = queued
                 ? $"Pull request #{pullRequest.PullRequestNumber} ({pullRequest.PullRequestUrl}) was added to the merge queue automatically " +
-                  "because the auto-merge setting of the project is on. GitHub merges it when the queue checks pass."
+                  reasonText + ". GitHub merges it when the queue checks pass."
                 : $"Pull request #{pullRequest.PullRequestNumber} ({pullRequest.PullRequestUrl}) was merged automatically ({mergeMethod}) " +
-                  "because the auto-merge setting of the project is on.";
+                  reasonText + ".";
             var jira = createTaskTracker();
             try
             {
@@ -271,10 +275,28 @@ public sealed class ReviewCapability(
         CancellationToken cancellationToken)
     {
         // Read the head before counting so the counts can be tied to the commit they were checked against.
-        var autoMergeEnabled = IsAutoMergeEnabled(pullRequest.PullRequest.JiraKey);
-        var checkedHead = autoMergeEnabled
-            ? (await client.GetHeadAsync(pullRequest, cancellationToken)).Sha
-            : null;
+        var projectAutoMerge = IsAutoMergeEnabled(pullRequest.PullRequest.JiraKey);
+        string? checkedHead = null;
+        var isSubTaskPr = false;
+        try
+        {
+            var (_, baseBranch, sha) = await client.GetBranchesAsync(pullRequest, cancellationToken);
+            checkedHead = sha;
+            isSubTaskPr = AutoMergePolicy.IsSubTaskPullRequest(baseBranch);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            if (projectAutoMerge)
+            {
+                throw;
+            }
+
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"{pullRequest.PullRequest.JiraKey}: could not read the pull request branches: {exception.Message}");
+        }
+
+        // Sub-task pull requests are always merged when ready, whatever the project setting says.
+        var autoMergeEnabled = projectAutoMerge || isSubTaskPr;
         var counts = await client.CountThreadsAsync(pullRequest, cancellationToken);
         if (counts is not { } threads)
         {
@@ -353,6 +375,12 @@ public sealed class ReviewCapability(
                 return;
             }
 
+            if (AutoMergePolicy.IsSubTaskPullRequest(info.BaseBranch) != isSubTaskPr)
+            {
+                Log($"{prefix}: not merged automatically: the base branch changed while review threads were checked; retrying in the next cycle.");
+                return;
+            }
+
             if (info.BehindBy > 0 && !info.IsDraft && (info.ReviewerApproved || threads.Total > 0))
             {
                 await client.UpdateBranchAsync(pullRequest, info.HeadSha, cancellationToken);
@@ -361,7 +389,7 @@ public sealed class ReviewCapability(
                 return;
             }
 
-            var gatedReason = HumanGatedReason(plans, pullRequest.PullRequest.JiraKey);
+            var gatedReason = isSubTaskPr ? null : HumanGatedReason(plans, pullRequest.PullRequest.JiraKey);
             if (gatedReason is not null)
             {
                 Log($"{prefix}: not merged automatically: {gatedReason}.");
@@ -381,14 +409,14 @@ public sealed class ReviewCapability(
             {
                 await client.EnqueueAsync(pullRequest, info.NodeId, info.HeadSha, cancellationToken);
                 Log($"{prefix} was added to the merge queue automatically.");
-                await TryCommentAutoMergedAsync(pullRequest, true, cancellationToken);
+                await TryCommentAutoMergedAsync(pullRequest, true, cancellationToken, isSubTaskPr);
                 Blocked(null);
                 return;
             }
 
             await client.MergeAsync(pullRequest, info.HeadSha, options.MergeMethod, cancellationToken);
             Log($"{prefix} was merged automatically ({options.MergeMethod}).");
-            await TryCommentAutoMergedAsync(pullRequest, false, cancellationToken);
+            await TryCommentAutoMergedAsync(pullRequest, false, cancellationToken, isSubTaskPr);
             Blocked(null);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
