@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass } from "./subtaskStatusColor.js";
+import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass, hasStartedSubtask } from "./subtaskStatusColor.js";
 
 test("done is green", () => {
   assert.match(subtaskStatusClass({ status: "Done", done: true }), /green/);
@@ -44,4 +44,62 @@ test("subtask badge: partial is yellow/orange", () => {
 
 test("subtask badge: all done is green", () => {
   assert.match(subtaskBadgeClass(3, 3), /green/);
+});
+
+const PURPLE = "bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200";
+
+test("subtask badge: 0 done with In Progress subtask is purple", () => {
+  assert.equal(subtaskBadgeClass(0, 3, [{ status: "In Progress", statusKey: "inprogress" }, { status: "To Do" }]), PURPLE);
+  assert.equal(subtaskBadgeClass(0, 1, [{ status: "In Progress" }]), PURPLE);
+});
+
+test("subtask badge: 0 done with In Review subtask is purple", () => {
+  assert.equal(subtaskBadgeClass(0, 2, [{ status: "In Review", statusKey: "inreview" }, { status: "To Do" }]), PURPLE);
+});
+
+test("subtask badge: 0 done with Merge requested subtask is purple", () => {
+  const sub = { status: "In Review", statusKey: "inreview", flags: ["aiagent-merge-requested"] };
+  assert.equal(subtaskStatusLabel(sub), "Merge requested");
+  assert.equal(subtaskBadgeClass(0, 2, [sub, { status: "To Do" }]), PURPLE);
+  assert.equal(subtaskBadgeClass(0, 1, [{ status: "Merge requested" }]), PURPLE);
+});
+
+test("subtask badge: 0 done with custom status is purple", () => {
+  assert.equal(subtaskBadgeClass(0, 2, [{ status: "QA" }, { status: "Backlog" }]), PURPLE);
+});
+
+test("subtask badge: 0 done with only To Do / Backlog is grey", () => {
+  const cls = subtaskBadgeClass(0, 2, [{ status: "To Do", statusKey: "todo" }, { status: "Backlog" }]);
+  assert.match(cls, /slate/);
+  assert.doesNotMatch(cls, /purple/);
+});
+
+test("subtask badge: 0 done with missing, null or empty subtasks is grey", () => {
+  assert.match(subtaskBadgeClass(0, 3), /slate/);
+  assert.match(subtaskBadgeClass(0, 3, null), /slate/);
+  assert.match(subtaskBadgeClass(0, 3, []), /slate/);
+});
+
+test("subtask badge: partially done with others started stays orange, not purple", () => {
+  const cls = subtaskBadgeClass(1, 3, [{ status: "Done", done: true }, { status: "In Progress" }, { status: "QA" }]);
+  assert.match(cls, /yellow/);
+  assert.doesNotMatch(cls, /purple/);
+});
+
+test("subtask badge: all done is green even with subtasks", () => {
+  const cls = subtaskBadgeClass(2, 2, [{ status: "Done", done: true }, { status: "Done", done: true }]);
+  assert.match(cls, /green/);
+});
+
+test("subtask with missing or empty status is not started", () => {
+  assert.equal(hasStartedSubtask([{}, { status: "" }, { status: "  " }, null]), false);
+  assert.match(subtaskBadgeClass(0, 2, [{}, { status: "" }]), /slate/);
+});
+
+test("hasStartedSubtask", () => {
+  assert.equal(hasStartedSubtask([{ status: "To Do" }, { status: "In Progress" }]), true);
+  assert.equal(hasStartedSubtask([{ status: "To Do" }, { status: "Backlog" }]), false);
+  assert.equal(hasStartedSubtask([{ status: "Done", done: true }]), false);
+  assert.equal(hasStartedSubtask(undefined), false);
+  assert.equal(hasStartedSubtask([]), false);
 });
