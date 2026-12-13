@@ -39,5 +39,6 @@ export function detailLevelLayout(level) {
 export function truncateTitle(summary, max = 20) {
   if (summary == null) return "";
   const text = String(summary);
-  return text.length <= max ? text : text.slice(0, max) + "…";
+  const chars = Array.from(text);
+  return chars.length <= max ? text : chars.slice(0, max).join("") + "…";
 }
