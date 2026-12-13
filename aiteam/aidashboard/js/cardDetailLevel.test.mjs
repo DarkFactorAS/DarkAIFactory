@@ -55,3 +55,24 @@ test("layout per level", () => {
   assert.deepEqual(mod.detailLevelLayout("small"), { level: "small", jiraKey: false, description: false, editIcon: false, lines: 1 });
   assert.equal(mod.detailLevelLayout("nope").level, "full");
 });
+
+test("truncateTitle returns empty string for null, undefined and empty", () => {
+  assert.equal(mod.truncateTitle(null), "");
+  assert.equal(mod.truncateTitle(undefined), "");
+  assert.equal(mod.truncateTitle(""), "");
+});
+
+test("truncateTitle leaves a title of exactly 20 chars unchanged", () => {
+  const title = "a".repeat(20);
+  assert.equal(mod.truncateTitle(title), title);
+});
+
+test("truncateTitle cuts a 21 char title to 20 chars plus ellipsis", () => {
+  assert.equal(mod.truncateTitle("a".repeat(21)), "a".repeat(20) + "…");
+});
+
+test("truncateTitle truncates a long title", () => {
+  const title = "Add a very long summary that should be shortened on small cards";
+  assert.equal(mod.truncateTitle(title), "Add a very long summ…");
+  assert.equal(mod.truncateTitle(title, 5), "Add a…");
+});
