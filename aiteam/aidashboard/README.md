@@ -99,6 +99,13 @@ dashboard carry the user name as author.
   (`workflow_labels[aiagent, ClarificationLabel]`, default `aiagent-needs-clarification`) the comment is the answer:
   the flag is removed and the planner plans the task again with the conversation. Returns 201
   `{ key, id, resumed, comment }`.
+  The body may carry `mode`: `quick_task` (default; the hyphenated `quick-task` is accepted too) keeps the behaviour
+  above. `tech_discussion` (`tech-discussion`) only stores the comment and sets the flag `aiagent-tech-discussion`
+  so the Tech lead replies in the thread; the flow step and the clarification flag stay untouched (`resumed` is false).
+  Any other mode returns 400. The response carries the normalised `mode`.
+- `POST /api/tasks/{key}/create-tasks`: manual trigger of the Tech lead's `create_tasks` triage from the discussion. Sets
+  the flag `aiagent-create-tasks` and adds a comment of the dashboard; 409 when it was already requested or the task has
+  no comment of a person yet. Never sent automatically.
 - `PUT /api/tasks/{key}` (body `{ summary, description }`): overwrites title and description (summary required, one
   line, at most 255 characters; description optional, at most 32767). Any task can be edited; a changed title or
   description makes the planner plan it again.
@@ -110,6 +117,10 @@ messages are on the left (🤖), people on the right, system notes centred, and 
 each agent message has **Reply** (`chat-reply-button`) and a composer at the bottom sends comments (Ctrl/⌘+Enter). A card
 whose task waits for clarification shows "Needs your answer", and the dialog says the comment is sent as the answer. The
 conversation refreshes every 15 seconds; Escape or × closes the dialog. Logged out it is read-only.
+The composer has a **Mode** dropdown (`task-chat-mode`, remembered in the browser under `aiagent.composer.mode`): **Quick task**
+(default, the comment is the answer or instruction as before) and **Tech discussion** (a conversation with the Tech lead that never
+moves the task). In Tech discussion mode a **Create AI tasks** button (`task-create-tasks`) appears next to Send; it calls
+`POST /api/tasks/{key}/create-tasks`, shows a notice and then reads "Tasks requested".
 Task actions live in the dialog (`task-actions`, logged in, hidden while editing): the **Move to** select and the
 Start, Approve, Merge, Retry, Close and Wont Fix buttons described below, each shown only when it applies. Merge is
 also available on eligible cards as described below.
@@ -137,6 +148,8 @@ border (`data-backlog="true"`).
   has no failure flag. The dialog shows a gray **Close** button on failed tasks.
 - `POST /api/tasks/{key}/start`: moves a task in `Backlog` to `Selected`; 409 when it is not in Backlog. Adds a system comment "Started from the AI Dashboard.". The dialog
   shows a blue **Start** button (`ai-task-start-button`) for Backlog tasks.
+
+Manual check of the two modes: in Quick task mode send a comment (no Create AI tasks button, no discussion flag); switch to Tech discussion, send a comment (flag `aiagent-tech-discussion` is set, step unchanged), click Create AI tasks (flag `aiagent-create-tasks`, one comment, button disabled). The mode survives a reload.
 
 Manual check: log in, create a task, see it on the AI task card list; open it and use Edit, the chat, Move to, Start (in
 Backlog), Wont Fix; add `aiagent-failed` via `PUT /api/tasks/{key}/flags/aiagent-failed` and check Retry and Close. Logged out:
