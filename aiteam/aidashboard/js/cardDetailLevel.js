@@ -34,3 +34,9 @@ export function detailLevelLayout(level) {
       return { level: "full", jiraKey: true, description: true, editIcon: true, lines: 0 };
   }
 }
+
+// Trims the title and caps it at `max` characters; appends "…" when it was cut.
+export function truncateTitle(summary, max = 20) {
+  const chars = Array.from(String(summary ?? "").trim());
+  return chars.length <= max ? chars.join("") : `${chars.slice(0, max).join("")}…`;
+}
