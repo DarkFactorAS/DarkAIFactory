@@ -121,7 +121,8 @@ whose task waits for clarification shows "Needs your answer", and the dialog say
 conversation refreshes every 15 seconds; Escape or × closes the dialog. Logged out it is read-only.
 The composer has a **Mode** dropdown (`task-chat-mode`, remembered in the browser under `aiagent.composer.mode`): **Quick task**
 (default, the comment is the answer or instruction as before) and **Tech discussion** (a conversation with the Tech lead that never
-moves the task). In Tech discussion mode a **Create AI tasks** button (`task-create-tasks`) appears next to Send; it calls
+moves the task). Known limitation: the dashboard's Send does not yet include the selected mode in its request (only `text` and
+`replyToId`), so the comment is handled as Quick task until `TaskDetail.jsx` sends `mode`. In Tech discussion mode a **Create AI tasks** button (`task-create-tasks`) appears next to Send; it calls
 `POST /api/tasks/{key}/create-tasks`, shows a notice and then reads "Tasks requested".
 Task actions live in the dialog (`task-actions`, logged in, hidden while editing): the **Move to** select and the
 Start, Approve, Merge, Retry, Close and Wont Fix buttons described below, each shown only when it applies. Merge is
