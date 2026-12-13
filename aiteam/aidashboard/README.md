@@ -148,7 +148,7 @@ also available on eligible cards as described below.
 The panel only lists tasks of the projects selected in the global project selector.
 The cards show the task, its badges, an eligible Merge button and the edit icon (far right of the title line). A task with the approval flag (`ApprovalLabel`, default `aiagent-awaiting-approval`) shows an **Awaiting approval** badge
 (`ai-task-awaiting-approval-badge`) next to the status badge. Cards of tasks in the `Backlog` step have a dotted
-border (`data-backlog="true"`).
+border (`data-backlog="true"`). On the compact card level, a "Requires your input" icon (`ai-task-human-input-icon`) shows when the task has the approval flag, sparring can be approved, or the task has the needs-closer-look flag (`NeedsCloserLookLabel`, default `aiagent-needs-closer-look`).
 - `POST /api/tasks/{key}/move` (body `{ step }`, a step key or name): moves the task to any flow step and adds a comment
   "Moved from X to Y". The task dialog has a **Move to** select (`ai-task-move-select`).
 - `PUT|DELETE /api/tasks/{key}/flags/{flag}`: sets or removes a flag (an unknown flag key is registered).
