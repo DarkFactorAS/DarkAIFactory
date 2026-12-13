@@ -447,7 +447,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                 data-testid="ai-task-pct"
                 title={`${task.subtaskDone} of ${task.subtaskTotal} subtasks completed`}
                 aria-label={`${Math.round((task.subtaskDone / task.subtaskTotal) * 100)}%, ${task.subtaskDone} of ${task.subtaskTotal} subtasks completed`}
-                className={`rounded ${subtaskBadgeClass(task.subtaskDone, task.subtaskTotal, task.subtasks)} px-1.5 py-0.5 text-xs`}
+                className={`rounded ${subtaskBadgeClass(task.subtaskDone, task.subtaskTotal)} px-1.5 py-0.5 text-xs`}
               >
                 {Math.round((task.subtaskDone / task.subtaskTotal) * 100)}%
               </span>
