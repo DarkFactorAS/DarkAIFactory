@@ -1,4 +1,4 @@
-// DFAI-411: sorting of the AI task list. Modes: "id" (default) and "status".
+// DFAI-401: sorting of the AI task list. Modes: "id" (default) and "status".
 import { normalizeStatusKey, isMergeRequested } from "./subtaskStatusColor.js";
 
 // Real workflow key of "Selected for Development" (TaskTrackerPatcher seed step "Selected"), normalized.
