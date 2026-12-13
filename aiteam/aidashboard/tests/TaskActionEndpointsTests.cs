@@ -241,6 +241,18 @@ public sealed class TaskActionEndpointsTests
     }
 
     [Fact]
+    public async Task Approve_is_available_for_a_task_with_the_approval_label_and_not_the_approved_label()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1", TaskFlowSteps.Selected, "aiagent-awaiting-approval");
+        Assert.DoesNotContain("aiagent-approved", store.Find("DFAI-1")!.Flags);
+
+        Assert.Equal(200, Status(await TaskActionEndpoints.Approve(store, tasks, new FixedLabels(), "DFAI-1", None)));
+
+        Assert.Contains("aiagent-approved", store.Find("DFAI-1")!.Flags);
+    }
+
+    [Fact]
     public async Task Merge_needs_ready_to_merge_without_failure()
     {
         var (store, tasks) = Setup();
