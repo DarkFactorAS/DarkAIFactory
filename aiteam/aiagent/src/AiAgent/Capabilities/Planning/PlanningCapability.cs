@@ -115,6 +115,16 @@ internal sealed class PlanningCapability(
 
             try
             {
+                // Persistent resume gate: the discussion flag is removed after a reply, so when the agent has the
+                // last word the task waits for a person's next comment instead of being planned and handed on.
+                var conversation = await jira.GetConversationAsync(issue.Key, cancellationToken);
+                var last = conversation.LastOrDefault(comment => !string.IsNullOrWhiteSpace(comment.Body));
+                if (last is not null && last.AuthorType != TaskCommentAuthor.User
+                    && conversation.Any(comment => comment.AuthorType == TaskCommentAuthor.User))
+                {
+                    continue;
+                }
+
                 await record(issue.Key, async run =>
                 {
                     currentRun.Value = run;
