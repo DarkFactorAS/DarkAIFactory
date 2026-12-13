@@ -18,7 +18,8 @@ internal static class PromptBuilder
     ];
 
     public static string BuildImplementationPrompt(
-        BuilderIssue issue, string plan, string? parentBranch = null, IReadOnlyList<string>? rules = null)
+        BuilderIssue issue, string plan, string? parentBranch = null, IReadOnlyList<string>? rules = null,
+        bool resumedAfterApproval = false)
     {
         var prompt = new StringBuilder();
         prompt.AppendLine("Implement the task in the current repository using the approved plan below.");
@@ -27,6 +28,12 @@ internal static class PromptBuilder
         {
             prompt.AppendLine($"This task is a sub-task of {issue.ParentKey}. The workspace branch was created off the parent task's branch `{parentBranch}` and the pull request will be merged into that branch, not the default branch. Build on the work already on that branch and do not switch branches.");
         }
+        prompt.AppendLine("If you need human approval before you can continue, do not ask for it in prose. Instead finish with a JSON object as your final output: {\"outcome\": \"needs_approval\", \"question\": \"<the single question a human must answer>\"}. The `question` field is required and must not be empty. For any other result, report as usual.");
+        if (resumedAfterApproval)
+        {
+            prompt.AppendLine("Approved by a human: proceed");
+        }
+
         prompt.AppendLine();
         AppendIssue(prompt, issue);
         prompt.AppendLine("Approved implementation plan:");
