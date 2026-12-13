@@ -493,7 +493,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                   {keyButton}
                   {workingDot}
                   {statusBadge}
-                  <button {...openProps} data-testid="ai-task-open" className="min-w-0 break-words text-left text-sm">
+                  <button {...openProps} data-testid="ai-task-open" className="line-clamp-1 min-w-0 break-words text-left text-sm">
                     {task.summary}
                   </button>
                   <span className="ml-auto flex flex-wrap items-center justify-end gap-1">{extraBadges}</span>
