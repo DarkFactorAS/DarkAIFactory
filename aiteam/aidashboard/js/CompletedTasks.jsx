@@ -9,6 +9,7 @@ import { bucketByLocalDay } from "./completedTasksChart.js";
 
 const CHART_HEIGHT_PX = 96;
 const MIN_BAR_PX = 4;
+const MIN_TARGET_PX = 32;
 
 const isReported = (v) => typeof v === "number" && Number.isFinite(v);
 
@@ -68,11 +69,17 @@ export default function CompletedTasks() {
                   aria-pressed={active}
                   title={barTooltip(bucket)}
                   onClick={() => setSelectedDayKey(bucket.dateKey)}
-                  style={{ height: `${height}px` }}
-                  className={`w-full max-w-10 rounded-t ${active
-                    ? "bg-blue-600 dark:bg-blue-400"
-                    : "bg-slate-300 hover:bg-slate-400 dark:bg-slate-600 dark:hover:bg-slate-500"}`}
-                />
+                  style={{ height: `${Math.max(height, MIN_TARGET_PX)}px` }}
+                  className="group flex w-full max-w-10 items-end"
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{ height: `${height}px` }}
+                    className={`block w-full rounded-t ${active
+                      ? "bg-blue-600 dark:bg-blue-400"
+                      : "bg-slate-300 group-hover:bg-slate-400 dark:bg-slate-600 dark:group-hover:bg-slate-500"}`}
+                  />
+                </button>
                 <span aria-hidden="true" className="text-xs font-medium text-slate-600 dark:text-slate-300">{bucket.letter}</span>
               </div>
             );
