@@ -232,8 +232,10 @@ public sealed class ReviewCapabilityTests
         new(id, 5, 7, path, 3, "Rename this", "reviewer", Sha, thread);
 
     private static ReviewFixFlow Flow(
-        FakeRunner runner, FakeGit git, FakeStore store, IProjectCommandRunner commands, int max = 2, FakeResolver? resolver = null) =>
-        new(1, runner, new ReviewGit(git), commands, store, resolver ?? new FakeResolver(), max, "dotnet build", "dotnet test");
+        FakeRunner runner, FakeGit git, FakeStore store, IProjectCommandRunner commands, int max = 2, FakeResolver? resolver = null,
+        Func<StoredAgentPullRequest, bool>? isMaster = null) =>
+        new(1, runner, new ReviewGit(git), commands, store, resolver ?? new FakeResolver(), max, "dotnet build", "dotnet test",
+            isMasterTaskWithSubTasks: isMaster);
 
     /// <summary>Runner that edits the file of the single comment in the prompt, except the skipped paths.</summary>
     private static FakeRunner EditingRunner(FakeGit git, params string[] skipPaths) =>
@@ -392,7 +394,7 @@ public sealed class ReviewCapabilityTests
     }
 
     [Fact]
-    public async Task NoChangesIsResolvedWithoutErrorAndLeavesTheThreadOpen()
+    public async Task NoChangesIsResolvedWithoutErrorAndResolvesTheThread()
     {
         var git = new FakeGit([]);
         var store = new FakeStore();
@@ -405,11 +407,80 @@ public sealed class ReviewCapabilityTests
         Assert.Equal(0, result.FailedCount);
         Assert.Equal("Resolved", store.Statuses[10]);
         Assert.Null(store.Errors[10]);
-        Assert.Empty(resolver.Resolved);
+        Assert.Equal(["T1"], resolver.Resolved);
         Assert.DoesNotContain(git.Calls, c => c[0] == "push");
         var reply = Assert.Single(resolver.Replies);
         Assert.Equal("T1", reply.ThreadId);
         Assert.Equal(ReviewFixFlow.NoFixReplyText, reply.Body);
+    }
+
+    [Fact]
+    public async Task NoChangesOnMasterTaskWithSubTasksLeavesTheThreadOpen()
+    {
+        var store = new FakeStore();
+        var resolver = new FakeResolver();
+
+        var result = await Flow(new FakeRunner(), new FakeGit([]), store, new FakeCommands(), resolver: resolver, isMaster: _ => true)
+            .RunAsync(Pr(), "aiagent/x", [Comment(10, thread: "T1")], "/w/checkout", CancellationToken.None);
+
+        Assert.Equal(FixOutcome.NoChanges, result.Outcome);
+        Assert.Equal("Resolved", store.Statuses[10]);
+        Assert.Empty(resolver.Resolved);
+        Assert.Single(resolver.Replies);
+    }
+
+    [Fact]
+    public async Task NoChangesOnSubTaskPullRequestResolvesTheThread()
+    {
+        var resolver = new FakeResolver();
+
+        await Flow(new FakeRunner(), new FakeGit([]), new FakeStore(), new FakeCommands(), resolver: resolver,
+                isMaster: pr => pr.PullRequest.JiraKey == "DFAI-99")
+            .RunAsync(Pr(), "aiagent/x", [Comment(10, thread: "T1")], "/w/checkout", CancellationToken.None);
+
+        Assert.Equal(["T1"], resolver.Resolved);
+    }
+
+    [Fact]
+    public async Task NoChangesStaysOpenWhenTheSubTaskLookupFails()
+    {
+        var resolver = new FakeResolver();
+
+        await Flow(new FakeRunner(), new FakeGit([]), new FakeStore(), new FakeCommands(), resolver: resolver,
+                isMaster: _ => throw new InvalidOperationException("db down"))
+            .RunAsync(Pr(), "aiagent/x", [Comment(10, thread: "T1")], "/w/checkout", CancellationToken.None);
+
+        Assert.Empty(resolver.Resolved);
+    }
+
+    [Fact]
+    public async Task FailureToResolveAfterNoChangesDoesNotChangeTheOutcome()
+    {
+        var store = new FakeStore();
+        var resolver = new FakeResolver { Fail = true };
+
+        var result = await Flow(new FakeRunner(), new FakeGit([]), store, new FakeCommands(), resolver: resolver)
+            .RunAsync(Pr(), "aiagent/x", [Comment(10, thread: "T1")], "/w/checkout", CancellationToken.None);
+
+        Assert.Equal(FixOutcome.NoChanges, result.Outcome);
+        Assert.Equal(0, result.FailedCount);
+        Assert.Equal("Resolved", store.Statuses[10]);
+    }
+
+    [Fact]
+    public async Task NoChangesInAThreadWithAnUnhandledSiblingStaysOpen()
+    {
+        var resolver = new FakeResolver();
+        ReviewThreadMember[] members =
+        [
+            new(10, "T1", "Actionable"),
+            new(11, "T1", "Failed")
+        ];
+
+        await Flow(new FakeRunner(), new FakeGit([]), new FakeStore(), new FakeCommands(), resolver: resolver)
+            .RunAsync(Pr(), "aiagent/x", [Comment(10, thread: "T1")], "/w/checkout", CancellationToken.None, members);
+
+        Assert.Empty(resolver.Resolved);
     }
 
     [Fact]
@@ -480,7 +551,7 @@ public sealed class ReviewCapabilityTests
     }
 
     [Fact]
-    public async Task ThreadIsResolvedOnlyWhenAllItsCommentsWerePushed()
+    public async Task ThreadIsResolvedWhenAllItsCommentsWerePushedOrNeededNoChange()
     {
         var git = new FakeGit([]);
         var runner = EditingRunner(git, "src/c.cs");
@@ -494,7 +565,8 @@ public sealed class ReviewCapabilityTests
         await Flow(runner, git, new FakeStore(), new FakeCommands(), resolver: resolver)
             .RunAsync(Pr(), "aiagent/x", comments, "/w/checkout", CancellationToken.None);
 
-        Assert.Equal(["T1"], resolver.Resolved);
+        // T2 has one pushed comment and one that needed no change: both are handled, so it is resolved too.
+        Assert.Equal(["T1", "T2"], resolver.Resolved);
     }
 
     [Fact]

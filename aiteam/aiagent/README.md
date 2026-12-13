@@ -241,11 +241,14 @@ comments until the next cycle.
   `RunnerTimeoutMinutes` (appsettings, default `30`) counts as a failed attempt; an agent shutdown or a busy
   runner does not.
 - If the runner makes no changes for a comment, that is not an error: the comment is recorded as `Resolved` and
-  its GitHub thread is left open for a human. The agent posts one reply in that thread (GraphQL
-  `addPullRequestReviewThreadReply`) saying it did not find any fix; if the reply fails only a warning is logged.
+  the agent posts one reply in that thread (GraphQL `addPullRequestReviewThreadReply`) saying it did not find
+  any fix; if the reply fails only a warning is logged. The thread is then resolved on GitHub, unless the pull
+  request belongs to a master task that has sub-tasks (a stored `split` plan in `agent_plans`): that thread is
+  left open for a human to close. Sub-task pull requests are not master tasks, so their threads are resolved.
+  If the sub-task lookup fails the thread is left open.
   The reply is by another author than the reviewer, so it is never picked up as an actionable comment.
 - After a fix is pushed the review thread is resolved (GraphQL `resolveReviewThread`) once all of its comments
-  were pushed in that run; threads with a failed, unchanged or retried comment stay open. If resolving fails
+  were pushed (or found to need no change, see above) in that run; threads with a failed or retried comment stay open. If resolving fails
   (for example missing permission) only a warning is logged. The token therefore needs Contents: write and
   Pull requests: write.
 - Each scan logs how many comments are actionable, already handled and marked failed (warning), and which other
