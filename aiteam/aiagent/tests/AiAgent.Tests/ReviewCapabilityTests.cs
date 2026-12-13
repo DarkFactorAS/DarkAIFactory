@@ -1074,12 +1074,19 @@ public sealed class ReviewCapabilityTests
     }
 
     private static async Task<(LabelJira Jira, AutoMergeStub Stub)> RunAutoMergeCycleAsync(
-        bool queueRequired, string mergeableState = "clean", bool enqueueFails = false, bool labelThrows = false)
+        bool queueRequired, string mergeableState = "clean", bool enqueueFails = false, bool labelThrows = false,
+        string? mergeRequestedLabel = null)
     {
         var stub = new AutoMergeStub(queueRequired, mergeableState, enqueueFails);
         var jira = new LabelJira(labelThrows);
+        var options = new ReviewOptions("t", "reviewer", 3) { ApprovalPhrase = "" };
+        if (mergeRequestedLabel is not null)
+        {
+            options = options with { MergeRequestedLabel = mergeRequestedLabel };
+        }
+
         var capability = new ReviewCapability(
-            new ReviewOptions("t", "reviewer", 3) { ApprovalPhrase = "" }, new PrRepo(), new FakeStore(),
+            options, new PrRepo(), new FakeStore(),
             new FakeGit([]), new RunnerClient(new Uri("http://runner.invalid"), new GraphQlStub()), stub,
             createTaskTracker: () => jira, plans: new UngatedPlans(), isAutoMergeEnabled: _ => true);
         var context = new AgentContext(
@@ -1099,6 +1106,16 @@ public sealed class ReviewCapabilityTests
         Assert.Equal(1, stub.EnqueueRequests);
         Assert.Contains(("DFAI-1", "aiagent-merge-requested"), jira.Added);
         Assert.Contains(jira.Comments, comment => comment.Contains("merge queue"));
+    }
+
+    [Fact]
+    public async Task SuccessfulEnqueueAddsTheConfiguredMergeRequestedLabel()
+    {
+        var (jira, stub) = await RunAutoMergeCycleAsync(queueRequired: true, mergeRequestedLabel: "custom-merge-label");
+
+        Assert.Equal(1, stub.EnqueueRequests);
+        Assert.Contains(("DFAI-1", "custom-merge-label"), jira.Added);
+        Assert.False(HasMergeRequestedLabel(jira));
     }
 
     [Fact]
