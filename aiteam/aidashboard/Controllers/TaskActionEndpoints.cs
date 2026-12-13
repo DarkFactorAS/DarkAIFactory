@@ -5,7 +5,7 @@ using DFCommonLib.Logger;
 
 namespace AiDashboard.Tasks;
 
-public sealed record TaskCommentRequest(string? Text, long? ReplyToId = null);
+public sealed record TaskCommentRequest(string? Text, long? ReplyToId = null, string? Mode = null);
 
 public sealed record TaskEditRequest(string? Summary, string? Description);
 
@@ -87,6 +87,12 @@ public static class TaskActionEndpoints
     public const string MergeCommentText = "Merge requested from the AI Dashboard.";
     public const string StartCommentText = "Started from the AI Dashboard.";
 
+    /// <summary>Flag that asks the Tech lead agent to run the create_tasks triage from the discussion so far.</summary>
+    public const string CreateTasksFlag = "aiagent-create-tasks";
+
+    public const string CreateTasksCommentText =
+        "Create AI tasks requested from the AI Dashboard. The Tech lead creates the tasks from the discussion so far.";
+
     public static void Map(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/tasks/config", Config);
@@ -103,6 +109,7 @@ public static class TaskActionEndpoints
         app.MapPost("/api/tasks/{key}/wontfix", WontFix).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/close", Close).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/start", Start).RequireAuthorization();
+        app.MapPost("/api/tasks/{key}/create-tasks", CreateTasks).RequireAuthorization();
     }
 
     // Valid projects come from the agents' projects; projectKey is the first one (default for new tasks).
@@ -168,10 +175,28 @@ public static class TaskActionEndpoints
             return "key must be a valid task key.";
         }
 
-        return request is null || string.IsNullOrWhiteSpace(request.Text) || request.Text.Trim().Length > MaxCommentLength
-            ? $"text is required and must be at most {MaxCommentLength} characters."
+        if (request is null || string.IsNullOrWhiteSpace(request.Text) || request.Text.Trim().Length > MaxCommentLength)
+        {
+            return $"text is required and must be at most {MaxCommentLength} characters.";
+        }
+
+        return NormalizeMode(request.Mode) is null
+            ? $"mode must be '{QuickTaskMode}' or '{TechDiscussionMode}'."
             : null;
     }
+
+    public const string QuickTaskMode = "quick_task";
+    public const string TechDiscussionMode = "tech_discussion";
+
+    /// <summary>Flag that tells the Tech lead agent a user comment awaits its reply. The mode is not stored on the comment.</summary>
+    public const string TechDiscussionFlag = "aiagent-tech-discussion";
+
+    // Missing mode defaults to quick_task; returns null for an unknown value. The dashboard composer sends the hyphenated
+    // values (quick-task / tech-discussion), which are accepted as aliases of the underscore wire values.
+    private static string? NormalizeMode(string? mode) =>
+        string.IsNullOrWhiteSpace(mode) ? QuickTaskMode
+        : mode.Trim().ToLowerInvariant().Replace('-', '_') is var m && (m == QuickTaskMode || m == TechDiscussionMode) ? m
+        : null;
 
     /// <summary>
     /// Adds a comment of the logged-in user, optionally as a reply to another comment of the task. When the task waits
@@ -193,14 +218,26 @@ public static class TaskActionEndpoints
                 }
 
                 var id = store.AddComment(task.Key, Author(user), request.Text!.Trim(), TaskCommentAuthor.User, request.ReplyToId);
-                var clarification = labelSource.Get().ClarificationLabel;
-                var resumed = Has(task, clarification) && store.RemoveFlag(task.Key, clarification);
+                var mode = NormalizeMode(request.Mode)!;
+                var resumed = false;
+                if (mode == TechDiscussionMode)
+                {
+                    // Only the comment and the flag: the flow step and the clarification flag stay untouched.
+                    store.AddFlag(task.Key, TechDiscussionFlag);
+                }
+                else
+                {
+                    var clarification = labelSource.Get().ClarificationLabel;
+                    resumed = Has(task, clarification) && store.RemoveFlag(task.Key, clarification);
+                }
+
                 var comment = store.GetComments(task.Key, 1).FirstOrDefault(c => c.Id == id);
                 return Results.Created($"/api/tasks/{task.Key}/conversation", new
                 {
                     key = task.Key,
                     id,
                     resumed,
+                    mode,
                     comment = comment is null ? null : ToDto(comment)
                 });
             });
@@ -389,6 +426,33 @@ public static class TaskActionEndpoints
             store.MoveTo(task.Key, TaskFlowSteps.Selected);
             store.AddComment(task.Key, DashboardAuthor, StartCommentText, TaskCommentAuthor.System);
             return Results.Ok(new { key = task.Key, commentAdded = true });
+        });
+
+    // Manual trigger of the create_tasks triage from the tech discussion. Never automatic. A second request while the
+    // flag is still set is rejected, so a double click creates one request and one comment.
+    // The request comment is a User entry so the latest conversation entry is a user comment and the planner does not skip the task.
+    public static Task<IResult> CreateTasks(
+        ITaskStore store, IActiveAiTaskService tasks, string key, CancellationToken cancellationToken) =>
+        WithTaskAsync("TaskCreateTasks", tasks, key, cancellationToken, task =>
+        {
+            if (Has(task, CreateTasksFlag))
+            {
+                return Results.Conflict(new { error = "Creating the tasks was already requested." });
+            }
+
+            if (!store.GetComments(task.Key).Any(comment => comment.AuthorType == TaskCommentAuthor.User))
+            {
+                return Results.Conflict(new { error = "There is no discussion to create tasks from yet." });
+            }
+
+            // AddFlag returns false when a concurrent request already set the flag: reject the losing request.
+            if (!store.AddFlag(task.Key, CreateTasksFlag))
+            {
+                return Results.Conflict(new { error = "Creating the tasks was already requested." });
+            }
+
+            store.AddComment(task.Key, DashboardAuthor, CreateTasksCommentText, TaskCommentAuthor.User);
+            return Results.Ok(new { key = task.Key, flag = CreateTasksFlag, commentAdded = true });
         });
 
     private static bool Has(ActiveAiTask task, string flag) => task.Labels.Contains(flag, StringComparer.OrdinalIgnoreCase);
