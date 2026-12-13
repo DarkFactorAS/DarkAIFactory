@@ -114,12 +114,16 @@ function AgentCard({ agent, metrics, view, nowMs, onEdit }) {
 
 // Agents are visible to everyone; logged-in users can also create and edit them.
 // The card detail level is a browser-only preference.
-export default function AgentSlots({ agents, nowMs, error, autoHide = false }) {
+export default function AgentSlots({ agents, nowMs, error, autoHide = false, reloadAgents }) {
   const { agentView, setAgentView } = useAgentView();
   const { canEdit } = useAuth();
   const [metrics, setMetrics] = useState({});
   const [editor, setEditor] = useState({ open: false, agent: null });
   const closeEditor = () => setEditor({ open: false, agent: null });
+  const closeAndReload = () => {
+    closeEditor();
+    reloadAgents?.();
+  };
 
   const loadMetrics = useCallback(() => {
     listAgentMetrics()
@@ -171,7 +175,7 @@ export default function AgentSlots({ agents, nowMs, error, autoHide = false }) {
           )}
         </ul>
       )}
-      <AgentEditorDialog open={editor.open} agent={editor.agent} onSave={closeEditor} onCancel={closeEditor} onDeleted={closeEditor} />
+      <AgentEditorDialog open={editor.open} agent={editor.agent} onSave={closeAndReload} onCancel={closeEditor} onDeleted={closeAndReload} />
     </section>
   );
 }
