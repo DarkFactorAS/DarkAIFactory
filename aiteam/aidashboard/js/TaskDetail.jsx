@@ -88,7 +88,10 @@ function TaskActions({ task, config, working, autoMergeBlocked, onDone }) {
     setError(null);
     try {
       await action();
-      if (name === "merge") setMergeRequested(true);
+      if (name === "merge") {
+        requestedTask.current = task;
+        setMergeRequested(true);
+      }
       await onDone();
     } catch (e) {
       setError(e.message || `${name} failed`);
@@ -112,6 +115,15 @@ function TaskActions({ task, config, working, autoMergeBlocked, onDone }) {
       setMergeRequested(false);
     }
   }, [labelRequested]);
+  // The label may have been added and removed between refreshes, so its presence was never observed. Any refreshed task
+  // (a new object after the request) without the label also clears the optimistic state so Merge can be retried.
+  const requestedTask = useRef(null);
+  useEffect(() => {
+    if (mergeRequested && !labelRequested && requestedTask.current && task !== requestedTask.current) {
+      requestedTask.current = null;
+      setMergeRequested(false);
+    }
+  }, [task, mergeRequested, labelRequested]);
 
   return (
     <div data-testid="task-actions" className="mt-4 space-y-3 rounded border border-slate-200 p-3 dark:border-slate-700">
