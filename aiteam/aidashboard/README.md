@@ -280,8 +280,9 @@ panel (moved from the centre column, DFAI-317) (pending tasks are listed at the 
 per LLM provider (Claude, Copilot), driven by the agents in `/api/agents` (polled every 30 s): working (faster,
 brighter; `(n)` when several agents run) when an agent with that `llmProvider` is Running, error (red) when an online
 agent reports an error/failed state, waiting (amber) for another non-idle state, idle when at least one agent is
-enabled and online, otherwise offline (grey). "Pause motion" (stored in localStorage `aidashboard.pauseMotion`) and
-`prefers-reduced-motion` draw a single still frame.
+enabled and online, otherwise offline (grey). Orbs always animate; `prefers-reduced-motion` draws a single still
+frame. The provider name is shown spaced above each orb with the error icon beside it. The state is not shown as
+text; it is exposed via the `data-state` attribute and the aria-label.
 The agent editor (edit via Edit, create via `+`) opens as a centred modal overlay (native `<dialog>`) above a dimmed
 backdrop instead of below the agent list. Close it with the × button, a backdrop click, Escape or Cancel; all discard
 unsaved input. Save and Delete close it too, and the 30 s poll does not reset it.
@@ -596,6 +597,10 @@ The "Usage" panel (right column, above Jira issues) polls `GET /api/usage` every
 The weekly Claude meter and the Copilot monthly meter also show an even-pace marker (how much of the window has
 passed) and a projection (`~N % by week end` / `~N % by month end`, hidden in the first 3 % of the window). The
 5-hour meter has no marker.
+
+The panel is collapsible via its header button (`aria-expanded`) and collapsed by default. It auto-expands when any
+meter is >= 80 % (on initial load or a later poll) until the user toggles it; the user's choice then wins until
+reload and is not persisted. When collapsed, a hint in the header shows the highest percent.
 
 `llm_rate_limits` is created by the `AgentTables` migration in aiteam-dbmigration.
 
