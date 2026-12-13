@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import AgentEditorDialog from "./AgentEditorDialog.jsx";
+import { useAuth } from "./auth.jsx";
 import AgentMetrics from "./AgentMetrics.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
 import { shouldShowAgent } from "./autoHideAgents.js";
@@ -34,7 +36,7 @@ function AgentViewSelector({ view, onChange }) {
   );
 }
 
-function AgentCard({ agent, metrics, view, nowMs }) {
+function AgentCard({ agent, metrics, view, nowMs, onEdit }) {
   const show = agentViewFields(view);
   const label = statusLabel(agent, nowMs);
   const active = activeCapability(agent, nowMs);
@@ -60,6 +62,11 @@ function AgentCard({ agent, metrics, view, nowMs }) {
           {show.errorIcon && lastError && <ErrorIcon label={`${agent.name} error`} lines={errorLines(lastError)} className="font-normal" />}
         </span>
           <div className="flex flex-wrap items-center justify-end gap-1">
+            {onEdit && (
+              <button type="button" aria-label={`Edit ${agent.name}`} onClick={() => onEdit(agent)} className="rounded border px-2 py-0.5 text-xs">
+                Edit
+              </button>
+            )}
             {chips.map((c) =>
               active && c.toLowerCase() === active.toLowerCase() ? (
                 <span
@@ -105,10 +112,14 @@ function AgentCard({ agent, metrics, view, nowMs }) {
   );
 }
 
-// Agents are visible to everyone; the card detail level is a browser-only preference.
+// Agents are visible to everyone; logged-in users can also create and edit them.
+// The card detail level is a browser-only preference.
 export default function AgentSlots({ agents, nowMs, error, autoHide = false }) {
   const { agentView, setAgentView } = useAgentView();
+  const { canEdit } = useAuth();
   const [metrics, setMetrics] = useState({});
+  const [editor, setEditor] = useState({ open: false, agent: null });
+  const closeEditor = () => setEditor({ open: false, agent: null });
 
   const loadMetrics = useCallback(() => {
     listAgentMetrics()
@@ -129,7 +140,14 @@ export default function AgentSlots({ agents, nowMs, error, autoHide = false }) {
     <section data-testid="agent-slots" className="space-y-3 rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">Agents</h2>
-        <AgentViewSelector view={agentView} onChange={setAgentView} />
+        <div className="flex items-center gap-2">
+          {canEdit && (
+            <button type="button" onClick={() => setEditor({ open: true, agent: null })} className="rounded border px-2 py-0.5 text-xs">
+              Add agent
+            </button>
+          )}
+          <AgentViewSelector view={agentView} onChange={setAgentView} />
+        </div>
       </div>
       {!agents && !error && (
         <p role="status" className="text-slate-500 dark:text-slate-400">
@@ -144,7 +162,7 @@ export default function AgentSlots({ agents, nowMs, error, autoHide = false }) {
       {agents && (
         <ul className="flex flex-col gap-3">
           {[...shownAgents].sort(compareByContainer).map((agent) => (
-            <AgentCard key={agent.id} agent={agent} metrics={metrics[agent.id]} view={agentView} nowMs={nowMs} />
+            <AgentCard key={agent.id} agent={agent} metrics={metrics[agent.id]} view={agentView} nowMs={nowMs} onEdit={canEdit ? (a) => setEditor({ open: true, agent: a }) : undefined} />
           ))}
           {hiddenCount > 0 && shownAgents.length === 0 && (
             <li data-testid="agents-all-hidden" className="text-sm text-slate-500 dark:text-slate-400">
@@ -153,6 +171,7 @@ export default function AgentSlots({ agents, nowMs, error, autoHide = false }) {
           )}
         </ul>
       )}
+      <AgentEditorDialog open={editor.open} agent={editor.agent} onSave={closeEditor} onCancel={closeEditor} onDeleted={closeEditor} />
     </section>
   );
 }
