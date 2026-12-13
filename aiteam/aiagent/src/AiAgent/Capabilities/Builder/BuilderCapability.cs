@@ -70,7 +70,7 @@ internal sealed class BuilderCapability(
             Steps = [settings.SelectedStatus],
             ExcludeEpics = true,
             RequiredFlags = [settings.AnalyzedLabel],
-            ExcludedFlags = [settings.PickupLabel],
+            ExcludedFlags = [settings.PickupLabel, AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovalLabel],
             RequireJiraLabelsSynced = true,
             Order = TaskOrder.PriorityThenCreated
         };
@@ -101,6 +101,7 @@ internal sealed class BuilderCapability(
 
         if (issue.Labels.Contains(settings.PickupLabel) || issue.Labels.Contains(settings.FailureLabel) ||
             issue.Labels.Contains(settings.IgnoredLabel) ||
+            issue.Labels.Contains(AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovalLabel) ||
             !issue.Labels.Contains(settings.AnalyzedLabel) ||
             !string.Equals(issue.StatusName, candidate.StatusName, StringComparison.Ordinal))
         {
