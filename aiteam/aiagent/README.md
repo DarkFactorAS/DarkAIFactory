@@ -160,7 +160,9 @@ parent, sub-tasks created with dependency links after approval, at most 10) and 
 
 - Tech discussion: when a person comments in the dashboard's Tech discussion mode, the task gets the flag
   `aiagent-tech-discussion` (`TechDiscussion.cs`). The tech lead replies in the thread (read-only, no code changes, the task
-  does not move) and removes the flag; it ends with `[NO_MORE_QUESTIONS]` when it has none left. The dashboard's
+  does not move) and removes the flag; when it has no questions left, the model ends its reply with the internal marker
+  `[NO_MORE_QUESTIONS]`. `TechDiscussion.FormatReply` strips that marker, so it is never posted to Jira; the thread
+  shows a `**No more questions.**` notice instead. The dashboard's
   **Create AI tasks** button sets `aiagent-create-tasks` and adds a comment asking for the `create_tasks` triage from the
   discussion so far; it is never triggered automatically. This is a best-effort request: the planning capability does
   not read the `aiagent-create-tasks` flag, so only the comment influences the triage and the model still makes the
