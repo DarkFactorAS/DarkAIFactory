@@ -30,6 +30,7 @@ public sealed class ReviewCapability(
     private const string Category = "Review";
     internal const string ReadyToMergeLabel = "aiagent-ready-to-merge";
     internal const string NeedsCloserLookLabel = "aiagent-needs-closer-look";
+    internal const string AutoMergeEnqueuedLabel = "aiagent-auto-merge-enqueued";
 
     public AgentCapabilityKind Kind => AgentCapabilityKind.Review;
 
@@ -170,6 +171,37 @@ public sealed class ReviewCapability(
         {
             AgentLog.LogOutput(DFLogLevel.WARNING, Category,
                 $"{issueKey}: could not update the closer-look flag: {exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Records a successful automatic enqueue without issuing a manual merge request. A Jira failure is logged only.
+    /// </summary>
+    private async Task TryAddAutoMergeEnqueuedLabelAsync(
+        StoredAgentPullRequest pullRequest, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (createTaskTracker is null ||
+                string.Equals(options.MergeRequestedLabel?.Trim(), AutoMergeEnqueuedLabel, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            var jira = createTaskTracker();
+            try
+            {
+                await jira.AddLabelAsync(pullRequest.PullRequest.JiraKey, AutoMergeEnqueuedLabel, cancellationToken);
+            }
+            finally
+            {
+                (jira as IDisposable)?.Dispose();
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"{pullRequest.PullRequest.JiraKey}: could not add the auto-merge-enqueued label: {exception.Message}");
         }
     }
 
@@ -397,6 +429,12 @@ public sealed class ReviewCapability(
                 return;
             }
 
+            if (info.InMergeQueue)
+            {
+                // Re-apply the label every cycle while queued, so a transient failure after enqueue is retried.
+                await TryAddAutoMergeEnqueuedLabelAsync(pullRequest, cancellationToken);
+            }
+
             var reason = AutoMergePolicy.BlockReason(info, threads.Total, threads.Unresolved, failedCount, options.AgentCodePaths);
             if (reason is not null)
             {
@@ -410,6 +448,7 @@ public sealed class ReviewCapability(
                 await client.EnqueueAsync(pullRequest, info.NodeId, info.HeadSha, cancellationToken);
                 Log($"{prefix} was added to the merge queue automatically.");
                 await TryCommentAutoMergedAsync(pullRequest, true, cancellationToken, isSubTaskPr);
+                await TryAddAutoMergeEnqueuedLabelAsync(pullRequest, cancellationToken);
                 await Blocked(null);
                 return;
             }
