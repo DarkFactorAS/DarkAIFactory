@@ -87,6 +87,12 @@ public static class TaskActionEndpoints
     public const string MergeCommentText = "Merge requested from the AI Dashboard.";
     public const string StartCommentText = "Started from the AI Dashboard.";
 
+    /// <summary>Flag that asks the Tech lead agent to run the create_tasks triage from the discussion so far.</summary>
+    public const string CreateTasksFlag = "aiagent-create-tasks";
+
+    public const string CreateTasksCommentText =
+        "Create AI tasks requested from the AI Dashboard. The Tech lead creates the tasks from the discussion so far.";
+
     public static void Map(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/tasks/config", Config);
@@ -103,6 +109,7 @@ public static class TaskActionEndpoints
         app.MapPost("/api/tasks/{key}/wontfix", WontFix).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/close", Close).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/start", Start).RequireAuthorization();
+        app.MapPost("/api/tasks/{key}/create-tasks", CreateTasks).RequireAuthorization();
     }
 
     // Valid projects come from the agents' projects; projectKey is the first one (default for new tasks).
@@ -419,6 +426,27 @@ public static class TaskActionEndpoints
             store.MoveTo(task.Key, TaskFlowSteps.Selected);
             store.AddComment(task.Key, DashboardAuthor, StartCommentText, TaskCommentAuthor.System);
             return Results.Ok(new { key = task.Key, commentAdded = true });
+        });
+
+    // Manual trigger of the create_tasks triage from the tech discussion. Never automatic. A second request while the
+    // flag is still set is rejected, so a double click creates one request and one comment.
+    public static Task<IResult> CreateTasks(
+        ITaskStore store, IActiveAiTaskService tasks, string key, CancellationToken cancellationToken) =>
+        WithTaskAsync("TaskCreateTasks", tasks, key, cancellationToken, task =>
+        {
+            if (Has(task, CreateTasksFlag))
+            {
+                return Results.Conflict(new { error = "Creating the tasks was already requested." });
+            }
+
+            if (!store.GetComments(task.Key).Any(comment => comment.AuthorType == TaskCommentAuthor.User))
+            {
+                return Results.Conflict(new { error = "There is no discussion to create tasks from yet." });
+            }
+
+            store.AddFlag(task.Key, CreateTasksFlag);
+            store.AddComment(task.Key, DashboardAuthor, CreateTasksCommentText, TaskCommentAuthor.System);
+            return Results.Ok(new { key = task.Key, flag = CreateTasksFlag, commentAdded = true });
         });
 
     private static bool Has(ActiveAiTask task, string flag) => task.Labels.Contains(flag, StringComparer.OrdinalIgnoreCase);

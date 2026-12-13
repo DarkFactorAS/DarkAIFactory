@@ -304,6 +304,8 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
   const [sendError, setSendError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [mode, setMode] = useState(readStoredMode);
+  const [creatingTasks, setCreatingTasks] = useState(false);
+  const creatingTasksRef = useRef(false);
   const chatEnd = useRef(null);
   const textArea = useRef(null);
   const dialog = useRef(null);
@@ -395,6 +397,29 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
       setSending(false);
     }
   }
+
+  // Manual trigger of the create_tasks triage. The ref guards double clicks before the state re-renders.
+  async function createTasks() {
+    if (creatingTasksRef.current) return;
+    creatingTasksRef.current = true;
+    setCreatingTasks(true);
+    setSendError(null);
+    setNotice(null);
+    try {
+      await request(`/api/tasks/${path}/create-tasks`, { method: "POST" });
+      setNotice("Create AI tasks requested. The Tech lead creates the tasks from the discussion.");
+      await Promise.all([loadConversation(), loadTask()]);
+      onChanged?.();
+    } catch (e) {
+      if (e.status === 401) openLogin?.();
+      setSendError(e.message);
+    } finally {
+      creatingTasksRef.current = false;
+      setCreatingTasks(false);
+    }
+  }
+
+  const createTasksRequested = (task?.flags ?? []).some((f) => String(f).toLowerCase() === "aiagent-create-tasks");
 
   return (
     <div
@@ -559,6 +584,17 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
                   </select>
                   <span className="text-xs text-slate-500 dark:text-slate-400">Ctrl/⌘ + Enter to send</span>
                 </div>
+                {mode === "tech-discussion" && (
+                  <button
+                    type="button"
+                    data-testid="task-create-tasks"
+                    onClick={createTasks}
+                    disabled={creatingTasks || createTasksRequested}
+                    className="rounded border border-slate-400 px-3 py-1 text-sm font-semibold disabled:opacity-50"
+                  >
+                    {creatingTasks ? "Requesting..." : createTasksRequested ? "Tasks requested" : "Create AI tasks"}
+                  </button>
+                )}
                 <button
                   type="submit"
                   data-testid="task-chat-send"
