@@ -442,7 +442,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
               </span>
             );
             const rightGroup = (
-              <span data-testid="ai-task-right-group" className="ml-auto flex flex-wrap items-center justify-end shrink-0 gap-1">
+              <span data-testid="ai-task-right-group" className="ml-auto flex flex-wrap items-center justify-end min-w-0 gap-1">
                 {extraBadges}
                 {statusBadge}
               </span>
