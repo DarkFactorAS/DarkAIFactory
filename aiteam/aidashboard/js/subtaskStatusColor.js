@@ -10,7 +10,7 @@ export function subtaskStatusClass(sub) {
 }
 
 // DFAI-349: chip text. An In Review subtask that has the merge-requested flag shows "Merge requested".
-// DFAI-411: shared helpers (also used by taskSort.js).
+// DFAI-401: shared helpers (also used by taskSort.js).
 export function normalizeStatusKey(value) {
   return typeof value === "string" ? value.trim().toLowerCase().replace(/[\s_-]+/g, "") : "";
 }
