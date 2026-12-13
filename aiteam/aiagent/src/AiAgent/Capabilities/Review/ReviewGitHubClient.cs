@@ -28,6 +28,7 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
             pullRequest(number: $number) {
               state
               headRefName
+              baseRefName
               headRefOid
               reviewThreads(first: 100, after: $cursor) {
                 pageInfo { hasNextPage endCursor }
@@ -192,6 +193,14 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
 
     private sealed record MergeQueueFacts(
         string NodeId, bool Required, bool InQueue, bool Dequeued, string? DequeueReason);
+
+    /// <summary>Head branch name, base branch name and head commit of the pull request.</summary>
+    public async Task<(string Branch, string BaseBranch, string Sha)> GetBranchesAsync(
+        StoredAgentPullRequest pullRequest, CancellationToken cancellationToken)
+    {
+        var page = await FetchThreadsPageAsync(pullRequest, null, cancellationToken);
+        return (page.HeadBranch, page.BaseBranch, page.HeadSha);
+    }
 
     /// <summary>Head branch name and commit of the pull request.</summary>
     public async Task<(string Branch, string Sha)> GetHeadAsync(
@@ -832,7 +841,10 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
             node["headRefName"]?.GetValue<string>() ?? string.Empty,
             list,
             threads?["pageInfo"]?["hasNextPage"]?.GetValue<bool>() ?? false,
-            threads?["pageInfo"]?["endCursor"]?.GetValue<string>());
+            threads?["pageInfo"]?["endCursor"]?.GetValue<string>())
+        {
+            BaseBranch = node["baseRefName"]?.GetValue<string>() ?? string.Empty
+        };
     }
 
     private async Task<CommentsPage> FetchThreadCommentsPageAsync(
@@ -911,5 +923,8 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
         bool HasNextCommentPage, string? CommentEndCursor);
     private sealed record CommentsPage(List<CommentInfo> Comments, bool HasNextPage, string? EndCursor);
     private sealed record ThreadsPage(
-        string State, string HeadSha, string HeadBranch, List<ThreadInfo> Threads, bool HasNextPage, string? EndCursor);
+        string State, string HeadSha, string HeadBranch, List<ThreadInfo> Threads, bool HasNextPage, string? EndCursor)
+    {
+        public string BaseBranch { get; init; } = string.Empty;
+    }
 }
