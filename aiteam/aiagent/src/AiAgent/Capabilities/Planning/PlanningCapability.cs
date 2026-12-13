@@ -40,6 +40,9 @@ internal sealed class PlanningCapability(
 {
     public const string AgentName = "aiagent";
 
+    /// <summary>Set after a tech discussion reply so the task waits for the person's next comment.</summary>
+    public const string WaitingLabel = "aiagent-tech-discussion-waiting";
+
     public AgentCapabilityKind Kind => AgentCapabilityKind.Planning;
 
     public async Task RunCycleAsync(AgentContext context, CancellationToken cancellationToken)
@@ -115,14 +118,18 @@ internal sealed class PlanningCapability(
 
             try
             {
-                // Persistent resume gate: the discussion flag is removed after a reply, so when the agent has the
-                // last word the task waits for a person's next comment instead of being planned and handed on.
-                var conversation = await jira.GetConversationAsync(issue.Key, cancellationToken);
-                var last = conversation.LastOrDefault(comment => !string.IsNullOrWhiteSpace(comment.Body));
-                if (last is not null && last.AuthorType != TaskCommentAuthor.User
-                    && conversation.Any(comment => comment.AuthorType == TaskCommentAuthor.User))
+                // Resume gate scoped to tasks that went through tech discussion: the waiting label is set after a
+                // discussion reply and cleared once a person comments again.
+                if (issue.Labels.Contains(WaitingLabel))
                 {
-                    continue;
+                    var conversation = await jira.GetConversationAsync(issue.Key, cancellationToken);
+                    var last = conversation.LastOrDefault(comment => !string.IsNullOrWhiteSpace(comment.Body));
+                    if (last is null || last.AuthorType != TaskCommentAuthor.User)
+                    {
+                        continue;
+                    }
+
+                    await jira.RemoveLabelAsync(issue.Key, WaitingLabel, cancellationToken);
                 }
 
                 await record(issue.Key, async run =>
@@ -195,6 +202,7 @@ internal sealed class PlanningCapability(
                         run.Begin();
                         return runner.DiscussAsync(context, settings, configuration, issue, token);
                     }, cancellationToken);
+                    await jira.AddLabelAsync(candidate.Key, WaitingLabel, cancellationToken);
                     run.Succeed();
                 }, true);
             }
