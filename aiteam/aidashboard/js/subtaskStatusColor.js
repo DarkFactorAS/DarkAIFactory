@@ -34,7 +34,7 @@ export function hasStartedSubtask(subtasks) {
   });
 }
 
-// DFAI-406: 0 done but at least one subtask started = purple.
+// DFAI-400: 0 done but at least one subtask started = purple.
 export function subtaskBadgeClass(done, total, subtasks = []) {
   const d = Number(done) || 0;
   const t = Number(total) || 0;
