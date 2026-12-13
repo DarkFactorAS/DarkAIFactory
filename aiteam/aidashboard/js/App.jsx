@@ -17,8 +17,9 @@ import LoginPage from "./LoginPage.jsx";
 import { pageRequiresLogin } from "./navPages.js";
 import ErrorIcon from "./ErrorIcon.jsx";
 import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, mergeTask, workingIssueKeys } from "./agentApi.js";
+import { sparringState } from "./sparringState.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
-import { groupByParent } from "./groupByParent.js";
+import { ancestorsOfWorking, groupByParent } from "./groupByParent.js";
 import { isSubtasksOpen } from "./subtaskExpand.js";
 import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass } from "./subtaskStatusColor.js";
 import useTheme from "./useTheme.js";
@@ -330,6 +331,13 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
       state.reload();
     },
   });
+  const { busyKey: approveBusy, error: approveError, run: requestApprove } = useCardAction(
+    (key) => request(`/api/tasks/${encodeURIComponent(key)}/approve-plan`, { method: "POST" }),
+    {
+      fallbackMessage: "approve failed",
+      onSuccess: () => state.reload(),
+    },
+  );
   return (
     <>
     <Panel
@@ -340,6 +348,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
       {(allItems) => {
         const items = allItems.filter((task) => isSelected(task.projectKey ?? jiraProjectOf(task.key)));
         const itemKeys = new Set(items.map((t) => String(t.key).toLowerCase()));
+        const childWorkingKeys = ancestorsOfWorking(allItems, workingKeys);
         return items.length === 0 ? (
           <p className="text-slate-500 dark:text-slate-400">No active AI tasks in the selected projects.</p>
         ) : (
@@ -362,6 +371,10 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
           {groupByParent(items, () => false).map(({ task, depth }) => {
             const subtask = depth > 0;
             const working = workingKeys.has(String(task.key).toLowerCase());
+            const childWorking = childWorkingKeys.has(String(task.key).toLowerCase());
+            const highlighted = working || childWorking;
+            const sparring = sparringState(task.flags);
+            const waitingForInput = hasFlag(task.labels, approvalLabels.approvalLabel) || !!sparring?.canApprove;
             // Backlog tasks are not started yet: a dotted border sets them apart (darker, so the dots stay visible).
             const backlog = task.statusKey === "Backlog";
             const keyButton = (
@@ -382,7 +395,22 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                 <JiraLink baseUrl={jiraBaseUrl} jiraKey={task.jiraKey} />
               </span>
             ) : null;
-            const extraBadges = (
+            const editButton = (
+              <button
+                type="button"
+                data-testid="ai-task-chat-button"
+                aria-haspopup="dialog"
+                aria-label={canEdit ? `Open ${task.key}: edit and conversation` : `Open ${task.key} and conversation`}
+                title={canEdit ? "Edit the task" : "Open the task"}
+                onClick={() => setDetailKey(task.key)}
+                className="shrink-0 rounded p-1 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
+              >
+                <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
+                  <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
+                </svg>
+              </button>
+            );
+            const buttons = (
               <>
                 {canEdit &&
                   hasFlag(task.labels, approvalLabels.readyToMergeLabel) &&
@@ -396,11 +424,32 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                       autoMergeBlocked={task.autoMergeBlocked}
                     />
                   )}
+                {layout.level !== "small" && sparring?.canApprove && canEdit && (
+                  <button
+                    type="button"
+                    data-testid="ai-task-approve-plan-button"
+                    disabled={approveBusy !== null}
+                    onClick={() => requestApprove(task.key)}
+                    className="rounded bg-green-600 px-2 py-0.5 text-xs font-medium text-white hover:bg-green-700 disabled:opacity-50 dark:bg-green-700"
+                  >
+                    {approveBusy === task.key ? "Approving..." : "Approve Plan"}
+                  </button>
+                )}
+                {layout.level !== "small" && editButton}
                 {mergeError?.key === task.key && (
                   <span data-testid="ai-task-merge-error" role="alert" className="text-xs text-red-600 dark:text-red-400">
                     {mergeError.message}
                   </span>
                 )}
+                {layout.level !== "small" && approveError?.key === task.key && (
+                  <span data-testid="ai-task-approve-error" role="alert" className="text-xs text-red-600 dark:text-red-400">
+                    {approveError.message}
+                  </span>
+                )}
+              </>
+            );
+            const extraBadges = (
+              <>
                 {cardLabels
                   .filter((l) => (task.labels ?? []).includes(l) && !hasFlag([l], approvalLabels.readyToMergeLabel) && !hasFlag([l], approvalLabels.approvalLabel))
                   .map((l) => (
@@ -445,27 +494,28 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                 {Math.round((task.subtaskDone / task.subtaskTotal) * 100)}%
               </span>
             ) : null;
+            const humanInputIcon = layout.level === "small" && waitingForInput ? (
+              <span
+                data-testid="ai-task-human-input-icon"
+                role="img"
+                title="Requires your input"
+                aria-label="Requires your input"
+                className="inline-flex shrink-0 items-center text-amber-500 dark:text-amber-400"
+              >
+                <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
+                  <path d="M10 2a4 4 0 100 8 4 4 0 000-8zM3 17a7 7 0 0114 0v1H3v-1z" />
+                </svg>
+                <span className="sr-only">Requires your input</span>
+              </span>
+            ) : null;
             const rightGroup = (
               <span data-testid="ai-task-right-group" className="ml-auto flex flex-wrap items-center justify-end min-w-0 gap-1">
                 {extraBadges}
                 {pctLabel}
                 {statusBadge}
+                {buttons}
+                {humanInputIcon}
               </span>
-            );
-            const editButton = (
-              <button
-                type="button"
-                data-testid="ai-task-chat-button"
-                aria-haspopup="dialog"
-                aria-label={canEdit ? `Open ${task.key}: edit and conversation` : `Open ${task.key} and conversation`}
-                title={canEdit ? "Edit the task" : "Open the task"}
-                onClick={() => setDetailKey(task.key)}
-                className="ml-auto shrink-0 rounded p-1 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
-              >
-                <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
-                  <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
-                </svg>
-              </button>
             );
             const workingDot = working ? (
               <span data-testid="ai-task-working-indicator" aria-hidden="true" title="Being worked on" className="inline-block h-2 w-2 shrink-0 animate-pulse rounded-full bg-blue-600" />
@@ -483,6 +533,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
               key={task.key}
               data-testid="ai-task-card"
               data-working={working ? "true" : "false"}
+              data-child-working={childWorking ? "true" : "false"}
               data-backlog={backlog ? "true" : "false"}
               data-subtask={subtask ? "true" : undefined}
               style={subtask ? { marginLeft: `${depth * 1.5}rem` } : undefined}
@@ -490,7 +541,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                 "rounded border-2 p-3 " +
                 (subtask ? "border-l-4 " : "") +
                 (backlog ? "border-dotted " : "") +
-                (working
+                (highlighted
                   ? "border-blue-600 ring-2 ring-blue-300"
                   : backlog
                     ? "border-slate-400 dark:border-slate-500"
@@ -529,7 +580,6 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                         </p>
                       )}
                     </button>
-                    {editButton}
                   </div>
                 </>
               ) : (
@@ -559,7 +609,6 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                     </p>
                   )}
                 </button>
-                {editButton}
               </div>
                 </>
               )}
