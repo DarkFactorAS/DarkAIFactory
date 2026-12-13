@@ -284,6 +284,9 @@ comments until the next cycle.
   Merge button. `AIAGENT_MERGE_METHOD` is `squash` (default),
   `merge` or `rebase`. The merge is pinned to the checked head SHA. The agent leaves a separate Jira comment on the task
   saying the pull request was merged (or added to the merge queue) automatically (DFAI-360). The ScrumMaster then moves the task to Done.
+  An automatic enqueue also adds `aiagent-auto-merge-enqueued` as a historical marker; it is not a manual merge request
+  or a live indication that the PR remains in the queue. If the manual request label is configured to that value, the
+  marker is not added.
   DFAI-272: it is also never merged automatically when its task needed human approval (the planner added the
   approval label, including held small plans and split proposals) or clarification during triage. This is recorded in the
   sticky `agent_plans.human_gated` flag (never cleared, even after a re-triage; sub-tasks of an approved split inherit it).

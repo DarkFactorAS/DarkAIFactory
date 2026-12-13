@@ -30,6 +30,7 @@ public sealed class ReviewCapability(
     private const string Category = "Review";
     internal const string ReadyToMergeLabel = "aiagent-ready-to-merge";
     internal const string NeedsCloserLookLabel = "aiagent-needs-closer-look";
+    internal const string AutoMergeEnqueuedLabel = "aiagent-auto-merge-enqueued";
 
     public AgentCapabilityKind Kind => AgentCapabilityKind.Review;
 
@@ -174,14 +175,15 @@ public sealed class ReviewCapability(
     }
 
     /// <summary>
-    /// Adds the merge-requested label after a successful enqueue. A Jira failure is logged only.
+    /// Records a successful automatic enqueue without issuing a manual merge request. A Jira failure is logged only.
     /// </summary>
-    private async Task TryAddMergeRequestedLabelAsync(
+    private async Task TryAddAutoMergeEnqueuedLabelAsync(
         StoredAgentPullRequest pullRequest, CancellationToken cancellationToken)
     {
         try
         {
-            if (createTaskTracker is null || string.IsNullOrWhiteSpace(options.MergeRequestedLabel))
+            if (createTaskTracker is null ||
+                string.Equals(options.MergeRequestedLabel?.Trim(), AutoMergeEnqueuedLabel, StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
@@ -189,7 +191,7 @@ public sealed class ReviewCapability(
             var jira = createTaskTracker();
             try
             {
-                await jira.AddLabelAsync(pullRequest.PullRequest.JiraKey, options.MergeRequestedLabel, cancellationToken);
+                await jira.AddLabelAsync(pullRequest.PullRequest.JiraKey, AutoMergeEnqueuedLabel, cancellationToken);
             }
             finally
             {
@@ -199,7 +201,7 @@ public sealed class ReviewCapability(
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             AgentLog.LogOutput(DFLogLevel.WARNING, Category,
-                $"{pullRequest.PullRequest.JiraKey}: could not add the merge-requested label: {exception.Message}");
+                $"{pullRequest.PullRequest.JiraKey}: could not add the auto-merge-enqueued label: {exception.Message}");
         }
     }
 
@@ -430,7 +432,7 @@ public sealed class ReviewCapability(
             if (info.InMergeQueue)
             {
                 // Re-apply the label every cycle while queued, so a transient failure after enqueue is retried.
-                await TryAddMergeRequestedLabelAsync(pullRequest, cancellationToken);
+                await TryAddAutoMergeEnqueuedLabelAsync(pullRequest, cancellationToken);
             }
 
             var reason = AutoMergePolicy.BlockReason(info, threads.Total, threads.Unresolved, failedCount, options.AgentCodePaths);
@@ -446,7 +448,7 @@ public sealed class ReviewCapability(
                 await client.EnqueueAsync(pullRequest, info.NodeId, info.HeadSha, cancellationToken);
                 Log($"{prefix} was added to the merge queue automatically.");
                 await TryCommentAutoMergedAsync(pullRequest, true, cancellationToken, isSubTaskPr);
-                await TryAddMergeRequestedLabelAsync(pullRequest, cancellationToken);
+                await TryAddAutoMergeEnqueuedLabelAsync(pullRequest, cancellationToken);
                 await Blocked(null);
                 return;
             }
