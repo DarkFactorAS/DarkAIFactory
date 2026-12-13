@@ -107,7 +107,8 @@ dashboard carry the user name as author.
   more questions (`aiagent-sparring-ready`, and no `aiagent-tech-discussion` comment waiting for a reply). Sets
   `aiagent-sparring-approved`, moves the task to `Selected` and adds a system comment; Planning then creates the
   sub-tasks. 409 for a task that is not sparring, still has questions or was already approved. On a sparring task
-  `POST /api/tasks/{key}/comments` always uses `tech_discussion` and removes `aiagent-sparring-ready`.
+  `POST /api/tasks/{key}/comments` always uses `tech_discussion` and removes `aiagent-sparring-ready`; after approval
+  it returns 409 instead.
 - `POST /api/tasks/{key}/create-tasks`: manual request, from the discussion, that the Tech lead creates tasks. Sets
   the flag `aiagent-create-tasks` and adds a comment of the dashboard. The flag is only a request marker: the planner
   does not read it, so it does not force a `create_tasks` triage decision and the planner may still return a normal

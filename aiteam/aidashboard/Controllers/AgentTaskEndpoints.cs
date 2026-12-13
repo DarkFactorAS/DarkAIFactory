@@ -88,8 +88,7 @@ public static class AgentTaskEndpoints
             }
 
             var sparring = NormalizeMode(request.Mode) == SparringMode;
-            // A sparring task starts outside the step Planning triages, so it is never planned before its flags exist.
-            var requestedStep = sparring ? TaskFlowSteps.Backlog : request.Step?.Trim();
+            var requestedStep = request.Step?.Trim();
             if (requestedStep is { Length: > 0 } step &&
                 !store.GetSteps().Any(candidate => string.Equals(candidate.Key, step, StringComparison.OrdinalIgnoreCase)))
             {
@@ -98,7 +97,7 @@ public static class AgentTaskEndpoints
 
             var task = store.Create(new NewWorkTask(
                 projectKey, request.Title!.Trim(), request.Description!.Trim(),
-                string.IsNullOrWhiteSpace(requestedStep) ? null : requestedStep));
+                sparring ? TaskFlowSteps.Backlog : string.IsNullOrWhiteSpace(requestedStep) ? null : requestedStep));
             if (sparring)
             {
                 store.AddFlag(task.Key, SparringFlags.Sparring);

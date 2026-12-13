@@ -869,7 +869,7 @@ internal sealed class AgentPlanner(
             var current = await jira.GetIssueAsync(subtask.Key, cancellationToken);
             var isDone = string.Equals(
                 current.StatusName, configuration.DoneStatus, StringComparison.OrdinalIgnoreCase);
-            allSubtasksDone &= isDone;
+            allSubtasksDone &= isDone && !current.Labels.Contains(configuration.FailureLabel);
             if (isDone ||
                 current.Labels.Contains(configuration.AnalyzedLabel) ||
                 current.Labels.Contains(configuration.FailureLabel) ||

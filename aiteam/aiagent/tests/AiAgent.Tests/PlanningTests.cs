@@ -927,6 +927,36 @@ public sealed class PlanningTests
     }
 
     [Fact]
+    public async Task ParentStaysWhenADoneSubtaskHasFailed()
+    {
+        var f = await SplitFixtureAsync();
+        SetSubtasks(f, "Done", "Done");
+        var child = f.Jira.Issues.Values.First(i => i.ParentKey == "DFAI-1");
+        await f.Jira.AddLabelAsync(child.Key, "aiagent-failed", default);
+
+        await f.RunAsync();
+
+        Assert.DoesNotContain("DFAI-1->InReview", f.Jira.Transitions);
+        Assert.DoesNotContain(f.Jira.Comments.GetValueOrDefault("DFAI-1", []), c => c.Contains("parent-to-default pull request"));
+    }
+
+    [Fact]
+    public async Task SparringParentStaysWhenADoneSubtaskHasFailed()
+    {
+        var f = new Fixture(SmallPlan, true, SparringIssue("Selected", SparringFlags.Approved));
+        f.Runner.SparringSubtasks = _ => ThreeSparringSubtasks;
+        await f.RunAsync();
+        SetSubtasks(f, "Done", "Done", "Done");
+        var child = f.Jira.Issues.Values.First(i => i.ParentKey == "DFAI-1");
+        await f.Jira.AddLabelAsync(child.Key, "aiagent-failed", default);
+
+        await f.RunAsync();
+
+        Assert.DoesNotContain("DFAI-1->InReview", f.Jira.Transitions);
+        Assert.DoesNotContain("https://github.com/o/r/pull/1", f.Plans.Plans["DFAI-1"].Plan);
+    }
+
+    [Fact]
     public async Task ParentAlreadyDoneIsNotMovedToInReview()
     {
         var f = await SplitFixtureAsync();

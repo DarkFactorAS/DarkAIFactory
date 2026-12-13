@@ -8,6 +8,41 @@ namespace AiAgent.Tests;
 
 public sealed class TaskStoreTransactionTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SparringChangesUseOneLockedTransaction(bool approve)
+    {
+        var database = new TransactionDatabase(default, [SparringFlags.Sparring, SparringFlags.Ready]);
+        var store = new TaskStore(database);
+
+        if (approve)
+            Assert.True(store.ApproveSparringPlan("DFAI-7", "alice", "approved"));
+        else
+            Assert.NotNull(store.AddSparringComment("DFAI-7", "alice", "question"));
+
+        var connection = Assert.Single(database.Connections);
+        Assert.All(connection.Commands, command => Assert.Same(connection.Transaction, command.Transaction));
+        Assert.Contains("FOR UPDATE", connection.Commands[0].CommandText);
+        Assert.Contains("FOR UPDATE", connection.Commands[1].CommandText);
+        Assert.Contains(connection.Commands, command => command.CommandText.Contains("INSERT INTO `agent_task_comments`"));
+        Assert.Equal(1, connection.Transaction.CommitCount);
+        Assert.Equal(0, database.FactoryCommandCalls);
+    }
+
+    [Fact]
+    public void SparringApprovalRollsBackWhenDiscussionIsOpen()
+    {
+        var database = new TransactionDatabase(default, [SparringFlags.Sparring, SparringFlags.Ready, SparringFlags.TechDiscussion]);
+
+        Assert.False(new TaskStore(database).ApproveSparringPlan("DFAI-7", "alice", "approved"));
+
+        var connection = Assert.Single(database.Connections);
+        Assert.Equal(2, connection.Commands.Count);
+        Assert.Equal(1, connection.Transaction.RollbackCount);
+        Assert.Equal(0, connection.Transaction.CommitCount);
+    }
+
     [Fact]
     public void JiraFlagReconciliationUsesCommandsFromItsTransactionConnection()
     {
@@ -54,14 +89,14 @@ public sealed class TaskStoreTransactionTests
         Assert.Single(connection.Commands);
     }
 
-    private sealed class TransactionDatabase(DateTime updated) : IDbConnectionFactory
+    private sealed class TransactionDatabase(DateTime updated, string[]? sparringFlags = null) : IDbConnectionFactory
     {
         public List<TransactionConnection> Connections { get; } = [];
         public int FactoryCommandCalls { get; private set; }
 
         public IDbConnection CreateConnection()
         {
-            var connection = new TransactionConnection(updated);
+            var connection = new TransactionConnection(updated, sparringFlags);
             Connections.Add(connection);
             return connection;
         }
@@ -79,7 +114,7 @@ public sealed class TaskStoreTransactionTests
         }
     }
 
-    private sealed class TransactionConnection(DateTime updated) : DbConnection
+    private sealed class TransactionConnection(DateTime updated, string[]? sparringFlags) : DbConnection
     {
         private ConnectionState _state = ConnectionState.Closed;
 
@@ -101,7 +136,7 @@ public sealed class TaskStoreTransactionTests
 
         protected override DbCommand CreateDbCommand()
         {
-            var command = new TransactionCommand(this, updated);
+            var command = new TransactionCommand(this, updated, sparringFlags);
             Commands.Add(command);
             return command;
         }
@@ -125,7 +160,7 @@ public sealed class TaskStoreTransactionTests
         }
     }
 
-    private sealed class TransactionCommand(TransactionConnection connection, DateTime updated) : DbCommand
+    private sealed class TransactionCommand(TransactionConnection connection, DateTime updated, string[]? sparringFlags) : DbCommand
     {
         private readonly TransactionParameterCollection _parameters = new();
         private DbConnection? _connection = connection;
@@ -142,12 +177,19 @@ public sealed class TaskStoreTransactionTests
         public override void Cancel() { }
         public override void Prepare() { }
         public override int ExecuteNonQuery() => 1;
-        public override object? ExecuteScalar() => null;
+        public override object? ExecuteScalar() => sparringFlags is null ? null : 7L;
         protected override DbParameter CreateDbParameter() => new TransactionParameter();
 
         protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
         {
             var table = new DataTable();
+            if (sparringFlags is not null)
+            {
+                table.Columns.Add("flag_key", typeof(string));
+                foreach (var flag in sparringFlags) table.Rows.Add(flag);
+                connection.ReaderActive = true;
+                return new TrackingReader(table.CreateDataReader(), connection);
+            }
             table.Columns.Add("title", typeof(string));
             table.Columns.Add("description", typeof(string));
             table.Columns.Add("flow_step", typeof(string));

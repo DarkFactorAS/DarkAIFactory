@@ -222,18 +222,20 @@ public static class TaskActionEndpoints
                     return Results.BadRequest(new { error = "replyToId must be a comment of this task." });
                 }
 
-                var id = store.AddComment(task.Key, Author(user), request.Text!.Trim(), TaskCommentAuthor.User, request.ReplyToId);
                 var sparring = Has(task, SparringFlags.Sparring);
+                var id = sparring
+                    ? store.AddSparringComment(task.Key, Author(user), request.Text!.Trim(), request.ReplyToId)
+                    : store.AddComment(task.Key, Author(user), request.Text!.Trim(), TaskCommentAuthor.User, request.ReplyToId);
+                if (id is null)
+                {
+                    return Results.Conflict(new { error = "An approved sparring plan cannot accept new comments." });
+                }
                 var mode = sparring ? TechDiscussionMode : NormalizeMode(request.Mode)!;
                 var resumed = false;
                 if (mode == TechDiscussionMode)
                 {
                     // Only the comment and the flag: the flow step and the clarification flag stay untouched.
-                    store.AddFlag(task.Key, TechDiscussionFlag);
-                    if (sparring)
-                    {
-                        store.RemoveFlag(task.Key, SparringFlags.Ready);
-                    }
+                    if (!sparring) store.AddFlag(task.Key, TechDiscussionFlag);
                 }
                 else
                 {
@@ -488,14 +490,11 @@ public static class TaskActionEndpoints
                 return Results.Conflict(new { error = "The Tech lead still has questions." });
             }
 
-            // AddFlag returns false when a concurrent request already approved: reject the losing request.
-            if (!store.AddFlag(task.Key, SparringFlags.Approved))
+            if (!store.ApproveSparringPlan(task.Key, Author(user), ApprovePlanCommentText))
             {
-                return Results.Conflict(new { error = "The plan was already approved." });
+                return Results.Conflict(new { error = "The plan is already approved or has open questions." });
             }
 
-            store.MoveTo(task.Key, TaskFlowSteps.Selected);
-            store.AddComment(task.Key, Author(user), ApprovePlanCommentText, TaskCommentAuthor.System);
             return Results.Ok(new { key = task.Key, flag = SparringFlags.Approved, step = TaskFlowSteps.Selected });
         });
 
