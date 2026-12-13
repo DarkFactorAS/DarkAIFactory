@@ -280,8 +280,9 @@ panel (moved from the centre column, DFAI-317) (pending tasks are listed at the 
 per LLM provider (Claude, Copilot), driven by the agents in `/api/agents` (polled every 30 s): working (faster,
 brighter; `(n)` when several agents run) when an agent with that `llmProvider` is Running, error (red) when an online
 agent reports an error/failed state, waiting (amber) for another non-idle state, idle when at least one agent is
-enabled and online, otherwise offline (grey). "Pause motion" (stored in localStorage `aidashboard.pauseMotion`) and
-`prefers-reduced-motion` draw a single still frame.
+enabled and online, otherwise offline (grey). Orbs always animate; `prefers-reduced-motion` draws a single still
+frame. The provider name is shown spaced above each orb with the error icon beside it. The state is not shown as
+text; it is exposed via the `data-state` attribute and the aria-label.
 The agent editor (edit via Edit, create via `+`) opens as a centred modal overlay (native `<dialog>`) above a dimmed
 backdrop instead of below the agent list. Close it with the × button, a backdrop click, Escape or Cancel; all discard
 unsaved input. Save and Delete close it too, and the 30 s poll does not reset it.
@@ -474,7 +475,8 @@ Optional query parameter `range`: `last24Hours` (default) or `last7Days`; any ot
 Optional `projects` is a comma-separated list of configured project keys (case-insensitive); unknown or empty keys return 400.
 When omitted, all builder projects are included. Selected projects without a builder yield no tasks.
 The view shows a vertical bar chart of tasks completed per local day for the last 7 days, with weekday letters under the bars
-and a tooltip with the AI time, cost and task count of the day. Clicking a day opens a list of that day's task keys, which can be closed
+(today's letter is bold, blue and underlined, its column has `aria-current="date"` and its bar label ends in "(today)")
+and a tooltip with the AI time, cost and task count of the day. Clicking a day opens a list of that day's tasks (key plus the title on the same line, capped to 20 characters with `…`, full title on hover), which can be closed
 with "×". Clicking a key opens the read-only task details dialog (`js/TaskDetail.jsx` with `readOnly`): title, description, status, Jira link
 and conversation. No Edit, Move to, Start, merge/approve, comment input or other mutating control is shown, even when logged in; it only calls GET endpoints. Esc, ×, or a backdrop click closes it.
 The "Completed tasks" section sits in the right column (below the Jira issues panel) and refreshes on the 30 s poll.
@@ -595,6 +597,10 @@ The "Usage" panel (right column, above Jira issues) polls `GET /api/usage` every
 The weekly Claude meter and the Copilot monthly meter also show an even-pace marker (how much of the window has
 passed) and a projection (`~N % by week end` / `~N % by month end`, hidden in the first 3 % of the window). The
 5-hour meter has no marker.
+
+The panel is collapsible via its header button (`aria-expanded`) and collapsed by default. It auto-expands when any
+meter is >= 80 % (on initial load or a later poll) until the user toggles it; the user's choice then wins until
+reload and is not persisted. When collapsed, a hint in the header shows the highest percent.
 
 `llm_rate_limits` is created by the `AgentTables` migration in aiteam-dbmigration.
 

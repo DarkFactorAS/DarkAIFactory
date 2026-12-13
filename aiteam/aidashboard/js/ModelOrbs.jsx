@@ -1,12 +1,11 @@
-import { useState } from "react";
 import ErrorIcon from "./ErrorIcon.jsx";
 import Orb from "./Orb.jsx";
 import { POLL_INTERVAL_MS, PROVIDERS, agentLastError, agentsWithError, errorLines, isStale, isWorking } from "./agentApi.js";
 
 // One orb per LLM provider (same look as the Claude/Codex status orbs in ThorDashboard).
 const MODELS = [
-  { provider: "Claude", rgb: [104, 226, 170], workingText: "text-emerald-300" },
-  { provider: "Copilot", rgb: [120, 156, 255], workingText: "text-indigo-300" },
+  { provider: "Claude", rgb: [104, 226, 170] },
+  { provider: "Copilot", rgb: [120, 156, 255] },
 ].filter((m) => PROVIDERS.includes(m.provider));
 
 const STATE_TEXT = {
@@ -16,13 +15,6 @@ const STATE_TEXT = {
   error: "error",
   off: "offline",
 };
-
-const STATE_CLASS = {
-  waiting: "text-amber-400",
-  error: "text-red-400",
-};
-
-const PAUSE_KEY = "aidashboard.pauseMotion";
 
 function sameProvider(agent, provider) {
   return String(agent?.llmProvider ?? "").trim().toLowerCase() === provider.toLowerCase();
@@ -43,43 +35,16 @@ export function modelState(agents, provider, nowMs, pollMs = POLL_INTERVAL_MS) {
 }
 
 export default function ModelOrbs({ agents, nowMs }) {
-  const [paused, setPaused] = useState(() => {
-    try {
-      return localStorage.getItem(PAUSE_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
-
-  const toggle = () => {
-    setPaused((p) => {
-      try {
-        localStorage.setItem(PAUSE_KEY, p ? "0" : "1");
-      } catch {
-        // ignore unavailable storage
-      }
-      return !p;
-    });
-  };
-
   return (
     <section
       data-testid="model-orbs"
       aria-label="Model status"
-      className="relative rounded-lg border border-slate-800 px-2 pt-7 pb-4 text-slate-200 shadow"
+      className="rounded-lg border border-slate-800 px-2 pt-4 pb-4 text-slate-200 shadow"
       style={{
         background:
           "radial-gradient(circle at 27% 42%, rgba(70, 190, 140, 0.16), transparent 45%), radial-gradient(circle at 73% 42%, rgba(90, 120, 255, 0.16), transparent 45%), #0a0e10",
       }}
     >
-      <button
-        type="button"
-        onClick={toggle}
-        aria-pressed={paused}
-        className="absolute top-2 right-3 font-mono text-xs text-sky-300 underline underline-offset-2 hover:text-sky-200"
-      >
-        {paused ? "Start motion" : "Pause motion"}
-      </button>
       <div className="flex justify-around">
         {MODELS.map((m) => {
           const { state, running } = modelState(agents, m.provider, nowMs);
@@ -88,13 +53,10 @@ export default function ModelOrbs({ agents, nowMs }) {
           const failing = agentsWithError(agents, nowMs, (a) => sameProvider(a, m.provider));
           const showError = state === "error" || failing.length > 0;
           const errorTip = failing.flatMap((a) => errorLines(agentLastError(a, nowMs), a.name));
-          const stateClass = state === "working" ? m.workingText : STATE_CLASS[state] ?? "text-slate-400";
           return (
             <div key={m.provider} data-testid="model-orb" data-state={state} className="flex flex-col items-center">
-              <Orb state={state} rgb={m.rgb} intensity={running} paused={paused} label={`${m.provider}: ${text}`} />
-              <div className="mt-1.5 pl-[0.42em] text-sm uppercase tracking-[0.42em] text-slate-100">{m.provider}</div>
-              <div className={`mt-0.5 flex items-center gap-1 font-mono text-xs ${stateClass}`}>
-                {text}
+              <div className="mb-1.5 flex items-center gap-1">
+                <div className="pl-[0.42em] text-sm uppercase tracking-[0.42em] text-slate-100">{m.provider}</div>
                 {showError && (
                   <ErrorIcon
                     label={`${m.provider} error`}
@@ -102,6 +64,7 @@ export default function ModelOrbs({ agents, nowMs }) {
                   />
                 )}
               </div>
+              <Orb state={state} rgb={m.rgb} intensity={running} label={`${m.provider}: ${text}`} />
             </div>
           );
         })}

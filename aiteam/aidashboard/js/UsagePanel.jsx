@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import useApiData from "./useApiData.js";
+import { isUsageExpanded, maxPercent } from "./usageExpand.js";
 
 // Quota meters for Claude (5-hour and weekly window) and Copilot (monthly premium requests), from /api/usage.
 // Same logic as the "Forbruk" tile in ThorDashboard: "measured" comes from the provider itself, "estimate" adds the
@@ -168,16 +169,37 @@ export default function UsagePanel() {
   const now = useNow(30000);
   const { data, loading, error } = useApiData("/api/usage", { pollMs: USAGE_POLL_MS });
   const providers = Array.isArray(data) ? data : [];
+  const [userChoice, setUserChoice] = useState(null);
+  const expanded = isUsageExpanded(providers, userChoice);
+  const max = maxPercent(providers);
 
   return (
     <section data-testid="usage-panel" className="rounded-lg bg-white p-4 shadow dark:bg-slate-800">
-      <h2 className="mb-3 text-lg font-semibold">Usage</h2>
+      <h2 className="mb-3 text-lg font-semibold">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls="usage-panel-body"
+          onClick={() => setUserChoice(!expanded)}
+          className="flex w-full items-center gap-2 text-left"
+        >
+          <span aria-hidden="true" className="text-xs">{expanded ? "▾" : "▸"}</span>
+          <span>Usage</span>
+          {!expanded && max != null && (
+            <span data-testid="usage-hint" className="text-sm font-normal text-slate-500 dark:text-slate-400">
+              {Math.round(max)} %
+            </span>
+          )}
+        </button>
+      </h2>
       {loading && <p className="text-sm text-slate-500 dark:text-slate-400">Loading...</p>}
       {error && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">
           {error}
         </p>
       )}
+      <div id="usage-panel-body" hidden={!expanded}>
+      {expanded && (<>
       <div className="space-y-4">
         {providers.map((u) => (
           <div key={u.provider} className="space-y-2">
@@ -200,6 +222,8 @@ export default function UsagePanel() {
           computed from the agents' runs.
         </p>
       )}
+      </>)}
+      </div>
     </section>
   );
 }
