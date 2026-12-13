@@ -300,7 +300,7 @@ AI task cards get a highlighted blue border (same as working agent cards) while 
 enabled agent with a fresh heartbeat is Running on that issue in the Planning, Builder or Review
 capability (agents are polled every 30 seconds).
 
-Subtasks (DFAI-337): an AI task card with subtasks shows a badge (grey when no subtask is done, yellow/orange when partly done, green when all are done; DFAI-352, `subtaskBadgeClass`) at the bottom
+Subtasks (DFAI-337): an AI task card with subtasks shows a badge (colours, DFAI-352 and DFAI-400, `subtaskBadgeClass`: green when all subtasks are done; yellow/orange when partly done; purple at 0% done when at least one subtask is started, i.e. has any status other than To Do, Backlog or Done; grey only at 0% with nothing started. These colours apply to the full "● N subtasks · %" badge, whether the subtask list is collapsed or expanded; the % chip in the small-card view does not receive the subtask list, so a 0%-done started task stays grey there instead of purple) at the bottom
 (`ai-task-subtask-badge`, e.g. "● 3 subtasks · 33%", the percentage of subtasks in a Done step) and a chevron toggle
 (`ai-task-subtasks-toggle`, `aria-expanded`, DFAI-354) that expands or collapses the subtask list. Collapsed shows no list; expanded shows a compact list of
 the subtasks with their status (`ai-task-subtasks`; click one to open it). Subtask cards are not shown under the parent. By default the list is collapsed
