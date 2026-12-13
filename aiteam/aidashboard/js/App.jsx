@@ -12,6 +12,7 @@ import CardLabelsEditor from "./CardLabelsEditor.jsx";
 import AiLabelsEditor from "./AiLabelsEditor.jsx";
 import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
+import { pageRequiresLogin } from "./navPages.js";
 import ErrorIcon from "./ErrorIcon.jsx";
 import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, mergeTask, workingIssueKeys } from "./agentApi.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
@@ -198,41 +199,15 @@ function AiShareBarChart({ items, resolvedTheme }) {
   );
 }
 
-function SolvedByProjectPanel({ labelsVersion, onLabelsSaved, resolvedTheme }) {
+function SolvedByProjectPanel({ labelsVersion, resolvedTheme }) {
   const state = useApiData("/api/stats/solved-by-project");
   useReloadOn(labelsVersion, state.reload);
-  const { canEdit } = useAuth();
   const { isSelected } = useProjectSelection();
-  const [editingState, setEditing] = useState(false);
-  const editing = editingState && canEdit;
   return (
     <Panel
       title="Tasks solved per project"
       state={state}
       emptyText="No solved tasks yet."
-      extra={
-        editing && (
-          <AiLabelsEditor
-            onCancel={() => setEditing(false)}
-            onSaved={() => {
-              setEditing(false);
-              onLabelsSaved();
-            }}
-          />
-        )
-      }
-      actions={
-        canEdit &&
-        !editing && (
-          <button
-            type="button"
-            onClick={() => setEditing(true)}
-            className="rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-sm"
-          >
-            Edit AI labels
-          </button>
-        )
-      }
     >
       {(allItems) => {
         const items = allItems.filter((item) => isSelected(item.project));
@@ -652,6 +627,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const mainRef = useRef(null);
   const navRef = useRef(null);
   const [activePage, setActivePage] = useState(null);
+  const { canEdit: canEditPages } = useAuth();
   useEffect(() => {
     let cancelled = false;
     let inFlight = false;
@@ -737,16 +713,27 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
       </header>
       {settingsOpen && <SettingsOverlay onClose={() => setSettingsOpen(false)} />}
       <div data-testid="dashboard-scroll" className="min-h-0 flex-1 overflow-y-auto">
-      {activePage ? (
+      {activePage && pageRequiresLogin(activePage, canEditPages) ? (
+        <main data-testid={`page-${activePage}`} className="p-6">
+          <LoginPage theme={theme} onThemeChange={setTheme} />
+        </main>
+      ) : activePage ? (
         <main ref={mainRef} data-testid={`page-${activePage}`} className="p-6">
           {activePage === "analytics" && (
             <div className="flex flex-col gap-6">
               <ProjectSelector />
-              <SolvedByProjectPanel labelsVersion={labelsVersion} onLabelsSaved={handleLabelsSaved} resolvedTheme={resolvedTheme} />
+              <SolvedByProjectPanel labelsVersion={labelsVersion} resolvedTheme={resolvedTheme} />
             </div>
           )}
           {activePage === "rules" && <RulesEditor />}
           {activePage === "flow" && <FlowEditor />}
+          {activePage === "config" && (
+            <div className="flex flex-col gap-6">
+              <ActiveStatusesEditor onCancel={() => {}} onSaved={() => setTasksVersion((v) => v + 1)} />
+              <CardLabelsEditor onCancel={() => {}} onSaved={handleLabelsSaved} />
+              <AiLabelsEditor onCancel={() => {}} onSaved={handleLabelsSaved} />
+            </div>
+          )}
         </main>
       ) : (
       <main ref={mainRef} className="grid min-h-full grid-cols-1 gap-6 p-6 xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">
