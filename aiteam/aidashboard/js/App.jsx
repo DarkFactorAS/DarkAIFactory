@@ -441,6 +441,15 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                 {task.status}{task.reviewTotal > 0 ? ` ${task.reviewResolved}/${task.reviewTotal}` : ''}
               </span>
             );
+            // `%` slot: only populated by the Small layout; empty for Medium and Full.
+            const percentLabel = null;
+            const rightGroup = (
+              <span data-testid="ai-task-right-group" className="ml-auto flex flex-wrap items-center justify-end shrink-0 gap-1">
+                {extraBadges}
+                {percentLabel}
+                {statusBadge}
+              </span>
+            );
             const editButton = (
               <button
                 type="button"
@@ -492,11 +501,10 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                 <div data-testid="ai-task-line" className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   {keyButton}
                   {workingDot}
-                  {statusBadge}
                   <button {...openProps} data-testid="ai-task-open" className="line-clamp-1 min-w-0 break-words text-left text-sm">
                     {task.summary}
                   </button>
-                  <span className="ml-auto flex flex-wrap items-center justify-end gap-1">{extraBadges}</span>
+                  {rightGroup}
                 </div>
               ) : layout.level === "medium" ? (
                 <>
@@ -505,9 +513,8 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                       {keyButton}
                       {jiraLink}
                       {workingDot}
-                      {statusBadge}
                     </div>
-                    <span className="flex flex-wrap items-center justify-end gap-1">{extraBadges}</span>
+                    {rightGroup}
                   </div>
                   <button {...openProps} data-testid="ai-task-open" className="mt-1 block w-full text-left">
                     <p className="break-words text-sm">{task.summary}</p>
@@ -531,10 +538,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                   {keyButton}
                   {jiraLink}
                 </div>
-                <span className="flex flex-wrap items-center justify-end gap-1">
-                  {extraBadges}
-                  {statusBadge}
-                </span>
+                {rightGroup}
               </div>
               <div className="mt-1 flex items-end justify-between gap-2">
                 <button
