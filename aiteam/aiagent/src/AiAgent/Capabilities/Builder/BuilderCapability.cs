@@ -205,6 +205,27 @@ internal sealed class BuilderCapability(
                 PromptBuilder.BuildImplementationPrompt(
                     issue, plan, baseBranch, context.Rules.For(CapabilityRulesets.BuilderImplement)),
                 cancellationToken);
+            var output = BuilderOutput.Parse(result);
+            if (output.Outcome == BuilderOutcome.Failed)
+            {
+                throw new InvalidOperationException(BuilderOutput.MissingQuestionMessage);
+            }
+
+            if (output.Outcome == BuilderOutcome.NeedsApproval)
+            {
+                // Nothing was committed or pushed (the branch only exists locally), so discarding the workspace
+                // removes the partial work and a resumed run starts clean.
+                await jira.AddCommentAsync(issue.Key, output.Question!, cancellationToken);
+                await jira.AddLabelAsync(issue.Key, AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovalLabel, cancellationToken);
+                await ReleaseAsync(settings, jira, issue, inProgressCompleted, cancellationToken);
+                DeleteWorkspace(workspacePath);
+                workspacePath = null;
+                delivered = true;
+                run.Succeed();
+                AgentLog.LogOutput(DFLogLevel.INFO, Log, $"{issue.Key} is awaiting approval.");
+                return;
+            }
+
             pushStarted = true;
             var push = await gitHub.CommitAndPushAsync(
                 workspacePath, branchName, issue.Key, issue.Summary, cancellationToken);
