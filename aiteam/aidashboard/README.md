@@ -17,6 +17,19 @@ used as a filter; the only filter is the configured active statuses (`Dashboard.
 set on the Config page; an empty list means every step that is not in the Done category). The 50 most recently
 updated tasks are chosen and then listed in a stable order by key (project key, then the number: DFAI-9 before DFAI-10).
 The `X-Total-Count` response header carries the number of all matching tasks (not capped at 50).
+
+AI task list sorting (DFAI-401): the AI tasks list has a **Sort by** select (`ai-task-sort`, logic in `js/taskSort.js`)
+with two options:
+
+- **AI task ID** (`id`, the default): ordered by project key, then the numeric part of the key (DFAI-9 before DFAI-10).
+- **Status** (`status`): ordered by status, in this order: merge requested (the configured merge-requested flag: `App.jsx` passes `approvalLabels.mergeRequestedLabel`, loaded from
+  `/api/tasks/config` and overridable through `workflow_labels`; the default is `aiagent-merge-requested`), then
+  `inprogress` (in progress), `selected` (selected for development), `backlog`, then all other statuses (for example in review).
+  Tasks with the same status are ordered by task ID.
+
+The hierarchy is preserved (subtasks stay directly under their parent), but the selected sort is applied before grouping,
+so sibling subtasks under the same parent are also ordered by the selected sort (for example by status). The choice is remembered in the browser's
+`localStorage` (`aidashboard.aiTaskSort`); a missing or invalid value falls back to `id`.
 The dashboard's task view (no title, frame or gear since DFAI-376) polls this endpoint every 30 seconds
 (background refreshes keep the current list; a failed poll keeps the last list
 and shows the error).
@@ -135,7 +148,7 @@ also available on eligible cards as described below.
 The panel only lists tasks of the projects selected in the global project selector.
 The cards show the task, its badges, an eligible Merge button and the edit icon (far right of the title line). A task with the approval flag (`ApprovalLabel`, default `aiagent-awaiting-approval`) shows an **Awaiting approval** badge
 (`ai-task-awaiting-approval-badge`) next to the status badge. Cards of tasks in the `Backlog` step have a dotted
-border (`data-backlog="true"`).
+border (`data-backlog="true"`). On the compact card level, a "Requires your input" icon (`ai-task-human-input-icon`) shows when the task has the approval flag, sparring can be approved, or the task has the needs-closer-look flag (`NeedsCloserLookLabel`, default `aiagent-needs-closer-look`).
 - `POST /api/tasks/{key}/move` (body `{ step }`, a step key or name): moves the task to any flow step and adds a comment
   "Moved from X to Y". The task dialog has a **Move to** select (`ai-task-move-select`).
 - `PUT|DELETE /api/tasks/{key}/flags/{flag}`: sets or removes a flag (an unknown flag key is registered).
