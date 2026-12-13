@@ -18,7 +18,7 @@ set on the Config page; an empty list means every step that is not in the Done c
 updated tasks are chosen and then listed in a stable order by key (project key, then the number: DFAI-9 before DFAI-10).
 The `X-Total-Count` response header carries the number of all matching tasks (not capped at 50).
 
-AI task list sorting (DFAI-401): the AI tasks list has a **Sort by** select (`ai-task-sort`, logic in `js/taskSort.js`)
+AI task list sorting (DFAI-411): the AI tasks list has a **Sort by** select (`ai-task-sort`, logic in `js/taskSort.js`)
 with two options:
 
 - **AI task ID** (`id`, the default): ordered by project key, then the numeric part of the key (DFAI-9 before DFAI-10).
