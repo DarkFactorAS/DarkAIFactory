@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bucketByLocalDay } from "./completedTasksChart.js";
+import { bucketByLocalDay, truncateTitle } from "./completedTasksChart.js";
 
 // Tuesday 8 Dec 2026, local noon.
 const NOW = new Date(2026, 11, 8, 12, 0, 0);
@@ -77,4 +77,18 @@ test("ignores unparseable and out-of-range tasks", () => {
     { completedAt: at(2026, 12, 9, 12) },
   ];
   assert.equal(bucketByLocalDay(tasks, NOW).reduce((n, b) => n + b.count, 0), 0);
+});
+
+test("only the last bucket is today", () => {
+  const result = bucketByLocalDay([], NOW);
+  assert.deepEqual(result.map((b) => b.isToday), [false, false, false, false, false, false, true]);
+});
+
+test("truncateTitle caps at 20 characters including the ellipsis", () => {
+  assert.equal(truncateTitle("Short"), "Short");
+  assert.equal(truncateTitle("a".repeat(20)), "a".repeat(20));
+  assert.equal(truncateTitle("a".repeat(21)), `${"a".repeat(19)}…`);
+  assert.equal(truncateTitle(""), "");
+  assert.equal(truncateTitle(null), "");
+  assert.equal(truncateTitle(undefined), "");
 });

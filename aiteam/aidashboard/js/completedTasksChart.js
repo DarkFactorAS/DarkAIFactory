@@ -26,6 +26,7 @@ export function bucketByLocalDay(tasks, now = new Date()) {
       date,
       letter: LETTERS[date.getDay()],
       label: date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }).replace(",", ""),
+      isToday: i === 0,
       count: 0,
       costUsd: 0,
       aiDurationMs: 0,
@@ -52,4 +53,13 @@ export function bucketByLocalDay(tasks, now = new Date()) {
     bucket.tasks.sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime());
   }
   return buckets;
+}
+
+const TITLE_MAX = 20;
+
+/** Caps a task title to `max` characters (including the trailing ellipsis). */
+export function truncateTitle(title, max = TITLE_MAX) {
+  if (title == null) return "";
+  const text = String(title);
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
