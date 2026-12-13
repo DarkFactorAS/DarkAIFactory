@@ -457,13 +457,18 @@ public sealed class ReviewCapability(
         }
 
         // Comment only when the reason first appears or changes; the stored value is truncated, so compare that form too.
-        if (reason is null || reason == pullRequest.AutoMergeBlocked
-            || AgentPullRequestRepository.TruncateAutoMergeBlocked(reason) == pullRequest.AutoMergeBlocked)
+        if (reason is null)
         {
             return;
         }
 
-        await PostAutoMergeBlockedCommentAsync(createTaskTracker, pullRequest.PullRequest, reason, cancellationToken);
+        var storedReason = AgentPullRequestRepository.TruncateAutoMergeBlocked(reason) ?? reason;
+        if (reason == pullRequest.AutoMergeBlocked || storedReason == pullRequest.AutoMergeBlocked)
+        {
+            return;
+        }
+
+        await PostAutoMergeBlockedCommentAsync(createTaskTracker, pullRequest.PullRequest, storedReason, cancellationToken);
     }
 
     /// <summary>
