@@ -27,7 +27,8 @@ with two options:
   `inprogress` (in progress), `selected` (selected for development), `backlog`, then all other statuses (for example in review).
   Tasks with the same status are ordered by task ID.
 
-Only top-level tasks are reordered; subtasks stay directly under their parent. The choice is remembered in the browser's
+The hierarchy is preserved (subtasks stay directly under their parent), but the selected sort is applied before grouping,
+so sibling subtasks under the same parent are also ordered by the selected sort (for example by status). The choice is remembered in the browser's
 `localStorage` (`aidashboard.aiTaskSort`); a missing or invalid value falls back to `id`.
 The dashboard's task view (no title, frame or gear since DFAI-376) polls this endpoint every 30 seconds
 (background refreshes keep the current list; a failed poll keeps the last list
