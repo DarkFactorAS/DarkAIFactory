@@ -22,6 +22,7 @@ public sealed class BuilderCapabilityTests : IDisposable
     {
         public List<string> Calls { get; } = [];
         public BuilderIssue? Refreshed { get; set; }
+        public List<string> Comments { get; } = [];
         public Task<IReadOnlyList<BuilderIssue>> FindWorkAsync(TaskQuery query, CancellationToken ct)
         {
             Calls.Add($"find:{string.Join(',', query.ProjectKeys)}|{string.Join(',', query.Steps)}|+{string.Join(',', query.RequiredFlags)}|-{string.Join(',', query.ExcludedFlags)}");
@@ -30,7 +31,7 @@ public sealed class BuilderCapabilityTests : IDisposable
         public Task<BuilderIssue> GetIssueAsync(string key, CancellationToken ct)
         { Calls.Add("get"); var first = Calls.Count(c => c == "get") == 1; return Task.FromResult(first ? issues.First(i => i.Key == key) : Refreshed ?? issues.First(i => i.Key == key)); }
         public Task<IReadOnlyList<string>> GetCommentsAsync(string key, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<string>>([]);
+            Task.FromResult<IReadOnlyList<string>>(Comments);
         public Task AddLabelAsync(string key, string label, CancellationToken ct) { Calls.Add("label+:" + label); return Task.CompletedTask; }
         public Task RemoveLabelAsync(string key, string label, CancellationToken ct) { Calls.Add("label-:" + label); return Task.CompletedTask; }
         public Task AddCommentAsync(string key, string text, CancellationToken ct) { Calls.Add("comment:" + text); return Task.CompletedTask; }
@@ -51,13 +52,13 @@ public sealed class BuilderCapabilityTests : IDisposable
         public bool? IsHumanGated(string jiraKey) => null;
     }
 
-    private sealed class FakeRunner(int exitCode = 0) : IRunnerClient
+    private sealed class FakeRunner(int exitCode = 0, string output = "done") : IRunnerClient
     {
         public List<RunnerRequest> Requests { get; } = [];
         public Task<RunnerResponse> RunAsync(RunnerRequest request, CancellationToken ct)
         {
             Requests.Add(request);
-            return Task.FromResult(new RunnerResponse(exitCode, "done", null, null, 1));
+            return Task.FromResult(new RunnerResponse(exitCode, output, null, null, 1));
         }
     }
 
@@ -319,5 +320,122 @@ public sealed class BuilderCapabilityTests : IDisposable
         var context = new AgentContext(Context().Agent, ["OTHER"], new FreeLock());
         await capability.RunCycleAsync(context, default);
         Assert.Empty(jira.Calls);
+    }
+
+    private const string ApprovalLabel = "aiagent-awaiting-approval";
+    private const string ApprovedLabel = "aiagent-approved";
+    private const string Question = "Drop the legacy table?";
+
+    private static string NeedsApprovalOutput(string? question = Question) =>
+        question is null
+            ? "{\"outcome\":\"needs_approval\"}"
+            : "{\"outcome\":\"needs_approval\",\"question\":\"" + question + "\"}";
+
+    [Fact]
+    public async Task NeedsApprovalWithQuestionHoldsTheIssueWithoutFailureOrPullRequest()
+    {
+        var issue = Issue();
+        var jira = new FakeJira(issue);
+        var runner = new FakeRunner(output: NeedsApprovalOutput());
+        var (capability, prs) = Create(jira, CurrentPlan(issue), runner);
+
+        await capability.RunCycleAsync(Context(), default);
+
+        Assert.Contains("label+:" + ApprovalLabel, jira.Calls);
+        Assert.DoesNotContain("label+:aiagent-failed", jira.Calls);
+        Assert.Contains("label-:aiagent-picked", jira.Calls);
+        Assert.Contains("comment:" + Question, jira.Calls);
+        Assert.Empty(prs.Items);
+        Assert.DoesNotContain("transition:In Review", jira.Calls);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task NeedsApprovalWithoutQuestionFollowsTheNormalFailurePath(string? question)
+    {
+        var issue = Issue();
+        var jira = new FakeJira(issue);
+        var (capability, prs) = Create(jira, CurrentPlan(issue), new FakeRunner(output: NeedsApprovalOutput(question)));
+
+        await capability.RunCycleAsync(Context(), default);
+
+        Assert.Contains("label+:aiagent-failed", jira.Calls);
+        Assert.DoesNotContain("label+:" + ApprovalLabel, jira.Calls);
+        Assert.Empty(prs.Items);
+    }
+
+    [Fact]
+    public async Task ApprovalLabelWithoutApprovedLabelIsIneligibleEvenWithAComment()
+    {
+        var issue = Issue() with { Labels = ["aiagent-analyzed", ApprovalLabel] };
+        var jira = new FakeJira(issue);
+        jira.Comments.Add("Yes, go ahead.");
+        var runner = new FakeRunner();
+        var (capability, prs) = Create(jira, CurrentPlan(issue), runner);
+
+        await capability.RunCycleAsync(Context(), default);
+
+        Assert.Empty(runner.Requests);
+        Assert.Empty(prs.Items);
+        Assert.DoesNotContain("label+:aiagent-picked", jira.Calls);
+    }
+
+    [Fact]
+    public void BuildQueryExcludesApprovalLabelSoDualLabelledIssuesAreNotPolled()
+    {
+        var query = BuilderCapability.BuildQuery(Settings(), "PROJ", ApprovalLabel);
+
+        // Production polling excludes every issue carrying the approval label, so the fake-driven resume test
+        // below bypasses the query (FakeJira returns all issues); it only exercises ProcessAsync's resume handling.
+        Assert.Contains(ApprovalLabel, query.ExcludedFlags);
+    }
+
+    [Fact]
+    public async Task ApprovalLabelWithApprovedLabelIsEligibleAndConsumesBothLabels()
+    {
+        var issue = Issue() with { Labels = ["aiagent-analyzed", ApprovalLabel, ApprovedLabel] };
+        var jira = new FakeJira(issue);
+        jira.Comments.Add(Question);
+        var runner = new FakeRunner();
+        var (capability, prs) = Create(jira, CurrentPlan(issue), runner);
+
+        await capability.RunCycleAsync(Context(), default);
+
+        var request = Assert.Single(runner.Requests);
+        Assert.Contains("label-:" + ApprovalLabel, jira.Calls);
+        Assert.Contains("label-:" + ApprovedLabel, jira.Calls);
+        Assert.Contains("Approved by a human: proceed", request.Prompt);
+        Assert.DoesNotContain(Question, request.Prompt);
+        Assert.Single(prs.Items);
+    }
+
+    [Fact]
+    public async Task NormalRunPromptHasNoApprovedLine()
+    {
+        var issue = Issue();
+        var runner = new FakeRunner();
+        var (capability, _) = Create(new FakeJira(issue), CurrentPlan(issue), runner);
+
+        await capability.RunCycleAsync(Context(), default);
+
+        Assert.DoesNotContain("Approved by a human: proceed", Assert.Single(runner.Requests).Prompt);
+    }
+
+    [Fact]
+    public async Task FailedIssueIsNotResumedEvenWithBothApprovalLabels()
+    {
+        var issue = Issue() with { Labels = ["aiagent-analyzed", ApprovalLabel, ApprovedLabel, "aiagent-failed"] };
+        var jira = new FakeJira(issue);
+        var runner = new FakeRunner();
+        var (capability, prs) = Create(jira, CurrentPlan(issue), runner);
+
+        await capability.RunCycleAsync(Context(), default);
+
+        Assert.Empty(runner.Requests);
+        Assert.Empty(prs.Items);
+        Assert.DoesNotContain("label+:aiagent-picked", jira.Calls);
+        Assert.DoesNotContain("label-:" + ApprovedLabel, jira.Calls);
     }
 }
