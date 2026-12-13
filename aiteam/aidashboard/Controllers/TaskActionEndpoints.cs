@@ -430,6 +430,7 @@ public static class TaskActionEndpoints
 
     // Manual trigger of the create_tasks triage from the tech discussion. Never automatic. A second request while the
     // flag is still set is rejected, so a double click creates one request and one comment.
+    // The request comment is a User entry so the latest conversation entry is a user comment and the planner does not skip the task.
     public static Task<IResult> CreateTasks(
         ITaskStore store, IActiveAiTaskService tasks, string key, CancellationToken cancellationToken) =>
         WithTaskAsync("TaskCreateTasks", tasks, key, cancellationToken, task =>
@@ -445,7 +446,7 @@ public static class TaskActionEndpoints
             }
 
             store.AddFlag(task.Key, CreateTasksFlag);
-            store.AddComment(task.Key, DashboardAuthor, CreateTasksCommentText, TaskCommentAuthor.System);
+            store.AddComment(task.Key, DashboardAuthor, CreateTasksCommentText, TaskCommentAuthor.User);
             return Results.Ok(new { key = task.Key, flag = CreateTasksFlag, commentAdded = true });
         });
 
