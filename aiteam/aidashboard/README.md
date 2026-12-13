@@ -299,6 +299,15 @@ Subtasks (DFAI-334): when an AI task card has a `parentKey` that is also in the 
 AI task cards get a highlighted blue border (same as working agent cards) while an
 enabled agent with a fresh heartbeat is Running on that issue in the Planning, Builder or Review
 capability (agents are polled every 30 seconds).
+The highlight also applies to every ancestor of a working subtask (parent, grandparent, ...; `ancestorsOfWorking`):
+those cards get `data-child-working="true"` (and `data-working` stays `false` unless the card itself is worked on).
+
+Card right-hand order (DFAI-395), identical in the small, medium and full views: badges · percentage · status ·
+buttons · human-input icon (`ai-task-right-group`). The percentage of completed subtasks (`ai-task-pct`) is shown in
+the small view. In the small view a task waiting for human input shows an amber person icon
+(`ai-task-human-input-icon`, "Requires your input") at the far right; the small view has no edit icon or Approve Plan
+button. In the medium and full views an eligible task (planning ready for approval, `sparring.canApprove`, logged in)
+shows a green **Approve Plan** button (`ai-task-approve-plan-button`) among the buttons.
 
 Subtasks (DFAI-337): an AI task card with subtasks shows a badge (grey when no subtask is done, yellow/orange when partly done, green when all are done; DFAI-352, `subtaskBadgeClass`) at the bottom
 (`ai-task-subtask-badge`, e.g. "● 3 subtasks · 33%", the percentage of subtasks in a Done step) and a chevron toggle
