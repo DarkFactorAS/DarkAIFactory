@@ -383,6 +383,16 @@ public sealed class BuilderCapabilityTests : IDisposable
     }
 
     [Fact]
+    public void BuildQueryExcludesApprovalLabelSoDualLabelledIssuesAreNotPolled()
+    {
+        var query = BuilderCapability.BuildQuery(Settings(), "PROJ", ApprovalLabel);
+
+        // Production polling excludes every issue carrying the approval label, so the fake-driven resume test
+        // below bypasses the query (FakeJira returns all issues); it only exercises ProcessAsync's resume handling.
+        Assert.Contains(ApprovalLabel, query.ExcludedFlags);
+    }
+
+    [Fact]
     public async Task ApprovalLabelWithApprovedLabelIsEligibleAndConsumesBothLabels()
     {
         var issue = Issue() with { Labels = ["aiagent-analyzed", ApprovalLabel, ApprovedLabel] };
