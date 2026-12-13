@@ -441,12 +441,9 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                 {task.status}{task.reviewTotal > 0 ? ` ${task.reviewResolved}/${task.reviewTotal}` : ''}
               </span>
             );
-            // `%` slot: only populated by the Small layout; empty for Medium and Full.
-            const percentLabel = null;
             const rightGroup = (
               <span data-testid="ai-task-right-group" className="ml-auto flex flex-wrap items-center justify-end shrink-0 gap-1">
                 {extraBadges}
-                {percentLabel}
                 {statusBadge}
               </span>
             );
