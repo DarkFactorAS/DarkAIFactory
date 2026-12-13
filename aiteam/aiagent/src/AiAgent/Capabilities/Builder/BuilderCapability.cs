@@ -20,9 +20,13 @@ internal sealed class BuilderCapability(
     Func<Uri, BuilderSettings, GitHubCore> gitHubFactory,
     IRunnerClient runner,
     string workspaceRoot,
-    AiAgent.Metrics.IAgentRunRecorder? recorder = null) : IAgentCapability
+    AiAgent.Metrics.IAgentRunRecorder? recorder = null,
+    Func<string>? loadApprovalLabel = null) : IAgentCapability
 {
     private const string Log = "Builder";
+
+    /// <summary>The configured approval label (workflow_labels), so the planner recognizes the hold.</summary>
+    private string ApprovalLabel => loadApprovalLabel?.Invoke() ?? AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovalLabel;
 
     public AgentCapabilityKind Kind => AgentCapabilityKind.Builder;
 
@@ -39,7 +43,7 @@ internal sealed class BuilderCapability(
             IReadOnlyList<BuilderIssue> candidates;
             try
             {
-                candidates = await jira.FindWorkAsync(BuildQuery(settings, project.JiraProjectKey), cancellationToken);
+                candidates = await jira.FindWorkAsync(BuildQuery(settings, project.JiraProjectKey, ApprovalLabel), cancellationToken);
             }
             catch (Exception exception) when (
                 !cancellationToken.IsCancellationRequested && exception is HttpRequestException or OperationCanceledException)
@@ -64,13 +68,14 @@ internal sealed class BuilderCapability(
         }
     }
 
-    internal static TaskQuery BuildQuery(BuilderSettings settings, string projectKey) =>
+    internal static TaskQuery BuildQuery(
+        BuilderSettings settings, string projectKey, string approvalLabel = AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovalLabel) =>
         TaskQuery.ForProject(projectKey) with
         {
             Steps = [settings.SelectedStatus],
             ExcludeEpics = true,
             RequiredFlags = [settings.AnalyzedLabel],
-            ExcludedFlags = [settings.PickupLabel],
+            ExcludedFlags = [settings.PickupLabel, approvalLabel],
             RequireJiraLabelsSynced = true,
             Order = TaskOrder.PriorityThenCreated
         };
@@ -101,6 +106,7 @@ internal sealed class BuilderCapability(
 
         if (issue.Labels.Contains(settings.PickupLabel) || issue.Labels.Contains(settings.FailureLabel) ||
             issue.Labels.Contains(settings.IgnoredLabel) ||
+            issue.Labels.Contains(ApprovalLabel) ||
             !issue.Labels.Contains(settings.AnalyzedLabel) ||
             !string.Equals(issue.StatusName, candidate.StatusName, StringComparison.Ordinal))
         {
@@ -205,6 +211,27 @@ internal sealed class BuilderCapability(
                 PromptBuilder.BuildImplementationPrompt(
                     issue, plan, baseBranch, context.Rules.For(CapabilityRulesets.BuilderImplement)),
                 cancellationToken);
+            var output = BuilderOutput.Parse(result);
+            if (output.Outcome == BuilderOutcome.Failed)
+            {
+                throw new InvalidOperationException(BuilderOutput.MissingQuestionMessage);
+            }
+
+            if (output.Outcome == BuilderOutcome.NeedsApproval)
+            {
+                // Nothing was committed or pushed (the branch only exists locally), so discarding the workspace
+                // removes the partial work and a resumed run starts clean.
+                await jira.AddCommentAsync(issue.Key, output.Question!, cancellationToken);
+                await jira.AddLabelAsync(issue.Key, ApprovalLabel, cancellationToken);
+                await ReleaseAsync(settings, jira, issue, inProgressCompleted, cancellationToken);
+                DeleteWorkspace(workspacePath);
+                workspacePath = null;
+                delivered = true;
+                run.Succeed();
+                AgentLog.LogOutput(DFLogLevel.INFO, Log, $"{issue.Key} is awaiting approval.");
+                return;
+            }
+
             pushStarted = true;
             var push = await gitHub.CommitAndPushAsync(
                 workspacePath, branchName, issue.Key, issue.Summary, cancellationToken);
