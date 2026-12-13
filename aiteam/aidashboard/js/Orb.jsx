@@ -230,7 +230,7 @@ export default function Orb({ state, rgb, intensity = 1, size = 120, label }) {
     };
   }, [size]);
 
-  // Redraw / restart the animation when state or pause changes.
+  // Redraw / restart the animation when state changes.
   useEffect(() => redraw.current(), [state, intensity, rgb]);
 
   return <canvas ref={ref} style={{ width: size, height: size, display: "block" }} role="img" aria-label={label} />;
