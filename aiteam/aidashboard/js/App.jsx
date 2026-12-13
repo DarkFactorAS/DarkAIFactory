@@ -19,6 +19,7 @@ import ErrorIcon from "./ErrorIcon.jsx";
 import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, mergeTask, workingIssueKeys } from "./agentApi.js";
 import { sparringState } from "./sparringState.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
+import { waitingForInput as waitingForInputRule } from "./waitingForInput.js";
 import { ancestorsOfWorking, groupByParent } from "./groupByParent.js";
 import { isSubtasksOpen } from "./subtaskExpand.js";
 import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass } from "./subtaskStatusColor.js";
@@ -388,7 +389,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
             const childWorking = childWorkingKeys.has(String(task.key).toLowerCase());
             const highlighted = working || childWorking;
             const sparring = sparringState(task.flags);
-            const waitingForInput = hasFlag(task.labels, approvalLabels.approvalLabel) || !!sparring?.canApprove;
+            const waitingForInput = waitingForInputRule(task.labels, approvalLabels, sparring?.canApprove);
             // Backlog tasks are not started yet: a dotted border sets them apart (darker, so the dots stay visible).
             const backlog = task.statusKey === "Backlog";
             const keyButton = (
