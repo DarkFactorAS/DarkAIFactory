@@ -375,6 +375,12 @@ public sealed class ReviewCapability(
                 return;
             }
 
+            if (AutoMergePolicy.IsSubTaskPullRequest(info.BaseBranch) != isSubTaskPr)
+            {
+                Log($"{prefix}: not merged automatically: the base branch changed while review threads were checked; retrying in the next cycle.");
+                return;
+            }
+
             if (info.BehindBy > 0 && !info.IsDraft && (info.ReviewerApproved || threads.Total > 0))
             {
                 await client.UpdateBranchAsync(pullRequest, info.HeadSha, cancellationToken);
