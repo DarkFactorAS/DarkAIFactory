@@ -27,6 +27,7 @@ internal static class PromptBuilder
         {
             prompt.AppendLine($"This task is a sub-task of {issue.ParentKey}. The workspace branch was created off the parent task's branch `{parentBranch}` and the pull request will be merged into that branch, not the default branch. Build on the work already on that branch and do not switch branches.");
         }
+        prompt.AppendLine("If you need human approval before you can continue, do not ask for it in prose. Instead finish with a JSON object as your final output: {\"outcome\": \"needs_approval\", \"question\": \"<the single question a human must answer>\"}. The `question` field is required and must not be empty. For any other result, report as usual.");
         prompt.AppendLine();
         AppendIssue(prompt, issue);
         prompt.AppendLine("Approved implementation plan:");
