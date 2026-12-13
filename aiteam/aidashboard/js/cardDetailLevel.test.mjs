@@ -83,3 +83,30 @@ test("truncateTitle caps at max characters and appends an ellipsis", async () =>
   assert.equal(truncateTitle("a".repeat(20), 20), "a".repeat(20));
   assert.equal(truncateTitle("a".repeat(25), 20), "a".repeat(20) + "…");
 });
+
+// There is no App render harness; these assertions check the card layout in the App source (DFAI-383).
+const { readFileSync } = await import("node:fs");
+const appSource = readFileSync(new URL("./App.jsx", import.meta.url), "utf8");
+
+test("App: percentage shows only in small view and only when subtaskTotal > 0", () => {
+  assert.match(appSource, /layout\.level === "small" && task\.subtaskTotal > 0/);
+  assert.match(appSource, /data-testid="ai-task-pct"/);
+});
+
+test("App: subtask badge, toggle and list are hidden in small view", () => {
+  for (const id of ["ai-task-subtask-badge", "ai-task-subtasks-toggle", "ai-task-subtasks"]) {
+    const idx = appSource.indexOf(`data-testid="${id}"`);
+    assert.ok(idx > 0, id);
+    const before = appSource.slice(0, idx);
+    const guard = before.lastIndexOf('layout.level !== "small" && task.subtaskTotal > 0');
+    assert.ok(guard > 0 && idx - guard < 1500, `${id} guarded by non-small check`);
+  }
+});
+
+test("App: small view truncates the title to 20 chars", () => {
+  assert.match(appSource, /truncateTitle\(task\.summary, 20\)/);
+});
+
+test("App: right group (with status) is used by small, medium and full", () => {
+  assert.equal((appSource.match(/\{rightGroup\}/g) ?? []).length, 3);
+});
