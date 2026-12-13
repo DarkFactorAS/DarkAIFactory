@@ -176,14 +176,21 @@ internal sealed class BuilderCapability(
             issue.Key, issue.Labels, jira.RemoveLabelAsync,
             message => AgentLog.LogOutput(DFLogLevel.WARNING, Log, message), cancellationToken);
         AgentLog.LogOutput(DFLogLevel.INFO, Log, $"Claiming {issue.Key}: {issue.Summary}");
-        // Planning runs first and consumes both approval labels once approved, so the labels alone are not a reliable
-        // signal. MarkPlanAwaitingApproval leaves the NeedsApproval marker on the stored plan until Builder consumes it.
+        // Planning runs first and consumes both approval labels once approved and strips the NeedsApproval marker,
+        // so neither is a reliable signal. MarkPlanAwaitingApproval also writes a Builder-owned resume marker behind
+        // the triage marker; it survives the planner's strip and is consumed here.
         var resumed = (issue.Labels.Contains(ApprovalLabel) && issue.Labels.Contains(ApprovedLabel)) ||
-            AiAgent.Capabilities.Planning.TriageResult.ReadMarker(plan.Plan) == AiAgent.Capabilities.Planning.TriageDecision.NeedsApproval;
+            AiAgent.Capabilities.Planning.TriageResult.ReadMarker(plan.Plan) == AiAgent.Capabilities.Planning.TriageDecision.NeedsApproval ||
+            plan.Plan.StartsWith(ResumeMarker, StringComparison.Ordinal);
         var record = (recorder ?? AiAgent.Metrics.NullAgentRunRecorder.Instance).Bind(context, Kind);
         await record(issue.Key, run =>
             ImplementAsync(context, settings, repositoryUrl, jira, issue, plan, run, resumed, cancellationToken));
     }
+
+    private const string ResumeMarker = "[builder:approval-resume]";
+
+    private static string StripResumeMarker(string plan) =>
+        plan.StartsWith(ResumeMarker, StringComparison.Ordinal) ? plan[ResumeMarker.Length..].TrimStart('\r', '\n') : plan;
 
     private void MarkPlanAwaitingApproval(AgentContext context, string issueKey, AgentPlan storedPlan)
     {
@@ -192,7 +199,7 @@ internal sealed class BuilderCapability(
         if (storedPlan.AgentId == context.AgentId &&
             AiAgent.Capabilities.Planning.TriageResult.ReadMarker(storedPlan.Plan) != AiAgent.Capabilities.Planning.TriageDecision.NeedsApproval)
         {
-            plans.ReplacePlan(context.AgentId, issueKey, storedPlan.RequirementsHash!, $"{marker}\n{storedPlan.Plan}");
+            plans.ReplacePlan(context.AgentId, issueKey, storedPlan.RequirementsHash!, $"{marker}\n{ResumeMarker}\n{StripResumeMarker(storedPlan.Plan)}");
         }
         plans.MarkHumanGated(context.AgentId, issueKey, "approval");
     }
@@ -240,7 +247,7 @@ internal sealed class BuilderCapability(
             branchName = await gitHub.CloneAndBranchAsync(
                 workspacePath, issue.Key, issue.Summary, baseBranch, cancellationToken);
 
-            var plan = AiAgent.Capabilities.Planning.TriageResult.StripMarker(storedPlan.Plan);
+            var plan = StripResumeMarker(AiAgent.Capabilities.Planning.TriageResult.StripMarker(storedPlan.Plan));
 
             var before = await jira.GetIssueAsync(issue.Key, cancellationToken);
             if (ManagerPlan.Fingerprint(before.Summary, before.Description, repositoryUrl) !=
