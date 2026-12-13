@@ -52,6 +52,8 @@ export function groupByParent(items, isExpanded) {
 // DFAI-402: returns the Set of lowercase task keys that have at least one descendant in workingKeys.
 // Walks the whole ancestor chain of every working task (so grandparents are marked too). A working task
 // is only included when it also has a working descendant. Missing parents and cycles are handled safely.
+// NOTE: standalone utility - the UI integration is intentionally deferred. App.jsx (cards and detail view) still
+// derives `working` from workingKeys only; a follow-up must also check ancestorsOfWorking(items, workingKeys).
 export function ancestorsOfWorking(items, workingKeys) {
   const list = items ?? [];
   const lower = (k) => String(k).toLowerCase();
