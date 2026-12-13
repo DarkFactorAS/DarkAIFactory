@@ -103,8 +103,10 @@ dashboard carry the user name as author.
   above. `tech_discussion` (`tech-discussion`) only stores the comment and sets the flag `aiagent-tech-discussion`
   so the Tech lead replies in the thread; the flow step and the clarification flag stay untouched (`resumed` is false).
   Any other mode returns 400. The response carries the normalised `mode`.
-- `POST /api/tasks/{key}/create-tasks`: manual trigger of the Tech lead's `create_tasks` triage from the discussion. Sets
-  the flag `aiagent-create-tasks` and adds a comment of the dashboard; 409 when it was already requested or the task has
+- `POST /api/tasks/{key}/create-tasks`: manual request, from the discussion, that the Tech lead creates tasks. Sets
+  the flag `aiagent-create-tasks` and adds a comment of the dashboard. The flag is only a request marker: the planner
+  does not read it, so it does not force a `create_tasks` triage decision and the planner may still return a normal
+  implementation plan; 409 when it was already requested or the task has
   no comment of a person yet. Never sent automatically.
 - `PUT /api/tasks/{key}` (body `{ summary, description }`): overwrites title and description (summary required, one
   line, at most 255 characters; description optional, at most 32767). Any task can be edited; a changed title or
