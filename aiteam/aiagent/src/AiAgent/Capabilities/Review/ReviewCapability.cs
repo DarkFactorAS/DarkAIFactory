@@ -427,6 +427,12 @@ public sealed class ReviewCapability(
                 return;
             }
 
+            if (info.InMergeQueue)
+            {
+                // Re-apply the label every cycle while queued, so a transient failure after enqueue is retried.
+                await TryAddMergeRequestedLabelAsync(pullRequest, cancellationToken);
+            }
+
             var reason = AutoMergePolicy.BlockReason(info, threads.Total, threads.Unresolved, failedCount, options.AgentCodePaths);
             if (reason is not null)
             {
