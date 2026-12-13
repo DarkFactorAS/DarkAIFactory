@@ -23,9 +23,22 @@ export function subtaskStatusLabel(sub, mergeRequestedLabel = "aiagent-merge-req
 
 // DFAI-352: colour of the parent card's subtask badge. 0 done = grey, partially done = yellow/orange, all done = green.
 // Uses the raw counts (not the rounded percentage) so 1 of 300 is not grey and 299 of 300 is not green.
-export function subtaskBadgeClass(done, total) {
+// A subtask is started when it is not done and its status is not To Do / Backlog / empty.
+export function hasStartedSubtask(subtasks) {
+  if (!Array.isArray(subtasks)) return false;
+  const norm = (v) => String(v ?? "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  return subtasks.some((sub) => {
+    if (!sub || sub.done) return false;
+    const key = norm(sub.statusKey) || norm(sub.status);
+    return key !== "" && key !== "done" && key !== "todo" && key !== "backlog";
+  });
+}
+
+// DFAI-400: 0 done but at least one subtask started = purple.
+export function subtaskBadgeClass(done, total, subtasks = []) {
   const d = Number(done) || 0;
   const t = Number(total) || 0;
+  if (d <= 0 && hasStartedSubtask(subtasks)) return "bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200";
   if (d <= 0) return "bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200";
   if (t > 0 && d >= t) return "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200";
   return "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200";

@@ -20,9 +20,25 @@ internal sealed class BuilderCapability(
     Func<Uri, BuilderSettings, GitHubCore> gitHubFactory,
     IRunnerClient runner,
     string workspaceRoot,
-    AiAgent.Metrics.IAgentRunRecorder? recorder = null) : IAgentCapability
+    AiAgent.Metrics.IAgentRunRecorder? recorder = null,
+    Func<string>? loadApprovalLabel = null,
+    Func<string>? loadApprovedLabel = null) : IAgentCapability
 {
     private const string Log = "Builder";
+
+    /// <summary>The configured approval label (workflow_labels), so the planner recognizes the hold.</summary>
+    private string ApprovalLabel => loadApprovalLabel?.Invoke() ?? AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovalLabel;
+
+    /// <summary>The configured approved label (workflow_labels) a human adds to release a held issue.</summary>
+    private string ApprovedLabel => loadApprovedLabel?.Invoke() ?? AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovedLabel;
+
+    /// <summary>
+    /// A held issue (approval label) is only eligible again once a human added the approved label; failed
+    /// issues are never resumed. Comment text plays no part.
+    /// </summary>
+    private bool IsHeldForApproval(BuilderIssue issue, BuilderSettings settings) =>
+        issue.Labels.Contains(ApprovalLabel) &&
+        (issue.Labels.Contains(settings.FailureLabel) || !issue.Labels.Contains(ApprovedLabel));
 
     public AgentCapabilityKind Kind => AgentCapabilityKind.Builder;
 
@@ -39,7 +55,7 @@ internal sealed class BuilderCapability(
             IReadOnlyList<BuilderIssue> candidates;
             try
             {
-                candidates = await jira.FindWorkAsync(BuildQuery(settings, project.JiraProjectKey), cancellationToken);
+                candidates = await jira.FindWorkAsync(BuildQuery(settings, project.JiraProjectKey, ApprovalLabel), cancellationToken);
             }
             catch (Exception exception) when (
                 !cancellationToken.IsCancellationRequested && exception is HttpRequestException or OperationCanceledException)
@@ -51,6 +67,11 @@ internal sealed class BuilderCapability(
             foreach (var candidate in candidates)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (IsHeldForApproval(candidate, settings))
+                {
+                    continue;
+                }
+
                 try
                 {
                     await ProcessAsync(context, settings, project, jira, candidate, cancellationToken);
@@ -64,13 +85,16 @@ internal sealed class BuilderCapability(
         }
     }
 
-    internal static TaskQuery BuildQuery(BuilderSettings settings, string projectKey) =>
+    internal static TaskQuery BuildQuery(
+        BuilderSettings settings, string projectKey, string approvalLabel = AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovalLabel) =>
         TaskQuery.ForProject(projectKey) with
         {
             Steps = [settings.SelectedStatus],
             ExcludeEpics = true,
             RequiredFlags = [settings.AnalyzedLabel],
-            ExcludedFlags = [settings.PickupLabel],
+            // The configured approval label is excluded at query level so a customized label still holds the issue
+            // even when IsHeldForApproval is evaluated with the default label.
+            ExcludedFlags = [settings.PickupLabel, approvalLabel],
             RequireJiraLabelsSynced = true,
             Order = TaskOrder.PriorityThenCreated
         };
@@ -101,6 +125,7 @@ internal sealed class BuilderCapability(
 
         if (issue.Labels.Contains(settings.PickupLabel) || issue.Labels.Contains(settings.FailureLabel) ||
             issue.Labels.Contains(settings.IgnoredLabel) ||
+            IsHeldForApproval(issue, settings) ||
             !issue.Labels.Contains(settings.AnalyzedLabel) ||
             !string.Equals(issue.StatusName, candidate.StatusName, StringComparison.Ordinal))
         {
@@ -151,9 +176,32 @@ internal sealed class BuilderCapability(
             issue.Key, issue.Labels, jira.RemoveLabelAsync,
             message => AgentLog.LogOutput(DFLogLevel.WARNING, Log, message), cancellationToken);
         AgentLog.LogOutput(DFLogLevel.INFO, Log, $"Claiming {issue.Key}: {issue.Summary}");
+        // Planning runs first and consumes both approval labels once approved and strips the NeedsApproval marker,
+        // so neither is a reliable signal. MarkPlanAwaitingApproval also writes a Builder-owned resume marker behind
+        // the triage marker; it survives the planner's strip and is consumed here.
+        var resumed = (issue.Labels.Contains(ApprovalLabel) && issue.Labels.Contains(ApprovedLabel)) ||
+            AiAgent.Capabilities.Planning.TriageResult.ReadMarker(plan.Plan) == AiAgent.Capabilities.Planning.TriageDecision.NeedsApproval ||
+            plan.Plan.StartsWith(ResumeMarker, StringComparison.Ordinal);
         var record = (recorder ?? AiAgent.Metrics.NullAgentRunRecorder.Instance).Bind(context, Kind);
         await record(issue.Key, run =>
-            ImplementAsync(context, settings, repositoryUrl, jira, issue, plan, run, cancellationToken));
+            ImplementAsync(context, settings, repositoryUrl, jira, issue, plan, run, resumed, cancellationToken));
+    }
+
+    private const string ResumeMarker = "[builder:approval-resume]";
+
+    private static string StripResumeMarker(string plan) =>
+        plan.StartsWith(ResumeMarker, StringComparison.Ordinal) ? plan[ResumeMarker.Length..].TrimStart('\r', '\n') : plan;
+
+    private void MarkPlanAwaitingApproval(AgentContext context, string issueKey, AgentPlan storedPlan)
+    {
+        var marker = AiAgent.Capabilities.Planning.TriageResult.MarkerFor(AiAgent.Capabilities.Planning.TriageDecision.NeedsApproval);
+        // Failures propagate so the run is treated as failed instead of releasing an ungated issue.
+        // The plan may belong to another agent (FindPostedForIssue), so update the row that actually stores it.
+        if (AiAgent.Capabilities.Planning.TriageResult.ReadMarker(storedPlan.Plan) != AiAgent.Capabilities.Planning.TriageDecision.NeedsApproval)
+        {
+            plans.ReplacePlan(storedPlan.AgentId, issueKey, storedPlan.RequirementsHash!, $"{marker}\n{ResumeMarker}\n{StripResumeMarker(storedPlan.Plan)}");
+        }
+        plans.MarkHumanGated(storedPlan.AgentId, issueKey, "approval");
     }
 
     private static Task IgnoreAsync(
@@ -167,7 +215,7 @@ internal sealed class BuilderCapability(
 
     private async Task ImplementAsync(
         AgentContext context, BuilderSettings settings, Uri repositoryUrl, IBuilderTasks jira, BuilderIssue issue,
-        AgentPlan storedPlan, AiAgent.Metrics.IAgentRun run, CancellationToken cancellationToken)
+        AgentPlan storedPlan, AiAgent.Metrics.IAgentRun run, bool resumed, CancellationToken cancellationToken)
     {
         string? workspacePath = null;
         string? branchName = null;
@@ -180,6 +228,13 @@ internal sealed class BuilderCapability(
         var delivered = false;
         try
         {
+            if (resumed)
+            {
+                // Mirrors the planner: the approval is consumed when the resumed run starts.
+                await jira.RemoveLabelAsync(issue.Key, ApprovalLabel, cancellationToken);
+                await jira.RemoveLabelAsync(issue.Key, ApprovedLabel, cancellationToken);
+            }
+
             await jira.AddLabelAsync(issue.Key, settings.PickupLabel, cancellationToken);
             inProgressAttempted = true;
             inProgressCompleted = await TryAsync(issue.Key, $"move to \"{settings.InProgressStatus}\"",
@@ -192,7 +247,7 @@ internal sealed class BuilderCapability(
             branchName = await gitHub.CloneAndBranchAsync(
                 workspacePath, issue.Key, issue.Summary, baseBranch, cancellationToken);
 
-            var plan = storedPlan.Plan;
+            var plan = StripResumeMarker(AiAgent.Capabilities.Planning.TriageResult.StripMarker(storedPlan.Plan));
 
             var before = await jira.GetIssueAsync(issue.Key, cancellationToken);
             if (ManagerPlan.Fingerprint(before.Summary, before.Description, repositoryUrl) !=
@@ -203,8 +258,32 @@ internal sealed class BuilderCapability(
 
             var result = await RunRunnerAsync(context, settings, RunnerModes.Implement, workspacePath,
                 PromptBuilder.BuildImplementationPrompt(
-                    issue, plan, baseBranch, context.Rules.For(CapabilityRulesets.BuilderImplement)),
+                    issue, plan, baseBranch, context.Rules.For(CapabilityRulesets.BuilderImplement), resumed),
                 cancellationToken);
+            var output = BuilderOutput.Parse(result);
+            if (output.Outcome == BuilderOutcome.Failed)
+            {
+                throw new InvalidOperationException(BuilderOutput.MissingQuestionMessage);
+            }
+
+            if (output.Outcome == BuilderOutcome.NeedsApproval)
+            {
+                // Nothing was committed or pushed (the branch only exists locally), so discarding the workspace
+                // removes the partial work and a resumed run starts clean.
+                await jira.AddCommentAsync(issue.Key, output.Question!, cancellationToken);
+                await jira.AddLabelAsync(issue.Key, ApprovalLabel, cancellationToken);
+                // Planning runs before the Builder and clears approval labels on a posted plan that is not gated.
+                // Mark the plan as awaiting approval so Planning leaves the issue gated until a human approves.
+                MarkPlanAwaitingApproval(context, issue.Key, storedPlan);
+                await ReleaseAsync(settings, jira, issue, inProgressCompleted, cancellationToken);
+                DeleteWorkspace(workspacePath);
+                workspacePath = null;
+                delivered = true;
+                run.Succeed();
+                AgentLog.LogOutput(DFLogLevel.INFO, Log, $"{issue.Key} is awaiting approval.");
+                return;
+            }
+
             pushStarted = true;
             var push = await gitHub.CommitAndPushAsync(
                 workspacePath, branchName, issue.Key, issue.Summary, cancellationToken);
