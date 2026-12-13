@@ -381,7 +381,7 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
     try {
       const result = await request(`/api/tasks/${path}/comments`, {
         method: "POST",
-        body: JSON.stringify({ text: body, replyToId: replyTo?.id ?? null, mode }),
+        body: JSON.stringify({ text: body, replyToId: replyTo?.id ?? null }),
       });
       setText("");
       setReplyTo(null);
