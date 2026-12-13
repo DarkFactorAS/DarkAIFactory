@@ -28,6 +28,16 @@ internal sealed class BuilderCapability(
     /// <summary>The configured approval label (workflow_labels), so the planner recognizes the hold.</summary>
     private string ApprovalLabel => loadApprovalLabel?.Invoke() ?? AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovalLabel;
 
+    private const string ApprovedLabel = AiAgent.Capabilities.Planning.PlanningConfiguration.DefaultApprovedLabel;
+
+    /// <summary>
+    /// A held issue (approval label) is only eligible again once a human added the approved label; failed
+    /// issues are never resumed. Comment text plays no part.
+    /// </summary>
+    private bool IsHeldForApproval(BuilderIssue issue, BuilderSettings settings) =>
+        issue.Labels.Contains(ApprovalLabel) &&
+        (issue.Labels.Contains(settings.FailureLabel) || !issue.Labels.Contains(ApprovedLabel));
+
     public AgentCapabilityKind Kind => AgentCapabilityKind.Builder;
 
     public async Task RunCycleAsync(AgentContext context, CancellationToken cancellationToken)
@@ -55,6 +65,11 @@ internal sealed class BuilderCapability(
             foreach (var candidate in candidates)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (IsHeldForApproval(candidate, settings))
+                {
+                    continue;
+                }
+
                 try
                 {
                     await ProcessAsync(context, settings, project, jira, candidate, cancellationToken);
@@ -75,7 +90,8 @@ internal sealed class BuilderCapability(
             Steps = [settings.SelectedStatus],
             ExcludeEpics = true,
             RequiredFlags = [settings.AnalyzedLabel],
-            ExcludedFlags = [settings.PickupLabel, approvalLabel],
+            // The approval label is not excluded here: approved (resumed) issues are eligible, see IsHeldForApproval.
+            ExcludedFlags = [settings.PickupLabel],
             RequireJiraLabelsSynced = true,
             Order = TaskOrder.PriorityThenCreated
         };
@@ -106,7 +122,7 @@ internal sealed class BuilderCapability(
 
         if (issue.Labels.Contains(settings.PickupLabel) || issue.Labels.Contains(settings.FailureLabel) ||
             issue.Labels.Contains(settings.IgnoredLabel) ||
-            issue.Labels.Contains(ApprovalLabel) ||
+            IsHeldForApproval(issue, settings) ||
             !issue.Labels.Contains(settings.AnalyzedLabel) ||
             !string.Equals(issue.StatusName, candidate.StatusName, StringComparison.Ordinal))
         {
@@ -157,9 +173,10 @@ internal sealed class BuilderCapability(
             issue.Key, issue.Labels, jira.RemoveLabelAsync,
             message => AgentLog.LogOutput(DFLogLevel.WARNING, Log, message), cancellationToken);
         AgentLog.LogOutput(DFLogLevel.INFO, Log, $"Claiming {issue.Key}: {issue.Summary}");
+        var resumed = issue.Labels.Contains(ApprovalLabel) && issue.Labels.Contains(ApprovedLabel);
         var record = (recorder ?? AiAgent.Metrics.NullAgentRunRecorder.Instance).Bind(context, Kind);
         await record(issue.Key, run =>
-            ImplementAsync(context, settings, repositoryUrl, jira, issue, plan, run, cancellationToken));
+            ImplementAsync(context, settings, repositoryUrl, jira, issue, plan, run, resumed, cancellationToken));
     }
 
     private static Task IgnoreAsync(
@@ -173,7 +190,7 @@ internal sealed class BuilderCapability(
 
     private async Task ImplementAsync(
         AgentContext context, BuilderSettings settings, Uri repositoryUrl, IBuilderTasks jira, BuilderIssue issue,
-        AgentPlan storedPlan, AiAgent.Metrics.IAgentRun run, CancellationToken cancellationToken)
+        AgentPlan storedPlan, AiAgent.Metrics.IAgentRun run, bool resumed, CancellationToken cancellationToken)
     {
         string? workspacePath = null;
         string? branchName = null;
@@ -186,6 +203,13 @@ internal sealed class BuilderCapability(
         var delivered = false;
         try
         {
+            if (resumed)
+            {
+                // Mirrors the planner: the approval is consumed when the resumed run starts.
+                await jira.RemoveLabelAsync(issue.Key, ApprovalLabel, cancellationToken);
+                await jira.RemoveLabelAsync(issue.Key, ApprovedLabel, cancellationToken);
+            }
+
             await jira.AddLabelAsync(issue.Key, settings.PickupLabel, cancellationToken);
             inProgressAttempted = true;
             inProgressCompleted = await TryAsync(issue.Key, $"move to \"{settings.InProgressStatus}\"",
@@ -209,7 +233,7 @@ internal sealed class BuilderCapability(
 
             var result = await RunRunnerAsync(context, settings, RunnerModes.Implement, workspacePath,
                 PromptBuilder.BuildImplementationPrompt(
-                    issue, plan, baseBranch, context.Rules.For(CapabilityRulesets.BuilderImplement)),
+                    issue, plan, baseBranch, context.Rules.For(CapabilityRulesets.BuilderImplement), resumed),
                 cancellationToken);
             var output = BuilderOutput.Parse(result);
             if (output.Outcome == BuilderOutcome.Failed)
