@@ -22,7 +22,8 @@ AI task list sorting (DFAI-411): the AI tasks list has a **Sort by** select (`ai
 with two options:
 
 - **AI task ID** (`id`, the default): ordered by project key, then the numeric part of the key (DFAI-9 before DFAI-10).
-- **Status** (`status`): ordered by status, in this order: merge requested (the `aiagent-merge-requested` flag), then
+- **Status** (`status`): ordered by status, in this order: merge requested (the configured merge-requested flag: `App.jsx` passes `approvalLabels.mergeRequestedLabel`, loaded from
+  `/api/tasks/config` and overridable through `workflow_labels`; the default is `aiagent-merge-requested`), then
   `inprogress` (in progress), `selected` (selected for development), `backlog`, then all other statuses (for example in review).
   Tasks with the same status are ordered by task ID.
 
