@@ -10,15 +10,24 @@ export function subtaskStatusClass(sub) {
 }
 
 // DFAI-349: chip text. An In Review subtask that has the merge-requested flag shows "Merge requested".
+// DFAI-411: shared helpers (also used by taskSort.js).
+export function normalizeStatusKey(value) {
+  return typeof value === "string" ? value.trim().toLowerCase().replace(/[\s_-]+/g, "") : "";
+}
+
+export function isMergeRequested(sub, mergeRequestedLabel = "aiagent-merge-requested", requestedKeys = []) {
+  const wanted = String(mergeRequestedLabel ?? "").toLowerCase();
+  return (
+    (!!wanted && (Array.isArray(sub?.flags) ? sub.flags : []).some((f) => String(f).toLowerCase() === wanted)) ||
+    requestedKeys.includes(sub?.key)
+  );
+}
+
 export function subtaskStatusLabel(sub, mergeRequestedLabel = "aiagent-merge-requested", requestedKeys = []) {
   const name = String(sub?.status ?? "").trim().toLowerCase();
-  const key = String(sub?.statusKey ?? "").trim().toLowerCase().replace(/[\s_-]+/g, "");
+  const key = normalizeStatusKey(sub?.statusKey);
   const inReview = key === "inreview" || name === "in review";
-  const wanted = String(mergeRequestedLabel ?? "").toLowerCase();
-  const requested =
-    (!!wanted && (sub?.flags ?? []).some((f) => String(f).toLowerCase() === wanted)) ||
-    requestedKeys.includes(sub?.key);
-  return inReview && requested ? "Merge requested" : sub?.status;
+  return inReview && isMergeRequested(sub, mergeRequestedLabel, requestedKeys) ? "Merge requested" : sub?.status;
 }
 
 // DFAI-352: colour of the parent card's subtask badge. 0 done = grey, partially done = yellow/orange, all done = green.
