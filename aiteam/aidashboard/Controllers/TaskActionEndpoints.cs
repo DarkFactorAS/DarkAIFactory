@@ -445,7 +445,12 @@ public static class TaskActionEndpoints
                 return Results.Conflict(new { error = "There is no discussion to create tasks from yet." });
             }
 
-            store.AddFlag(task.Key, CreateTasksFlag);
+            // AddFlag returns false when a concurrent request already set the flag: reject the losing request.
+            if (!store.AddFlag(task.Key, CreateTasksFlag))
+            {
+                return Results.Conflict(new { error = "Creating the tasks was already requested." });
+            }
+
             store.AddComment(task.Key, DashboardAuthor, CreateTasksCommentText, TaskCommentAuthor.User);
             return Results.Ok(new { key = task.Key, flag = CreateTasksFlag, commentAdded = true });
         });
