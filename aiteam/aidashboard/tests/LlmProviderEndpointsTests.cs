@@ -1,0 +1,130 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using AiDashboard.Agents;
+using AiDashboard.Tasks;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace AiDashboard.Tests;
+
+public sealed class LlmProviderEndpointsTests
+{
+    private sealed class FakeRepository : ILlmProviderRepository
+    {
+        public List<LlmProviderItem> Rows { get; } =
+        [
+            new("Claude", false, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)),
+            new("Copilot", false, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)),
+        ];
+
+        public IReadOnlyList<LlmProviderItem> List() => Rows.ToList();
+        public LlmProviderItem? Find(string provider) => Rows.FirstOrDefault(r => r.Provider == provider);
+
+        public LlmProviderItem? SetPaused(string provider, bool paused)
+        {
+            var i = Rows.FindIndex(r => r.Provider == provider);
+            if (i < 0) return null;
+            Rows[i] = Rows[i] with { Paused = paused, UpdatedAt = new DateTime(2026, 2, 2, 0, 0, 0, DateTimeKind.Utc) };
+            return Rows[i];
+        }
+    }
+
+    private static async Task<(WebApplication App, HttpClient Client, FakeRepository Repo)> StartAsync()
+    {
+        var repo = new FakeRepository();
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddAuthentication(TestAuthHandler.SchemeName)
+            .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
+        builder.Services.AddAuthorization();
+        builder.Services.AddSingleton<ILlmProviderRepository>(repo);
+        var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        LlmProviderEndpoints.Map(app);
+        await app.StartAsync();
+        return (app, new HttpClient { BaseAddress = new Uri(app.Urls.First()) }, repo);
+    }
+
+    private static HttpRequestMessage Send(HttpMethod method, string url, string? rawBody = null, bool auth = true)
+    {
+        var message = new HttpRequestMessage(method, url);
+        if (rawBody is not null) message.Content = new StringContent(rawBody, Encoding.UTF8, "application/json");
+        if (auth) message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TestAuthHandler.Token);
+        return message;
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/llm-providers")]
+    [InlineData("PUT", "/api/llm-providers/Claude")]
+    public async Task EndpointsRequireLogin(string method, string url)
+    {
+        var (app, client, _) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(new HttpMethod(method), url, "{\"paused\":true}", auth: false));
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ListReturnsProviders()
+    {
+        var (app, client, _) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Get, "/api/llm-providers"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, json.GetArrayLength());
+        Assert.Equal("Claude", json[0].GetProperty("provider").GetString());
+        Assert.False(json[0].GetProperty("paused").GetBoolean());
+        Assert.True(json[0].TryGetProperty("updated_at", out _));
+    }
+
+    [Fact]
+    public async Task PutUpdatesAndReturnsProvider()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Put, "/api/llm-providers/Copilot", "{\"paused\":true}"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Copilot", json.GetProperty("provider").GetString());
+        Assert.True(json.GetProperty("paused").GetBoolean());
+        Assert.Equal(2026, json.GetProperty("updated_at").GetDateTime().Year);
+        Assert.True(repo.Rows[1].Paused);
+        Assert.False(repo.Rows[0].Paused);
+    }
+
+    [Fact]
+    public async Task UnknownProviderReturns404()
+    {
+        var (app, client, _) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Put, "/api/llm-providers/Gemini", "{\"paused\":true}"));
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"paused\":null}")]
+    [InlineData("{\"paused\":\"yes\"}")]
+    [InlineData("not json")]
+    [InlineData("")]
+    public async Task MissingOrInvalidBodyReturns400(string body)
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Put, "/api/llm-providers/Claude", body));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.False(repo.Rows[0].Paused);
+    }
+}
