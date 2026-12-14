@@ -67,8 +67,24 @@ export function createProjectSelectionStore(storage) {
     getSnapshot: () => (snapshot ??= build()),
     setProjects(rows) {
       const next = projectKeysOf(rows);
-      if (next.join("\n") === projects.join("\n")) return;
+      // Persisted selections may hold legacy Jira keys; translate them to the current project keys.
+      const byJiraKey = new Map();
+      if (Array.isArray(rows)) {
+        rows.forEach((row) => {
+          const jiraKey = row?.jiraProjectKey;
+          if (typeof jiraKey === "string" && jiraKey !== "" && typeof row?.projectKey === "string" && row.projectKey !== "") {
+            byJiraKey.set(jiraKey, row.projectKey);
+          }
+        });
+      }
+      const migrated = cleanKeys(hidden.map((key) => (next.includes(key) ? key : (byJiraKey.get(key) ?? key))));
+      const hiddenChanged = migrated.join("\n") !== hidden.join("\n");
+      if (!hiddenChanged && next.join("\n") === projects.join("\n")) return;
       projects = next;
+      if (hiddenChanged) {
+        hidden = migrated;
+        saveHiddenProjects(storage, hidden);
+      }
       emit();
     },
     toggle(key) {
