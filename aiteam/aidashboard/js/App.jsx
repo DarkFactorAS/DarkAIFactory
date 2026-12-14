@@ -297,7 +297,7 @@ function FiltersSection({ sortMode, setSortMode, detailLevel, setDetailLevel }) 
       <div className="mt-3 flex flex-wrap gap-4 text-sm">
         <label className="flex items-center gap-2">
           Sort
-          <select value={sortMode} onChange={(e) => setSortMode(e.target.value)} className={selectClass}>
+          <select id="ai-task-sort" data-testid="ai-task-sort" value={sortMode} onChange={(e) => setSortMode(e.target.value)} className={selectClass}>
             <option value="id">ID</option>
             <option value="status">Status</option>
           </select>
