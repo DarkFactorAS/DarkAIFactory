@@ -12,7 +12,7 @@ public static class LlmModelEndpoints
     public const int MaxLength = 255;
     private const int MySqlDuplicateKeyError = 1062;
     public static readonly string[] Providers = ["Claude", "Copilot"];
-    public static readonly string[] Statuses = ["active", "inactive", "paused"];
+    public static readonly string[] Statuses = ["active", "inactive"];
 
     public static void Map(IEndpointRouteBuilder app)
     {
@@ -170,7 +170,7 @@ public static class LlmModelEndpoints
                 s => string.Equals(s, request.Status.Trim(), StringComparison.OrdinalIgnoreCase));
             if (match is null)
             {
-                return (null, "status must be active, inactive or paused.");
+                return (null, "status must be active or inactive.");
             }
 
             status = match;
