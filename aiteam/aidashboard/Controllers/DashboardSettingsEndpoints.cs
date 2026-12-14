@@ -29,6 +29,18 @@ public sealed class ActiveStatusesStore(IntegrationSettingsRepository repository
     public void Save(IReadOnlyList<string> statuses) => repository.SaveDashboardActiveStatuses(statuses);
 }
 
+public sealed record StatusOrderRequest(List<string>? Statuses);
+
+public interface IStatusOrderStore
+{
+    void Save(IReadOnlyList<string> statuses);
+}
+
+public sealed class StatusOrderStore(IntegrationSettingsRepository repository) : IStatusOrderStore
+{
+    public void Save(IReadOnlyList<string> statuses) => repository.SaveDashboardStatusOrder(statuses);
+}
+
 public sealed record CardLabelsRequest(List<string>? Labels);
 
 public interface ICardLabelsStore
@@ -80,6 +92,8 @@ public static class DashboardSettingsEndpoints
         app.MapPut("/api/settings/ai-labels", Put).RequireAuthorization();
         app.MapGet("/api/settings/active-statuses", GetStatuses);
         app.MapPut("/api/settings/active-statuses", PutStatuses).RequireAuthorization();
+        app.MapGet("/api/settings/status-order", GetStatusOrder);
+        app.MapPut("/api/settings/status-order", PutStatusOrder).RequireAuthorization();
         app.MapGet("/api/settings/card-labels", GetCardLabels);
         app.MapPut("/api/settings/card-labels", PutCardLabels).RequireAuthorization();
         app.MapGet("/api/settings/waiting-alert-minutes", GetWaitingAlertMinutes);
@@ -231,6 +245,58 @@ public static class DashboardSettingsEndpoints
 
     public const int MaxStatuses = 20;
     public const int MaxStatusLength = 255;
+
+    public const int MaxStatusOrderEntries = 50;
+
+    public static IResult GetStatusOrder(IntegrationSettings settings) =>
+        Results.Ok(new { statuses = settings.Dashboard.StatusOrder });
+
+    public static IResult PutStatusOrder(
+        IntegrationSettings settings, IStatusOrderStore store, StatusOrderRequest? request)
+    {
+        if (request?.Statuses is null)
+        {
+            return Results.BadRequest(new { error = "statuses is required." });
+        }
+
+        if (request.Statuses.Any(s => s is not null && (s.Trim().Length > MaxStatusLength || s.Contains(','))))
+        {
+            return Results.BadRequest(new
+            {
+                error = $"Each status must be at most {MaxStatusLength} characters and contain no commas."
+            });
+        }
+
+        var trimmed = request.Statuses.Select(s => (s ?? string.Empty).Trim()).Where(s => s.Length > 0).ToArray();
+        if (trimmed.Length > MaxStatusOrderEntries)
+        {
+            return Results.BadRequest(new { error = $"At most {MaxStatusOrderEntries} statuses are allowed." });
+        }
+
+        if (trimmed.Distinct(StringComparer.OrdinalIgnoreCase).Count() != trimmed.Length)
+        {
+            return Results.BadRequest(new { error = "Statuses must be unique (case-insensitive)." });
+        }
+
+        IReadOnlyList<string> statuses = trimmed;
+        lock (SaveLock)
+        {
+            try
+            {
+                store.Save(statuses);
+            }
+            catch (Exception ex)
+            {
+                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving status order failed ({ex.GetType().Name}).");
+                return Results.Json(new { error = "Unable to save the status order." },
+                    statusCode: StatusCodes.Status500InternalServerError);
+            }
+
+            settings.Dashboard.StatusOrder = statuses;
+        }
+
+        return Results.Ok(new { statuses });
+    }
 
     public static IResult GetStatuses(IntegrationSettings settings) =>
         Results.Ok(new { statuses = settings.Dashboard.ActiveStatuses });
