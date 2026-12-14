@@ -454,7 +454,7 @@ focused again, a short confirmation is shown and the task list refreshes (Ctrl/C
 fails, the entered text is kept and the error is shown. Logged out, the bar shows a login hint with a Log in button.
 
 A mode dropdown (`js/newTaskMode.js`) sits before the project selector; the choice is not persisted. **Sparring** (the
-default, preselected in a freshly expanded form; button "Start sparring") sends `mode: "sparring"`, which
+default, the initial selection when the bar is rendered; button "Start sparring") sends `mode: "sparring"`, which
 creates a sparring task to work out a technical solution with the agent that has the Planning capability. **Task** (button "Create task") creates an AI task as described above. Sparring works like this:
 
 1. The task starts in `Backlog` (never the step Planning triages) with the flags `aiagent-sparring` and
