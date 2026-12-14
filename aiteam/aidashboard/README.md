@@ -360,9 +360,9 @@ Manual check: set the `ai-approved` flag on an active task (`PUT /api/tasks/{key
 with ⚠ when the needs-closer-look label is on), changes to "Merge requested" after it is clicked, and is hidden when the
 failed label is on or when not logged in; check light and dark themes.
 
-The Agents heading has a Full / Medium / Small selector (`data-testid="agent-view-selector"`, `aria-pressed` buttons). The choice is stored in localStorage (`aidashboard.agentView`, via `js/useAgentView.js`) and defaults to Small; invalid stored values fall back to Small. Full shows name, role, capability chips, status badge, model/provider line, projects, error icon and all-time metrics. Medium drops the model/provider line and the metrics. Small shows only name, capability chips and the status badge. The main page has no Edit, Add agent or All/7d controls.
+The Agents heading has a Full / Medium / Small / None selector (`data-testid="agent-view-selector"`, `aria-pressed` buttons). The choice is stored in localStorage (`aidashboard.agentView`, via `js/useAgentView.js`) and defaults to Small; invalid stored values fall back to Small. Full shows name, role, capability chips, status badge, model/provider line, projects, error icon and all-time metrics. Medium drops the model/provider line and the metrics. Small shows only name, capability chips and the status badge. None hides the agent list entirely (no `agent-card` elements, and no metrics polling). The main page has no Edit, Add agent or All/7d controls.
 
-Manual check: switch between the three views and reload to confirm the choice persists; a new browser profile shows Small; status changes within one poll after updating `agent_status`; Offline after a stale
+Manual check: switch between the four views and reload to confirm the choice persists; a new browser profile shows Small; status changes within one poll after updating `agent_status`; Offline after a stale
 heartbeat; setting `agent_status.state` to Running with a fresh heartbeat highlights the card border within one poll, while a stale heartbeat or disabling the agent removes it.
 
 Error icons (DFAI-268): `GET /api/agents` adds `status.lastError { at, capability, issueKey, message }` (null when there is
@@ -496,7 +496,7 @@ The route is registered before `/api/agents/{id:long}` and does not clash with i
 
 Each agent card (`js/AgentMetrics.jsx`) shows a compact row with "x/(x+y) ok" (succeeded/total finished runs),
 wall-clock time and cost (all-time). The metrics row is only shown in the Full agent view; the Medium and Small views
-omit it (see the Full / Medium / Small selector in the Agents heading). There is no All / 7d toggle
+omit it (see the Full / Medium / Small / None selector in the Agents heading). There is no All / 7d toggle
 (`agent-metrics-range-toggle`) and no Edit control on the main page any more. An info icon after the ok text shows, on hover or focus, the tokens
 (input/output/total), tool calls, averages and LLM vs wall-clock time. Metrics refresh on the 30 s agent poll.
 The JS bundle is built with `npm install && npm run build` in `aiteam/aidashboard` (output `dist`, git-ignored).
