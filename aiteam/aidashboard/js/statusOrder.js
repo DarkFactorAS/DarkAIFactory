@@ -32,9 +32,32 @@ function dedupe(list) {
 
 // Stored order first (unknown entries kept), then known statuses not yet in it.
 // With nothing stored the default order seeds the list, then the remaining known statuses.
-export function mergeStatusOrder(stored, known) {
+// The canonical representation is the flow-step key (it matches task.statusKey used by taskSort.js).
+// Entries given as a step's Jira status or display name are translated to that step key.
+export function toStepKeys(order, steps) {
+  const byName = new Map();
+  for (const s of Array.isArray(steps) ? steps : []) {
+    const key = typeof s?.key === "string" ? s.key.trim() : "";
+    if (!key) continue;
+    byName.set(normalizeStatusKey(key), key);
+  }
+  for (const s of Array.isArray(steps) ? steps : []) {
+    const key = typeof s?.key === "string" ? s.key.trim() : "";
+    if (!key) continue;
+    for (const alias of [s.jiraStatus, s.name]) {
+      const norm = normalizeStatusKey(typeof alias === "string" ? alias.trim() : "");
+      if (norm && !byName.has(norm)) byName.set(norm, key);
+    }
+  }
+  return (Array.isArray(order) ? order : []).map((e) => {
+    const norm = normalizeStatusKey(typeof e === "string" ? e.trim() : "");
+    return (norm && byName.get(norm)) || e;
+  });
+}
+
+export function mergeStatusOrder(stored, known, steps) {
   const base = Array.isArray(stored) && stored.length > 0 ? stored : DEFAULT_STATUS_ORDER;
-  return dedupe([...base, ...(Array.isArray(known) ? known : [])]);
+  return dedupe([...toStepKeys(base, steps), ...(Array.isArray(known) ? known : [])]);
 }
 
 // Returns a new list with the item at index moved by delta (-1 up, +1 down); unchanged when out of range.
