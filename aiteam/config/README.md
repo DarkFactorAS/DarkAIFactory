@@ -128,7 +128,7 @@ row with an empty model lets the CLI pick its own default. The Claude Code CLI r
 volume); `Claude.AnthropicApiKey` is an optional override.
 The obsolete `Jira.JiraJql` setting was removed (IntegrationSettings patch 12); JQL is always generated per project.
 The agent (`aiagent`, see [its README](../aiagent/README.md)) reads the same
-`appsettings.<Environment>.json` (`PollIntervalSeconds` = host scan only; the per-agent poll interval, 5 s-24 h, default 30 s, is set on the dashboard agent config page and stored in `agent_definitions.poll_interval_seconds`, applied from the agent's next interval; `AgentsPerInstance` 1-3 agents per container, default 1,
+`appsettings.<Environment>.json` (`PollIntervalSeconds` = host scan only; the per-agent poll interval, 5 s-24 h, default 30 s, is stored in `agent_definitions.poll_interval_seconds` (the dashboard agent page does not currently expose it); `AgentsPerInstance` 1-3 agents per container, default 1,
 overridden by the env var `AIAGENT_AGENTS_PER_INSTANCE`); its runner uses a separate
 Claude Code login in the `aiteam_aiagent_claude_config` volume (`./login_claude.sh`, on Windows `login_claude.cmd`).
 
