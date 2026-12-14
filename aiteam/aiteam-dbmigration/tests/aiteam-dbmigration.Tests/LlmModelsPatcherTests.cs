@@ -12,7 +12,7 @@ public sealed class LlmModelsPatcherTests
         Assert.True(LlmModelsPatcher.Run(patcher));
 
         Assert.Equal("LlmModels", patcher.System);
-        Assert.Equal([1, 2], patcher.Numbers);
+        Assert.Equal([1, 2, 3, 4], patcher.Numbers);
         Assert.Contains("CREATE TABLE IF NOT EXISTS `llm_models`", patcher.Sql[0]);
         Assert.Contains("`llm_provider` ENUM('Claude', 'Copilot') NOT NULL", patcher.Sql[0]);
         Assert.Contains("UNIQUE KEY `uq_llm_models_provider_model` (`llm_provider`, `model`)", patcher.Sql[0]);
@@ -31,9 +31,36 @@ public sealed class LlmModelsPatcherTests
         Assert.DoesNotContain("gpt-5-mini", sql);
     }
 
+    [Fact]
+    public void Patcher_AddsStatusColumnIdempotently()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(LlmModelsPatcher.Run(patcher));
+
+        var sql = patcher.Sql[2];
+        Assert.Contains("ALTER TABLE `llm_models`", sql);
+        Assert.Contains("ADD COLUMN IF NOT EXISTS `status` ENUM('active', 'inactive', 'paused') NOT NULL DEFAULT 'active'", sql);
+    }
+
+    [Fact]
+    public void Patcher_SeedsRowsAsActive()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(LlmModelsPatcher.Run(patcher));
+
+        var sql = patcher.Sql[3];
+        Assert.StartsWith("INSERT IGNORE INTO `llm_models`", sql);
+        Assert.Contains("`sort_order`, `status`)", sql);
+        Assert.Contains("('Claude', 'Default (Sonnet 5.5)', 'claude-sonnet-5-5', TRUE, 0, 'active')", sql);
+        Assert.Contains("('Copilot', 'Default', '', TRUE, 0, 'active')", sql);
+        Assert.DoesNotContain("'inactive')", sql);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
     public void Patcher_StopsAtFailingPatch(int failingPatch)
     {
         var patcher = new RecordingPatcher(failingPatch);

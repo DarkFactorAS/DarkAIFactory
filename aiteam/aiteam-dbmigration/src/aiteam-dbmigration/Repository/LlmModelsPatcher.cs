@@ -40,6 +40,22 @@ public static class LlmModelsPatcher
                 ('Copilot', 'Default', '', TRUE, 0),
                 ('Copilot', 'GPT-5', 'gpt-5', FALSE, 10),
                 ('Copilot', 'Claude Sonnet 4.5', 'claude-sonnet-4.5', FALSE, 20)
+            """,
+            // DFAI-474: existing rows get the default 'active'.
+            """
+            ALTER TABLE `llm_models`
+                ADD COLUMN IF NOT EXISTS `status` ENUM('active', 'inactive', 'paused') NOT NULL DEFAULT 'active'
+            """,
+            // Seed again with an explicit status; insert only, so rows edited later are kept.
+            """
+            INSERT IGNORE INTO `llm_models` (`llm_provider`, `name`, `model`, `is_default`, `sort_order`, `status`) VALUES
+                ('Claude', 'Default (Sonnet 5.5)', 'claude-sonnet-5-5', TRUE, 0, 'active'),
+                ('Claude', 'Opus 5.5', 'claude-opus-5-5', FALSE, 10, 'active'),
+                ('Claude', 'Haiku 5.5', 'claude-haiku-5-5', FALSE, 20, 'active'),
+                ('Claude', 'Fable 5.2', 'claude-fable-5-2', FALSE, 30, 'active'),
+                ('Copilot', 'Default', '', TRUE, 0, 'active'),
+                ('Copilot', 'GPT-5', 'gpt-5', FALSE, 10, 'active'),
+                ('Copilot', 'Claude Sonnet 4.5', 'claude-sonnet-4.5', FALSE, 20, 'active')
             """
         ];
 
