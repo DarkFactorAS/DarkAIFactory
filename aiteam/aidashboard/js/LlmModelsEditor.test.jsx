@@ -30,8 +30,13 @@ beforeEach(() => {
       const method = options.method ?? "GET";
       calls.push({ method, url, body: options.body ? JSON.parse(options.body) : null });
       if (url === "/api/llm-providers") return Promise.resolve(json(providers));
-      if (method === "PUT" && url.startsWith("/api/llm-providers/")) return Promise.resolve(json({ provider: url.split("/").pop(), paused: JSON.parse(options.body).paused }));
       if (override && method !== "GET") return Promise.resolve(override);
+      if (method === "PUT" && url.startsWith("/api/llm-providers/")) {
+        const provider = url.split("/").pop();
+        const paused = JSON.parse(options.body).paused;
+        providers = providers.map((p) => p.provider === provider ? { ...p, paused } : p);
+        return Promise.resolve(json({ provider, paused }));
+      }
       if (method === "GET") return Promise.resolve(json(models));
       if (method === "DELETE") return Promise.resolve(new Response(null, { status: 204 }));
       return Promise.resolve(json({}));
@@ -111,13 +116,26 @@ it("shows the paused badge only for paused providers", async () => {
 it("toggles a provider pause on the server and in the UI", async () => {
   render(<LlmModelsEditor />);
   await screen.findByTestId("llm-provider-paused-Copilot");
+  expect(screen.getByRole("switch", { name: "Pause Claude" }).getAttribute("aria-checked")).toBe("false");
   fireEvent.click(screen.getByRole("switch", { name: "Pause Claude" }));
   await waitFor(() => expect(call("PUT", "/api/llm-providers/Claude")).toBeTruthy());
   expect(call("PUT", "/api/llm-providers/Claude").body).toEqual({ paused: true });
   expect(await screen.findByTestId("llm-provider-paused-Claude")).toBeTruthy();
+  expect(screen.getByRole("switch", { name: "Pause Claude" }).getAttribute("aria-checked")).toBe("true");
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Pause Copilot" }).disabled).toBe(false));
   fireEvent.click(screen.getByRole("switch", { name: "Pause Copilot" }));
   await waitFor(() => expect(screen.queryByTestId("llm-provider-paused-Copilot")).toBeNull());
   expect(call("PUT", "/api/llm-providers/Copilot").body).toEqual({ paused: false });
+});
+
+it("keeps the provider state and shows an error when pausing fails", async () => {
+  override = json({ error: "Could not pause provider." }, 500);
+  render(<LlmModelsEditor />);
+  await screen.findByTestId("llm-provider-paused-Copilot");
+  fireEvent.click(screen.getByRole("switch", { name: "Pause Claude" }));
+  expect((await screen.findByTestId("llm-error")).textContent).toContain("Could not pause provider.");
+  expect(screen.getByRole("switch", { name: "Pause Claude" }).getAttribute("aria-checked")).toBe("false");
+  expect(screen.queryByTestId("llm-provider-paused-Claude")).toBeNull();
 });
 
 it("shows a 409 message with the affected agents", async () => {

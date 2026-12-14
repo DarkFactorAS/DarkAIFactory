@@ -7,6 +7,7 @@ import {
   listLlmModels,
   listLlmProviders,
   setDefaultLlmModel,
+  setLlmProviderPaused,
   updateLlmModel,
 } from "./llmModelApi.js";
 
@@ -193,6 +194,20 @@ export default function LlmModelsEditor() {
             return (
               <div key={provider} data-testid={`llm-provider-${provider}`} className="flex items-center gap-3 text-sm">
                 <span>{provider}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label={`Pause ${provider}`}
+                  aria-checked={paused}
+                  className={buttonClass}
+                  disabled={busy || !(provider in pausedByProvider)}
+                  onClick={() => run(async () => {
+                    const updated = await setLlmProviderPaused(provider, !paused);
+                    setPausedByProvider((current) => ({ ...current, [provider]: updated.paused }));
+                  })}
+                >
+                  {paused ? "Resume" : "Pause"}
+                </button>
                 {paused && (
                   <span
                     data-testid={`llm-provider-paused-${provider}`}
