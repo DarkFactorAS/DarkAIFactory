@@ -30,3 +30,16 @@ test("an approved plan cannot be approved again", () => {
   assert.equal(approved.phase, "approved");
   assert.equal(approved.canApprove, false);
 });
+
+test("awaitingUser: sparring without tech-discussion flag is waiting, even when not ready", () => {
+  assert.equal(sparringState([SPARRING_FLAG]).awaitingUser, true);
+  assert.equal(sparringState([SPARRING_FLAG]).canApprove, false);
+  assert.equal(sparringState([SPARRING_FLAG, SPARRING_READY_FLAG]).awaitingUser, true);
+});
+
+test("awaitingUser: tech-discussion flag or approved is not waiting", () => {
+  assert.equal(sparringState([SPARRING_FLAG, TECH_DISCUSSION_FLAG]).awaitingUser, false);
+  assert.equal(sparringState([SPARRING_FLAG, SPARRING_READY_FLAG, TECH_DISCUSSION_FLAG]).awaitingUser, false);
+  assert.equal(sparringState([SPARRING_FLAG, SPARRING_READY_FLAG, SPARRING_APPROVED_FLAG]).awaitingUser, false);
+  assert.equal(sparringState([SPARRING_FLAG, SPARRING_APPROVED_FLAG]).awaitingUser, false);
+});
