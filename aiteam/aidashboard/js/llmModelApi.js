@@ -1,7 +1,7 @@
 import { apiFetch } from "./auth.jsx";
 
 export const LLM_PROVIDERS = ["Claude", "Copilot"];
-export const LLM_STATUSES = ["active", "inactive"];
+export const LLM_STATUSES = ["active", "paused", "inactive"];
 
 // Like the shared request helper, but keeps the `agents` list of 409 responses on the error.
 async function llmRequest(url, options) {
