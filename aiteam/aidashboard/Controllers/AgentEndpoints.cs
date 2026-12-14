@@ -44,8 +44,8 @@ public static class AgentEndpoints
     public static IResult ListProjects(IAgentDefinitionRepository repository) =>
         Guard(() => Results.Ok(repository.ListProjectKeys().Order(StringComparer.Ordinal).ToList()));
 
-    public static IResult ListModels(IAgentDefinitionRepository repository) =>
-        Guard(() => Results.Ok(repository.ListModels()));
+    public static IResult ListModels(IAgentDefinitionRepository repository, long? agentId = null) =>
+        Guard(() => Results.Ok(repository.ListModels(agentId)));
 
     public static IResult Metrics(IAgentMetricsRepository repository) =>
         Guard(() => Results.Ok(repository.List()));

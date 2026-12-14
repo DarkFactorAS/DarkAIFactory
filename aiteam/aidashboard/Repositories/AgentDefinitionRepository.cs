@@ -58,11 +58,12 @@ public sealed record AgentWrite(
 /// One entry of the model dropdown, from <c>llm_models</c>. <see cref="Model"/> is the value passed to the CLI;
 /// an empty value means the CLI picks its own default.
 /// </summary>
-public sealed record LlmModelView(string LlmProvider, string Name, string Model, bool IsDefault);
+public sealed record LlmModelView(string LlmProvider, string Name, string Model, bool IsDefault, string Status = "active");
 
 public interface IAgentDefinitionRepository
 {
-    IReadOnlyList<LlmModelView> ListModels();
+    /// <summary>Active models only, plus the model agent <paramref name="includeAgentId"/> currently uses (any status).</summary>
+    IReadOnlyList<LlmModelView> ListModels(long? includeAgentId = null);
     IReadOnlyList<AgentView> List();
     AgentView? Find(long id);
     bool NameExists(string name, long? excludeId);
@@ -82,17 +83,20 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
 
     public IReadOnlyList<AgentView> List() => Load(null);
 
-    public IReadOnlyList<LlmModelView> ListModels()
+    public IReadOnlyList<LlmModelView> ListModels(long? includeAgentId = null)
     {
         var result = new List<LlmModelView>();
         using var command = connectionFactory.CreateCommand(
-            "SELECT llm_provider, name, model, is_default FROM llm_models " +
-            "ORDER BY llm_provider, is_default DESC, sort_order, name");
+            "SELECT m.llm_provider, m.name, m.model, m.is_default, m.status FROM llm_models m " +
+            "WHERE m.status = 'active' OR EXISTS (SELECT 1 FROM agent_definitions a WHERE a.id = @agentId " +
+            "AND a.llm_provider = m.llm_provider AND a.llm_model = m.model) " +
+            "ORDER BY m.llm_provider, m.is_default DESC, m.sort_order, m.name");
+        command.AddParameter("@agentId", includeAgentId ?? 0L);
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
             result.Add(new LlmModelView(reader.GetString(0), reader.GetString(1), reader.GetString(2),
-                Convert.ToInt64(reader.GetValue(3)) != 0));
+                Convert.ToInt64(reader.GetValue(3)) != 0, reader.GetString(4)));
         }
 
         return result;
