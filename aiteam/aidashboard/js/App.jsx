@@ -253,7 +253,44 @@ const NEEDS_CLARIFICATION_LABEL = "aiagent-needs-clarification";
 
 export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarification", "aiagent-ready-to-merge"];
 
-function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
+// Filters section at the top of the left column: project selector plus the sort and detail-level dropdowns.
+// The sort/detail state lives in App so the center ActiveAiTasksPanel receives it as props.
+function FiltersSection({ sortMode, setSortMode, detailLevel, setDetailLevel }) {
+  const selectClass = "rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-800";
+  return (
+    <section data-testid="filters-section" aria-labelledby="filters-heading" className="flex flex-col gap-3">
+      <h2 id="filters-heading" className="text-sm font-semibold">Filters</h2>
+      <ProjectSelector />
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <label htmlFor="ai-task-sort" className="text-slate-500 dark:text-slate-400">Sort by</label>
+        <select
+          id="ai-task-sort"
+          data-testid="ai-task-sort"
+          value={sortMode}
+          onChange={(e) => setSortMode(e.target.value)}
+          className={selectClass}
+        >
+          <option value="id">AI task ID</option>
+          <option value="status">Status</option>
+        </select>
+        <label htmlFor="ai-card-detail-level" className="text-slate-500 dark:text-slate-400">Detail level</label>
+        <select
+          id="ai-card-detail-level"
+          data-testid="ai-card-detail-level"
+          value={detailLevel}
+          onChange={(e) => setDetailLevel(e.target.value)}
+          className={selectClass}
+        >
+          {CARD_DETAIL_LEVELS.map((l) => (
+            <option key={l} value={l}>{l.charAt(0).toUpperCase() + l.slice(1)}</option>
+          ))}
+        </select>
+      </div>
+    </section>
+  );
+}
+
+function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, detailLevel, sortMode }) {
   const { projects, isSelected } = useProjectSelection();
   // The task shown in the task dialog (edit + conversation); it stays open even if the task leaves the list.
   const [detailKey, setDetailKey] = useState(null);
@@ -296,8 +333,6 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
       cancelled = true;
     };
   }, [labelsVersion, tasksVersion]);
-  const { level: detailLevel, setLevel: setDetailLevel } = useCardDetailLevel();
-  const { mode: sortMode, setMode: setSortMode } = useTaskSortMode();
   const layout = detailLevelLayout(detailLevel);
   const [jiraBaseUrl, setJiraBaseUrl] = useState(null);
   useEffect(() => {
@@ -338,31 +373,6 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
           <p className="text-slate-500 dark:text-slate-400">No active AI tasks in the selected projects.</p>
         ) : (
         <>
-        <div className="mb-2 flex items-center justify-end gap-2 text-xs">
-          <label htmlFor="ai-task-sort" className="text-slate-500 dark:text-slate-400">Sort by</label>
-          <select
-            id="ai-task-sort"
-            data-testid="ai-task-sort"
-            value={sortMode}
-            onChange={(e) => setSortMode(e.target.value)}
-            className="rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-800"
-          >
-            <option value="id">AI task ID</option>
-            <option value="status">Status</option>
-          </select>
-          <label htmlFor="ai-card-detail-level" className="text-slate-500 dark:text-slate-400">Detail level</label>
-          <select
-            id="ai-card-detail-level"
-            data-testid="ai-card-detail-level"
-            value={detailLevel}
-            onChange={(e) => setDetailLevel(e.target.value)}
-            className="rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-800"
-          >
-            {CARD_DETAIL_LEVELS.map((l) => (
-              <option key={l} value={l}>{l.charAt(0).toUpperCase() + l.slice(1)}</option>
-            ))}
-          </select>
-        </div>
         <ul className="space-y-3">
           {groupByParent(sortTasks(items, sortMode, approvalLabels.mergeRequestedLabel, statusOrder), () => false).map(({ task, depth }) => {
             return (
@@ -408,6 +418,8 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
 }
 
 function Dashboard({ theme, resolvedTheme, setTheme }) {
+  const { level: detailLevel, setLevel: setDetailLevel } = useCardDetailLevel();
+  const { mode: sortMode, setMode: setSortMode } = useTaskSortMode();
   const [tasksVersion, setTasksVersion] = useState(0);
   const { title } = useTeamName();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -581,7 +593,12 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
       ) : (
       <main ref={mainRef} className="grid min-h-full grid-cols-1 gap-6 p-6 xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">
         <div data-testid="left-column" className="flex min-w-0 flex-col gap-6">
-          <ProjectSelector />
+          <FiltersSection
+            sortMode={sortMode}
+            setSortMode={setSortMode}
+            detailLevel={detailLevel}
+            setDetailLevel={setDetailLevel}
+          />
           <AgentSlots
             agents={visibleAgents}
             nowMs={agentState.nowMs}
@@ -590,7 +607,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         </div>
         {/* Middle column: the New task bar sticks to the bottom of the window while this column scrolls. */}
         <div data-testid="middle-column" className="flex min-w-0 flex-col gap-6">
-          <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} />
+          <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} detailLevel={detailLevel} sortMode={sortMode} />
           <div className="sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950">
             <NewTaskBar onCreated={() => setTasksVersion(bumpVersion)} />
           </div>
