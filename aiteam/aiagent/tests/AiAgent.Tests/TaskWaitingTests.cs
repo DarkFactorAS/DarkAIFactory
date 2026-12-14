@@ -124,6 +124,26 @@ public sealed class TaskWaitingTests
         Assert.NotNull(db.WaitingSince);
     }
 
+    [Fact]
+    public void ExistingNonReadySparringRowWithNullIsReconciledOnFlagChange()
+    {
+        var db = new FakeTaskDatabase(SparringFlags.Sparring);
+        new TaskStore(db).AddFlag("DFAI-1", "other");
+        Assert.NotNull(db.WaitingSince);
+    }
+
+    [Fact]
+    public void ExistingSparringRowAlreadyWaitingUnderOldRuleKeepsNull()
+    {
+        var ready = new FakeTaskDatabase(SparringFlags.Sparring, SparringFlags.Ready);
+        new TaskStore(ready).AddFlag("DFAI-1", "other");
+        Assert.Null(ready.WaitingSince);
+
+        var approval = new FakeTaskDatabase(SparringFlags.Sparring, TaskWaiting.ApprovalFlag);
+        new TaskStore(approval).AddFlag("DFAI-1", "other");
+        Assert.Null(approval.WaitingSince);
+    }
+
     /// <summary>Emulates the flags and waiting_since of one task by interpreting the SQL TaskStore issues.</summary>
     private sealed class FakeTaskDatabase(params string[] flags) : IDbConnectionFactory
     {

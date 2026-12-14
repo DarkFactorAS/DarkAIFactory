@@ -774,7 +774,9 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         }
 
         var approvalLabel = ReadApprovalLabel(connection, transaction);
-        var wasWaiting = TaskWaiting.IsWaiting(ReadFlagsLocked(connection, transaction, taskId), approvalLabel);
+        var previousFlags = ReadFlagsLocked(connection, transaction, taskId);
+        var wasWaiting = TaskWaiting.IsWaiting(previousFlags, approvalLabel);
+        var wasWaitingBeforeSparringChange = WasWaitingBeforeSparringChange(previousFlags, approvalLabel);
         var changed = mutate(connection, transaction, taskId);
         if (changed > 0)
         {
@@ -786,9 +788,8 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             }
 
             var isWaiting = TaskWaiting.IsWaiting(ReadFlagsLocked(connection, transaction, taskId), approvalLabel);
-            // Already waiting: the clock keeps running (WaitingSinceSql only stamps a NULL, which reconciles rows that
-            // started waiting under the old rule and have no waiting_since yet).
-            if (isWaiting || wasWaiting)
+            // Reconcile newly waiting sparring rows without changing older waiting rows whose timestamp is unknown.
+            if (!(isWaiting && wasWaiting && wasWaitingBeforeSparringChange))
             {
                 using var waiting = CreateTransactionCommand(
                     WaitingSinceSql(isWaiting, "`id` = @task"), connection, transaction,
@@ -799,6 +800,14 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
 
         transaction.Commit();
         return changed;
+    }
+
+    private static bool WasWaitingBeforeSparringChange(IEnumerable<string> flags, string approvalLabel)
+    {
+        var set = new HashSet<string>(flags, StringComparer.OrdinalIgnoreCase);
+        return set.Contains(approvalLabel) || set.Contains(TaskWaiting.NeedsCloserLookFlag) ||
+               (set.Contains(SparringFlags.Sparring) && set.Contains(SparringFlags.Ready) &&
+                !set.Contains(SparringFlags.TechDiscussion) && !set.Contains(SparringFlags.Approved));
     }
 
     /// <summary>The approval label configured in workflow_labels (it can be renamed), else the default.</summary>
@@ -1050,6 +1059,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
 
             var approvalLabel = ReadApprovalLabel(connection, transaction);
             var wasWaiting = TaskWaiting.IsWaiting(currentFlags, approvalLabel);
+            var wasWaitingBeforeSparringChange = WasWaitingBeforeSparringChange(currentFlags, approvalLabel);
             var isWaitingAfter = TaskWaiting.IsWaiting(currentFlags.Concat(flags), approvalLabel);
 
             using (var update = CreateTransactionCommand(
@@ -1057,6 +1067,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 UPDATE `agent_tasks`
                 SET `jira_synced_hash` = @hash, `jira_labels_synced` = TRUE, `updated` = `updated`,
                     `waiting_since` = CASE WHEN @waiting = FALSE THEN NULL
+                        WHEN @wasWaiting = TRUE AND @wasWaitingBeforeSparringChange = TRUE THEN `waiting_since`
                         ELSE COALESCE(`waiting_since`, @now) END
                 WHERE `id` = @id AND `jira_labels_synced` = FALSE
                 """,
@@ -1065,7 +1076,8 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 ("@id", expectedTask.Id),
                 ("@now", DateTime.UtcNow),
                 ("@waiting", isWaitingAfter),
-                ("@wasWaiting", wasWaiting)))
+                ("@wasWaiting", wasWaiting),
+                ("@wasWaitingBeforeSparringChange", wasWaitingBeforeSparringChange)))
             {
                 update.ExecuteNonQuery();
             }
