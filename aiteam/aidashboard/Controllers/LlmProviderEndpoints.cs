@@ -16,7 +16,9 @@ public static class LlmProviderEndpoints
     public static void Map(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/llm-providers", List).RequireAuthorization();
-        app.MapPut("/api/llm-providers/{provider}", Update).RequireAuthorization();
+        // The PUT mutation (Update) is intentionally not exposed yet: the agent runtime does not
+        // read llm_providers.paused, so pausing a provider would not stop any agents. Map it once
+        // AgentLoop enforces the provider state.
     }
 
     public static IResult List(ILlmProviderRepository repository) =>
