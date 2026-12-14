@@ -136,8 +136,7 @@ function TaskForm({ initial, submitLabel, onSubmit, onCancel, projectKeys = [], 
 
 // New task bar: fixed at the bottom of the board's middle column (like the prompt bar in ThorDashboard), so a task can be added
 // from anywhere without opening a dialog. Without a login only a login hint is shown. Cmd/Ctrl+Enter submits.
-// `focusSignal` is a counter the parent bumps (e.g. from the AI tasks panel '+' button) to put the cursor in the title field.
-export function NewTaskBar({ onCreated, focusSignal }) {
+export function NewTaskBar({ onCreated }) {
   const { canEdit, openLogin } = useAuth();
   const { selected: selectedProjects } = useProjectSelection();
   const [projectKeys, setProjectKeys] = useState([]);
@@ -153,28 +152,6 @@ export function NewTaskBar({ onCreated, focusSignal }) {
   const titleRef = useRef(null);
   // "Task" creates a task Planning triages; "Sparring" creates a task the Tech lead discusses until the plan is approved.
   const modeInfo = newTaskMode(mode);
-
-  // The title input is unmounted while collapsed, so a focus request expands the bar first and records a pending focus
-  // that the effect below fulfils once the input has mounted. The initial signal value is ignored so page load stays collapsed.
-  const lastFocusSignal = useRef(focusSignal);
-  const pendingFocus = useRef(false);
-  useEffect(() => {
-    if (focusSignal === lastFocusSignal.current) return;
-    lastFocusSignal.current = focusSignal;
-    pendingFocus.current = true;
-    if (expanded) {
-      titleRef.current?.focus();
-      pendingFocus.current = false;
-    } else {
-      setExpanded(true);
-    }
-  }, [focusSignal]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (expanded && pendingFocus.current && titleRef.current) {
-      titleRef.current.focus();
-      pendingFocus.current = false;
-    }
-  }, [expanded]);
 
   const projectKey =
     chosenProject && projectKeys.includes(chosenProject) ? chosenProject : defaultProjectKey ?? projectKeys[0] ?? null;
