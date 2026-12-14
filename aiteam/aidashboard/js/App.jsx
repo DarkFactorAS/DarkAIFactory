@@ -543,7 +543,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                 {subtaskPercent(task)}%
               </span>
             ) : null;
-            const humanInputIcon = layout.level === "small" && waitingForInput ? (
+            const humanInputIcon = layout.level === "small" && (waitingForInput || task.waitingSince) ? (
               <WaitingIcon waitingSince={task.waitingSince} nowMs={nowMs} thresholdMinutes={waitingAlertMinutes} />
             ) : null;
             const rightGroup = (
