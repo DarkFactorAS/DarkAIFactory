@@ -43,7 +43,8 @@ Locally, configuration is read from `aiteam/config/appsettings.<Environment>.jso
 - Stored in seconds in `agent_definitions.poll_interval_seconds`.
 - Default is 30 s, set in the database by the migration (`aiteam-dbmigration`).
 - Limits: 5 s to 24 h (5-86400 s), also enforced by a database CHECK constraint.
-- A change applies at the start of the agent's next interval; no restart is needed.
+- A change is not immediate: the running loop only receives the new value when `AgentHost` next scans the database
+  (every appsettings `PollIntervalSeconds`), and the agent then uses it for its following wait. No restart is needed.
 
 CI: `.github/workflows/aiagent-ci-*.yml`; deploy: `.github/workflows/aiagent-deploy.yml`.
 
