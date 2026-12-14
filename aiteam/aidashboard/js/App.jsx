@@ -1,7 +1,8 @@
 import { Bar, BarChart, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useApiData from "./useApiData.js";
-import useCardAction from "./useCardAction.js";
+import TaskCard from "./TaskCard.jsx";
+import { useTaskCardActions, useWaitingClock } from "./useTaskCardActions.js";
 import { NewTaskBar, request } from "./TaskEditor.jsx";
 import TaskDetail, { MergeButton, NeedsCloserLookBadge, hasFlag } from "./TaskDetail.jsx";
 import AgentSlots from "./AgentSlots.jsx";
@@ -32,7 +33,8 @@ import useTheme from "./useTheme.js";
 import useCardDetailLevel from "./useCardDetailLevel.js";
 import useTaskSortMode from "./useTaskSortMode.js";
 import { sortTasks } from "./taskSort.js";
-import { filterTasks, isAllOn, loadTaskFilter, saveTaskFilter, toggleFilter } from "./taskFilter.js";
+import { splitBacklog } from "./backlogSplit.js";
+import { createPortal } from "react-dom";
 import { CARD_DETAIL_LEVELS, detailLevelLayout, truncateTitle } from "./cardDetailLevel.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import ProjectsEditor from "./ProjectsEditor.jsx";
@@ -221,581 +223,211 @@ function SolvedByProjectPanel({ labelsVersion, resolvedTheme }) {
   const state = useApiData("/api/stats/solved-by-project");
   useReloadOn(labelsVersion, state.reload);
   const { isSelected } = useProjectSelection();
+  const { canEdit } = useAuth();
+  const [editingLabels, setEditingLabels] = useState(false);
   return (
     <Panel
       title="Tasks solved per project"
       state={state}
       emptyText="No solved tasks yet."
+      actions={
+        canEdit && (
+          <button
+            type="button"
+            onClick={() => setEditingLabels((value) => !value)}
+            className="rounded border border-slate-300 px-2 py-0.5 text-xs dark:border-slate-600"
+          >
+            Edit AI labels
+          </button>
+        )
+      }
+      before={
+        editingLabels && (
+          <div className="mb-3">
+            <AiLabelsEditor
+              onCancel={() => setEditingLabels(false)}
+              onSaved={() => {
+                setEditingLabels(false);
+                state.reload();
+              }}
+            />
+          </div>
+        )
+      }
     >
       {(allItems) => {
         const items = allItems.filter((item) => isSelected(item.project));
+        const aiTotal = items.reduce((sum, item) => sum + (item.aiCount ?? 0), 0);
+        const nonAiTotal = items.reduce((sum, item) => sum + (item.nonAiCount ?? 0), 0);
         return (
-        <div>
-          <PieWithLegend
-            resolvedTheme={resolvedTheme}
-            testId="solved-total-chart"
-            title="Solved tasks per project"
-            slices={items.map((item, index) => ({
-              name: item.project,
-              value: item.solvedCount,
-              color: PROJECT_COLORS[index % PROJECT_COLORS.length],
-            }))}
-          />
-          <AiShareBarChart items={items} resolvedTheme={resolvedTheme} />
-        </div>
+          <>
+            <PieWithLegend
+              title="Solved per project"
+              testId="solved-project-chart"
+              resolvedTheme={resolvedTheme}
+              slices={items.map((item, index) => ({
+                name: item.project,
+                value: item.solvedCount ?? 0,
+                color: PROJECT_COLORS[index % PROJECT_COLORS.length],
+              }))}
+            />
+            <PieWithLegend
+              title="AI vs non-AI"
+              testId="solved-ai-pie"
+              resolvedTheme={resolvedTheme}
+              slices={[
+                { name: "AI", value: aiTotal, color: AI_COLORS.ai },
+                { name: "Non-AI", value: nonAiTotal, color: AI_COLORS.nonAi },
+              ]}
+            />
+            <AiShareBarChart items={items} resolvedTheme={resolvedTheme} />
+          </>
         );
       }}
     </Panel>
   );
 }
 
-const NEEDS_CLARIFICATION_LABEL = "aiagent-needs-clarification";
-
-function hasLabelIgnoreCase(labels, label) {
-  if (!label) return false;
-  const target = String(label).toLowerCase();
-  return (labels ?? []).some((l) => String(l).toLowerCase() === target);
-}
-
-export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarification", "aiagent-ready-to-merge"];
-
-// DFAI-447: person icon; the tooltip shows the wait and the colour turns red once it is over the threshold.
-function WaitingIcon({ waitingSince, nowMs, thresholdMinutes, testId = "ai-task-human-input-icon" }) {
-  const wait = waitingDuration(waitingSince, nowMs, thresholdMinutes);
-  const label = wait ? `Waiting for your input for ${wait.text}` : "Requires your input";
-  const color = wait?.overThreshold ? "text-red-600" : "text-amber-500 dark:text-amber-400";
+function FiltersSection({ sortMode, setSortMode, detailLevel, setDetailLevel }) {
+  const selectClass = "rounded border border-slate-300 bg-white px-2 py-1 text-sm dark:border-slate-600 dark:bg-slate-900";
   return (
-    <span data-testid={testId} role="img" title={label} aria-label={label} className={`inline-flex shrink-0 items-center ${color}`}>
-      <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
-        <path d="M10 2a4 4 0 100 8 4 4 0 000-8zM3 17a7 7 0 0114 0v1H3v-1z" />
-      </svg>
-    </span>
+    <section data-testid="filters-section" className="rounded-lg bg-white p-4 shadow dark:bg-slate-800">
+      <h2 className="mb-3 text-lg font-semibold">Filters</h2>
+      <ProjectSelector />
+      <div className="mt-3 flex flex-wrap gap-4 text-sm">
+        <label className="flex items-center gap-2">
+          Sort
+          <select id="ai-task-sort" data-testid="ai-task-sort" value={sortMode} onChange={(e) => setSortMode(e.target.value)} className={selectClass}>
+            <option value="id">ID</option>
+            <option value="status">Status</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2">
+          Detail
+          <select id="ai-card-detail-level" data-testid="ai-card-detail-level" value={detailLevel} onChange={(e) => setDetailLevel(e.target.value)} className={selectClass}>
+            {CARD_DETAIL_LEVELS.map((level) => (
+              <option key={level} value={level}>
+                {level.charAt(0).toUpperCase() + level.slice(1)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+    </section>
   );
 }
 
-function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
-  const { canEdit } = useAuth();
+const DEFAULT_CARD_LABELS = ["ai-approved", "aiagent-needs-clarification", "aiagent-ready-to-merge"];
+
+const DEFAULT_APPROVAL_LABELS = {
+  approvalLabel: "aiagent-awaiting-approval",
+  approvedLabel: "aiagent-approved",
+  mergeRequestedLabel: "aiagent-merge-requested",
+  readyToMergeLabel: "aiagent-ready-to-merge",
+  failureLabel: "aiagent-failed",
+  needsCloserLookLabel: "aiagent-needs-closer-look",
+  clarificationLabel: "aiagent-needs-clarification",
+};
+
+function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, detailLevel, sortMode, backlogHost }) {
   const { projects, isSelected } = useProjectSelection();
-  // The task shown in the task dialog (edit + conversation); it stays open even if the task leaves the list.
+  // Hidden projects are excluded server-side so they cannot consume the endpoint's result cap.
+  const excluded = projects.filter((key) => !isSelected(key));
+  const activeUrl = excluded.length
+    ? `/api/tasks/active-ai?exclude=${encodeURIComponent(excluded.join(","))}`
+    : "/api/tasks/active-ai";
+  const state = useApiData(activeUrl, { pollMs: POLL_INTERVAL_MS });
+  useReloadOn(labelsVersion, state.reload);
+  useReloadOn(tasksVersion, state.reload);
+  const layout = detailLevelLayout(detailLevel);
   const [detailKey, setDetailKey] = useState(null);
-  // Re-render about once a minute so waiting tooltips and colours stay current; the threshold comes from settings.
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNowMs(Date.now()), 60000);
-    return () => clearInterval(id);
-  }, []);
-  const [waitingAlertMinutes, setWaitingAlertMinutes] = useState(DEFAULT_WAITING_ALERT_MINUTES);
+  const [approvalLabels, setApprovalLabels] = useState(DEFAULT_APPROVAL_LABELS);
+  const [jiraBaseUrl, setJiraBaseUrl] = useState(null);
+  const [cardLabels, setCardLabels] = useState(DEFAULT_CARD_LABELS);
+  const [statusOrder, setStatusOrder] = useState([]);
   useEffect(() => {
     let cancelled = false;
-    getWaitingAlertMinutes()
-      .then((body) => {
-        if (!cancelled && Number.isInteger(body?.waitingAlertMinutes)) setWaitingAlertMinutes(body.waitingAlertMinutes);
+    request("/api/tasks/config")
+      .then((config) => {
+        if (cancelled) return;
+        setApprovalLabels({ ...DEFAULT_APPROVAL_LABELS, ...config });
+        setJiraBaseUrl(config.jiraBaseUrl ?? null);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [nowMs]);
-  // Hidden projects are excluded server-side so the five-task limit applies after the project filter.
-  const excluded = projects.filter((key) => !isSelected(key));
-  const activeAiUrl = excluded.length
-    ? `/api/tasks/active-ai?exclude=${encodeURIComponent(excluded.join(","))}`
-    : "/api/tasks/active-ai";
-  const state = useApiData(activeAiUrl, { pollMs: POLL_INTERVAL_MS });
-  // Labels shown as badges on the cards (Dashboard.CardLabels); empty or unavailable means the defaults.
-  const [cardLabels, setCardLabels] = useState(DEFAULT_CARD_BADGE_LABELS);
-  const loadCardLabels = () =>
-    getCardLabels()
-      .then((data) => setCardLabels(data.labels?.length ? data.labels : DEFAULT_CARD_BADGE_LABELS))
-      .catch(() => {});
-  // Reload when labels are saved on the config page (labelsVersion bumped in App level state).
-  useEffect(() => {
-    loadCardLabels();
-  }, [labelsVersion]);
-  // Label names that gate the Approve button (from workflow_labels); defaults until loaded.
-  const [approvalLabels, setApprovalLabels] = useState({
-    approvalLabel: "aiagent-awaiting-approval",
-    approvedLabel: "aiagent-approved",
-    mergeRequestedLabel: "aiagent-merge-requested",
-    readyToMergeLabel: "aiagent-ready-to-merge",
-    failureLabel: "aiagent-failed",
-    needsCloserLookLabel: "aiagent-needs-closer-look",
-    clarificationLabel: NEEDS_CLARIFICATION_LABEL,
-  });
-  // Configured status order for status sort; empty (or a failed fetch) means the hardcoded order.
-  const [statusOrder, setStatusOrder] = useState([]);
+  }, []);
   useEffect(() => {
     let cancelled = false;
+    getCardLabels()
+      .then((body) => !cancelled && setCardLabels(body?.labels?.length ? body.labels : DEFAULT_CARD_LABELS))
+      .catch(() => {});
     getStatusOrder()
-      .then((data) => !cancelled && setStatusOrder(Array.isArray(data?.statuses) ? data.statuses : []))
-      .catch(() => !cancelled && setStatusOrder([]));
+      .then((body) => !cancelled && setStatusOrder(body?.statuses ?? []))
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [labelsVersion, tasksVersion]);
-  const { level: detailLevel, setLevel: setDetailLevel } = useCardDetailLevel();
-  const { mode: sortMode, setMode: setSortMode } = useTaskSortMode();
-  const [taskFilter, setTaskFilter] = useState(loadTaskFilter);
-  useEffect(() => {
-    saveTaskFilter(taskFilter);
-  }, [taskFilter]);
-  const layout = detailLevelLayout(detailLevel);
-  const [jiraBaseUrl, setJiraBaseUrl] = useState(null);
-  useEffect(() => {
-    request("/api/tasks/config")
-      .then((data) => {
-        setJiraBaseUrl(data.jiraBaseUrl ?? null);
-        setApprovalLabels((prev) => ({
-          approvalLabel: data.approvalLabel || prev.approvalLabel,
-          approvedLabel: data.approvedLabel || prev.approvedLabel,
-          mergeRequestedLabel: data.mergeRequestedLabel || prev.mergeRequestedLabel,
-          readyToMergeLabel: data.readyToMergeLabel || prev.readyToMergeLabel,
-          failureLabel: data.failureLabel || prev.failureLabel,
-          needsCloserLookLabel: data.needsCloserLookLabel || prev.needsCloserLookLabel,
-          clarificationLabel: data.clarificationLabel || prev.clarificationLabel,
-        }));
-      })
-      .catch(() => {});
-  }, []);
-  useReloadOn(labelsVersion, state.reload);
-  useReloadOn(tasksVersion, state.reload);
-  const workingKeys = workingIssueKeys(agentState.agents, agentState.nowMs);
-  // Small view: capabilities of the agents working on each task (recomputed on every agent poll).
-  const workingCaps = workingCapabilitiesByKey(agentState.agents, agentState.nowMs);
-  // Merge button on cards: busy task key, keys with a merge just requested, and the last error.
-  // DFAI-354: per-parent user overrides (lowercase key -> open) for the subtask list. Without an override the list is
-  // open when the completed percentage is above 0. Not persisted.
-  const [subtaskOverrides, setSubtaskOverrides] = useState(() => new Map());
-  const toggleSubtasks = (task) =>
-    setSubtaskOverrides((prev) => {
-      const next = new Map(prev);
-      next.set(String(task.key).toLowerCase(), !isSubtasksOpen(task, prev));
-      return next;
-    });
-  const [mergeRequestedKeys, setMergeRequestedKeys] = useState([]);
-  // Reconcile the optimistic state with each refresh: once the server labels no longer carry the
-  // merge-requested label (e.g. the request failed), drop the local override so the user can retry.
-  useEffect(() => {
-    if (!Array.isArray(state.data)) return;
-    setMergeRequestedKeys((prev) => {
-      const next = prev.filter((key) => {
-        const task = state.data.find((t) => t.key === key);
-        return task && hasFlag(task.labels, approvalLabels.mergeRequestedLabel);
-      });
-      return next.length === prev.length ? prev : next;
-    });
-  }, [state.data, approvalLabels.mergeRequestedLabel]);
-  const { busyKey: mergeBusy, error: mergeError, run: requestMerge } = useCardAction(mergeTask, {
-    fallbackMessage: "merge failed",
-    onSuccess: (key) => {
-      setMergeRequestedKeys((prev) => [...prev, key]);
-      state.reload();
-    },
-  });
-  const { busyKey: approveBusy, error: approveError, run: requestApprove } = useCardAction(
-    (key) => request(`/api/tasks/${encodeURIComponent(key)}/approve-plan`, { method: "POST" }),
-    {
-      fallbackMessage: "approve failed",
-      onSuccess: () => state.reload(),
-    },
-  );
+  const actions = useTaskCardActions({ tasks: state.data, mergeRequestedLabel: approvalLabels.mergeRequestedLabel, reload: state.reload });
+  const waiting = useWaitingClock();
+  const workingKeys = useMemo(() => workingIssueKeys(agentState.agents, agentState.nowMs), [agentState.agents, agentState.nowMs]);
+  const workingCaps = useMemo(() => workingCapabilitiesByKey(agentState.agents, agentState.nowMs), [agentState.agents, agentState.nowMs]);
   return (
     <>
     <Panel
-      bare
+      title="Active AI tasks"
       state={state}
       emptyText="No active AI tasks."
+      bare
     >
       {(allItems) => {
-        const items = allItems.filter((task) => isSelected(task.projectKey ?? jiraProjectOf(task.key)));
-        const visibleItems = filterTasks(items, taskFilter);
-        const filterButtons = [
-          ["all", "All", isAllOn(taskFilter)],
-          ["sparring", "Sparring", taskFilter.sparring],
-          ["tasks", "Tasks", taskFilter.tasks],
-        ];
-        const itemKeys = new Set(items.map((t) => String(t.key).toLowerCase()));
+        const visible = allItems.filter((task) => isSelected(task.projectKey ?? jiraProjectOf(task.key)));
+        // DFAI-505: Backlog parent tasks are shown in the left-column panel instead of the center list.
+        const { backlog, center: items } = splitBacklog(visible);
         const childWorkingKeys = ancestorsOfWorking(allItems, workingKeys);
-        return items.length === 0 ? (
-          <p className="text-slate-500 dark:text-slate-400">No active AI tasks in the selected projects.</p>
-        ) : (
+        const renderCard = ({ task, depth }, list) => (
+          <TaskCard
+            key={task.key}
+            task={task}
+            depth={depth}
+            items={list}
+            layout={layout}
+            working={workingKeys.has(String(task.key).toLowerCase())}
+            childWorking={childWorkingKeys.has(String(task.key).toLowerCase())}
+            approvalLabels={approvalLabels}
+            cardLabels={cardLabels}
+            jiraBaseUrl={jiraBaseUrl}
+            workingCaps={workingCaps}
+            agentState={agentState}
+            actions={actions}
+            waiting={waiting}
+            onOpen={setDetailKey}
+          />
+        );
+        const ordered = (list) => groupByParent(sortTasks(list, sortMode, approvalLabels.mergeRequestedLabel, statusOrder), () => false);
+        const backlogPanel = backlog.length > 0 && backlogHost
+          ? createPortal(
+              <section data-testid="backlog-panel" aria-labelledby="backlog-heading" className="flex flex-col gap-3">
+                <h2 id="backlog-heading" className="text-sm font-semibold">Backlog</h2>
+                <ul className="space-y-3">{ordered(backlog).map((entry) => renderCard(entry, visible))}</ul>
+              </section>,
+              backlogHost,
+            )
+          : null;
+        return (
         <>
-        <div className="mb-2 flex items-center justify-end gap-2 text-xs">
-          <div role="group" aria-label="Task filter" className="flex gap-1">
-            {filterButtons.map(([which, label, on]) => (
-              <button
-                key={which}
-                type="button"
-                data-testid={`ai-task-filter-${which}`}
-                aria-pressed={on}
-                onClick={() => setTaskFilter(toggleFilter(taskFilter, which))}
-                className={`rounded border px-2 py-1 ${
-                  on
-                    ? "border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500"
-                    : "border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-800"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <label htmlFor="ai-task-sort" className="text-slate-500 dark:text-slate-400">Sort by</label>
-          <select
-            id="ai-task-sort"
-            data-testid="ai-task-sort"
-            value={sortMode}
-            onChange={(e) => setSortMode(e.target.value)}
-            className="rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-800"
-          >
-            <option value="id">AI task ID</option>
-            <option value="status">Status</option>
-          </select>
-          <label htmlFor="ai-card-detail-level" className="text-slate-500 dark:text-slate-400">Detail level</label>
-          <select
-            id="ai-card-detail-level"
-            data-testid="ai-card-detail-level"
-            value={detailLevel}
-            onChange={(e) => setDetailLevel(e.target.value)}
-            className="rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-800"
-          >
-            {CARD_DETAIL_LEVELS.map((l) => (
-              <option key={l} value={l}>{l.charAt(0).toUpperCase() + l.slice(1)}</option>
-            ))}
-          </select>
-        </div>
-        {!taskFilter.sparring && !taskFilter.tasks && (
-          <p data-testid="ai-task-filter-empty" className="text-slate-500 dark:text-slate-400">No filter selected</p>
-        )}
-        {(taskFilter.sparring || taskFilter.tasks) && visibleItems.length === 0 && (
-          <p data-testid="ai-task-no-matching" className="text-slate-500 dark:text-slate-400">No matching tasks</p>
-        )}
+        {backlogPanel}
+        {items.length === 0 ? (
+          <p className="text-slate-500 dark:text-slate-400">
+            {backlog.length > 0 ? "No other active AI tasks in the selected projects." : "No active AI tasks in the selected projects."}
+          </p>
+        ) : (
         <ul className="space-y-3">
-          {groupByParent(sortTasks(visibleItems, sortMode, approvalLabels.mergeRequestedLabel, statusOrder), () => false).map(({ task, depth }) => {
-            const subtask = depth > 0;
-            const working = workingKeys.has(String(task.key).toLowerCase());
-            const childWorking = childWorkingKeys.has(String(task.key).toLowerCase());
-            const highlighted = working || childWorking;
-            const sparring = sparringState(task.flags);
-            const waitingForInput = waitingForInputRule(task.labels, approvalLabels, sparring?.awaitingUser);
-            // Backlog tasks are not started yet: a dotted border sets them apart (darker, so the dots stay visible).
-            const backlog = task.statusKey === "Backlog";
-            const keyButton = (
-              <button
-                type="button"
-                data-testid="ai-task-key"
-                aria-haspopup="dialog"
-                title="Open the task and its conversation"
-                onClick={() => setDetailKey(task.key)}
-                className="min-w-0 break-words text-left font-semibold hover:underline"
-              >
-                {task.key}
-                {working && <span className="sr-only"> (being worked on)</span>}
-              </button>
-            );
-            const jiraLink = task.jiraKey && jiraBaseUrl ? (
-              <span data-testid="ai-task-jira">
-                <JiraLink baseUrl={jiraBaseUrl} jiraKey={task.jiraKey} />
-              </span>
-            ) : null;
-            const editButton = (
-              <button
-                type="button"
-                data-testid="ai-task-chat-button"
-                aria-haspopup="dialog"
-                aria-label={canEdit ? `Open ${task.key}: edit and conversation` : `Open ${task.key} and conversation`}
-                title={canEdit ? "Edit the task" : "Open the task"}
-                onClick={() => setDetailKey(task.key)}
-                className="shrink-0 rounded p-1 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
-              >
-                <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
-                  <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
-                </svg>
-              </button>
-            );
-            const buttons = (
-              <>
-                {canEdit &&
-                  hasFlag(task.labels, approvalLabels.readyToMergeLabel) &&
-                  !hasFlag(task.labels, approvalLabels.failureLabel) && (
-                    <MergeButton
-                      needsCloserLook={hasFlag(task.labels, approvalLabels.needsCloserLookLabel)}
-                      requested={hasFlag(task.labels, approvalLabels.mergeRequestedLabel) || mergeRequestedKeys.includes(task.key)}
-                      busy={mergeBusy === task.key}
-                      disabled={mergeBusy !== null}
-                      onMerge={() => requestMerge(task.key)}
-                      autoMergeBlocked={task.autoMergeBlocked}
-                    />
-                  )}
-                {sparring?.canApprove && canEdit && (
-                  <button
-                    type="button"
-                    data-testid="ai-task-approve-plan-button"
-                    disabled={approveBusy !== null}
-                    onClick={() => requestApprove(task.key)}
-                    className="rounded bg-green-600 px-2 py-0.5 text-xs font-medium text-white hover:bg-green-700 disabled:opacity-50 dark:bg-green-700"
-                  >
-                    {approveBusy === task.key ? "Approving..." : "Approve Plan"}
-                  </button>
-                )}
-                {layout.level !== "small" && editButton}
-                {mergeError?.key === task.key && (
-                  <span data-testid="ai-task-merge-error" role="alert" className="text-xs text-red-600 dark:text-red-400">
-                    {mergeError.message}
-                  </span>
-                )}
-                {approveError?.key === task.key && (
-                  <span data-testid="ai-task-approve-error" role="alert" className="text-xs text-red-600 dark:text-red-400">
-                    {approveError.message}
-                  </span>
-                )}
-              </>
-            );
-            const extraBadges = (
-              <>
-                {cardLabels
-                  .filter((l) => (task.labels ?? []).includes(l) && !hasFlag([l], approvalLabels.readyToMergeLabel) && !hasFlag([l], approvalLabels.approvalLabel))
-                  .map((l) => (
-                  <span
-                    key={l}
-                    data-testid="ai-task-label-badge"
-                    className={`rounded bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 px-2 py-0.5 text-xs`}
-                  >
-                    {l}
-                  </span>
-                ))}
-                {hasFlag(task.labels, approvalLabels.approvalLabel) && (
-                  <span
-                    data-testid="ai-task-awaiting-approval-badge"
-                    title="Awaiting approval"
-                    className={`rounded bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 px-2 py-0.5 text-xs`}
-                  >
-                    Awaiting approval
-                  </span>
-                )}
-                {!mergeRequestedKeys.includes(task.key) && needsCloserLookBadge(task, approvalLabels) &&<NeedsCloserLookBadge />}
-              </>
-            );
-            const statusBadge = (
-              <span
-                data-testid="ai-task-status-badge"
-                title={task.reviewTotal > 0 ? `${task.reviewResolved} of ${task.reviewTotal} review comments solved` : undefined}
-                aria-label={task.reviewTotal > 0 ? `${task.status}, ${task.reviewResolved} of ${task.reviewTotal} review comments solved` : undefined}
-                className="rounded bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-xs"
-              >
-                {task.status}{task.reviewTotal > 0 ? ` ${task.reviewResolved}/${task.reviewTotal}` : ''}
-              </span>
-            );
-            // Small view only: percentage of completed subtasks, shown when the task has subtasks.
-            const pctLabel = layout.level === "small" && task.subtaskTotal > 0 ? (
-              <span
-                data-testid="ai-task-pct"
-                title={`${task.subtaskDone} of ${task.subtaskTotal} subtasks done`}
-                aria-label={`Progress ${subtaskPercent(task)}%; ${task.subtaskDone} of ${task.subtaskTotal} subtasks done`}
-                className={`rounded ${smallViewPctBadgeClass(subtaskPercent(task))} px-1.5 py-0.5 text-xs`}
-              >
-                {subtaskPercent(task)}%
-              </span>
-            ) : null;
-            // Small view only: one chip per distinct capability working on this task or any of its descendants.
-            const capabilityChips = layout.level === "small"
-              ? descendantCapabilities(items, workingCaps, task.key).map((cap) => (
-                  <span
-                    key={cap}
-                    data-testid="ai-task-capability"
-                    className="rounded bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200 px-1.5 py-0.5 text-xs"
-                  >
-                    {cap}
-                  </span>
-                ))
-              : null;
-            const humanInputIcon = layout.level === "small" && (waitingForInput || task.waitingSince) ? (
-              <WaitingIcon waitingSince={task.waitingSince} nowMs={nowMs} thresholdMinutes={waitingAlertMinutes} />
-            ) : null;
-            const rightGroup = (
-              <span data-testid="ai-task-right-group" className="ml-auto flex flex-wrap items-center justify-end min-w-0 gap-1">
-                {extraBadges}
-                {capabilityChips}
-                {pctLabel}
-                {statusBadge}
-                {buttons}
-                {humanInputIcon}
-              </span>
-            );
-            const workingDot = working ? (
-              <span data-testid="ai-task-working-indicator" aria-hidden="true" title="Being worked on" className="inline-block h-2 w-2 shrink-0 animate-pulse rounded-full bg-blue-600" />
-            ) : null;
-            const openClass = "min-w-0 flex-1 text-left";
-            const openProps = {
-              type: "button",
-              "aria-haspopup": "dialog",
-              "aria-label": `Open ${task.key}: ${task.summary}`,
-              title: "Open the task and its conversation",
-              onClick: () => setDetailKey(task.key),
-            };
-            return (
-            <li
-              key={task.key}
-              data-testid="ai-task-card"
-              data-working={working ? "true" : "false"}
-              data-child-working={childWorking ? "true" : "false"}
-              data-backlog={backlog ? "true" : "false"}
-              data-subtask={subtask ? "true" : undefined}
-              style={subtask ? { marginLeft: `${depth * 1.5}rem` } : undefined}
-              className={
-                "rounded border-2 p-3 " +
-                (subtask ? "border-l-4 " : "") +
-                (backlog ? "border-dotted " : "") +
-                (highlighted
-                  ? "border-blue-600 ring-2 ring-blue-300"
-                  : backlog
-                    ? "border-slate-400 dark:border-slate-500"
-                    : "border-slate-200 dark:border-slate-700")
-              }
-            >
-              <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-              {layout.level === "small" ? (
-                <div data-testid="ai-task-line" className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  {keyButton}
-                  {workingDot}
-                  <button {...openProps} data-testid="ai-task-open" className="min-w-0 break-words text-left text-sm">
-                    {truncateTitle(task.summary, 20)}
-                  </button>
-                  {rightGroup}
-                </div>
-              ) : layout.level === "medium" ? (
-                <>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 flex-row flex-wrap items-center gap-x-2 gap-y-1">
-                      {keyButton}
-                      {jiraLink}
-                      {workingDot}
-                    </div>
-                    {rightGroup}
-                  </div>
-                  <button {...openProps} data-testid="ai-task-open" className="mt-1 block w-full text-left">
-                    <p className="break-words text-sm">{task.summary}</p>
-                  </button>
-                  <div className="mt-1 flex items-end justify-between gap-2">
-                    <button {...openProps} data-testid="ai-task-open-description" className={openClass}>
-                      {task.description && (
-                        <p className="line-clamp-3 whitespace-pre-line text-xs text-slate-500 dark:text-slate-400">
-                          {task.description}
-                        </p>
-                      )}
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <>
-              <div className="flex items-start justify-between gap-2">
-                {/* Key with the Jira link next to it. The link is outside the open buttons (no link inside a button). */}
-                <div className="flex min-w-0 flex-row flex-wrap items-center gap-x-2 gap-y-1">
-                  {keyButton}
-                  {jiraLink}
-                </div>
-                {rightGroup}
-              </div>
-              <div className="mt-1 flex items-end justify-between gap-2">
-                <button
-                  type="button"
-                  data-testid="ai-task-open"
-                  aria-haspopup="dialog"
-                  aria-label={`Open ${task.key}: ${task.summary}`}
-                  title="Open the task and its conversation"
-                  onClick={() => setDetailKey(task.key)}
-                  className="min-w-0 flex-1 text-left"
-                >
-                  <p className="break-words text-sm">{task.summary}</p>
-                  {task.description && (
-                    <p className="mt-1 line-clamp-3 whitespace-pre-line text-xs text-slate-500 dark:text-slate-400">
-                      {task.description}
-                    </p>
-                  )}
-                </button>
-              </div>
-                </>
-              )}
-              {layout.level !== "small" && task.subtaskTotal > 0 && (() => {
-                const pct = subtaskPercent(task);
-                const text = `${task.subtaskDone} of ${task.subtaskTotal} subtasks completed; progress ${pct}%`;
-                const open = isSubtasksOpen(task, subtaskOverrides);
-                return (
-                  <div className="mt-2 flex items-center gap-2">
-                    <span
-                      data-testid="ai-task-subtask-badge"
-                      title={text}
-                      aria-label={text}
-                      className={`rounded ${subtaskBadgeClass(task.subtaskDone, task.subtaskTotal, task.subtasks)} px-2 py-0.5 text-xs`}
-                    >
-                      ● {task.subtaskTotal} {task.subtaskTotal === 1 ? "subtask" : "subtasks"} · {pct}%
-                    </span>
-                    <button
-                      type="button"
-                      data-testid="ai-task-subtasks-toggle"
-                      aria-expanded={open}
-                      aria-label={open ? "Collapse subtasks" : "Expand subtasks"}
-                      title={open ? "Collapse subtasks" : "Expand subtasks"}
-                      onClick={() => toggleSubtasks(task)}
-                      className="rounded p-1 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
-                    >
-                      <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className={"h-4 w-4 transition-transform " + (open ? "rotate-180" : "")}>
-                        <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clipRule="evenodd" />
-                      </svg>
-                    </button>
-                  </div>
-                );
-              })()}
-              {layout.level !== "small" && task.subtaskTotal > 0 && (() => {
-                // DFAI-354: collapsed shows no subtask list; expanded shows the short list (subtask cards stay hidden).
-                if (!isSubtasksOpen(task, subtaskOverrides)) return null;
-                const shown = task.subtasks ?? [];
-                return shown.length > 0 ? (
-                <ul data-testid="ai-task-subtasks" className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-xs dark:border-slate-700">
-                  {shown.map((sub) => (
-                    <li key={sub.key} data-testid="ai-task-subtask" className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setDetailKey(sub.key)}
-                        className={"min-w-0 flex-1 break-words text-left hover:underline " + (sub.done ? "text-slate-500 line-through" : "")}
-                      >
-                        <span className="font-semibold">{sub.key}</span> {sub.summary}
-                      </button>
-                      {(sub.waitingSince || waitingForInputRule(sub.flags, approvalLabels, sparringState(sub.flags)?.awaitingUser)) && (
-                        <WaitingIcon
-                          waitingSince={sub.waitingSince}
-                          nowMs={nowMs}
-                          thresholdMinutes={waitingAlertMinutes}
-                          testId="ai-task-subtask-human-input-icon"
-                        />
-                      )}
-                      <span className={"shrink-0 rounded px-2 py-0.5 " + subtaskStatusClass(sub)}>{subtaskStatusLabel(sub, approvalLabels.mergeRequestedLabel, mergeRequestedKeys)}</span>
-                    </li>
-                  ))}
-                </ul>
-                ) : null;
-              })()}
-              </div>
-              {(() => {
-                const failing = agentsWithErrorForIssue(agentState.agents, task.key, agentState.nowMs);
-                return failing.length > 0 ? (
-                  <ErrorIcon
-                    className="shrink-0 pt-1"
-                    label={`${task.key} error`}
-                    lines={failing.flatMap((a) => errorLines(agentLastError(a, agentState.nowMs), a.name))}
-                  />
-                ) : null;
-              })()}
-              </div>
-              {hasLabelIgnoreCase(task.labels, approvalLabels.clarificationLabel) && (
-                <div className="mt-2">
-                  <span className="text-xs font-semibold text-yellow-700 dark:text-yellow-300">Needs your answer</span>
-                </div>
-              )}
-            </li>
-            );
-          })}
+          {ordered(items).map((entry) => renderCard(entry, items))}
         </ul>
+        )}
         </>
         );
       }}
@@ -818,7 +450,10 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
 }
 
 function Dashboard({ theme, resolvedTheme, setTheme }) {
+  const { level: detailLevel, setLevel: setDetailLevel } = useCardDetailLevel();
+  const { mode: sortMode, setMode: setSortMode } = useTaskSortMode();
   const [tasksVersion, setTasksVersion] = useState(0);
+  const [backlogHost, setBacklogHost] = useState(null);
   const { title } = useTeamName();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [agentState, setAgentState] = useState(() => ({
@@ -991,16 +626,23 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
       ) : (
       <main ref={mainRef} className="grid min-h-full grid-cols-1 gap-6 p-6 xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">
         <div data-testid="left-column" className="flex min-w-0 flex-col gap-6">
-          <ProjectSelector />
+          <FiltersSection
+            sortMode={sortMode}
+            setSortMode={setSortMode}
+            detailLevel={detailLevel}
+            setDetailLevel={setDetailLevel}
+          />
           <AgentSlots
             agents={visibleAgents}
             nowMs={agentState.nowMs}
             error={agentState.error}
           />
+          {/* DFAI-505: the Backlog panel is portalled here by ActiveAiTasksPanel (it owns the task data and actions). */}
+          <div ref={setBacklogHost} data-testid="backlog-host" className="contents" />
         </div>
         {/* Middle column: the New task bar sticks to the bottom of the window while this column scrolls. */}
         <div data-testid="middle-column" className="flex min-w-0 flex-col gap-6">
-          <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} />
+          <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} detailLevel={detailLevel} sortMode={sortMode} backlogHost={backlogHost} />
           <div className="sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950">
             <NewTaskBar onCreated={() => setTasksVersion(bumpVersion)} />
           </div>

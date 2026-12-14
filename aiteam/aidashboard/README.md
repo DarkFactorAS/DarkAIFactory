@@ -18,7 +18,7 @@ set on the Config page; an empty list means every step that is not in the Done c
 updated tasks are chosen and then listed in a stable order by key (project key, then the number: DFAI-9 before DFAI-10).
 The `X-Total-Count` response header carries the number of all matching tasks (not capped at 50).
 
-AI task list sorting (DFAI-401): the AI tasks list has a **Sort by** select (`ai-task-sort`, logic in `js/taskSort.js`)
+AI task list sorting (DFAI-401): the **Filters** section (`filters-section`, DFAI-504) at the top of the left column, above the agent slots and always visible (also when the columns stack on narrow screens), holds the project selector, the **Sort by** select (`ai-task-sort`, logic in `js/taskSort.js`) and the **Detail level** select (`ai-card-detail-level`); the centre AI tasks header no longer has dropdowns. The sort and detail-level state lives in `App` and is passed to the task list as props. The sort select
 with two options:
 
 - **AI task ID** (`id`, the default): ordered by project key, then the numeric part of the key (DFAI-9 before DFAI-10).
@@ -28,6 +28,13 @@ with two options:
 The hierarchy is preserved (subtasks stay directly under their parent), but the selected sort is applied before grouping,
 so sibling subtasks under the same parent are also ordered by the selected sort (for example by status). The choice is remembered in the browser's
 `localStorage` (`aidashboard.aiTaskSort`); a missing or invalid value falls back to `id`.
+
+**Backlog panel (DFAI-505):** parent (master) tasks with status `Backlog` are listed in a `Backlog` panel
+(`data-testid="backlog-panel"`) in the left column directly below the agent slots, not in the center list, so each
+task appears in exactly one place. The panel uses the same cards, actions, detail level, project filter and sort as
+the center list; each card shows its own subtasks and subtasks are not listed separately. The panel has no height
+limit of its own (it scrolls with the column) and is not rendered when there are no Backlog tasks. The partition is
+the pure helper `splitBacklog` in `js/backlogSplit.js` (tests: `js/backlogSplit.test.mjs`).
 The dashboard's task view (no title, frame or gear since DFAI-376) polls this endpoint every 30 seconds
 (background refreshes keep the current list; a failed poll keeps the last list
 and shows the error).
@@ -147,20 +154,6 @@ The panel only lists tasks of the projects selected in the global project select
 The cards show the task, its badges, an eligible Merge button and the edit icon (far right of the title line). A task with the approval flag (`ApprovalLabel`, default `aiagent-awaiting-approval`) shows an **Awaiting approval** badge
 (`ai-task-awaiting-approval-badge`) next to the status badge. Cards of tasks in the `Backlog` step have a dotted
 border (`data-backlog="true"`); dotted means Backlog. All other cards have a solid border. On the compact card level, a "Requires your input" icon (`ai-task-human-input-icon`) shows when the task has the approval flag, sparring can be approved, or the task has the needs-closer-look flag (`NeedsCloserLookLabel`, default `aiagent-needs-closer-look`).
-
-**AI task list filter** (logic in `js/taskFilter.js`): three toggle buttons above the AI task list, **All**, **Sparring**
-and **Tasks** (`data-testid` `ai-task-filter-all`, `ai-task-filter-sparring`, `ai-task-filter-tasks`).
-- Sparring shows tasks with the `aiagent-sparring` flag, including tasks whose plan is already approved.
-- Tasks shows all tasks that are not in the `Backlog` step.
-- All is on when both of the others are on. Switching All on turns both on; switching All off turns both off.
-  Switching either of the others off turns All off.
-- With both off the list is empty. When the selected projects contain at least one active task, it shows
-  "No filter selected" (`ai-task-filter-empty`). When they contain no active tasks, `App.jsx` shows its general
-  empty-panel message instead, because that check runs before the filter state is checked.
-- With All on, every task is shown, including non-sparring Backlog tasks. An approved sparring task outside Backlog
-  matches both Sparring and Tasks.
-- The choice is saved in `localStorage` under `aidashboard.taskFilter` and survives a reload.
-- The filter applies only to the AI task list, not to the Jira issues panel or the Completed tasks panel.
 
 - `POST /api/tasks/{key}/move` (body `{ step }`, a step key or name): moves the task to any flow step and adds a comment
   "Moved from X to Y". The task dialog has a **Move to** select (`ai-task-move-select`).
