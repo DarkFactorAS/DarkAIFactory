@@ -29,6 +29,20 @@ public sealed class TaskWaitingTests
     }
 
     [Fact]
+    public void SparringWaitingRuleIgnoresReadyForEveryCombination()
+    {
+        for (var m = 0; m < 16; m++)
+        {
+            var flags = new List<string>();
+            if ((m & 1) != 0) flags.Add(SparringFlags.Sparring);
+            if ((m & 2) != 0) flags.Add(SparringFlags.TechDiscussion);
+            if ((m & 4) != 0) flags.Add(SparringFlags.Approved);
+            if ((m & 8) != 0) flags.Add(SparringFlags.Ready);
+            Assert.Equal((m & 1) != 0 && (m & 2) == 0 && (m & 4) == 0, TaskWaiting.IsWaiting(flags));
+        }
+    }
+
+    [Fact]
     public void NextStampsFirstTransitionKeepsRunningClockAndClearsOnLeaving()
     {
         Assert.Equal(Now, TaskWaiting.Next(false, true, null, Now));
