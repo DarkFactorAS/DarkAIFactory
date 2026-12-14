@@ -4,11 +4,11 @@ namespace AiAgent.Tests;
 
 public class AgentModelStatusTests
 {
-    private static (AgentLoop Loop, List<AgentCapabilityKind> Ran, FakeStatusWriter Writer) Build(string? status)
+    private static (AgentLoop Loop, List<AgentCapabilityKind> Ran, FakeStatusWriter Writer) Build(string? status, bool providerPaused = false)
     {
         var repository = new FakeRepository
         {
-            Agent = new AgentDefinition(1, "a", "r", "b", "Claude", "m1", true, false, 30, status),
+            Agent = new AgentDefinition(1, "a", "r", "b", "Claude", "m1", true, false, 30, status, providerPaused),
             Capabilities = [AgentCapabilityKind.Jira],
         };
         var ran = new List<AgentCapabilityKind>();
@@ -31,12 +31,31 @@ public class AgentModelStatusTests
     }
 
     [Fact]
-    public async Task PausedModelSkipsRunWithoutError()
+    public async Task PausedProviderSkipsRunWithoutError()
     {
-        var (loop, ran, writer) = Build("paused");
+        var (loop, ran, writer) = Build("active", providerPaused: true);
         Assert.True(await loop.RunCycleAsync(CancellationToken.None));
         Assert.Empty(ran);
         Assert.Empty(writer.Errors);
+    }
+
+    [Fact]
+    public async Task UnpausedProviderResumesNextCycle()
+    {
+        var repository = new FakeRepository
+        {
+            Agent = new AgentDefinition(1, "a", "r", "b", "Claude", "m1", true, false, 30, "active", true),
+            Capabilities = [AgentCapabilityKind.Jira],
+        };
+        var ran = new List<AgentCapabilityKind>();
+        var loop = new AgentLoop(
+            1, repository, [new FakeCapability(AgentCapabilityKind.Jira, ran)], new TrackingClaimLock(),
+            TimeSpan.FromSeconds(30), new FakeStatusWriter());
+        await loop.RunCycleAsync(CancellationToken.None);
+        Assert.Empty(ran);
+        repository.Agent = repository.Agent with { ProviderPaused = false };
+        await loop.RunCycleAsync(CancellationToken.None);
+        Assert.Equal([AgentCapabilityKind.Jira], ran);
     }
 
     [Fact]
