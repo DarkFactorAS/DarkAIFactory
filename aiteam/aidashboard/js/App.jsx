@@ -17,6 +17,7 @@ import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
 import { pageRequiresLogin } from "./navPages.js";
 import ErrorIcon from "./ErrorIcon.jsx";
+import ErrorBoundary from "./ErrorBoundary.jsx";
 import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, mergeTask, workingIssueKeys } from "./agentApi.js";
 import { sparringState } from "./sparringState.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
@@ -828,7 +829,8 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
       </header>
       {settingsOpen && <SettingsOverlay onClose={() => setSettingsOpen(false)} />}
       <div data-testid="dashboard-scroll" className="min-h-0 flex-1 overflow-y-auto">
-      {activePage && pageRequiresLogin(activePage, canEditPages) ? (
+      <ErrorBoundary key={activePage ?? "home"}>
+      {activePage &&pageRequiresLogin(activePage, canEditPages) ? (
         <main data-testid={`page-${activePage}`} className="p-6">
           <LoginPage theme={theme} onThemeChange={setTheme} />
         </main>
@@ -885,6 +887,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         </div>
       </main>
       )}
+      </ErrorBoundary>
       </div>
       </div>
     </div>
@@ -907,7 +910,11 @@ function AuthGate() {
   if (loginOpen) {
     return <LoginPage theme={theme} onThemeChange={setTheme} />;
   }
-  return <Dashboard theme={theme} resolvedTheme={resolvedTheme} setTheme={setTheme} />;
+  return (
+    <ErrorBoundary>
+      <Dashboard theme={theme} resolvedTheme={resolvedTheme} setTheme={setTheme} />
+    </ErrorBoundary>
+  );
 }
 
 export default function App() {
