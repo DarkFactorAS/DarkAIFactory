@@ -548,7 +548,7 @@ and, when logged in, "Edit AI labels"), fetched when the page opens; selecting i
 
 Manual check: toggle the menu, click each entry, and check the light and dark themes.
 Manual check (DFAI-287): Analytics shows both charts, "Edit AI labels" only when logged in; the header has no
-bar-chart button or overlay; Setup and Agents stay blank; the title returns to the dashboard.
+bar-chart button or overlay; Agents stays blank; the title returns to the dashboard.
 
 ## Capability rules page
 
