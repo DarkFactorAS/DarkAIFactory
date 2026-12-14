@@ -29,6 +29,10 @@ public interface ILlmModelRepository
     LlmModelItem Create(LlmModelWrite model);
 
     LlmModelItem? Update(long id, LlmModelWrite model);
+    /// <summary>
+    /// Deletes atomically after revalidating, under a row lock, that the model is not the default and not used by
+    /// agents. Throws <see cref="LlmModelConflictException"/> when a guard fails; false when the row is missing.
+    /// </summary>
     bool Delete(long id);
 
     /// <summary>
@@ -168,9 +172,44 @@ public sealed class LlmModelRepository(IDbConnectionFactory connectionFactory) :
 
     public bool Delete(long id)
     {
-        using var command = connectionFactory.CreateCommand("DELETE FROM llm_models WHERE id = @id");
-        command.AddParameter("@id", id);
-        return command.ExecuteNonQuery() > 0;
+        var deleted = false;
+        InTransaction((connection, transaction) =>
+        {
+            // Lock the row (serializes with SetDefault/Update) and revalidate the protection checks atomically.
+            string provider, model;
+            bool isDefault;
+            using (var check = Build(connection, transaction,
+                "SELECT llm_provider, model, is_default FROM llm_models WHERE id = @id FOR UPDATE", [("@id", id)]))
+            using (var reader = check.ExecuteReader())
+            {
+                if (!reader.Read())
+                {
+                    return;
+                }
+
+                provider = reader.GetString(0);
+                model = reader.GetString(1);
+                isDefault = Convert.ToInt64(reader.GetValue(2)) != 0;
+            }
+
+            if (isDefault)
+            {
+                throw new LlmModelConflictException("The default model cannot be deleted.");
+            }
+
+            // Shared lock on the referencing agent rows so a concurrent agent update waits for this transaction.
+            var used = Convert.ToInt64(Scalar(connection, transaction,
+                "SELECT COUNT(*) FROM agent_definitions WHERE deleted_at IS NULL " +
+                "AND llm_provider = @provider AND llm_model = @model FOR SHARE",
+                ("@provider", provider), ("@model", model)));
+            if (used > 0)
+            {
+                throw new LlmModelConflictException("The model is referenced by agents.");
+            }
+
+            deleted = Run(connection, transaction, "DELETE FROM llm_models WHERE id = @id", ("@id", id)) > 0;
+        });
+        return deleted;
     }
 
     public bool SetDefault(long id)
