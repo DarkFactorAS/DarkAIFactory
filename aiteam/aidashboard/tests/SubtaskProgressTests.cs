@@ -35,8 +35,8 @@ public class SubtaskProgressTests
         Assert.Equal(expected, SubtaskProgress.Calculate([S("Renamed", false, category)]));
 
     [Fact]
-    public void CodeReviewFallsBackToItsCategory() =>
-        Assert.Equal(50, SubtaskProgress.Calculate([S("CodeReview", false, TaskStepCategory.InProgress)]));
+    public void CodeReviewIsWeightedLikeInReview() =>
+        Assert.Equal(75, SubtaskProgress.Calculate([S("CodeReview", false, TaskStepCategory.InProgress)]));
 
     [Fact]
     public void DoneFlagCountsAsHundred() =>
