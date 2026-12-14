@@ -18,12 +18,15 @@ public static class SubtaskProgress
         }
 
         var key = string.IsNullOrWhiteSpace(subtask.StatusKey) ? subtask.Status : subtask.StatusKey;
-        var weight = (key ?? string.Empty).Trim().ToLowerInvariant() switch
+        var normalized = new string((key ?? string.Empty)
+            .Where(c => char.IsLetterOrDigit(c))
+            .ToArray()).ToLowerInvariant();
+        var weight = normalized switch
         {
             "backlog" or "todo" => 0,
-            "selected" => 25,
+            "selected" or "selectedfordevelopment" => 25,
             "inprogress" => 50,
-            "inreview" => 75,
+            "inreview" or "codereview" => 75,
             "done" => 100,
             _ => -1
         };
