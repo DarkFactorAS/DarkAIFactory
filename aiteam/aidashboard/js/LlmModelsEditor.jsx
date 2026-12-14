@@ -24,7 +24,10 @@ const STATUS_BADGE = {
 export function validateLlmModel({ provider, name, model, sortOrder }) {
   if (!LLM_PROVIDERS.includes(provider)) return "The provider must be Claude or Copilot.";
   if (!name.trim() || name.trim().length > 255) return "The name is required (max 255 characters).";
-  if (!model.trim() || model.trim().length > 255) return "The model is required (max 255 characters).";
+  // An empty model is valid for Copilot: it means the CLI chooses its own default.
+  const modelText = (model ?? "").trim();
+  if (modelText.length > 255) return "The model must be at most 255 characters.";
+  if (!modelText && provider !== "Copilot") return "The model is required (max 255 characters).";
   const order = Number(sortOrder);
   if (sortOrder === "" || !Number.isInteger(order) || order < 0) return "The sort order must be a whole number, 0 or more.";
   return null;
