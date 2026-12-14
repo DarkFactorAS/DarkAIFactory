@@ -464,6 +464,9 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
         {!taskFilter.sparring && !taskFilter.tasks && (
           <p data-testid="ai-task-filter-empty" className="text-slate-500 dark:text-slate-400">No filter selected</p>
         )}
+        {(taskFilter.sparring || taskFilter.tasks) && visibleItems.length === 0 && (
+          <p data-testid="ai-task-no-matching" className="text-slate-500 dark:text-slate-400">No matching tasks</p>
+        )}
         <ul className="space-y-3">
           {groupByParent(sortTasks(visibleItems, sortMode, approvalLabels.mergeRequestedLabel, statusOrder), () => false).map(({ task, depth }) => {
             const subtask = depth > 0;
