@@ -110,8 +110,11 @@ public sealed class AiDatabasePatcherTests
                 "patch:IntegrationSettingsWaitingAlert:1", "successful",
                 "patch:IntegrationSettingsWaitingAlert:2", "successful",
                 "init:IntegrationSettingsStatusOrder",
-                "patch:IntegrationSettingsStatusOrder:1", "successful"
+                "patch:IntegrationSettingsStatusOrder:1", "successful",
+                "init:ProjectKey"
             ]);
+            expectedCalls.AddRange(Enumerable.Range(1, 8)
+                .SelectMany(number => new[] { $"patch:ProjectKey:{number}", "successful" }));
         }
 
         Assert.Equal(expectedCalls, dbPatcher.Calls);
@@ -121,7 +124,9 @@ public sealed class AiDatabasePatcherTests
             Assert.Contains("CREATE TABLE `manager_projects`", dbPatcher.Sql[1]);
             Assert.Contains("`id` BIGINT NOT NULL AUTO_INCREMENT", dbPatcher.Sql[1]);
             Assert.Contains("PRIMARY KEY (`id`)", dbPatcher.Sql[1]);
-            Assert.Contains("`jira_project_key`", dbPatcher.Sql[1]);
+            Assert.Contains("`project_key` VARCHAR(255) NOT NULL", dbPatcher.Sql[1]);
+            Assert.DoesNotContain("jira_project_key", dbPatcher.Sql[1]);
+            Assert.Contains("UNIQUE KEY `uq_manager_projects_project_key` (`project_key`)", dbPatcher.Sql[1]);
             Assert.Contains("`target_repository_url`", dbPatcher.Sql[1]);
             Assert.Contains("CREATE TABLE `manager_plans`", dbPatcher.Sql[2]);
             Assert.Contains("`jira_key` VARCHAR(255) NOT NULL", dbPatcher.Sql[2]);

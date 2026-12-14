@@ -19,10 +19,10 @@ public class AiDatabasePatcher : StartupDatabasePatcher
             """
             CREATE TABLE `manager_projects` (
                 `id` BIGINT NOT NULL AUTO_INCREMENT,
-                `jira_project_key` VARCHAR(255) NOT NULL,
+                `project_key` VARCHAR(255) NOT NULL,
                 `target_repository_url` VARCHAR(2048) NOT NULL,
                 PRIMARY KEY (`id`),
-                UNIQUE KEY `uq_manager_projects_jira_project_key` (`jira_project_key`)
+                UNIQUE KEY `uq_manager_projects_project_key` (`project_key`)
             )
             """);
         if (!_dbPatcher.Successful())
@@ -90,6 +90,7 @@ public class AiDatabasePatcher : StartupDatabasePatcher
             && ManagerProjectAutoMergePatcher.Run(_dbPatcher)
             && TaskModeFlagsPatcher.Run(_dbPatcher)
             && IntegrationSettingsPatcher.RunWaitingAlertMinutes(_dbPatcher)
-            && IntegrationSettingsPatcher.RunStatusOrder(_dbPatcher);
+            && IntegrationSettingsPatcher.RunStatusOrder(_dbPatcher)
+            && ProjectKeyPatcher.Run(_dbPatcher);
     }
 }
