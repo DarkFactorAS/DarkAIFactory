@@ -1,3 +1,4 @@
+using AiAgent.Core;
 using AiAgent.Repositories;
 
 namespace AiAgent.Capabilities.Review;
@@ -30,6 +31,20 @@ public sealed record ReviewCommentScan(
     public IReadOnlyList<ReviewThreadMember> ThreadMembers { get; init; } = [];
 
     public static ReviewCommentScan Empty { get; } = new([], 0, 0, 0, new Dictionary<string, int>());
+}
+
+/// <summary>
+/// Given-up review comments of one task over all of its scanned pull requests in a cycle, and the pull requests
+/// that have any.
+/// </summary>
+public sealed record ReviewStuckScan(int FailedComments, IReadOnlyList<AgentPullRequestRecord> StuckPullRequests)
+{
+    public static ReviewStuckScan Empty { get; } = new(0, []);
+
+    public ReviewStuckScan Add(AgentPullRequestRecord pullRequest, int failedComments) =>
+        failedComments > 0
+            ? new(FailedComments + failedComments, [.. StuckPullRequests, pullRequest])
+            : this;
 }
 
 /// <summary>Settings of the Review capability.</summary>

@@ -1,4 +1,5 @@
-import { hasFlag, MergeButton, NeedsCloserLookBadge } from "./TaskDetail.jsx";
+import { hasFlag, MergeButton, NeedsCloserLookBadge, ReviewStuckBadge } from "./TaskDetail.jsx";
+import { isReviewStuck } from "./reviewStuck.js";
 import { JiraLink } from "./JiraIssues.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
 import { agentLastError, agentsWithErrorForIssue, errorLines } from "./agentApi.js";
@@ -156,6 +157,7 @@ const extraBadges = (
       </span>
     )}
     {!mergeRequestedKeys.includes(task.key) && needsCloserLookBadge(task, approvalLabels) &&<NeedsCloserLookBadge />}
+    {isReviewStuck(task.labels, approvalLabels) && <ReviewStuckBadge />}
   </>
 );
 const statusBadge = (

@@ -6,6 +6,7 @@ import TaskEditPanel from "./TaskEditPanel.jsx";
 import { JiraLink } from "./JiraIssues.jsx";
 import { subtaskStatusClass, subtaskStatusLabel } from "./subtaskStatusColor.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
+import { isReviewStuck } from "./reviewStuck.js";
 import { approveTask, closeTask, mergeTask, moveTask, retryTask, startTask, wontFixTask } from "./agentApi.js";
 
 // Flag keys that gate the buttons (from /api/tasks/config); these defaults apply until it is loaded.
@@ -31,7 +32,18 @@ export function NeedsCloserLookBadge() {
   );
 }
 
-const buttonBase = "rounded px-3 py-1 text-sm text-white disabled:opacity-50";
+// Red badge shown when the Review agent gave up on a review comment of the task, or of one of its sub-tasks.
+export function ReviewStuckBadge() {
+  return (
+    <span data-testid="ai-task-review-stuck-badge"
+      title="The Review agent could not fix a review comment. Fix or resolve it on the pull request (for a parent task: on a sub-task's pull request)."
+      className="rounded bg-red-100 px-2 py-0.5 text-xs text-red-800 dark:bg-red-900 dark:text-red-200">
+      Review stuck
+    </span>
+  );
+}
+
+const buttonBase ="rounded px-3 py-1 text-sm text-white disabled:opacity-50";
 
 // The purple Merge / Force Merge button (or "Merge requested" text once requested), shared by the task dialog and the
 // AI tasks cards. autoMergeBlocked is the agent's reason for not merging the pull request by itself; it is shown as a
@@ -518,6 +530,7 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
               {task && needsCloserLookBadge({ ...reviewCounts, labels: task.flags }, { ...DEFAULT_LABELS, ...config }) && (
                 <NeedsCloserLookBadge />
               )}
+              {task && isReviewStuck(task.flags, { ...DEFAULT_LABELS, ...config }) && <ReviewStuckBadge />}
               {waitingForAnswer && (
                 <span data-testid="task-detail-waiting" className="rounded bg-yellow-100 px-2 py-0.5 text-xs text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200">
                   Waiting for your answer

@@ -131,6 +131,8 @@ public static class TaskActionEndpoints
                 readyToMergeLabel = labels.ReadyToMergeLabel,
                 failureLabel = labels.FailureLabel,
                 needsCloserLookLabel = labels.NeedsCloserLookLabel,
+                // Set by the Review agent when it gives up on a review comment (also on the parent task).
+                reviewStuckLabel = TaskWaiting.ReviewStuckFlag,
                 clarificationLabel = labels.ClarificationLabel,
                 steps = store.GetSteps().Select(step => new { key = step.Key, name = step.Name, category = step.Category.ToString() }),
                 flags = store.GetFlags().Select(flag => new { key = flag.Key, name = flag.Name }),
