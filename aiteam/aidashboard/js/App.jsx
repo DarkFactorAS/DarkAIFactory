@@ -32,6 +32,7 @@ import useTheme from "./useTheme.js";
 import useCardDetailLevel from "./useCardDetailLevel.js";
 import useTaskSortMode from "./useTaskSortMode.js";
 import { sortTasks } from "./taskSort.js";
+import { filterTasks, isAllOn, loadTaskFilter, saveTaskFilter, toggleFilter } from "./taskFilter.js";
 import { CARD_DETAIL_LEVELS, detailLevelLayout, truncateTitle } from "./cardDetailLevel.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
@@ -332,6 +333,10 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   }, [labelsVersion, tasksVersion]);
   const { level: detailLevel, setLevel: setDetailLevel } = useCardDetailLevel();
   const { mode: sortMode, setMode: setSortMode } = useTaskSortMode();
+  const [taskFilter, setTaskFilter] = useState(loadTaskFilter);
+  useEffect(() => {
+    saveTaskFilter(taskFilter);
+  }, [taskFilter]);
   const layout = detailLevelLayout(detailLevel);
   const [jiraBaseUrl, setJiraBaseUrl] = useState(null);
   useEffect(() => {
@@ -401,6 +406,12 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
     >
       {(allItems) => {
         const items = allItems.filter((task) => isSelected(task.projectKey ?? jiraProjectOf(task.key)));
+        const visibleItems = filterTasks(items, taskFilter);
+        const filterButtons = [
+          ["all", "All", isAllOn(taskFilter)],
+          ["sparring", "Sparring", taskFilter.sparring],
+          ["tasks", "Tasks", taskFilter.tasks],
+        ];
         const itemKeys = new Set(items.map((t) => String(t.key).toLowerCase()));
         const childWorkingKeys = ancestorsOfWorking(allItems, workingKeys);
         return items.length === 0 ? (
@@ -408,6 +419,24 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
         ) : (
         <>
         <div className="mb-2 flex items-center justify-end gap-2 text-xs">
+          <div role="group" aria-label="Task filter" className="flex gap-1">
+            {filterButtons.map(([which, label, on]) => (
+              <button
+                key={which}
+                type="button"
+                data-testid={`ai-task-filter-${which}`}
+                aria-pressed={on}
+                onClick={() => setTaskFilter(toggleFilter(taskFilter, which))}
+                className={`rounded border px-2 py-1 ${
+                  on
+                    ? "border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500"
+                    : "border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-800"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <label htmlFor="ai-task-sort" className="text-slate-500 dark:text-slate-400">Sort by</label>
           <select
             id="ai-task-sort"
@@ -432,8 +461,14 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
             ))}
           </select>
         </div>
+        {!taskFilter.sparring && !taskFilter.tasks && (
+          <p data-testid="ai-task-filter-empty" className="text-slate-500 dark:text-slate-400">No filter selected</p>
+        )}
+        {(taskFilter.sparring || taskFilter.tasks) && visibleItems.length === 0 && (
+          <p data-testid="ai-task-no-matching" className="text-slate-500 dark:text-slate-400">No matching tasks</p>
+        )}
         <ul className="space-y-3">
-          {groupByParent(sortTasks(items, sortMode, approvalLabels.mergeRequestedLabel, statusOrder), () => false).map(({ task, depth }) => {
+          {groupByParent(sortTasks(visibleItems, sortMode, approvalLabels.mergeRequestedLabel, statusOrder), () => false).map(({ task, depth }) => {
             const subtask = depth > 0;
             const working = workingKeys.has(String(task.key).toLowerCase());
             const childWorking = childWorkingKeys.has(String(task.key).toLowerCase());
