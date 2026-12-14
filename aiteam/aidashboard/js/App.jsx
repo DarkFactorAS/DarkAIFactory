@@ -906,6 +906,13 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
       {activePage &&pageRequiresLogin(activePage, canEditPages) ? (
         <main data-testid={`page-${activePage}`} className="p-6">
           <LoginPage theme={theme} onThemeChange={setTheme} />
+          {activePage === "config" && (
+            <div className="mt-6">
+              <CollapsibleSection title="Projects" testId="config-section-projects">
+                <ProjectsEditor canEdit={false} />
+              </CollapsibleSection>
+            </div>
+          )}
         </main>
       ) : activePage ? (
         <main ref={mainRef} data-testid={`page-${activePage}`} className="p-6">
