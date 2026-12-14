@@ -542,13 +542,13 @@ Manual check (after `npm install && npm run build` and starting the dashboard):
 
 `js/SideMenu.jsx` adds a hardcoded left menu (Agents, Rules, Flow, Analytics, Config) with a toggle between collapsed (icons only)
 and expanded (icon + text). The state is stored in `localStorage` (`aidashboard.sideMenuExpanded`, default collapsed) and
-the menu is always collapsed below the `lg` breakpoint. Selecting Agents shows a blank placeholder page in place of the
+the menu is always collapsed below the `lg` breakpoint. Selecting Agents shows the agents page in place of the
 dashboard; Analytics (DFAI-287) shows the "Tasks solved per project" panel (pie chart, collapsible AI vs non-AI bar chart
 and, when logged in, "Edit AI labels"), fetched when the page opens; selecting it again or clicking the dashboard title returns to the dashboard.
 
 Manual check: toggle the menu, click each entry, and check the light and dark themes.
 Manual check (DFAI-287): Analytics shows both charts, "Edit AI labels" only when logged in; the header has no
-bar-chart button or overlay; Agents stays blank; the title returns to the dashboard.
+bar-chart button or overlay; Agents shows the agents page; the title returns to the dashboard.
 
 ## Capability rules page
 
