@@ -710,7 +710,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                       >
                         <span className="font-semibold">{sub.key}</span> {sub.summary}
                       </button>
-                      {sub.waitingSince && (
+                      {(sub.waitingSince || waitingForInputRule(sub.flags, approvalLabels, false)) && (
                         <WaitingIcon
                           waitingSince={sub.waitingSince}
                           nowMs={nowMs}
