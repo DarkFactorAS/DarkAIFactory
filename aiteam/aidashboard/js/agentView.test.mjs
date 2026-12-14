@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  AGENT_VIEWS,
   AGENT_VIEW_STORAGE_KEY,
   agentViewFields,
   normalizeAgentView,
@@ -58,4 +59,16 @@ test("each view shows exactly its fields", () => {
 test("none view is valid and hides every field", () => {
   assert.equal(normalizeAgentView("none"), "none");
   assert.deepEqual(agentViewFields("none"), { role: false, projects: false, errorIcon: false, modelLine: false, metrics: false });
+});
+
+test("AGENT_VIEWS lists full, medium, small, none", () => {
+  assert.deepEqual(AGENT_VIEWS, ["full", "medium", "small", "none"]);
+});
+
+test("none survives a store/read round-trip", () => {
+  withStorage({}, (data) => {
+    storeAgentView("none");
+    assert.equal(data.get(AGENT_VIEW_STORAGE_KEY), "none");
+    assert.equal(readStoredAgentView(), "none");
+  });
 });
