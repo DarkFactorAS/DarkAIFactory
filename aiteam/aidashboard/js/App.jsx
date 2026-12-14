@@ -33,6 +33,8 @@ import useTheme from "./useTheme.js";
 import useCardDetailLevel from "./useCardDetailLevel.js";
 import useTaskSortMode from "./useTaskSortMode.js";
 import { sortTasks } from "./taskSort.js";
+import { splitBacklog } from "./backlogSplit.js";
+import { createPortal } from "react-dom";
 import { CARD_DETAIL_LEVELS, detailLevelLayout, truncateTitle } from "./cardDetailLevel.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import ProjectsEditor from "./ProjectsEditor.jsx";
@@ -228,174 +230,52 @@ function SolvedByProjectPanel({ labelsVersion, resolvedTheme }) {
       emptyText="No solved tasks yet."
     >
       {(allItems) => {
-        const items = allItems.filter((item) => isSelected(item.project));
-        return (
-        <div>
-          <PieWithLegend
-            resolvedTheme={resolvedTheme}
-            testId="solved-total-chart"
-            title="Solved tasks per project"
-            slices={items.map((item, index) => ({
-              name: item.project,
-              value: item.solvedCount,
-              color: PROJECT_COLORS[index % PROJECT_COLORS.length],
-            }))}
-          />
-          <AiShareBarChart items={items} resolvedTheme={resolvedTheme} />
-        </div>
-        );
-      }}
-    </Panel>
-  );
-}
-
-const NEEDS_CLARIFICATION_LABEL = "aiagent-needs-clarification";
-
-export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarification", "aiagent-ready-to-merge"];
-
-// Filters section at the top of the left column: project selector plus the sort and detail-level dropdowns.
-// The sort/detail state lives in App so the center ActiveAiTasksPanel receives it as props.
-function FiltersSection({ sortMode, setSortMode, detailLevel, setDetailLevel }) {
-  const selectClass = "rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-800";
-  return (
-    <section data-testid="filters-section" aria-labelledby="filters-heading" className="flex flex-col gap-3">
-      <h2 id="filters-heading" className="text-sm font-semibold">Filters</h2>
-      <ProjectSelector />
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <label htmlFor="ai-task-sort" className="text-slate-500 dark:text-slate-400">Sort by</label>
-        <select
-          id="ai-task-sort"
-          data-testid="ai-task-sort"
-          value={sortMode}
-          onChange={(e) => setSortMode(e.target.value)}
-          className={selectClass}
-        >
-          <option value="id">AI task ID</option>
-          <option value="status">Status</option>
-        </select>
-        <label htmlFor="ai-card-detail-level" className="text-slate-500 dark:text-slate-400">Detail level</label>
-        <select
-          id="ai-card-detail-level"
-          data-testid="ai-card-detail-level"
-          value={detailLevel}
-          onChange={(e) => setDetailLevel(e.target.value)}
-          className={selectClass}
-        >
-          {CARD_DETAIL_LEVELS.map((l) => (
-            <option key={l} value={l}>{l.charAt(0).toUpperCase() + l.slice(1)}</option>
-          ))}
-        </select>
-      </div>
-    </section>
-  );
-}
-
-function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, detailLevel, sortMode }) {
-  const { projects, isSelected } = useProjectSelection();
-  // The task shown in the task dialog (edit + conversation); it stays open even if the task leaves the list.
-  const [detailKey, setDetailKey] = useState(null);
-  // Re-render about once a minute so waiting tooltips and colours stay current; the threshold comes from settings.
-  const waiting = useWaitingClock();
-  // Hidden projects are excluded server-side so the five-task limit applies after the project filter.
-  const excluded = projects.filter((key) => !isSelected(key));
-  const activeAiUrl = excluded.length
-    ? `/api/tasks/active-ai?exclude=${encodeURIComponent(excluded.join(","))}`
-    : "/api/tasks/active-ai";
-  const state = useApiData(activeAiUrl, { pollMs: POLL_INTERVAL_MS });
-  // Labels shown as badges on the cards (Dashboard.CardLabels); empty or unavailable means the defaults.
-  const [cardLabels, setCardLabels] = useState(DEFAULT_CARD_BADGE_LABELS);
-  const loadCardLabels = () =>
-    getCardLabels()
-      .then((data) => setCardLabels(data.labels?.length ? data.labels : DEFAULT_CARD_BADGE_LABELS))
-      .catch(() => {});
-  // Reload when labels are saved on the config page (labelsVersion bumped in App level state).
-  useEffect(() => {
-    loadCardLabels();
-  }, [labelsVersion]);
-  // Label names that gate the Approve button (from workflow_labels); defaults until loaded.
-  const [approvalLabels, setApprovalLabels] = useState({
-    approvalLabel: "aiagent-awaiting-approval",
-    approvedLabel: "aiagent-approved",
-    mergeRequestedLabel: "aiagent-merge-requested",
-    readyToMergeLabel: "aiagent-ready-to-merge",
-    failureLabel: "aiagent-failed",
-    needsCloserLookLabel: "aiagent-needs-closer-look",
-    clarificationLabel: NEEDS_CLARIFICATION_LABEL,
-  });
-  // Configured status order for status sort; empty (or a failed fetch) means the hardcoded order.
-  const [statusOrder, setStatusOrder] = useState([]);
-  useEffect(() => {
-    let cancelled = false;
-    getStatusOrder()
-      .then((data) => !cancelled && setStatusOrder(Array.isArray(data?.statuses) ? data.statuses : []))
-      .catch(() => !cancelled && setStatusOrder([]));
-    return () => {
-      cancelled = true;
-    };
-  }, [labelsVersion, tasksVersion]);
-  const layout = detailLevelLayout(detailLevel);
-  const [jiraBaseUrl, setJiraBaseUrl] = useState(null);
-  useEffect(() => {
-    request("/api/tasks/config")
-      .then((data) => {
-        setJiraBaseUrl(data.jiraBaseUrl ?? null);
-        setApprovalLabels((prev) => ({
-          approvalLabel: data.approvalLabel || prev.approvalLabel,
-          approvedLabel: data.approvedLabel || prev.approvedLabel,
-          mergeRequestedLabel: data.mergeRequestedLabel || prev.mergeRequestedLabel,
-          readyToMergeLabel: data.readyToMergeLabel || prev.readyToMergeLabel,
-          failureLabel: data.failureLabel || prev.failureLabel,
-          needsCloserLookLabel: data.needsCloserLookLabel || prev.needsCloserLookLabel,
-          clarificationLabel: data.clarificationLabel || prev.clarificationLabel,
-        }));
-      })
-      .catch(() => {});
-  }, []);
-  useReloadOn(labelsVersion, state.reload);
-  useReloadOn(tasksVersion, state.reload);
-  const workingKeys = workingIssueKeys(agentState.agents, agentState.nowMs);
-  // Small view: capabilities of the agents working on each task (recomputed on every agent poll).
-  const workingCaps = workingCapabilitiesByKey(agentState.agents, agentState.nowMs);
-  // Merge/approve/subtask state shared by all cards.
-  const actions = useTaskCardActions({ tasks: state.data, mergeRequestedLabel: approvalLabels.mergeRequestedLabel, reload: state.reload });
-  return (
-    <>
-    <Panel
-      bare
-      state={state}
-      emptyText="No active AI tasks."
-    >
-      {(allItems) => {
-        const items = allItems.filter((task) => isSelected(task.projectKey ?? jiraProjectOf(task.key)));
+        const visible = allItems.filter((task) => isSelected(task.projectKey ?? jiraProjectOf(task.key)));
+        // DFAI-505: Backlog parent tasks are shown in the left-column panel instead of the center list.
+        const { backlog, center: items } = splitBacklog(visible);
         const itemKeys = new Set(items.map((t) => String(t.key).toLowerCase()));
         const childWorkingKeys = ancestorsOfWorking(allItems, workingKeys);
-        return items.length === 0 ? (
-          <p className="text-slate-500 dark:text-slate-400">No active AI tasks in the selected projects.</p>
-        ) : (
+        const renderCard = ({ task, depth }, list) => (
+          <TaskCard
+            key={task.key}
+            task={task}
+            depth={depth}
+            items={list}
+            layout={layout}
+            working={workingKeys.has(String(task.key).toLowerCase())}
+            childWorking={childWorkingKeys.has(String(task.key).toLowerCase())}
+            approvalLabels={approvalLabels}
+            cardLabels={cardLabels}
+            jiraBaseUrl={jiraBaseUrl}
+            workingCaps={workingCaps}
+            agentState={agentState}
+            actions={actions}
+            waiting={waiting}
+            onOpen={setDetailKey}
+          />
+        );
+        const ordered = (list) => groupByParent(sortTasks(list, sortMode, approvalLabels.mergeRequestedLabel, statusOrder), () => false);
+        const backlogPanel = backlog.length > 0 && backlogHost
+          ? createPortal(
+              <section data-testid="backlog-panel" aria-labelledby="backlog-heading" className="flex flex-col gap-3">
+                <h2 id="backlog-heading" className="text-sm font-semibold">Backlog</h2>
+                <ul className="space-y-3">{ordered(backlog).map((entry) => renderCard(entry, visible))}</ul>
+              </section>,
+              backlogHost,
+            )
+          : null;
+        return (
         <>
+        {backlogPanel}
+        {items.length === 0 ? (
+          <p className="text-slate-500 dark:text-slate-400">
+            {backlog.length > 0 ? "No other active AI tasks in the selected projects." : "No active AI tasks in the selected projects."}
+          </p>
+        ) : (
         <ul className="space-y-3">
-          {groupByParent(sortTasks(items, sortMode, approvalLabels.mergeRequestedLabel, statusOrder), () => false).map(({ task, depth }) => {
-            return (
-              <TaskCard
-                key={task.key}
-                task={task}
-                depth={depth}
-                items={items}
-                layout={layout}
-                working={workingKeys.has(String(task.key).toLowerCase())}
-                childWorking={childWorkingKeys.has(String(task.key).toLowerCase())}
-                approvalLabels={approvalLabels}
-                cardLabels={cardLabels}
-                jiraBaseUrl={jiraBaseUrl}
-                workingCaps={workingCaps}
-                agentState={agentState}
-                actions={actions}
-                waiting={waiting}
-                onOpen={setDetailKey}
-              />
-            );
-          })}
+          {ordered(items).map((entry) => renderCard(entry, items))}
         </ul>
+        )}
         </>
         );
       }}
@@ -421,6 +301,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const { level: detailLevel, setLevel: setDetailLevel } = useCardDetailLevel();
   const { mode: sortMode, setMode: setSortMode } = useTaskSortMode();
   const [tasksVersion, setTasksVersion] = useState(0);
+  const [backlogHost, setBacklogHost] = useState(null);
   const { title } = useTeamName();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [agentState, setAgentState] = useState(() => ({
@@ -604,10 +485,12 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
             nowMs={agentState.nowMs}
             error={agentState.error}
           />
+          {/* DFAI-505: the Backlog panel is portalled here by ActiveAiTasksPanel (it owns the task data and actions). */}
+          <div ref={setBacklogHost} data-testid="backlog-host" className="contents" />
         </div>
         {/* Middle column: the New task bar sticks to the bottom of the window while this column scrolls. */}
         <div data-testid="middle-column" className="flex min-w-0 flex-col gap-6">
-          <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} detailLevel={detailLevel} sortMode={sortMode} />
+          <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} detailLevel={detailLevel} sortMode={sortMode} backlogHost={backlogHost} />
           <div className="sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950">
             <NewTaskBar onCreated={() => setTasksVersion(bumpVersion)} />
           </div>
