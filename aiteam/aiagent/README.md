@@ -34,7 +34,7 @@ Scaffold for the new agent (DFAI-154, stage 1). It replaces the removed legacy a
 
 Claude Code login for the runner: `./login_claude.sh` (Windows: `login_claude.cmd`).
 
-Configuration is read from `aiteam/config/appsettings.<Environment>.json` (`PollIntervalSeconds`).
+Configuration is read from `aiteam/config/appsettings.<Environment>.json` (`PollIntervalSeconds`). This is only the host scan interval (how often agents are reloaded); each agent polls at its own `poll_interval_seconds` (clamped to 5-86400 s), and a change applies from the loop's next wait without a restart.
 
 CI: `.github/workflows/aiagent-ci-*.yml`; deploy: `.github/workflows/aiagent-deploy.yml`.
 
