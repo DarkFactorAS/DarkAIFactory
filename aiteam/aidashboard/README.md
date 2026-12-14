@@ -22,9 +22,7 @@ AI task list sorting (DFAI-401): the AI tasks list has a **Sort by** select (`ai
 with two options:
 
 - **AI task ID** (`id`, the default): ordered by project key, then the numeric part of the key (DFAI-9 before DFAI-10).
-- **Status** (`status`): ordered by status, in this order: merge requested (the configured merge-requested flag: `App.jsx` passes `approvalLabels.mergeRequestedLabel`, loaded from
-  `/api/tasks/config` and overridable through `workflow_labels`; the default is `aiagent-merge-requested`), then
-  `inprogress` (in progress), `selected` (selected for development), `backlog`, then all other statuses (for example in review).
+- **Status** (`status`): ordered by the configured status order (see "Status order" below; default: done, merge requested, inreview, codereview, inprogress, selected, todo, backlog), then all other statuses.
   Tasks with the same status are ordered by task ID.
 
 The hierarchy is preserved (subtasks stay directly under their parent), but the selected sort is applied before grouping,
@@ -248,6 +246,10 @@ Status order: `GET /api/settings/status-order` returns `{ statuses }` (the prefe
 empty = default order); `PUT /api/settings/status-order` (login required) takes `{ "statuses": [...] }`, trims entries and drops empty ones
 (400 on null, entries over 255 characters or containing a comma, more than 50 entries, or case-insensitive duplicates; an empty list
 resets to the default), writes only `settings[aidashboard, Dashboard.StatusOrder]` and updates the running app without a restart.
+
+Status order editor: the order is changed with drag and drop (there are no Up/Down buttons). The default order is
+done, merge requested, inreview, codereview, inprogress, selected, todo, backlog. Drag and drop is desktop-only; for keyboard
+reordering focus a status and press Alt+Up / Alt+Down. Previously saved orders are kept; "Reset to default" applies the new default order.
 
 Active statuses: `GET /api/settings/active-statuses` returns `{ statuses }`; `PUT /api/settings/active-statuses`
 (`statuses`, login required, 401 otherwise) validates (max 20 statuses, 1-255 chars, no commas; spaces
