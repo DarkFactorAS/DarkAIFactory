@@ -1,7 +1,7 @@
 # aidashboard
 
 ASP.NET Core web project serving a React + Tailwind (Vite) dashboard shell with a
-header titled "DarkAIFactory - <team name>" (default team name "AI Team workflow", see Team name below; the earlier
+header titled "DF-AIFactory - <team name>" (default team name "AI Team workflow", see Team name below; the earlier
 "DarkAIFactoy" typo from DFAI-30 was fixed in DFAI-49), centred. It also exposes `GET /api/health`,
 `GET /api/tasks/active-ai`, and `GET /api/stats/solved-by-project`, which
 returns `[{"project": "DFAI", "solvedCount": 3, "aiCount": 1, "nonAiCount": 2}]`
@@ -285,7 +285,7 @@ Manual check: logged out the list is read-only; logged in, add a project and see
 editor, edit its URL, try removing a project an agent uses (409 message in the alert), remove an unused one.
 
 Manual check (team name): logged out, the cogwheel opens the overlay with a read-only name and Log in; logged in, save
-`Alpha` and the header and tab show "DarkAIFactory - Alpha" without a reload, also after a reload; an empty name
+`Alpha` and the header and tab show "DF-AIFactory - Alpha" without a reload, also after a reload; an empty name
 restores "AI Team workflow"; 101 characters shows an error; check light and dark themes.
 
 Manual check (active statuses): open the Config page, save `In Progress` and the list narrows without a reload;

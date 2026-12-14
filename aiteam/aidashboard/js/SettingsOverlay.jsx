@@ -126,7 +126,7 @@ export default function SettingsOverlay({ onClose }) {
               className="w-full rounded border border-slate-300 dark:border-slate-600 dark:bg-slate-900 p-2 text-sm"
             />
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Shown in the title as "DarkAIFactory - &lt;team name&gt;". Leave empty for the default.
+              Shown in the title as "DF-AIFactory - &lt;team name&gt;". Leave empty for the default.
             </p>
           </div>
           {error && (

@@ -4,7 +4,7 @@ import { getTeamName } from "./agentApi.js";
 export const DEFAULT_TEAM_TITLE = "AI Team workflow";
 export const MAX_TEAM_NAME_LENGTH = 100;
 
-export const pageTitle = (teamName) => `DarkAIFactory - ${teamName || DEFAULT_TEAM_TITLE}`;
+export const pageTitle = (teamName) => `DF-AIFactory - ${teamName || DEFAULT_TEAM_TITLE}`;
 
 const TeamNameContext = createContext({ teamName: "", title: pageTitle(""), setTeamName: () => {} });
 
