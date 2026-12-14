@@ -148,7 +148,20 @@ also available on eligible cards as described below.
 The panel only lists tasks of the projects selected in the global project selector.
 The cards show the task, its badges, an eligible Merge button and the edit icon (far right of the title line). A task with the approval flag (`ApprovalLabel`, default `aiagent-awaiting-approval`) shows an **Awaiting approval** badge
 (`ai-task-awaiting-approval-badge`) next to the status badge. Cards of tasks in the `Backlog` step have a dotted
-border (`data-backlog="true"`). On the compact card level, a "Requires your input" icon (`ai-task-human-input-icon`) shows when the task has the approval flag, sparring can be approved, or the task has the needs-closer-look flag (`NeedsCloserLookLabel`, default `aiagent-needs-closer-look`).
+border (`data-backlog="true"`); dotted means Backlog. All other cards have a solid border. On the compact card level, a "Requires your input" icon (`ai-task-human-input-icon`) shows when the task has the approval flag, sparring can be approved, or the task has the needs-closer-look flag (`NeedsCloserLookLabel`, default `aiagent-needs-closer-look`).
+
+**AI task list filter** (logic in `js/taskFilter.js`): three toggle buttons above the AI task list, **All**, **Sparring**
+and **Tasks** (`data-testid` `ai-task-filter-all`, `ai-task-filter-sparring`, `ai-task-filter-tasks`).
+- Sparring shows tasks with the `aiagent-sparring` flag, including tasks whose plan is already approved.
+- Tasks shows all tasks that are not in the `Backlog` step.
+- All is on when both of the others are on. Switching All on turns both on; switching All off turns both off.
+  Switching either of the others off turns All off.
+- With both off the list is empty and shows "No filter selected" (`ai-task-filter-empty`).
+- With All on, every task is shown, including non-sparring Backlog tasks. An approved sparring task outside Backlog
+  matches both Sparring and Tasks.
+- The choice is saved in `localStorage` under `aidashboard.taskFilter` and survives a reload.
+- The filter applies only to the AI task list, not to the Jira issues panel or the Completed tasks panel.
+
 - `POST /api/tasks/{key}/move` (body `{ step }`, a step key or name): moves the task to any flow step and adds a comment
   "Moved from X to Y". The task dialog has a **Move to** select (`ai-task-move-select`).
 - `PUT|DELETE /api/tasks/{key}/flags/{flag}`: sets or removes a flag (an unknown flag key is registered).
