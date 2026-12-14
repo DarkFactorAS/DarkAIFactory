@@ -67,6 +67,7 @@ public sealed class AgentEndpointsTests
             return true;
         }
 
+        public Task ReorderAsync(IReadOnlyList<long> ids, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public bool SoftDelete(long id)
         {
             var index = Rows.FindIndex(r => r.View.Id == id && !r.Deleted);
@@ -371,6 +372,7 @@ public sealed class AgentEndpointsTests
         public AgentView Create(AgentWrite agent) => throw new InvalidOperationException("secret");
         public AgentView? Update(long id, AgentWrite agent) => throw new InvalidOperationException("secret");
         public bool SetEnabled(long id, bool enabled) => throw new InvalidOperationException("secret");
+        public Task ReorderAsync(IReadOnlyList<long> ids, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public bool SoftDelete(long id) => throw new InvalidOperationException("secret");
     }
 
