@@ -41,6 +41,7 @@ import FlowEditor from "./FlowEditor.jsx";
 import JiraIssuesPanel, { JiraLink, jiraProjectOf } from "./JiraIssues.jsx";
 import UsagePanel from "./UsagePanel.jsx";
 import SideMenu from "./SideMenu.jsx";
+import CollapsibleSection from "./CollapsibleSection.jsx";
 import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
 import { filterAgentsByProjects } from "./projectSelectionStore.js";
 import { ProjectSelectionProvider, useProjectSelection } from "./useProjectSelection.jsx";
@@ -926,10 +927,18 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           {activePage === "flow" && <FlowEditor />}
           {activePage === "config" && (
             <div className="flex flex-col gap-6">
-              <ActiveStatusesEditor onCancel={() => setActivePage(null)} onSaved={() => setTasksVersion(bumpVersion)} />
-              <StatusOrderEditor knownStatuses={knownStatuses} onCancel={() => setActivePage(null)} onSaved={() => setTasksVersion(bumpVersion)} />
-              <CardLabelsEditor onCancel={() => setActivePage(null)} onSaved={handleLabelsSaved} />
-              <AiLabelsEditor onCancel={() => setActivePage(null)} onSaved={handleLabelsSaved} />
+              <CollapsibleSection title="Active statuses" testId="config-section-active-statuses">
+                <ActiveStatusesEditor onCancel={() => setActivePage(null)} onSaved={() => setTasksVersion(bumpVersion)} />
+              </CollapsibleSection>
+              <CollapsibleSection title="Status order" testId="config-section-status-order">
+                <StatusOrderEditor knownStatuses={knownStatuses} onCancel={() => setActivePage(null)} onSaved={() => setTasksVersion(bumpVersion)} />
+              </CollapsibleSection>
+              <CollapsibleSection title="Card labels" testId="config-section-card-labels">
+                <CardLabelsEditor onCancel={() => setActivePage(null)} onSaved={handleLabelsSaved} />
+              </CollapsibleSection>
+              <CollapsibleSection title="AI labels" testId="config-section-ai-labels">
+                <AiLabelsEditor onCancel={() => setActivePage(null)} onSaved={handleLabelsSaved} />
+              </CollapsibleSection>
             </div>
           )}
         </main>
