@@ -18,13 +18,13 @@ import LoginPage from "./LoginPage.jsx";
 import { pageRequiresLogin } from "./navPages.js";
 import ErrorIcon from "./ErrorIcon.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
-import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, mergeTask, workingIssueKeys } from "./agentApi.js";
+import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, mergeTask, workingCapabilitiesByKey, workingIssueKeys } from "./agentApi.js";
 import { sparringState } from "./sparringState.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { waitingForInput as waitingForInputRule } from "./waitingForInput.js";
-import { ancestorsOfWorking, groupByParent } from "./groupByParent.js";
+import { ancestorsOfWorking, descendantCapabilities, groupByParent } from "./groupByParent.js";
 import { isSubtasksOpen, subtaskPercent } from "./subtaskExpand.js";
-import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass } from "./subtaskStatusColor.js";
+import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass, smallViewPctBadgeClass } from "./subtaskStatusColor.js";
 import useTheme from "./useTheme.js";
 import useCardDetailLevel from "./useCardDetailLevel.js";
 import useTaskSortMode from "./useTaskSortMode.js";
@@ -306,6 +306,8 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   useReloadOn(labelsVersion, state.reload);
   useReloadOn(tasksVersion, state.reload);
   const workingKeys = workingIssueKeys(agentState.agents, agentState.nowMs);
+  // Small view: capabilities of the agents working on each task (recomputed on every agent poll).
+  const workingCaps = workingCapabilitiesByKey(agentState.agents, agentState.nowMs);
   // Merge button on cards: busy task key, keys with a merge just requested, and the last error.
   // DFAI-354: per-parent user overrides (lowercase key -> open) for the subtask list. Without an override the list is
   // open when the completed percentage is above 0. Not persisted.
@@ -505,11 +507,23 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                 data-testid="ai-task-pct"
                 title={`${task.subtaskDone} of ${task.subtaskTotal} subtasks done`}
                 aria-label={`Progress ${subtaskPercent(task)}%; ${task.subtaskDone} of ${task.subtaskTotal} subtasks done`}
-                className={`rounded ${subtaskBadgeClass(task.subtaskDone, task.subtaskTotal)} px-1.5 py-0.5 text-xs`}
+                className={`rounded ${smallViewPctBadgeClass(subtaskPercent(task))} px-1.5 py-0.5 text-xs`}
               >
                 {subtaskPercent(task)}%
               </span>
             ) : null;
+            // Small view only: one chip per distinct capability working on this task or any of its descendants.
+            const capabilityChips = layout.level === "small"
+              ? descendantCapabilities(items, workingCaps, task.key).map((cap) => (
+                  <span
+                    key={cap}
+                    data-testid="ai-task-capability"
+                    className="rounded bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200 px-1.5 py-0.5 text-xs"
+                  >
+                    {cap}
+                  </span>
+                ))
+              : null;
             const humanInputIcon = layout.level === "small" && waitingForInput ? (
               <span
                 data-testid="ai-task-human-input-icon"
@@ -527,6 +541,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
             const rightGroup = (
               <span data-testid="ai-task-right-group" className="ml-auto flex flex-wrap items-center justify-end min-w-0 gap-1">
                 {extraBadges}
+                {capabilityChips}
                 {pctLabel}
                 {statusBadge}
                 {buttons}
