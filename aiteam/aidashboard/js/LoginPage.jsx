@@ -31,8 +31,8 @@ export default function LoginPage({ theme, onThemeChange }) {
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      <header className="flex flex-col items-center gap-2 bg-slate-900 px-6 py-4 shadow lg:flex-row lg:justify-between">
-        <h1 className="text-2xl font-bold text-white">{title}</h1>
+      <header className="flex flex-col items-center gap-2 bg-white text-slate-900 border-b border-slate-200 dark:bg-slate-900 dark:text-white dark:border-slate-900 px-6 py-4 shadow lg:flex-row lg:justify-between">
+        <h1 className="text-2xl font-bold">{title}</h1>
         <ThemeToggle theme={theme} onChange={onThemeChange} />
       </header>
       <main className="flex flex-1 items-start justify-center px-4 py-16">
