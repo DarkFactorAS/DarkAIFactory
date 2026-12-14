@@ -114,12 +114,84 @@ public sealed class ReviewStuckLabelTests
     public async Task ParentWithOwnOpenPullRequest_IsNotClearedBySubTask()
     {
         var tasks = new Tasks().With("DFAI-516", null, Stuck).With("DFAI-517", "DFAI-516", Stuck);
+        var scans = new Dictionary<string, ReviewStuckScan> { ["DFAI-517"] = ReviewStuckScan.Empty };
 
         await ReviewCapability.SyncReviewStuckLabelAsync(
-            tasks, "DFAI-517", ReviewStuckScan.Empty, key => key == "DFAI-516", default);
+            tasks, "DFAI-517", ReviewStuckScan.Empty, key => key == "DFAI-516", default, scans);
 
         Assert.False(tasks.Has("DFAI-517", Stuck));
         Assert.True(tasks.Has("DFAI-516", Stuck));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task ParentWithOwnOpenPullRequest_IsReconciledAfterChildClears(bool parentFirst, bool parentStuck)
+    {
+        var tasks = new Tasks().With("DFAI-516", null, Stuck).With("DFAI-517", "DFAI-516", Stuck);
+        var scans = new Dictionary<string, ReviewStuckScan>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["DFAI-516"] = parentStuck ? FailedScan() : ReviewStuckScan.Empty,
+            ["DFAI-517"] = ReviewStuckScan.Empty
+        };
+        bool HasOpenPullRequest(string key) => scans.ContainsKey(key);
+        var keys = parentFirst ? new[] { "DFAI-516", "DFAI-517" } : new[] { "DFAI-517", "DFAI-516" };
+
+        foreach (var key in keys)
+        {
+            await ReviewCapability.SyncReviewStuckLabelAsync(
+                tasks, key, scans[key], HasOpenPullRequest, default, scans);
+        }
+
+        Assert.False(tasks.Has("DFAI-517", Stuck));
+        Assert.Equal(parentStuck, tasks.Has("DFAI-516", Stuck));
+    }
+
+    [Fact]
+    public async Task ParentWithOwnOpenPullRequest_StaysFlaggedWhileSiblingIsStuck()
+    {
+        var tasks = new Tasks()
+            .With("DFAI-516", null, Stuck)
+            .With("DFAI-517", "DFAI-516", Stuck)
+            .With("DFAI-518", "DFAI-516", Stuck);
+        var scans = new Dictionary<string, ReviewStuckScan>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["DFAI-516"] = ReviewStuckScan.Empty,
+            ["DFAI-517"] = ReviewStuckScan.Empty
+        };
+
+        await ReviewCapability.SyncReviewStuckLabelAsync(
+            tasks, "DFAI-517", scans["DFAI-517"], scans.ContainsKey, default, scans);
+
+        Assert.False(tasks.Has("DFAI-517", Stuck));
+        Assert.True(tasks.Has("DFAI-516", Stuck));
+    }
+
+    [Fact]
+    public async Task ChildClearing_ReconcilesScannedAncestors()
+    {
+        var tasks = new Tasks()
+            .With("DFAI-515", null, Stuck)
+            .With("DFAI-516", "DFAI-515", Stuck)
+            .With("DFAI-517", "DFAI-516", Stuck);
+        var scans = new Dictionary<string, ReviewStuckScan>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["DFAI-515"] = ReviewStuckScan.Empty,
+            ["DFAI-516"] = ReviewStuckScan.Empty,
+            ["DFAI-517"] = ReviewStuckScan.Empty
+        };
+
+        foreach (var key in scans.Keys)
+        {
+            await ReviewCapability.SyncReviewStuckLabelAsync(
+                tasks, key, scans[key], scans.ContainsKey, default, scans);
+        }
+
+        Assert.False(tasks.Has("DFAI-515", Stuck));
+        Assert.False(tasks.Has("DFAI-516", Stuck));
+        Assert.False(tasks.Has("DFAI-517", Stuck));
     }
 
     [Fact]

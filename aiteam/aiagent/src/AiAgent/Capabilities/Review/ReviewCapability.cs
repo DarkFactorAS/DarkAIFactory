@@ -725,7 +725,7 @@ public sealed class ReviewCapability(
                 var jira = createTaskTracker();
                 try
                 {
-                    await SyncReviewStuckLabelAsync(jira, issueKey, scan, openKeys.Contains, cancellationToken);
+                    await SyncReviewStuckLabelAsync(jira, issueKey, scan, openKeys.Contains, cancellationToken, stuckScans);
                 }
                 finally
                 {
@@ -752,8 +752,22 @@ public sealed class ReviewCapability(
     /// </summary>
     internal static async Task SyncReviewStuckLabelAsync(
         ITaskTracker tracker, string issueKey, ReviewStuckScan scan, Func<string, bool> hasOpenPullRequest,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, IReadOnlyDictionary<string, ReviewStuckScan>? scans = null)
     {
+        await SyncReviewStuckLabelCoreAsync(
+            tracker, issueKey, scan, hasOpenPullRequest, scans, new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            cancellationToken);
+    }
+
+    private static async Task SyncReviewStuckLabelCoreAsync(
+        ITaskTracker tracker, string issueKey, ReviewStuckScan scan, Func<string, bool> hasOpenPullRequest,
+        IReadOnlyDictionary<string, ReviewStuckScan>? scans, HashSet<string> visited, CancellationToken cancellationToken)
+    {
+        if (!visited.Add(issueKey))
+        {
+            return;
+        }
+
         var issue = await tracker.GetIssueAsync(issueKey, cancellationToken);
         var ownStuck = scan.FailedComments > 0;
         var stuck = ownStuck || await HasStuckSubTaskAsync(tracker, issue, exceptKey: null, cancellationToken);
@@ -774,7 +788,11 @@ public sealed class ReviewCapability(
 
         if (!stuck && hasOpenPullRequest(issue.ParentKey))
         {
-            // The parent's own pull request is scanned this cycle too; its sync counts the sub-tasks.
+            if (scans is not null && scans.TryGetValue(issue.ParentKey, out var parentScan))
+            {
+                await SyncReviewStuckLabelCoreAsync(
+                    tracker, issue.ParentKey, parentScan, hasOpenPullRequest, scans, visited, cancellationToken);
+            }
             return;
         }
 
