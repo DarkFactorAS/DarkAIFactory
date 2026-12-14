@@ -35,3 +35,8 @@ export const updateLlmModel = (id, model) =>
 export const deleteLlmModel = (id) => llmRequest(`/api/llm-models/${id}`, { method: "DELETE" });
 
 export const setDefaultLlmModel = (id) => llmRequest(`/api/llm-models/${id}/default`, { method: "POST" });
+
+export const listLlmProviders = () => llmRequest("/api/llm-providers");
+
+export const setLlmProviderPaused = (provider, paused) =>
+  llmRequest(`/api/llm-providers/${encodeURIComponent(provider)}`, { method: "PUT", body: JSON.stringify({ paused }) });

@@ -5,7 +5,9 @@ import {
   createLlmModel,
   deleteLlmModel,
   listLlmModels,
+  listLlmProviders,
   setDefaultLlmModel,
+  setLlmProviderPaused,
   updateLlmModel,
 } from "./llmModelApi.js";
 
@@ -16,7 +18,6 @@ const primaryClass =
 
 const STATUS_BADGE = {
   active: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200",
-  paused: "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200",
   inactive: "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200",
 };
 
@@ -32,15 +33,6 @@ export function validateLlmModel({ provider, name, model, sortOrder }) {
   if (sortOrder === "" || !Number.isInteger(order) || order < 0) return "The sort order must be a whole number, 0 or more.";
   return null;
 }
-
-const toWrite = (item, overrides = {}) => ({
-  provider: item.provider,
-  name: item.name,
-  model: item.model,
-  sortOrder: item.sortOrder,
-  status: item.status,
-  ...overrides,
-});
 
 function AgentList({ agents }) {
   if (!agents?.length) return null;
@@ -141,10 +133,13 @@ export default function LlmModelsEditor() {
   const [form, setForm] = useState(null); // { mode: "add" } | { mode: "edit", item }
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [pausedByProvider, setPausedByProvider] = useState({});
 
   const reload = useCallback(async () => {
     try {
-      setModels(await listLlmModels());
+      const [loaded, providers] = await Promise.all([listLlmModels(), listLlmProviders()]);
+      setModels(loaded);
+      setPausedByProvider(Object.fromEntries((providers ?? []).map((p) => [p.provider, Boolean(p.paused)])));
       setLoadError(null);
     } catch (err) {
       setLoadError(err.message);
@@ -191,6 +186,42 @@ export default function LlmModelsEditor() {
           Add model
         </button>
       </div>
+      <div data-testid="llm-providers" className="mb-4 rounded border border-slate-300 dark:border-slate-600 p-3">
+        <h3 className="mb-2 text-sm font-semibold">Providers</h3>
+        <div className="flex flex-col gap-2">
+          {LLM_PROVIDERS.map((provider) => {
+            const paused = Boolean(pausedByProvider[provider]);
+            return (
+              <div key={provider} data-testid={`llm-provider-${provider}`} className="flex items-center gap-3 text-sm">
+                <span>{provider}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label={`Pause ${provider}`}
+                  aria-checked={paused}
+                  className={buttonClass}
+                  disabled={busy || !(provider in pausedByProvider)}
+                  onClick={() => run(async () => {
+                    const updated = await setLlmProviderPaused(provider, !paused);
+                    setPausedByProvider((current) => ({ ...current, [provider]: updated.paused }));
+                  })}
+                >
+                  {paused ? "Resume" : "Pause"}
+                </button>
+                {paused && (
+                  <span
+                    data-testid={`llm-provider-paused-${provider}`}
+                    role="status"
+                    className="rounded bg-amber-500 px-2 py-0.5 text-xs font-bold uppercase text-white"
+                  >
+                    {provider} paused
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
       {loadError && <p role="alert" className="mb-2 text-sm text-red-600">{loadError}</p>}
       {actionError && (
         <div role="alert" data-testid="llm-error" className="mb-2 text-sm text-red-600">
@@ -235,7 +266,6 @@ export default function LlmModelsEditor() {
                 {rows.map((item) => {
                   const count = item.agentCount ?? item.agents?.length ?? 0;
                   const flagged = count > 0 && item.status !== "active";
-                  const next = item.status === "active" ? "paused" : "active";
                   return (
                     <tr key={item.id} data-testid="llm-row" className="border-b border-slate-200 dark:border-slate-700">
                       <td className="p-1">{item.name}</td>
@@ -264,16 +294,6 @@ export default function LlmModelsEditor() {
                         {!item.isDefault && item.status === "active" && (
                           <button type="button" className={buttonClass} disabled={busy} onClick={() => run(() => setDefaultLlmModel(item.id))}>
                             Set as default
-                          </button>
-                        )}
-                        {!item.isDefault && (
-                          <button
-                            type="button"
-                            className={buttonClass}
-                            disabled={busy}
-                            onClick={() => run(() => updateLlmModel(item.id, toWrite(item, { status: next })))}
-                          >
-                            {item.status === "active" ? "Pause" : "Activate"}
                           </button>
                         )}
                         {!item.isDefault && (
