@@ -43,7 +43,8 @@ public static class SparringFlags
 
 /// <summary>
 /// Whether a task waits for a person's input. Server-side equivalent of waitingForInput.js: the approval label, the
-/// "needs a closer look" label, or a sparring plan that can be approved (sparring.canApprove).
+/// "needs a closer look" label, or a sparring task whose last comment is from the AI (sparring.awaitingUser): the task
+/// is waiting for the user, whether or not the plan is ready to approve.
 /// </summary>
 public static class TaskWaiting
 {
@@ -53,9 +54,9 @@ public static class TaskWaiting
     public static bool IsWaiting(IEnumerable<string> flags, string approvalFlag = ApprovalFlag)
     {
         var set = new HashSet<string>(flags, StringComparer.OrdinalIgnoreCase);
-        var canApprove = set.Contains(SparringFlags.Sparring) && set.Contains(SparringFlags.Ready) &&
-                         !set.Contains(SparringFlags.TechDiscussion) && !set.Contains(SparringFlags.Approved);
-        return set.Contains(approvalFlag) || set.Contains(NeedsCloserLookFlag) || canApprove;
+        var awaitingUser = set.Contains(SparringFlags.Sparring) &&
+                           !set.Contains(SparringFlags.TechDiscussion) && !set.Contains(SparringFlags.Approved);
+        return set.Contains(approvalFlag) || set.Contains(NeedsCloserLookFlag) || awaitingUser;
     }
 
     /// <summary>
