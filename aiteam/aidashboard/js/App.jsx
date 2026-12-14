@@ -911,7 +911,6 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
             agents={visibleAgents}
             nowMs={agentState.nowMs}
             error={agentState.error}
-            reloadAgents={reloadAgents}
           />
         </div>
         {/* Middle column: the New task bar sticks to the bottom of the window while this column scrolls. */}

@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import AgentEditorDialog from "./AgentEditorDialog.jsx";
-import { useAuth } from "./auth.jsx";
 import AgentMetrics from "./AgentMetrics.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
 import { AGENT_VIEWS, agentViewFields } from "./agentView.js";
@@ -53,7 +51,7 @@ function AgentViewSelector({ view, onChange }) {
   );
 }
 
-function AgentCard({ agent, metrics, view, nowMs, onEdit }) {
+function AgentCard({ agent, metrics, view, nowMs }) {
   const show = agentViewFields(view);
   const label = statusLabel(agent, nowMs);
   const active = activeCapability(agent, nowMs);
@@ -79,11 +77,6 @@ function AgentCard({ agent, metrics, view, nowMs, onEdit }) {
           {show.errorIcon && lastError && <ErrorIcon label={`${agent.name} error`} lines={errorLines(lastError)} className="font-normal" />}
         </span>
           <div className="flex flex-wrap items-center justify-end gap-1">
-            {onEdit && (
-              <button type="button" aria-label={`Edit ${agent.name}`} onClick={() => onEdit(agent)} className="rounded border px-2 py-0.5 text-xs">
-                Edit
-              </button>
-            )}
             {chips.map((c) =>
               active && c.toLowerCase() === active.toLowerCase() ? (
                 <span
@@ -129,22 +122,15 @@ function AgentCard({ agent, metrics, view, nowMs, onEdit }) {
   );
 }
 
-// Agents are visible to everyone; logged-in users can also create and edit them.
+// Agents are visible to everyone.
 // The card detail level is a browser-only preference.
-export default function AgentSlots({ agents, nowMs, error, reloadAgents }) {
+export default function AgentSlots({ agents, nowMs, error }) {
   const { agentView, setAgentView } = useAgentView();
-  const { canEdit } = useAuth();
   const [metrics, setMetrics] = useState({});
   const [autoHide, setAutoHide] = useState(readAutoHide);
   const toggleAutoHide = (value) => {
     setAutoHide(value);
     writeAutoHide(value);
-  };
-  const [editor, setEditor] = useState({ open: false, agent: null });
-  const closeEditor = () => setEditor({ open: false, agent: null });
-  const closeAndReload = () => {
-    closeEditor();
-    reloadAgents?.();
   };
 
   const loadMetrics = useCallback(() => {
@@ -170,11 +156,6 @@ export default function AgentSlots({ agents, nowMs, error, reloadAgents }) {
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">Agents</h2>
         <div className="flex items-center gap-2">
-          {canEdit && (
-            <button type="button" onClick={() => setEditor({ open: true, agent: null })} className="rounded border px-2 py-0.5 text-xs">
-              Add agent
-            </button>
-          )}
           <label className="flex items-center gap-1 text-xs">
             <input type="checkbox" checked={autoHide} onChange={(e) => toggleAutoHide(e.target.checked)} />
             Auto-hide agents
@@ -199,7 +180,6 @@ export default function AgentSlots({ agents, nowMs, error, reloadAgents }) {
           ))}
         </ul>
       )}
-      <AgentEditorDialog open={editor.open} agent={editor.agent} onSave={closeAndReload} onCancel={closeEditor} onDeleted={closeAndReload} />
     </section>
   );
 }
