@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { getStatusOrder, listFlowSteps, saveStatusOrder } from "./agentApi.js";
 import { request } from "./TaskEditor.jsx";
-import { collectKnownStatuses, mergeStatusOrder, moveItem, statusOrderLabel } from "./statusOrder.js";
+import { collectKnownStatuses, mergeStatusOrder, reorderItem, statusOrderLabel } from "./statusOrder.js";
 
 const btn = "rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-sm disabled:opacity-50";
 
@@ -53,7 +53,7 @@ export default function StatusOrderEditor({ onSaved, onCancel, knownStatuses: kn
   const list = dirty ? mergeStatusOrder(items, knownStatuses) : merged;
 
   function move(index, delta) {
-    setItems(moveItem(list, index, delta));
+    setItems(reorderItem(list, index, index + delta));
     setDirty(true);
   }
 
