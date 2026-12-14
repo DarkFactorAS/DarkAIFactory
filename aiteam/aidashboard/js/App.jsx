@@ -34,6 +34,7 @@ import useTaskSortMode from "./useTaskSortMode.js";
 import { sortTasks } from "./taskSort.js";
 import { CARD_DETAIL_LEVELS, detailLevelLayout, truncateTitle } from "./cardDetailLevel.js";
 import ThemeToggle from "./ThemeToggle.jsx";
+import ProjectsEditor from "./ProjectsEditor.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
 import RulesEditor from "./RulesEditor.jsx";
 import LlmModelsEditor from "./LlmModelsEditor.jsx";
@@ -938,6 +939,9 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
               </CollapsibleSection>
               <CollapsibleSection title="AI labels" testId="config-section-ai-labels">
                 <AiLabelsEditor onCancel={() => setActivePage(null)} onSaved={handleLabelsSaved} />
+              </CollapsibleSection>
+              <CollapsibleSection title="Projects" testId="config-section-projects">
+                <ProjectsEditor canEdit={canEditPages} />
               </CollapsibleSection>
             </div>
           )}
