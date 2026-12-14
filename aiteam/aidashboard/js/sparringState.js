@@ -11,9 +11,10 @@ const STATUS_TEXT = {
 };
 
 /**
- * Returns null for a normal task, otherwise { phase, canApprove, text }. phase is "discussing" (the Tech lead still
+ * Returns null for a normal task, otherwise { phase, canApprove, awaitingUser, text }. phase is "discussing" (the Tech lead still
  * has questions or has not answered the newest comment), "ready" (no more questions: Approve Plan is shown) or
  * "approved".
+ * awaitingUser is true while the task waits for the user (not approved, no tech-discussion flag).
  */
 export function sparringState(flags) {
   const set = new Set((flags ?? []).map((f) => String(f).toLowerCase()));
@@ -23,5 +24,10 @@ export function sparringState(flags) {
     : set.has(SPARRING_READY_FLAG) && !set.has(TECH_DISCUSSION_FLAG)
       ? "ready"
       : "discussing";
-  return { phase, canApprove: phase === "ready", text: STATUS_TEXT[phase] };
+  return {
+    phase,
+    canApprove: phase === "ready",
+    awaitingUser: phase !== "approved" && !set.has(TECH_DISCUSSION_FLAG),
+    text: STATUS_TEXT[phase],
+  };
 }
