@@ -44,7 +44,14 @@ function configuredRank(item, order, mergeKeys) {
   if (isMergeRequested(item, mergeKeys.label)) {
     idx = order.findIndex((k) => mergeKeys.has(k));
   }
-  if (idx < 0) idx = order.indexOf(normalizeStatusKey(item?.statusKey));
+  if (idx < 0) {
+    // Configured entries are Jira status names; the flow-step key may differ from the display/Jira status.
+    const candidates = [item?.status, item?.jiraStatus, item?.statusKey].map(normalizeStatusKey).filter(Boolean);
+    for (const c of candidates) {
+      idx = order.indexOf(c);
+      if (idx >= 0) break;
+    }
+  }
   return idx < 0 ? order.length : idx;
 }
 
