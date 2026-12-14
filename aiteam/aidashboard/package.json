@@ -8,7 +8,7 @@
     "prebuild": "npm run test:components",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test js/completedTasksChart.test.js js/projectSelectionStore.test.js js/groupByParent.test.mjs js/ancestorsOfWorking.test.mjs js/descendantCapabilities.test.mjs js/needsCloserLookBadge.test.mjs js/subtaskStatusColor.test.mjs js/taskSort.test.mjs js/statusOrder.test.mjs js/taskSortMode.test.mjs js/subtaskExpand.test.mjs js/subtaskLinks.test.mjs js/taskLabels.test.mjs js/newTaskMode.test.mjs js/sparringState.test.mjs js/navPages.test.mjs js/versionBump.test.mjs js/cardDetailLevel.test.mjs js/jiraPanelVisibility.test.mjs js/usageExpand.test.mjs js/waitingForInput.test.mjs js/waitingDuration.test.mjs js/agentsPage.test.mjs js/agentView.test.mjs js/pollInterval.test.mjs && npm run test:components",
+    "test": "node --test js/completedTasksChart.test.js js/projectSelectionStore.test.js js/groupByParent.test.mjs js/ancestorsOfWorking.test.mjs js/descendantCapabilities.test.mjs js/needsCloserLookBadge.test.mjs js/subtaskStatusColor.test.mjs js/taskSort.test.mjs js/backlogSplit.test.mjs js/statusOrder.test.mjs js/taskSortMode.test.mjs js/subtaskExpand.test.mjs js/subtaskLinks.test.mjs js/taskLabels.test.mjs js/newTaskMode.test.mjs js/sparringState.test.mjs js/navPages.test.mjs js/versionBump.test.mjs js/cardDetailLevel.test.mjs js/jiraPanelVisibility.test.mjs js/usageExpand.test.mjs js/waitingForInput.test.mjs js/waitingDuration.test.mjs js/agentsPage.test.mjs js/agentView.test.mjs js/pollInterval.test.mjs && npm run test:components",
     "test:components": "vitest run"
   },
   "dependencies": {

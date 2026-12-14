@@ -30,6 +30,13 @@ with two options:
 The hierarchy is preserved (subtasks stay directly under their parent), but the selected sort is applied before grouping,
 so sibling subtasks under the same parent are also ordered by the selected sort (for example by status). The choice is remembered in the browser's
 `localStorage` (`aidashboard.aiTaskSort`); a missing or invalid value falls back to `id`.
+
+**Backlog panel (DFAI-505):** parent (master) tasks with status `Backlog` are listed in a `Backlog` panel
+(`data-testid="backlog-panel"`) in the left column directly below the agent slots, not in the center list, so each
+task appears in exactly one place. The panel uses the same cards, actions, detail level, project filter and sort as
+the center list; each card shows its own subtasks and subtasks are not listed separately. The panel has no height
+limit of its own (it scrolls with the column) and is not rendered when there are no Backlog tasks. The partition is
+the pure helper `splitBacklog` in `js/backlogSplit.js` (tests: `js/backlogSplit.test.mjs`).
 The dashboard's task view (no title, frame or gear since DFAI-376) polls this endpoint every 30 seconds
 (background refreshes keep the current list; a failed poll keeps the last list
 and shows the error).
