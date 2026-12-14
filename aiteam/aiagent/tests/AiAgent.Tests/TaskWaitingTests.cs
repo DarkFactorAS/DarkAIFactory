@@ -1,0 +1,213 @@
+using System.Data;
+using AiTeam.Tasks;
+using DFCommonLib.DataAccess;
+
+namespace AiAgent.Tests;
+
+public sealed class TaskWaitingTests
+{
+    private static readonly DateTime Now = new(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+    private static readonly DateTime Earlier = Now.AddHours(-3);
+
+    [Theory]
+    [InlineData(TaskWaiting.ApprovalFlag)]
+    [InlineData(TaskWaiting.NeedsCloserLookFlag)]
+    public void LabelTriggersMakeATaskWaiting(string flag) => Assert.True(TaskWaiting.IsWaiting([flag]));
+
+    [Fact]
+    public void ApprovableSparringPlanMakesATaskWaiting()
+    {
+        Assert.True(TaskWaiting.IsWaiting([SparringFlags.Sparring, SparringFlags.Ready]));
+        Assert.False(TaskWaiting.IsWaiting([SparringFlags.Sparring]));
+        Assert.False(TaskWaiting.IsWaiting([SparringFlags.Ready]));
+        Assert.False(TaskWaiting.IsWaiting([SparringFlags.Sparring, SparringFlags.Ready, SparringFlags.TechDiscussion]));
+        Assert.False(TaskWaiting.IsWaiting([SparringFlags.Sparring, SparringFlags.Ready, SparringFlags.Approved]));
+        Assert.False(TaskWaiting.IsWaiting(["other"]));
+    }
+
+    [Fact]
+    public void NextStampsFirstTransitionKeepsRunningClockAndClearsOnLeaving()
+    {
+        Assert.Equal(Now, TaskWaiting.Next(false, true, null, Now));
+        Assert.Equal(Earlier, TaskWaiting.Next(true, true, Earlier, Now));
+        Assert.Null(TaskWaiting.Next(true, true, null, Now));
+        Assert.Null(TaskWaiting.Next(true, false, Earlier, Now));
+    }
+
+    [Fact]
+    public void AddingAWaitingFlagStampsTheTask()
+    {
+        var db = new FakeTaskDatabase();
+        var store = new TaskStore(db);
+
+        Assert.True(store.AddFlag("DFAI-1", TaskWaiting.ApprovalFlag));
+
+        Assert.NotNull(db.WaitingSince);
+        Assert.InRange(db.WaitingSince!.Value, DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddMinutes(1));
+    }
+
+    [Fact]
+    public void NeedsCloserLookAndSparringReadyAlsoStamp()
+    {
+        var closer = new FakeTaskDatabase();
+        new TaskStore(closer).AddFlag("DFAI-1", TaskWaiting.NeedsCloserLookFlag);
+        Assert.NotNull(closer.WaitingSince);
+
+        var sparring = new FakeTaskDatabase(SparringFlags.Sparring);
+        var store = new TaskStore(sparring);
+        store.AddFlag("DFAI-1", SparringFlags.Ready);
+        Assert.NotNull(sparring.WaitingSince);
+    }
+
+    [Fact]
+    public void NonWaitingFlagDoesNotStamp()
+    {
+        var db = new FakeTaskDatabase();
+        new TaskStore(db).AddFlag("DFAI-1", "other");
+        Assert.Null(db.WaitingSince);
+    }
+
+    [Fact]
+    public void SwitchFromSparringToApprovalKeepsTheTimestamp()
+    {
+        var db = new FakeTaskDatabase(SparringFlags.Sparring, SparringFlags.Ready) { WaitingSince = Earlier };
+        var store = new TaskStore(db);
+
+        store.AddFlag("DFAI-1", TaskWaiting.ApprovalFlag);
+        Assert.Equal(Earlier, db.WaitingSince);
+
+        // The plan is approved: sparring no longer waits but approval still does.
+        store.AddFlag("DFAI-1", SparringFlags.Approved);
+        Assert.Equal(Earlier, db.WaitingSince);
+    }
+
+    [Fact]
+    public void LeavingTheWaitingStateClearsTheTimestamp()
+    {
+        var db = new FakeTaskDatabase(TaskWaiting.ApprovalFlag) { WaitingSince = Earlier };
+        new TaskStore(db).RemoveFlag("DFAI-1", TaskWaiting.ApprovalFlag);
+        Assert.Null(db.WaitingSince);
+
+        var cleared = new FakeTaskDatabase(TaskWaiting.NeedsCloserLookFlag) { WaitingSince = Earlier };
+        new TaskStore(cleared).ClearFlags("DFAI-1");
+        Assert.Null(cleared.WaitingSince);
+    }
+
+    [Fact]
+    public void MoveClearsATimestampOfATaskThatIsNotWaiting()
+    {
+        var db = new FakeTaskDatabase { WaitingSince = Earlier };
+        new TaskStore(db).MoveTo("DFAI-1", TaskFlowSteps.Selected);
+        Assert.Null(db.WaitingSince);
+
+        var waiting = new FakeTaskDatabase(TaskWaiting.ApprovalFlag) { WaitingSince = Earlier };
+        new TaskStore(waiting).MoveTo("DFAI-1", TaskFlowSteps.Selected);
+        Assert.Equal(Earlier, waiting.WaitingSince);
+    }
+
+    [Fact]
+    public void ExistingWaitingRowWithNullStaysNullUntilItReentersWaiting()
+    {
+        var db = new FakeTaskDatabase(TaskWaiting.ApprovalFlag);
+        var store = new TaskStore(db);
+
+        store.AddFlag("DFAI-1", TaskWaiting.NeedsCloserLookFlag);
+        store.MoveTo("DFAI-1", TaskFlowSteps.Selected);
+        Assert.Null(db.WaitingSince);
+
+        store.ClearFlags("DFAI-1");
+        store.AddFlag("DFAI-1", TaskWaiting.ApprovalFlag);
+        Assert.NotNull(db.WaitingSince);
+    }
+
+    /// <summary>Emulates the flags and waiting_since of one task by interpreting the SQL TaskStore issues.</summary>
+    private sealed class FakeTaskDatabase(params string[] flags) : IDbConnectionFactory
+    {
+        public List<string> Flags { get; } = [.. flags];
+        public DateTime? WaitingSince { get; set; }
+
+        public IDbConnection CreateConnection() => throw new NotSupportedException();
+
+        public IBluDbCommand CreateCommand(string commandText) => new FakeCommand(this, commandText);
+        public IBluDbCommand CreateCommand(string commandText, IDbConnection connection) => new FakeCommand(this, commandText);
+
+        public int Execute(string sql, Dictionary<string, object> parameters)
+        {
+            if (sql.Contains("`waiting_since` = NULL"))
+            {
+                var had = WaitingSince is not null;
+                WaitingSince = null;
+                return had ? 1 : 0;
+            }
+            if (sql.Contains("`waiting_since` = @now"))
+            {
+                if (WaitingSince is not null) return 0;
+                WaitingSince = (DateTime)parameters["@now"];
+                return 1;
+            }
+            if (sql.StartsWith("INSERT INTO `agent_task_flags`") || sql.StartsWith("INSERT IGNORE INTO `agent_task_flags`"))
+            {
+                var flag = (string)parameters["@flag"];
+                if (Flags.Contains(flag)) return 0;
+                Flags.Add(flag);
+                return 1;
+            }
+            if (sql.StartsWith("DELETE f FROM `agent_task_flags`"))
+            {
+                var removed = parameters.TryGetValue("@flag", out var flag)
+                    ? Flags.RemoveAll(f => f == (string)flag)
+                    : Flags.RemoveAll(_ => true);
+                return removed;
+            }
+            return 1;
+        }
+
+        public IDataReader Read(string sql)
+        {
+            var table = new DataTable();
+            if (sql.Contains("FROM `task_flow_steps`"))
+            {
+                foreach (var column in new[] { "step_key", "name", "description", "sort_order", "category", "is_initial", "is_system" })
+                    table.Columns.Add(column, typeof(object));
+                table.Columns.Add("jira_status", typeof(string));
+                table.Columns.Add("auto_advance_to", typeof(string));
+                table.Columns.Add("auto_advance_when", typeof(string));
+                table.Rows.Add(TaskFlowSteps.Selected, "Selected", "", 1, "ToDo", true, false, DBNull.Value, DBNull.Value, DBNull.Value);
+                return table.CreateDataReader();
+            }
+            table.Columns.Add("flag_key", typeof(string));
+            foreach (var flag in Flags) table.Rows.Add(flag);
+            return table.CreateDataReader();
+        }
+    }
+
+    private sealed class FakeCommand(FakeTaskDatabase database, string commandText) : IBluDbCommand
+    {
+        private readonly Dictionary<string, object> _parameters = [];
+
+        public bool BindByName { get; set; }
+        public int ArrayBindCount { get; set; }
+        public string CommandText { get; set; } = commandText;
+        public CommandType CommandType { get; set; }
+        public IDataParameterCollection Parameters => throw new NotSupportedException();
+        public object ExecuteScalar() => 1L;
+        public int ExecuteNonQuery() => database.Execute(CommandText, _parameters);
+        public IDataReader ExecuteReader() => database.Read(CommandText);
+        public TReturnType ExecuteScalar<TReturnType>() => throw new NotSupportedException();
+        public void Prepare() { }
+        public IDbDataParameter AddParameter(string name, DbType dbType) => throw new NotSupportedException();
+        public IDbDataParameter AddParameter(IDbDataParameter parameter) => throw new NotSupportedException();
+
+        public IDbDataParameter AddParameter(string name, object value)
+        {
+            _parameters[name] = value;
+            return null!;
+        }
+
+        public IDbDataParameter AddParameter(string name, object value, DbType dbType, ParameterDirection direction) =>
+            AddParameter(name, value);
+
+        public void AddClobParameter(string name, object value) => throw new NotSupportedException();
+        public void Dispose() { }
+    }
+}
