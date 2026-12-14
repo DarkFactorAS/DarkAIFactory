@@ -7,7 +7,6 @@ on:
   pull_request:
     branches: [main, master]
   merge_group:
-    branches: [main, master]
   schedule:
     - cron: "17 3 * * 1"
 
