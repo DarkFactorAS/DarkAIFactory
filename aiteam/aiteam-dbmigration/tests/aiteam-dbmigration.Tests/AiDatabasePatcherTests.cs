@@ -106,7 +106,9 @@ public sealed class AiDatabasePatcherTests
                 "patch:TaskModeFlags:2", "successful",
                 "init:IntegrationSettingsWaitingAlert",
                 "patch:IntegrationSettingsWaitingAlert:1", "successful",
-                "patch:IntegrationSettingsWaitingAlert:2", "successful"
+                "patch:IntegrationSettingsWaitingAlert:2", "successful",
+                "init:IntegrationSettingsStatusOrder",
+                "patch:IntegrationSettingsStatusOrder:1", "successful"
             ]);
         }
 

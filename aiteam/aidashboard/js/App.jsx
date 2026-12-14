@@ -11,6 +11,8 @@ import ModelOrbs from "./ModelOrbs.jsx";
 import CompletedTasks from "./CompletedTasks.jsx";
 import { bumpVersion } from "./versionBump.js";
 import ActiveStatusesEditor from "./ActiveStatusesEditor.jsx";
+import StatusOrderEditor from "./StatusOrderEditor.jsx";
+import { collectKnownStatuses } from "./statusOrder.js";
 import CardLabelsEditor from "./CardLabelsEditor.jsx";
 import AiLabelsEditor from "./AiLabelsEditor.jsx";
 import { AuthProvider, useAuth } from "./auth.jsx";
@@ -18,7 +20,7 @@ import LoginPage from "./LoginPage.jsx";
 import { pageRequiresLogin } from "./navPages.js";
 import ErrorIcon from "./ErrorIcon.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
-import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, getWaitingAlertMinutes, listAgents, mergeTask, workingCapabilitiesByKey, workingIssueKeys } from "./agentApi.js";
+import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, getStatusOrder, getWaitingAlertMinutes, listAgents, listFlowSteps, mergeTask, workingCapabilitiesByKey, workingIssueKeys } from "./agentApi.js";
 import { sparringState } from "./sparringState.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { waitingForInput as waitingForInputRule } from "./waitingForInput.js";
@@ -316,6 +318,17 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
     needsCloserLookLabel: "aiagent-needs-closer-look",
     clarificationLabel: NEEDS_CLARIFICATION_LABEL,
   });
+  // Configured status order for status sort; empty (or a failed fetch) means the hardcoded order.
+  const [statusOrder, setStatusOrder] = useState([]);
+  useEffect(() => {
+    let cancelled = false;
+    getStatusOrder()
+      .then((data) => !cancelled && setStatusOrder(Array.isArray(data?.statuses) ? data.statuses : []))
+      .catch(() => !cancelled && setStatusOrder([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [labelsVersion, tasksVersion]);
   const { level: detailLevel, setLevel: setDetailLevel } = useCardDetailLevel();
   const { mode: sortMode, setMode: setSortMode } = useTaskSortMode();
   const layout = detailLevelLayout(detailLevel);
@@ -419,7 +432,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
           </select>
         </div>
         <ul className="space-y-3">
-          {groupByParent(sortTasks(items, sortMode, approvalLabels.mergeRequestedLabel), () => false).map(({ task, depth }) => {
+          {groupByParent(sortTasks(items, sortMode, approvalLabels.mergeRequestedLabel, statusOrder), () => false).map(({ task, depth }) => {
             const subtask = depth > 0;
             const working = workingKeys.has(String(task.key).toLowerCase());
             const childWorking = childWorkingKeys.has(String(task.key).toLowerCase());
@@ -782,10 +795,24 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const reloadAgents = useCallback(() => agentReloadRef.current(), []);
   const [labelsVersion, setLabelsVersion] = useState(0);
   const handleLabelsSaved = () => setLabelsVersion(bumpVersion);
+  // Known statuses for the status order editor: flow steps plus the statusKey of current tasks.
+  const [knownStatuses, setKnownStatuses] = useState(() => collectKnownStatuses([], []));
   const headerRef = useRef(null);
   const mainRef = useRef(null);
   const navRef = useRef(null);
   const [activePage, setActivePage] = useState(null);
+  useEffect(() => {
+    if (activePage !== "config") return undefined;
+    let cancelled = false;
+    Promise.all([listFlowSteps().catch(() => []), request("/api/tasks/active-ai").catch(() => [])]).then(([steps, tasks]) => {
+      if (cancelled) return;
+      const taskList = Array.isArray(tasks) ? tasks : tasks?.items ?? tasks?.tasks ?? [];
+      setKnownStatuses(collectKnownStatuses(Array.isArray(steps) ? steps : steps?.steps ?? [], taskList));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activePage]);
   const { canEdit: canEditPages } = useAuth();
   useEffect(() => {
     let cancelled = false;
@@ -898,6 +925,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           {activePage === "config" && (
             <div className="flex flex-col gap-6">
               <ActiveStatusesEditor onCancel={() => setActivePage(null)} onSaved={() => setTasksVersion(bumpVersion)} />
+              <StatusOrderEditor knownStatuses={knownStatuses} onCancel={() => setActivePage(null)} onSaved={() => setTasksVersion(bumpVersion)} />
               <CardLabelsEditor onCancel={() => setActivePage(null)} onSaved={handleLabelsSaved} />
               <AiLabelsEditor onCancel={() => setActivePage(null)} onSaved={handleLabelsSaved} />
             </div>

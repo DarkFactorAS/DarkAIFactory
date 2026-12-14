@@ -15,6 +15,11 @@ public sealed class TeamNameEndpointsTests
 {
     private const string Token = TestAuthHandler.Token;
 
+    private sealed class NoopStatusOrderStore : IStatusOrderStore
+    {
+        public void Save(IReadOnlyList<string> statuses) { }
+    }
+
     private sealed class NoopLabelsStore : IAiLabelsStore
     {
         public void Save(IReadOnlyList<string> labels) { }
@@ -55,6 +60,7 @@ public sealed class TeamNameEndpointsTests
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton<ITeamNameStore>(store);
         builder.Services.AddSingleton<IAiLabelsStore>(new NoopLabelsStore());
+        builder.Services.AddSingleton<IStatusOrderStore>(new NoopStatusOrderStore());
         builder.Services.AddSingleton<IActiveStatusesStore>(new NoopStatusesStore());
         builder.Services.AddSingleton<ICardLabelsStore>(new NoopCardLabelsStore());
         builder.Services.AddSingleton(settings);

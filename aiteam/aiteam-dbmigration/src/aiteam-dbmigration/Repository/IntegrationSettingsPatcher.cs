@@ -226,4 +226,32 @@ public static class IntegrationSettingsPatcher
             """);
         return patcher.Successful();
     }
+
+    // DFAI-457: Dashboard.StatusOrder (comma-separated Jira status names; empty = default order).
+    // Runs after RunWaitingAlertMinutes, which owns the previous ck_settings_scope constraint.
+    public static bool RunStatusOrder(IDBPatcher patcher)
+    {
+        const string system = "IntegrationSettingsStatusOrder";
+        patcher.Init(system);
+        patcher.Patch(system, 1,
+            """
+            ALTER TABLE `settings`
+                DROP CONSTRAINT `ck_settings_scope`,
+                ADD CONSTRAINT `ck_settings_scope` CHECK (
+                    (`client` = 'shared' AND `name` NOT IN
+                        ('GitHub.GitHubRepositoryToken', 'Claude.AnthropicApiKey', 'Claude.AgentModel',
+                         'GitHub.AgentModel', 'Jira.JiraPickupLabel', 'Jira.JiraAnalyzedLabel',
+                         'Dashboard.AiLabels', 'Dashboard.ActiveStatuses', 'Dashboard.CardLabels', 'Dashboard.TeamName',
+                         'Dashboard.WaitingAlertMinutes', 'Dashboard.StatusOrder'))
+                    OR
+                    (`client` = 'aidashboard' AND `name` IN
+                        ('Dashboard.AiLabels', 'Dashboard.ActiveStatuses', 'Dashboard.CardLabels',
+                         'Dashboard.TeamName', 'Dashboard.WaitingAlertMinutes', 'Dashboard.StatusOrder'))
+                    OR
+                    (`client` = 'aiagent' AND `name` IN
+                        ('GitHub.GitHubRepositoryToken', 'Claude.AnthropicApiKey'))
+                )
+            """);
+        return patcher.Successful();
+    }
 }

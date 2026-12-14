@@ -191,6 +191,14 @@ export const saveActiveStatuses = (statuses) =>
     body: JSON.stringify({ statuses }),
   });
 
+export const getStatusOrder = () => request("/api/settings/status-order");
+
+export const saveStatusOrder = (statuses) =>
+  request("/api/settings/status-order", {
+    method: "PUT",
+    body: JSON.stringify({ statuses }),
+  });
+
 export const getCardLabels = () => request("/api/settings/card-labels");
 
 export const saveCardLabels = (labels) =>
