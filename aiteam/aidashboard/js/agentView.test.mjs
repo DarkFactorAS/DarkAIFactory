@@ -54,3 +54,8 @@ test("each view shows exactly its fields", () => {
   assert.deepEqual(agentViewFields("medium"), { role: true, projects: true, errorIcon: true, modelLine: false, metrics: false });
   assert.deepEqual(agentViewFields("small"), { role: false, projects: false, errorIcon: false, modelLine: false, metrics: false });
 });
+
+test("none view is valid and hides every field", () => {
+  assert.equal(normalizeAgentView("none"), "none");
+  assert.deepEqual(agentViewFields("none"), { role: false, projects: false, errorIcon: false, modelLine: false, metrics: false });
+});

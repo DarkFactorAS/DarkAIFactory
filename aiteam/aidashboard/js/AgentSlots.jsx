@@ -32,7 +32,7 @@ function writeAutoHide(value) {
   }
 }
 
-const VIEW_LABELS = { full: "Full", medium: "Medium", small: "Small" };
+const VIEW_LABELS = { full: "Full", medium: "Medium", small: "Small", none: "None" };
 
 function AgentViewSelector({ view, onChange }) {
   return (
@@ -140,10 +140,11 @@ export default function AgentSlots({ agents, nowMs, error }) {
   }, []);
 
   useEffect(() => {
+    if (agentView === "none") return undefined;
     loadMetrics();
     const timer = setInterval(loadMetrics, POLL_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [loadMetrics]);
+  }, [loadMetrics, agentView]);
 
   // Auto-hide drops agents that are disabled or offline.
   const shownAgents = (agents ?? []).filter((agent) => {
@@ -173,7 +174,7 @@ export default function AgentSlots({ agents, nowMs, error }) {
           Unable to load agents: {error}
         </p>
       )}
-      {agents && (
+      {agents && agentView !== "none" && (
         <ul className="flex flex-col gap-3">
           {[...shownAgents].sort(compareByContainer).map((agent) => (
             <AgentCard key={agent.id} agent={agent} metrics={metrics[agent.id]} view={agentView} nowMs={nowMs} />
