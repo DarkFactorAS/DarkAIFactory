@@ -100,6 +100,29 @@ public sealed class AgentLoop(
         _lastName = agent.Name;
         using var nameScope = AgentLog.BeginScope(agent.Name);
         var enabled = repository.GetEnabledCapabilities(agentId);
+        if (agent.ModelPaused)
+        {
+            // DFAI-477: not a failure; nothing is claimed, so the work is picked up once the model is active again.
+            AgentLog.LogOutput(
+                DFLogLevel.WARNING, "AgentLoop",
+                $"Agent {agentId} skipped: model '{agent.LlmModel}' ({agent.LlmProvider}) is paused; will retry next cycle");
+            WriteStatus(AgentState.Idle, null, null);
+            return true;
+        }
+
+        if (agent.ModelInactive)
+        {
+            var message = $"Model '{agent.LlmModel}' ({agent.LlmProvider}) is inactive; the run was not started";
+            AgentLog.LogOutput(DFLogLevel.ERROR, "AgentLoop", $"Agent {agentId}: {message}");
+            foreach (var capability in _capabilities.Where(capability => enabled.Contains(capability.Kind)))
+            {
+                ReportError(capability.Kind, null, message);
+            }
+
+            WriteStatus(AgentState.Error, null, null);
+            return true;
+        }
+
         // A failed rules read fails the cycle (retried next cycle) instead of running prompts without their rules.
         var context = new AgentContext(agent, repository.GetProjectKeys(agentId), new StatusClaimLock(this, claimLock),
             new ErrorSink(this), rules?.Load());
