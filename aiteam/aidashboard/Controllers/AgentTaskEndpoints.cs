@@ -68,7 +68,7 @@ public static class AgentTaskEndpoints
             id = task.Id, key = task.Key, projectKey = task.ProjectKey, title = task.Title, description = task.Description,
             step = task.StepKey, issueType = task.IssueType, parentKey = task.ParentKey, flags = task.Flags,
             blockers = task.Blockers.Select(blocker => blocker.Key), jiraKey = task.JiraKey, created = task.Created,
-            updated = task.Updated, subtasks
+            updated = task.Updated, waitingSince = ActiveAiTaskService.FormatWaitingSince(task.WaitingSince), subtasks
         };
     }
 
@@ -194,7 +194,8 @@ public static class AgentTaskEndpoints
         blockers = task.Blockers.Select(blocker => blocker.Key),
         jiraKey = task.JiraKey,
         created = task.Created,
-        updated = task.Updated
+        updated = task.Updated,
+        waitingSince = ActiveAiTaskService.FormatWaitingSince(task.WaitingSince)
     };
 
     private static IResult Guard(Func<IResult> action)

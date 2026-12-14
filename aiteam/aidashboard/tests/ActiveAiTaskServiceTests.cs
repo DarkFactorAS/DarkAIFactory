@@ -200,6 +200,66 @@ public sealed class ActiveAiTaskServiceTests
     }
 
     [Fact]
+    public async Task WaitingSince_of_a_plain_task_is_its_own_utc_iso_value()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1");
+        store.SetWaitingSince("DFAI-1", new DateTime(2026, 3, 1, 10, 0, 0, DateTimeKind.Utc));
+
+        var task = await Service(store).FindAsync("DFAI-1", CancellationToken.None);
+
+        Assert.Equal("2026-03-01T10:00:00.000Z", task!.WaitingSince);
+    }
+
+    [Fact]
+    public async Task WaitingSince_is_null_without_a_value()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1");
+
+        var task = await Service(store).FindAsync("DFAI-1", CancellationToken.None);
+
+        Assert.Null(task!.WaitingSince);
+    }
+
+    [Fact]
+    public async Task Subtask_returns_its_own_WaitingSince_and_the_mastertask_the_oldest_of_its_waiting_subtasks()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1");
+        store.Add("DFAI-2");
+        store.Add("DFAI-3");
+        store.Add("DFAI-4");
+        store.SetSubtask("DFAI-2", "DFAI-1");
+        store.SetSubtask("DFAI-3", "DFAI-1");
+        store.SetSubtask("DFAI-4", "DFAI-1");
+        store.SetWaitingSince("DFAI-1", new DateTime(2026, 3, 5, 0, 0, 0, DateTimeKind.Utc));
+        store.SetWaitingSince("DFAI-2", new DateTime(2026, 3, 3, 9, 0, 0, DateTimeKind.Utc));
+        store.SetWaitingSince("DFAI-3", new DateTime(2026, 3, 2, 8, 30, 0, DateTimeKind.Utc));
+
+        var parent = await Service(store).FindAsync("DFAI-1", CancellationToken.None);
+
+        Assert.Equal("2026-03-02T08:30:00.000Z", parent!.WaitingSince);
+        Assert.Equal(["2026-03-03T09:00:00.000Z", "2026-03-02T08:30:00.000Z", null],
+            parent.Subtasks.Select(s => s.WaitingSince));
+    }
+
+    [Fact]
+    public async Task Mastertask_without_waiting_subtasks_falls_back_to_its_own_value()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1");
+        store.Add("DFAI-2");
+        store.SetSubtask("DFAI-2", "DFAI-1");
+        var service = Service(store);
+
+        Assert.Null((await service.FindAsync("DFAI-1", CancellationToken.None))!.WaitingSince);
+
+        store.SetWaitingSince("DFAI-1", new DateTime(2026, 3, 5, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Equal("2026-03-05T00:00:00.000Z", (await service.FindAsync("DFAI-1", CancellationToken.None))!.WaitingSince);
+    }
+
+    [Fact]
     public async Task Subtask_exposes_its_flags()
     {
         var store = new InMemoryTaskStore();
