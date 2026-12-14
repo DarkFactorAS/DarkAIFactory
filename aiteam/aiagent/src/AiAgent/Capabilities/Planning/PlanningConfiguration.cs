@@ -45,10 +45,10 @@ internal sealed record PlanningConfiguration(
                 $"Manager project {project.Id}: target_repository_url must be an https GitHub repository URL in the form https://github.com/owner/repository.");
         }
 
-        var jiraProjectKey = project.JiraProjectKey.Trim();
-        if (jiraProjectKey.Length == 0)
+        var projectKey = project.ProjectKey.Trim();
+        if (projectKey.Length == 0)
         {
-            throw new InvalidOperationException($"Manager project {project.Id}: jira_project_key must not be empty.");
+            throw new InvalidOperationException($"Manager project {project.Id}: project_key must not be empty.");
         }
 
         var planned = labels.Get("PlannedLabel");
@@ -72,7 +72,7 @@ internal sealed record PlanningConfiguration(
             throw new InvalidOperationException("Jira.JiraAutoApproveSmallChanges must be true or false.");
         }
 
-        var query = TaskQuery.ForProject(jiraProjectKey) with
+        var query = TaskQuery.ForProject(projectKey) with
         {
             Steps = [TaskFlowSteps.Selected],
             ExcludeEpics = true,

@@ -185,8 +185,8 @@ are set. Without that, nothing below is shown and Jira is never called.
   and completed task rows of tasks with a Jira issue show a **Jira KEY** link (`jira-link`) that opens the issue in a new tab; `/api/tasks/active-ai`
   and `/api/tasks/completed` return `jiraKey`.
 - `GET /api/jira/issues` (public): `{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task }] }`
-  with the 50 most recently updated open issues (`statusCategory != Done`) of the configured projects, read with the
-  Jira API (read-only). Issues connected to an AI task through `agent_tasks.jira_key` (case-insensitive, any step) are
+  with the 50 most recently updated open issues (`statusCategory != Done`) of the configured projects that have a `jiraProjectKey`, read with the
+  Jira API (read-only; projects without one are skipped). Issues connected to an AI task through `agent_tasks.jira_key` (case-insensitive, any step) are
   left out, so `task` is always null. Jira failures return 502 with a generic message; credentials are never returned or logged.
   The **Jira issues** panel in the right column, above Completed tasks (`jira-issues-panel`) shows them with a dotted border (to tell them
   apart from AI task cards) and polls every 30 seconds. The chevron next to the title (`jira-issues-toggle`) collapses
@@ -262,12 +262,14 @@ default. It is always rendered as text. Logged out the overlay shows the name re
 `settings[aidashboard, Dashboard.WaitingAlertMinutes]`. The Settings overlay has a field to view and edit it.
 
 Projects (DFAI-252): the settings overlay has a "Projects" section (`js/ProjectsEditor.jsx`) that lists, adds, edits and
-removes `manager_projects` rows. `GET /api/settings/projects` (public) returns `[{ id, jiraProjectKey, targetRepositoryUrl, autoMerge }]`;
+removes `manager_projects` rows. `GET /api/settings/projects` (public) returns `[{ id, projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge }]` (`projectKey` is the identity, `jiraProjectKey` is optional and `null` when empty);
 `POST` and `PUT` also accept `autoMerge` (boolean, default false; the Auto merge checkbox of the Projects editor): the Review capability merges pull requests automatically only for projects where it is on (sub-task pull requests into a parent branch are always merged automatically once ready). `POST /api/settings/projects`, `PUT /api/settings/projects/{id}` and `DELETE /api/settings/projects/{id}` need a login (401
-otherwise). The key is trimmed and uppercased and must match `^[A-Z][A-Z0-9_]{0,254}$`; the URL must be an absolute
-`https://` URL without user-info, at most 2048 characters (400 otherwise). A duplicate key returns 409. Removing a project is
-refused with 409 while `agent_projects`, `manager_plans` or `agent_plans` rows reference it, and renaming the key is refused
-with 409 while `agent_projects` rows use the old key (changing only the URL is always allowed). 404 for an unknown id. No
+otherwise). Both keys are trimmed and uppercased and must match `^[A-Z][A-Z0-9_]{0,254}$`; an empty `jiraProjectKey` is
+accepted (the project is then skipped by the Jira board and the Jira mirror); the URL must be an absolute
+`https://` URL without user-info, at most 2048 characters (400 otherwise). A duplicate `projectKey` returns 409
+("A project with this project key already exists."). The `projectKey` cannot change on update (400); only `jiraProjectKey`,
+the URL and `autoMerge` can. Removing a project relies on the database cascade of the `project_key` foreign keys (agent
+projects, tasks, ...) and is only refused with 409 while `agent_plans` rows reference it. 404 for an unknown id. No
 restart is needed: aiagent reloads the table every polling cycle and the New task selector refreshes after a change.
 Manual check: logged out the list is read-only; logged in, add a project and see it in the New task selector and the agent
 editor, edit its URL, try removing a project an agent uses (409 message in the alert), remove an unused one.

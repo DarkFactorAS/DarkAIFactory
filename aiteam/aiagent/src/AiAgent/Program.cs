@@ -82,7 +82,10 @@ var jiraCapability = new JiraCapability(
     () => JiraCapabilityConfig.TryFrom(new IntegrationSettingsRepository(connectionFactory).Load("aiagent", pollSeconds)),
     config => new JiraClient(config),
     taskStore,
-    runRecorder);
+    runRecorder,
+    () => new ManagerProjectRepository(connectionFactory).GetProjects()
+        .Where(project => project.HasJira)
+        .ToDictionary(project => project.ProjectKey, project => project.JiraProjectKey!.Trim(), StringComparer.OrdinalIgnoreCase));
 var scrumMasterCapability = new ScrumMasterCapability(
     () => ScrumMasterConfig.From(
         taskStore.GetSteps(),
@@ -92,7 +95,7 @@ var scrumMasterCapability = new ScrumMasterCapability(
     new AgentPullRequestRepository(connectionFactory),
     new GitHubMergeChecker(),
     key => new ManagerProjectRepository(connectionFactory).GetProjects()
-        .Where(project => string.Equals(project.JiraProjectKey, key, StringComparison.OrdinalIgnoreCase))
+        .Where(project => string.Equals(project.ProjectKey, key, StringComparison.OrdinalIgnoreCase))
         .Select(project => Uri.TryCreate(project.TargetRepositoryUrl, UriKind.Absolute, out var url) ? url : null)
         .FirstOrDefault(),
     runRecorder,
@@ -147,7 +150,7 @@ else
     var autoMergeKeys = new CachedAutoMergeKeys(
         () => new ManagerProjectRepository(connectionFactory).GetProjects()
             .Where(project => project.AutoMerge)
-            .Select(project => project.JiraProjectKey)
+            .Select(project => project.ProjectKey)
             .ToHashSet(StringComparer.OrdinalIgnoreCase),
         TimeSpan.FromSeconds(Math.Max(1, pollSeconds)));
     capabilities = capabilities.Append(new ReviewCapability(

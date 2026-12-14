@@ -4,39 +4,42 @@ using DFCommonLib.DataAccess;
 
 namespace AiDashboard.Projects;
 
-public sealed record ManagerProjectView(long Id, string JiraProjectKey, string TargetRepositoryUrl, bool AutoMerge);
+public sealed record ManagerProjectView(long Id, string ProjectKey, string? JiraProjectKey, string TargetRepositoryUrl, bool AutoMerge);
 
-public enum ProjectWriteStatus { Ok, NotFound, Duplicate, Referenced }
+public enum ProjectWriteStatus { Ok, NotFound, Duplicate, Referenced, KeyChanged }
 
 public sealed record ProjectWriteResult(ProjectWriteStatus Status, ManagerProjectView? Project = null);
 
 public interface IManagerProjectRepository
 {
     IReadOnlyList<ManagerProjectView> List();
-    ProjectWriteResult Create(string key, string url, bool autoMerge);
-    ProjectWriteResult Update(long id, string key, string url, bool autoMerge);
+    ProjectWriteResult Create(string projectKey, string? jiraProjectKey, string url, bool autoMerge);
+    ProjectWriteResult Update(long id, string projectKey, string? jiraProjectKey, string url, bool autoMerge);
     ProjectWriteResult Delete(long id);
 }
 
-// Maintains the manager_projects table. The table is referenced by agent_projects (by key, no cascade)
-// and by agent_plans (by id), so writes that would orphan those rows report Referenced.
+// Maintains the manager_projects table. project_key is the identity (unique, immutable); jira_project_key is optional
+// and stored as an empty string when absent. Child tables keyed by project_key are removed by the database cascade;
+// agent_plans is referenced by id, so deleting a project that still has plans reports Referenced.
 public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFactory) : IManagerProjectRepository
 {
     public IReadOnlyList<ManagerProjectView> List()
     {
         var result = new List<ManagerProjectView>();
         using var command = connectionFactory.CreateCommand(
-            "SELECT id, jira_project_key, target_repository_url, auto_merge FROM manager_projects ORDER BY jira_project_key, id");
+            "SELECT id, project_key, jira_project_key, target_repository_url, auto_merge FROM manager_projects ORDER BY project_key, id");
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
-            result.Add(new ManagerProjectView(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetBoolean(3)));
+            result.Add(new ManagerProjectView(
+                reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
+                reader.GetString(3), reader.GetBoolean(4)));
         }
 
         return result;
     }
 
-    public ProjectWriteResult Create(string key, string url, bool autoMerge)
+    public ProjectWriteResult Create(string projectKey, string? jiraProjectKey, string url, bool autoMerge)
     {
         ProjectWriteResult result = new(ProjectWriteStatus.Ok);
         try
@@ -44,13 +47,13 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
             InTransaction((connection, transaction) =>
             {
                 Run(connection, transaction,
-                    "INSERT INTO manager_projects (jira_project_key, target_repository_url, auto_merge) VALUES (@key, @url, @autoMerge)",
-                    ("@key", key), ("@url", url), ("@autoMerge", autoMerge));
+                    "INSERT INTO manager_projects (project_key, jira_project_key, target_repository_url, auto_merge) VALUES (@key, @jiraKey, @url, @autoMerge)",
+                    ("@key", projectKey), ("@jiraKey", jiraProjectKey ?? string.Empty), ("@url", url), ("@autoMerge", autoMerge));
                 using var command = connection.CreateCommand();
                 command.Transaction = transaction;
                 command.CommandText = "SELECT LAST_INSERT_ID()";
                 var id = Convert.ToInt64(command.ExecuteScalar());
-                result = new(ProjectWriteStatus.Ok, new ManagerProjectView(id, key, url, autoMerge));
+                result = new(ProjectWriteStatus.Ok, new ManagerProjectView(id, projectKey, NullIfEmpty(jiraProjectKey), url, autoMerge));
             });
         }
         catch (DbException ex) when (IsDuplicate(ex))
@@ -61,7 +64,7 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
         return result;
     }
 
-    public ProjectWriteResult Update(long id, string key, string url, bool autoMerge)
+    public ProjectWriteResult Update(long id, string projectKey, string? jiraProjectKey, string url, bool autoMerge)
     {
         ProjectWriteResult result = new(ProjectWriteStatus.Ok);
         try
@@ -69,34 +72,29 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
             InTransaction((connection, transaction) =>
             {
                 var oldKey = ScalarString(connection, transaction,
-                    "SELECT jira_project_key FROM manager_projects WHERE id = @id FOR UPDATE", ("@id", id));
+                    "SELECT project_key FROM manager_projects WHERE id = @id FOR UPDATE", ("@id", id));
                 if (oldKey is null)
                 {
                     result = new(ProjectWriteStatus.NotFound);
                     return;
                 }
 
-                if (!string.Equals(oldKey, key, StringComparison.Ordinal) &&
-                    Count(connection, transaction,
-                        "SELECT COUNT(*) FROM agent_projects WHERE project_key = @key", ("@key", oldKey)) > 0)
+                if (!string.Equals(oldKey, projectKey, StringComparison.Ordinal))
                 {
-                    result = new(ProjectWriteStatus.Referenced);
+                    result = new(ProjectWriteStatus.KeyChanged);
                     return;
                 }
 
                 Run(connection, transaction,
-                    "UPDATE manager_projects SET jira_project_key = @key, target_repository_url = @url, auto_merge = @autoMerge WHERE id = @id",
-                    ("@key", key), ("@url", url), ("@autoMerge", autoMerge), ("@id", id));
-                result = new(ProjectWriteStatus.Ok, new ManagerProjectView(id, key, url, autoMerge));
+                    "UPDATE manager_projects SET jira_project_key = @jiraKey, target_repository_url = @url, auto_merge = @autoMerge WHERE id = @id",
+                    ("@jiraKey", jiraProjectKey ?? string.Empty), ("@url", url), ("@autoMerge", autoMerge), ("@id", id));
+                result = new(ProjectWriteStatus.Ok,
+                    new ManagerProjectView(id, projectKey, NullIfEmpty(jiraProjectKey), url, autoMerge));
             });
         }
         catch (DbException ex) when (IsDuplicate(ex))
         {
             return new(ProjectWriteStatus.Duplicate);
-        }
-        catch (DbException ex) when (IsForeignKey(ex))
-        {
-            return new(ProjectWriteStatus.Referenced);
         }
 
         return result;
@@ -109,20 +107,16 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
         {
             InTransaction((connection, transaction) =>
             {
-                var key = ScalarString(connection, transaction,
-                    "SELECT jira_project_key FROM manager_projects WHERE id = @id FOR UPDATE", ("@id", id));
-                if (key is null)
+                var exists = Count(connection, transaction,
+                    "SELECT COUNT(*) FROM manager_projects WHERE id = @id FOR UPDATE", ("@id", id));
+                if (exists == 0)
                 {
                     result = new(ProjectWriteStatus.NotFound);
                     return;
                 }
 
-                var references =
-                    Count(connection, transaction,
-                        "SELECT COUNT(*) FROM agent_projects WHERE project_key = @key", ("@key", key)) +
-                    Count(connection, transaction,
-                        "SELECT COUNT(*) FROM agent_plans WHERE manager_project_id = @id", ("@id", id));
-                if (references > 0)
+                if (Count(connection, transaction,
+                        "SELECT COUNT(*) FROM agent_plans WHERE manager_project_id = @id", ("@id", id)) > 0)
                 {
                     result = new(ProjectWriteStatus.Referenced);
                     return;
@@ -145,6 +139,8 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
 
     private static bool IsForeignKey(DbException ex) =>
         ex.Message.Contains("foreign key constraint", StringComparison.OrdinalIgnoreCase);
+
+    private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
 
     private void InTransaction(Action<IDbConnection, IDbTransaction> work)
     {

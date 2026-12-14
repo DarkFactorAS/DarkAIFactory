@@ -46,7 +46,7 @@ internal sealed class BuilderCapability(
     {
         var settings = loadSettings();
         var projects = loadProjects()
-            .Where(project => context.ProjectKeys.Contains(project.JiraProjectKey, StringComparer.OrdinalIgnoreCase))
+            .Where(project => context.ProjectKeys.Contains(project.ProjectKey, StringComparer.OrdinalIgnoreCase))
             .ToList();
         foreach (var project in projects)
         {
@@ -55,12 +55,12 @@ internal sealed class BuilderCapability(
             IReadOnlyList<BuilderIssue> candidates;
             try
             {
-                candidates = await jira.FindWorkAsync(BuildQuery(settings, project.JiraProjectKey, ApprovalLabel), cancellationToken);
+                candidates = await jira.FindWorkAsync(BuildQuery(settings, project.ProjectKey, ApprovalLabel), cancellationToken);
             }
             catch (Exception exception) when (
                 !cancellationToken.IsCancellationRequested && exception is HttpRequestException or OperationCanceledException)
             {
-                AgentLog.LogOutput(DFLogLevel.ERROR, Log, $"Task polling failed for {project.JiraProjectKey}: {exception.Message}. Retrying next cycle.");
+                AgentLog.LogOutput(DFLogLevel.ERROR, Log, $"Task polling failed for {project.ProjectKey}: {exception.Message}. Retrying next cycle.");
                 continue;
             }
 
