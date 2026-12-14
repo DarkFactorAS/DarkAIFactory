@@ -3,9 +3,8 @@ using DFCommonLib.DataAccess;
 namespace dbmigration.Repository;
 
 /// <summary>
-/// Per-provider pause switch (<c>llm_providers</c>). Pausing now lives on the provider; the legacy
-/// <c>paused</c> value stays in the <c>llm_models.status</c> enum but is never written, so existing
-/// paused models are converted to active. Every patch is idempotent.
+/// Per-provider pause storage (<c>llm_providers</c>). Existing model statuses are preserved while
+/// runtime pause enforcement continues to use <c>llm_models.status</c>. Every patch is idempotent.
 /// </summary>
 public static class LlmProvidersPatcher
 {
@@ -29,8 +28,7 @@ public static class LlmProvidersPatcher
             INSERT IGNORE INTO `llm_providers` (`provider`, `paused`) VALUES
                 ('Claude', FALSE),
                 ('Copilot', FALSE)
-            """,
-            "UPDATE `llm_models` SET `status` = 'active' WHERE `status` = 'paused'"
+            """
         ];
 
         for (var i = 0; i < patches.Length; i++)

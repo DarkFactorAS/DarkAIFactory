@@ -87,7 +87,6 @@ public sealed class AiDatabasePatcherTests
                 "init:LlmProviders",
                 "patch:LlmProviders:1", "successful",
                 "patch:LlmProviders:2", "successful",
-                "patch:LlmProviders:3", "successful",
                 "init:CapabilityRules",
                 "patch:CapabilityRules:1", "successful",
                 "patch:CapabilityRules:2", "successful",
