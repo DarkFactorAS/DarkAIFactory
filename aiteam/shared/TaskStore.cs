@@ -786,8 +786,9 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             }
 
             var isWaiting = TaskWaiting.IsWaiting(ReadFlagsLocked(connection, transaction, taskId), approvalLabel);
-            // Already waiting: the clock keeps running (also for an existing row whose waiting_since is NULL).
-            if (!(isWaiting && wasWaiting))
+            // Already waiting: the clock keeps running (WaitingSinceSql only stamps a NULL, which reconciles rows that
+            // started waiting under the old rule and have no waiting_since yet).
+            if (isWaiting || wasWaiting)
             {
                 using var waiting = CreateTransactionCommand(
                     WaitingSinceSql(isWaiting, "`id` = @task"), connection, transaction,
@@ -1056,7 +1057,6 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 UPDATE `agent_tasks`
                 SET `jira_synced_hash` = @hash, `jira_labels_synced` = TRUE, `updated` = `updated`,
                     `waiting_since` = CASE WHEN @waiting = FALSE THEN NULL
-                        WHEN @wasWaiting = TRUE THEN `waiting_since`
                         ELSE COALESCE(`waiting_since`, @now) END
                 WHERE `id` = @id AND `jira_labels_synced` = FALSE
                 """,
