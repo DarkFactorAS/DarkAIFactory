@@ -362,7 +362,7 @@ failed label is on or when not logged in; check light and dark themes.
 
 The Agents heading has a Full / Medium / Small / None selector (`data-testid="agent-view-selector"`, `aria-pressed` buttons). The choice is stored in localStorage (`aidashboard.agentView`, via `js/useAgentView.js`) and defaults to Small; invalid stored values fall back to Small. Full shows name, role, capability chips, status badge, model/provider line, projects, error icon and all-time metrics. Medium drops the model/provider line and the metrics. Small shows only name, capability chips and the status badge. None hides the agent list entirely (no `agent-card` elements, and no metrics polling). The main page has no Edit, Add agent or All/7d controls.
 
-Manual check: switch between the three views and reload to confirm the choice persists; a new browser profile shows Small; status changes within one poll after updating `agent_status`; Offline after a stale
+Manual check: switch between the four views and reload to confirm the choice persists; a new browser profile shows Small; status changes within one poll after updating `agent_status`; Offline after a stale
 heartbeat; setting `agent_status.state` to Running with a fresh heartbeat highlights the card border within one poll, while a stale heartbeat or disabling the agent removes it.
 
 Error icons (DFAI-268): `GET /api/agents` adds `status.lastError { at, capability, issueKey, message }` (null when there is
