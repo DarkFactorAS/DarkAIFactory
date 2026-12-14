@@ -874,7 +874,12 @@ public sealed class ReviewCapabilityTests
             All.Where(stored => stored.PullRequest.AgentId == agentId).ToList();
         public IReadOnlyList<StoredAgentPullRequest> GetAllStored() => All;
         public List<(long Id, PullRequestState State)> Marks { get; } = [];
-        public void MarkState(long id, PullRequestState state) => Marks.Add((id, state));
+        public void MarkState(long id, PullRequestState state)
+        {
+            Marks.Add((id, state));
+            var index = All.FindIndex(pr => pr.Id == id);
+            All[index] = All[index] with { State = state };
+        }
         public List<(long Id, string? Reason)> Blocked { get; } = [];
         public void SetAutoMergeBlocked(long id, string? reason) => Blocked.Add((id, reason));
     }
@@ -1230,6 +1235,114 @@ public sealed class ReviewCapabilityTests
 
         Assert.Equal([(5L, expected)], repo.Marks);
         Assert.Empty(git.Calls);
+    }
+
+    private sealed class TerminalTracker : ITaskTracker
+    {
+        public Dictionary<string, (string? Parent, HashSet<string> Labels)> Issues { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public string? FailKey { get; set; }
+
+        public Task<TrackedIssue> GetIssueAsync(string key, CancellationToken ct)
+        {
+            if (string.Equals(key, FailKey, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("task store unavailable");
+            }
+
+            var issue = Issues[key];
+            return Task.FromResult(new TrackedIssue(key, "", "") { ParentKey = issue.Parent, Labels = issue.Labels.ToArray() });
+        }
+
+        public Task<IReadOnlyList<TrackedIssue>> SearchAsync(TaskQuery query, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<TrackedIssue>>([]);
+        public Task RemoveLabelAsync(string key, string label, CancellationToken ct)
+        {
+            Issues[key].Labels.Remove(label);
+            return Task.CompletedTask;
+        }
+        public Task AddLabelAsync(string key, string label, CancellationToken ct) => throw new NotSupportedException();
+        public Task AddCommentAsync(string key, string text, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<string>> GetCommentsAsync(string key, CancellationToken ct) => throw new NotSupportedException();
+        public Task AddBlockerLabelAsync(string key, string label, CancellationToken ct) => throw new NotSupportedException();
+        public Task RemoveBlockerLabelAsync(string key, string label, CancellationToken ct) => throw new NotSupportedException();
+        public Task TransitionToAsync(string key, string status, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    [Theory]
+    [InlineData("MERGED", PullRequestState.Merged)]
+    [InlineData("CLOSED", PullRequestState.Closed)]
+    public async Task TerminalPullRequestRetriesFailedReviewStuckSync(string githubState, PullRequestState expected)
+    {
+        var repo = new PrRepo();
+        var tracker = new TerminalTracker { FailKey = "DFAI-1" };
+        tracker.Issues["DFAI-1"] = (null, [ReviewCapability.ReviewStuckLabel]);
+        var capability = new ReviewCapability(
+            new ReviewOptions("t", "reviewer", 3), repo, new FakeStore(), new FakeGit([]),
+            new RunnerClient(new Uri("http://runner.invalid"), new GraphQlStub()), new GraphQlStub(githubState),
+            createTaskTracker: () => tracker);
+        var context = new AgentContext(
+            new AgentDefinition(1, "a", "r", "b", "Claude", null, true, false), ["DFAI"], new NoLock());
+
+        await capability.RunCycleAsync(context, default);
+        Assert.Empty(repo.Marks);
+        Assert.Contains(ReviewCapability.ReviewStuckLabel, tracker.Issues["DFAI-1"].Labels);
+
+        tracker.FailKey = null;
+        await capability.RunCycleAsync(context, default);
+        await capability.RunCycleAsync(context, default);
+        Assert.Equal([(5L, expected)], repo.Marks);
+        Assert.Empty(tracker.Issues["DFAI-1"].Labels);
+    }
+
+    [Fact]
+    public async Task TerminalPullRequestRetriesWhenParentSyncFailsAfterChildClears()
+    {
+        var repo = new PrRepo();
+        var tracker = new TerminalTracker { FailKey = "DFAI-2" };
+        tracker.Issues["DFAI-1"] = ("DFAI-2", [ReviewCapability.ReviewStuckLabel]);
+        tracker.Issues["DFAI-2"] = (null, [ReviewCapability.ReviewStuckLabel]);
+        var capability = new ReviewCapability(
+            new ReviewOptions("t", "reviewer", 3), repo, new FakeStore(), new FakeGit([]),
+            new RunnerClient(new Uri("http://runner.invalid"), new GraphQlStub()), new GraphQlStub("MERGED"),
+            createTaskTracker: () => tracker);
+        var context = new AgentContext(
+            new AgentDefinition(1, "a", "r", "b", "Claude", null, true, false), ["DFAI"], new NoLock());
+
+        await capability.RunCycleAsync(context, default);
+        Assert.Empty(repo.Marks);
+        Assert.Empty(tracker.Issues["DFAI-1"].Labels);
+        Assert.Contains(ReviewCapability.ReviewStuckLabel, tracker.Issues["DFAI-2"].Labels);
+
+        tracker.FailKey = null;
+        await capability.RunCycleAsync(context, default);
+        Assert.Equal([(5L, PullRequestState.Merged)], repo.Marks);
+        Assert.Empty(tracker.Issues["DFAI-2"].Labels);
+    }
+
+    [Fact]
+    public async Task TerminalPullRequestsAreMarkedOnlyForSuccessfullySynchronizedTasks()
+    {
+        var repo = new PrRepo();
+        repo.All.Add(new StoredAgentPullRequest(6, Pr().PullRequest with { JiraKey = "DFAI-2", PullRequestNumber = 8 }));
+        var tracker = new TerminalTracker { FailKey = "DFAI-1" };
+        tracker.Issues["DFAI-1"] = (null, [ReviewCapability.ReviewStuckLabel]);
+        tracker.Issues["DFAI-2"] = (null, [ReviewCapability.ReviewStuckLabel]);
+        var capability = new ReviewCapability(
+            new ReviewOptions("t", "reviewer", 3), repo, new FakeStore(), new FakeGit([]),
+            new RunnerClient(new Uri("http://runner.invalid"), new GraphQlStub()), new GraphQlStub("CLOSED"),
+            createTaskTracker: () => tracker);
+        var context = new AgentContext(
+            new AgentDefinition(1, "a", "r", "b", "Claude", null, true, false), ["DFAI"], new NoLock());
+
+        await capability.RunCycleAsync(context, default);
+        Assert.Equal([(6L, PullRequestState.Closed)], repo.Marks);
+        Assert.Contains(ReviewCapability.ReviewStuckLabel, tracker.Issues["DFAI-1"].Labels);
+        Assert.Empty(tracker.Issues["DFAI-2"].Labels);
+
+        tracker.FailKey = null;
+        await capability.RunCycleAsync(context, default);
+        Assert.Equal([(6L, PullRequestState.Closed), (5L, PullRequestState.Closed)], repo.Marks);
+        Assert.Empty(tracker.Issues["DFAI-1"].Labels);
     }
 
     private sealed class NoLock : IAgentClaimLock

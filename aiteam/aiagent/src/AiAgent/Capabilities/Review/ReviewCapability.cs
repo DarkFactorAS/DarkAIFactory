@@ -78,11 +78,9 @@ public sealed class ReviewCapability(
             {
                 open.Add(pullRequest);
             }
-            else if (TerminalStateOf(githubState) is { } terminal)
+            else if (TerminalStateOf(githubState) is not null)
             {
-                pullRequests.MarkState(pullRequest.Id, terminal);
                 closedNow.Add(pullRequest);
-                Log($"PR #{pullRequest.PullRequest.PullRequestNumber}: {pullRequest.PullRequest.JiraKey} is {githubState.ToLowerInvariant()}; no longer polled.");
             }
         }
 
@@ -97,7 +95,14 @@ public sealed class ReviewCapability(
         {
             if (!cancellationToken.IsCancellationRequested)
             {
-                await SyncReviewStuckLabelsAsync(open, closedNow, stuckScans, cancellationToken);
+                var synchronized = await SyncReviewStuckLabelsAsync(open, closedNow, stuckScans, cancellationToken);
+                foreach (var closed in closedNow.Where(pr => synchronized.Contains(pr.PullRequest.JiraKey)))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var githubState = states[closed.Id];
+                    pullRequests.MarkState(closed.Id, TerminalStateOf(githubState)!.Value);
+                    Log($"PR #{closed.PullRequest.PullRequestNumber}: {closed.PullRequest.JiraKey} is {githubState.ToLowerInvariant()}; no longer polled.");
+                }
             }
         }
     }
@@ -684,13 +689,15 @@ public sealed class ReviewCapability(
     /// Applies the review-stuck flag for every task scanned this cycle, and clears it for tasks whose pull request was
     /// merged or closed (unless the task still has another open pull request). Tasks claimed elsewhere are left alone.
     /// </summary>
-    private async Task SyncReviewStuckLabelsAsync(
+    private async Task<HashSet<string>> SyncReviewStuckLabelsAsync(
         IReadOnlyList<StoredAgentPullRequest> open, IReadOnlyList<StoredAgentPullRequest> closedNow,
         Dictionary<string, ReviewStuckScan> stuckScans, CancellationToken cancellationToken)
     {
+        var synchronized = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (createTaskTracker is null)
         {
-            return;
+            synchronized.UnionWith(closedNow.Select(pr => pr.PullRequest.JiraKey));
+            return synchronized;
         }
 
         var openKeys = new HashSet<string>(open.Select(pr => pr.PullRequest.JiraKey), StringComparer.OrdinalIgnoreCase);
@@ -712,6 +719,7 @@ public sealed class ReviewCapability(
                 {
                     (jira as IDisposable)?.Dispose();
                 }
+                synchronized.Add(issueKey);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -719,6 +727,8 @@ public sealed class ReviewCapability(
                     $"{issueKey}: could not update the review-stuck flag: {exception.Message}");
             }
         }
+
+        return synchronized;
     }
 
     /// <summary>
