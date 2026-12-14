@@ -49,7 +49,7 @@ public static class AgentTablesPatcher
                 CONSTRAINT `fk_agent_projects_agent` FOREIGN KEY (`agent_id`)
                     REFERENCES `agent_definitions` (`id`) ON DELETE CASCADE,
                 CONSTRAINT `fk_agent_projects_manager_project` FOREIGN KEY (`project_key`)
-                    REFERENCES `manager_projects` (`jira_project_key`)
+                    REFERENCES `manager_projects` (`project_key`) ON DELETE CASCADE
             )
             """,
             // Same columns as manager_plans (including requirements_hash and source_updated) plus agent_id.

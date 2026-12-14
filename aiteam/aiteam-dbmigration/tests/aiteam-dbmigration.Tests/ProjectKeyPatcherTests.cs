@@ -1,0 +1,110 @@
+using dbmigration.Repository;
+using DFCommonLib.DataAccess;
+
+namespace dbmigration.Tests;
+
+public sealed class ProjectKeyPatcherTests
+{
+    [Fact]
+    public void Patcher_RunsAllStepsInOrder()
+    {
+        var patcher = new RecordingPatcher(succeed: true);
+
+        Assert.True(ProjectKeyPatcher.Run(patcher));
+
+        Assert.Equal("ProjectKey", patcher.System);
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8], patcher.PatchIds);
+    }
+
+    [Fact]
+    public void Patcher_RenamesOnlyWhereProjectKeyIsMissing_SoSecondRunDoesNothing()
+    {
+        var sql = Sql();
+
+        Assert.Contains("c.`COLUMN_NAME` = 'jira_project_key'", sql[0]);
+        Assert.Contains("NOT EXISTS", sql[0]);
+        Assert.Contains("p.`COLUMN_NAME` = 'project_key'", sql[0]);
+        Assert.Contains("RENAME COLUMN `jira_project_key` TO `project_key`", sql[0]);
+        Assert.Contains("`IS_NULLABLE` = 'YES'", sql[1]);
+        Assert.Contains("MODIFY COLUMN `project_key` VARCHAR(255) NOT NULL", sql[1]);
+    }
+
+    [Fact]
+    public void Patcher_AddsNullableJiraProjectKeyBackfilledAndUniqueProjectKey()
+    {
+        var sql = Sql();
+
+        Assert.Contains("ADD COLUMN IF NOT EXISTS `jira_project_key` VARCHAR(255) NULL", sql[2]);
+        Assert.Contains("SET `jira_project_key` = `project_key` WHERE `jira_project_key` IS NULL", sql[3]);
+        Assert.Contains("`NON_UNIQUE` = 0", sql[4]);
+        Assert.Contains("UNIQUE (`project_key`)", sql[4]);
+        Assert.StartsWith("BEGIN NOT ATOMIC", sql[4]);
+    }
+
+    [Fact]
+    public void Patcher_DeletesAndLogsOrphansBeforeAddingCascadingForeignKeys()
+    {
+        var sql = Sql();
+
+        Assert.Contains("CREATE TABLE IF NOT EXISTS `project_key_migration_log`", sql[5]);
+        Assert.Contains("DELETE FROM `", sql[6]);
+        Assert.Contains("NOT EXISTS (SELECT 1 FROM `manager_projects`", sql[6]);
+        Assert.Contains("INSERT INTO `project_key_migration_log`", sql[6]);
+        Assert.Contains("FOREIGN KEY (`project_key`) REFERENCES `manager_projects` (`project_key`)", sql[7]);
+        Assert.Contains("ON DELETE CASCADE", sql[7]);
+        Assert.Contains("`DELETE_RULE` = 'CASCADE'", sql[7]);
+        Assert.Contains("DROP FOREIGN KEY", sql[7]);
+    }
+
+    [Fact]
+    public void Patcher_StopsAndReportsFailure()
+    {
+        var patcher = new RecordingPatcher(succeed: false);
+
+        Assert.False(ProjectKeyPatcher.Run(patcher));
+        Assert.Single(patcher.PatchIds);
+    }
+
+    [Fact]
+    public void FreshDatabaseSchema_UsesProjectKeyWithCascadingForeignKey()
+    {
+        var agentTables = new RecordingPatcher(succeed: true);
+        Assert.True(AgentTablesPatcher.Run(agentTables));
+        var agentProjects = agentTables.Sql[2];
+        Assert.Contains("`project_key` VARCHAR(255) NOT NULL", agentProjects);
+        Assert.DoesNotContain("jira_project_key", agentProjects);
+        Assert.Contains("REFERENCES `manager_projects` (`project_key`) ON DELETE CASCADE", agentProjects);
+
+        var db = new RecordingPatcher(succeed: true);
+        Assert.True(new AiDatabasePatcher(db).RunPatcher());
+        Assert.DoesNotContain(db.Sql.Where(s => s.Contains("CREATE TABLE")), s => s.Contains("`jira_project_key` VARCHAR"));
+    }
+
+    private static List<string> Sql()
+    {
+        var patcher = new RecordingPatcher(succeed: true);
+        ProjectKeyPatcher.Run(patcher);
+        return patcher.Sql;
+    }
+
+    private sealed class RecordingPatcher(bool succeed) : IDBPatcher
+    {
+        public string System { get; private set; } = "";
+        public List<int> PatchIds { get; } = [];
+        public List<string> Sql { get; } = [];
+        public bool IsConnected() => true;
+        public void Init(string system) => System = system;
+
+        public bool Patch(string system, int patchId, string sql)
+        {
+            if (system == "ProjectKey" || system == "AgentTables" || system == "StartupDatabasePatcher")
+            {
+                PatchIds.Add(patchId);
+            }
+            Sql.Add(sql);
+            return succeed;
+        }
+
+        public bool Successful() => succeed;
+    }
+}
