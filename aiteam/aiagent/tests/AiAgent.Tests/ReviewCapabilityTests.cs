@@ -1243,6 +1243,46 @@ public sealed class ReviewCapabilityTests
         public IDisposable? TryAcquire(long agentId, string issueKey) => null;
     }
 
+    private sealed class PartiallyHeldLock(int heldAttempt) : IAgentClaimLock
+    {
+        private int _attempt;
+        public IDisposable? TryAcquire(long agentId, string issueKey) =>
+            ++_attempt == heldAttempt ? null : new Handle();
+        private sealed class Handle : IDisposable { public void Dispose() { } }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ClaimedPullRequestPreventsPartialTaskSynchronization(int heldAttempt)
+    {
+        var repo = new PrRepo();
+        repo.All.Clear();
+        repo.All.Add(new StoredAgentPullRequest(
+            5, new AgentPullRequestRecord(1, "DFAI-1", "https://github.com/o/r", 7, "https://github.com/o/r/pull/7")));
+        repo.All.Add(new StoredAgentPullRequest(
+            6, new AgentPullRequestRecord(1, "dfai-1", "https://github.com/o/r", 8, "https://github.com/o/r/pull/8")));
+        repo.All.Add(new StoredAgentPullRequest(
+            7, new AgentPullRequestRecord(1, "DFAI-2", "https://github.com/o/r", 9, "https://github.com/o/r/pull/9")));
+        var tasks = new ReviewStuckLabelTests.Tasks()
+            .With("DFAI-1", null, ReviewCapability.ReviewStuckLabel)
+            .With("DFAI-2", null, ReviewCapability.ReviewStuckLabel);
+        var capability = new ReviewCapability(
+            new ReviewOptions("t", "reviewer", 3), repo, new FakeStore(), new FakeGit([]),
+            new RunnerClient(new Uri("http://runner.invalid"), new GraphQlStub()), new GraphQlStub(allResolved: true),
+            createTaskTracker: () => tasks);
+        var agent = new AgentDefinition(1, "a", "r", "b", "Claude", null, true, false);
+
+        await capability.RunCycleAsync(new AgentContext(agent, ["DFAI"], new PartiallyHeldLock(heldAttempt)), CancellationToken.None);
+
+        Assert.True(tasks.Has("DFAI-1", ReviewCapability.ReviewStuckLabel));
+        Assert.False(tasks.Has("DFAI-2", ReviewCapability.ReviewStuckLabel));
+
+        await capability.RunCycleAsync(new AgentContext(agent, ["DFAI"], new NoLock()), CancellationToken.None);
+
+        Assert.False(tasks.Has("DFAI-1", ReviewCapability.ReviewStuckLabel));
+    }
+
     [Fact]
     public async Task CapabilityDoesNothingWhenAllCommentsReachedAttemptLimit()
     {

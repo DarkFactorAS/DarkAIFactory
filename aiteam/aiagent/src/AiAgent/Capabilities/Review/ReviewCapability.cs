@@ -89,22 +89,24 @@ public sealed class ReviewCapability(
         // Review-stuck state per task key, collected over the cycle and applied once at the end, so a task with
         // several pull requests is judged on all of them together.
         var stuckScans = new Dictionary<string, ReviewStuckScan>(StringComparer.OrdinalIgnoreCase);
+        var scannedPullRequests = new HashSet<long>();
         try
         {
-            await ReviewOpenPullRequestsAsync(context, client, open, stuckScans, cancellationToken);
+            await ReviewOpenPullRequestsAsync(context, client, open, stuckScans, scannedPullRequests, cancellationToken);
         }
         finally
         {
             if (!cancellationToken.IsCancellationRequested)
             {
-                await SyncReviewStuckLabelsAsync(open, closedNow, stuckScans, cancellationToken);
+                await SyncReviewStuckLabelsAsync(open, closedNow, stuckScans, scannedPullRequests, cancellationToken);
             }
         }
     }
 
     private async Task ReviewOpenPullRequestsAsync(
         AgentContext context, ReviewGitHubClient client, IReadOnlyList<StoredAgentPullRequest> open,
-        Dictionary<string, ReviewStuckScan> stuckScans, CancellationToken cancellationToken)
+        Dictionary<string, ReviewStuckScan> stuckScans, HashSet<long> scannedPullRequests,
+        CancellationToken cancellationToken)
     {
         foreach (var pullRequest in open)
         {
@@ -122,6 +124,7 @@ public sealed class ReviewCapability(
             stuckScans[pullRequest.PullRequest.JiraKey] = stuckScans.TryGetValue(pullRequest.PullRequest.JiraKey, out var seen)
                 ? seen.Add(pullRequest.PullRequest, scan.FailedComments)
                 : ReviewStuckScan.Empty.Add(pullRequest.PullRequest, scan.FailedComments);
+            scannedPullRequests.Add(pullRequest.Id);
             if (scan.Actionable.Count == 0)
             {
                 await LogIfReadyToMergeAsync(client, pullRequest, 0, cancellationToken);
@@ -686,7 +689,8 @@ public sealed class ReviewCapability(
     /// </summary>
     private async Task SyncReviewStuckLabelsAsync(
         IReadOnlyList<StoredAgentPullRequest> open, IReadOnlyList<StoredAgentPullRequest> closedNow,
-        Dictionary<string, ReviewStuckScan> stuckScans, CancellationToken cancellationToken)
+        Dictionary<string, ReviewStuckScan> stuckScans, HashSet<long> scannedPullRequests,
+        CancellationToken cancellationToken)
     {
         if (createTaskTracker is null)
         {
@@ -694,6 +698,9 @@ public sealed class ReviewCapability(
         }
 
         var openKeys = new HashSet<string>(open.Select(pr => pr.PullRequest.JiraKey), StringComparer.OrdinalIgnoreCase);
+        var incompleteKeys = new HashSet<string>(
+            open.Where(pr => !scannedPullRequests.Contains(pr.Id)).Select(pr => pr.PullRequest.JiraKey),
+            StringComparer.OrdinalIgnoreCase);
         foreach (var closed in closedNow.Where(pr => !openKeys.Contains(pr.PullRequest.JiraKey)))
         {
             stuckScans.TryAdd(closed.PullRequest.JiraKey, ReviewStuckScan.Empty);
@@ -701,6 +708,11 @@ public sealed class ReviewCapability(
 
         foreach (var (issueKey, scan) in stuckScans)
         {
+            if (incompleteKeys.Contains(issueKey))
+            {
+                continue;
+            }
+
             try
             {
                 var jira = createTaskTracker();

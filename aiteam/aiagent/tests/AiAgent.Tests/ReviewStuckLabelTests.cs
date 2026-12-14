@@ -14,7 +14,7 @@ public sealed class ReviewStuckLabelTests
 
     private static ReviewStuckScan FailedScan(int failed = 1) => ReviewStuckScan.Empty.Add(SubTaskPr, failed);
 
-    private sealed class Tasks : ITaskTracker
+    internal sealed class Tasks : ITaskTracker
     {
         private readonly Dictionary<string, (string? Parent, HashSet<string> Flags)> _tasks =
             new(StringComparer.OrdinalIgnoreCase);
