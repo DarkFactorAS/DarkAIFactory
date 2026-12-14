@@ -100,13 +100,17 @@ public sealed class AgentLoop(
         _lastName = agent.Name;
         using var nameScope = AgentLog.BeginScope(agent.Name);
         var enabled = repository.GetEnabledCapabilities(agentId);
-        if (agent.ProviderPaused)
+        var modelPaused = string.Equals(agent.LlmModelStatus?.Trim(), "paused", StringComparison.OrdinalIgnoreCase);
+        if (agent.ProviderPaused || modelPaused)
         {
-            // Not a failure: nothing is claimed (fallback models included), so work resumes once the provider is
-            // unpaused. Checked at the start of each cycle; a task already running is not interrupted.
+            // Not a failure: nothing is claimed (fallback models included), so work resumes once the provider/model
+            // is unpaused. Checked at the start of each cycle; a task already running is not interrupted.
+            var reason = agent.ProviderPaused
+                ? $"provider '{agent.LlmProvider}' is paused"
+                : $"model '{agent.LlmModel}' ({agent.LlmProvider}) is paused";
             AgentLog.LogOutput(
                 DFLogLevel.INFO, "AgentLoop",
-                $"Agent '{agent.Name}' skipped: provider '{agent.LlmProvider}' is paused; will retry next cycle");
+                $"Agent '{agent.Name}' skipped: {reason}; will retry next cycle");
             WriteStatus(AgentState.Idle, null, null);
             return true;
         }
