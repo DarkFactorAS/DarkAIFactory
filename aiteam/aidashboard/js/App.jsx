@@ -23,7 +23,7 @@ import { sparringState } from "./sparringState.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { waitingForInput as waitingForInputRule } from "./waitingForInput.js";
 import { ancestorsOfWorking, groupByParent } from "./groupByParent.js";
-import { isSubtasksOpen } from "./subtaskExpand.js";
+import { isSubtasksOpen, subtaskPercent } from "./subtaskExpand.js";
 import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass } from "./subtaskStatusColor.js";
 import useTheme from "./useTheme.js";
 import useCardDetailLevel from "./useCardDetailLevel.js";
@@ -504,11 +504,11 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
             const pctLabel = layout.level === "small" && task.subtaskTotal > 0 ? (
               <span
                 data-testid="ai-task-pct"
-                title={`${task.subtaskDone} of ${task.subtaskTotal} subtasks completed`}
-                aria-label={`${Math.round((task.subtaskDone / task.subtaskTotal) * 100)}%, ${task.subtaskDone} of ${task.subtaskTotal} subtasks completed`}
+                title={`${task.subtaskDone} of ${task.subtaskTotal} subtasks done`}
+                aria-label={`Progress ${subtaskPercent(task)}%; ${task.subtaskDone} of ${task.subtaskTotal} subtasks done`}
                 className={`rounded ${subtaskBadgeClass(task.subtaskDone, task.subtaskTotal)} px-1.5 py-0.5 text-xs`}
               >
-                {Math.round((task.subtaskDone / task.subtaskTotal) * 100)}%
+                {subtaskPercent(task)}%
               </span>
             ) : null;
             const humanInputIcon = layout.level === "small" && waitingForInput ? (
@@ -630,8 +630,8 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                 </>
               )}
               {layout.level !== "small" && task.subtaskTotal > 0 && (() => {
-                const pct = Math.round((task.subtaskDone / task.subtaskTotal) * 100);
-                const text = `${task.subtaskDone} of ${task.subtaskTotal} subtasks completed (${pct}%)`;
+                const pct = subtaskPercent(task);
+                const text = `${task.subtaskDone} of ${task.subtaskTotal} subtasks completed; progress ${pct}%`;
                 const open = isSubtasksOpen(task, subtaskOverrides);
                 return (
                   <div className="mt-2 flex items-center gap-2">
