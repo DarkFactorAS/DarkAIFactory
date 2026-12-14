@@ -391,7 +391,7 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
             {
                 command.Transaction = transaction;
                 command.CommandText = "SELECT id FROM agent_definitions WHERE deleted_at IS NULL " +
-                    "ORDER BY sort_order IS NULL, sort_order, name, id";
+                    "ORDER BY sort_order IS NULL, sort_order, name, id FOR UPDATE";
                 using var reader = command.ExecuteReader();
                 while (reader.Read())
                 {
