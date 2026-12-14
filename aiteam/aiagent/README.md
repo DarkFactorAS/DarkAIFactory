@@ -34,7 +34,7 @@ Scaffold for the new agent (DFAI-154, stage 1). It replaces the removed legacy a
 
 Claude Code login for the runner: `./login_claude.sh` (Windows: `login_claude.cmd`).
 
-Configuration is read from `aiteam/config/appsettings.<Environment>.json`. The appsettings `PollIntervalSeconds` (also in `ConfigTemplates/appsettings.production.json` and `appsettings.staging.json`; JSON has no comments, so it is documented here) only controls how often the host scans for new, enabled or deleted agents. It is not the agent's polling interval.
+Locally, configuration is read from `aiteam/config/appsettings.<Environment>.json`. When deployed, the container mounts the file that `aiagent-deploy-config.yml` generates under `$CONFIG_SERVER_PATH/aiteam/aiagent` (see Deploy), not the shared `aiteam/config` directory. The appsettings `PollIntervalSeconds` (also in `ConfigTemplates/appsettings.production.json` and `appsettings.staging.json`; JSON has no comments, so it is documented here) only controls how often the host scans for new, enabled, deleted or changed agents (including changed agent poll intervals). It is not the agent's polling interval.
 
 ### Per-agent poll interval
 
