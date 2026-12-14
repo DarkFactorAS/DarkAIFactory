@@ -304,7 +304,7 @@ function FiltersSection({ sortMode, setSortMode, detailLevel, setDetailLevel }) 
         </label>
         <label className="flex items-center gap-2">
           Detail
-          <select value={detailLevel} onChange={(e) => setDetailLevel(e.target.value)} className={selectClass}>
+          <select id="ai-card-detail-level" data-testid="ai-card-detail-level" value={detailLevel} onChange={(e) => setDetailLevel(e.target.value)} className={selectClass}>
             {CARD_DETAIL_LEVELS.map((level) => (
               <option key={level} value={level}>
                 {level.charAt(0).toUpperCase() + level.slice(1)}
