@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -138,6 +138,7 @@ export default function AgentsPage({ agents, nowMs, error, reloadAgents }) {
   const [actionError, setActionError] = useState(null);
   const editor = canEdit ? editorState : null;
   const [localOrder, setLocalOrder] = useState(null); // optimistic id order while/after a drag
+  const savingOrder = useRef(false); // serializes reorder saves: ignore drags while one is pending
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -156,7 +157,7 @@ export default function AgentsPage({ agents, nowMs, error, reloadAgents }) {
   }, [agents, localOrder]);
 
   async function handleDragEnd({ active, over }) {
-    if (!canEdit || !over || active.id === over.id) return;
+    if (!canEdit || !over || active.id === over.id || savingOrder.current) return;
     const previous = sortedAgents.map((a) => a.id);
     const from = previous.indexOf(active.id);
     const to = previous.indexOf(over.id);
@@ -164,12 +165,15 @@ export default function AgentsPage({ agents, nowMs, error, reloadAgents }) {
     const next = arrayMove(previous, from, to);
     setActionError(null);
     setLocalOrder(next);
+    savingOrder.current = true;
     try {
       await saveAgentOrder(next);
       reloadAgents();
     } catch (e) {
       setLocalOrder(previous);
       setActionError(e.message);
+    } finally {
+      savingOrder.current = false;
     }
   }
 
