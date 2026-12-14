@@ -54,6 +54,14 @@ function RulesIcon() {
   );
 }
 
+function LlmModelsIcon() {
+  return (
+    <Svg>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M9 3v2m6-2v2M9 19v2m6-2v2M3 9h2m-2 6h2m14-6h2m-2 6h2M7 5h10a2 2 0 012 2v10a2 2 0 01-2 2H7a2 2 0 01-2-2V7a2 2 0 012-2zm3 5h4v4h-4z" />
+    </Svg>
+  );
+}
+
 function FlowIcon() {
   return (
     <Svg>
@@ -64,6 +72,7 @@ function FlowIcon() {
 
 export const MENU_ITEMS = [
   { id: "agents", label: "Agents", icon: AgentsIcon },
+  { id: "llmmodels", label: "LLM Models", icon: LlmModelsIcon },
   { id: "rules", label: "Rules", icon: RulesIcon },
   { id: "flow", label: "Flow", icon: FlowIcon },
   { id: "analytics", label: "Analytics", icon: ChartIcon },

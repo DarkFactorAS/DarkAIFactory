@@ -8,11 +8,19 @@ public sealed class AgentRepository(IDbConnectionFactory connectionFactory) : IA
 {
     // A NULL or empty llm_model means "Default": use the provider's default row in llm_models. An empty default
     // model stays empty, so the CLI picks its own default (no --model flag).
-    private const string Columns =
-        "`id`, `name`, `role`, `behavior`, `llm_provider`, " +
+    private const string ResolvedModel =
         "COALESCE(NULLIF(TRIM(`llm_model`), ''), (SELECT m.`model` FROM `llm_models` m " +
         "WHERE m.`llm_provider` = `agent_definitions`.`llm_provider` AND m.`is_default` = TRUE " +
-        "ORDER BY m.`sort_order`, m.`id` LIMIT 1)) AS `llm_model`, `enabled`, `deleted_at`, `poll_interval_seconds`";
+        "ORDER BY m.`sort_order`, m.`id` LIMIT 1))";
+
+    // DFAI-477: status of the resolved model's llm_models row (active/paused/inactive). A model without a row
+    // (custom name) counts as active.
+    private const string Columns =
+        "`id`, `name`, `role`, `behavior`, `llm_provider`, " + ResolvedModel + " AS `llm_model`, " +
+        "`enabled`, `deleted_at`, `poll_interval_seconds`, " +
+        "COALESCE((SELECT s.`status` FROM `llm_models` s " +
+        "WHERE s.`llm_provider` = `agent_definitions`.`llm_provider` AND s.`model` = " + ResolvedModel + " " +
+        "ORDER BY s.`sort_order`, s.`id` LIMIT 1), 'active') AS `llm_model_status`";
 
     public IReadOnlyList<AgentDefinition> GetEnabledAgents()
     {
@@ -95,5 +103,8 @@ public sealed class AgentRepository(IDbConnectionFactory connectionFactory) : IA
         !reader.IsDBNull(reader.GetOrdinal("deleted_at")),
         reader.IsDBNull(reader.GetOrdinal("poll_interval_seconds"))
             ? AgentDefinition.DefaultPollIntervalSeconds
-            : Convert.ToInt32(reader.GetValue(reader.GetOrdinal("poll_interval_seconds"))));
+            : Convert.ToInt32(reader.GetValue(reader.GetOrdinal("poll_interval_seconds"))),
+        reader.IsDBNull(reader.GetOrdinal("llm_model_status"))
+            ? AgentDefinition.StatusActive
+            : Convert.ToString(reader.GetValue(reader.GetOrdinal("llm_model_status"))));
 }

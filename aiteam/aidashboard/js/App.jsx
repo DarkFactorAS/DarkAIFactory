@@ -36,6 +36,7 @@ import { CARD_DETAIL_LEVELS, detailLevelLayout, truncateTitle } from "./cardDeta
 import ThemeToggle from "./ThemeToggle.jsx";
 import SettingsOverlay from "./SettingsOverlay.jsx";
 import RulesEditor from "./RulesEditor.jsx";
+import LlmModelsEditor from "./LlmModelsEditor.jsx";
 import FlowEditor from "./FlowEditor.jsx";
 import JiraIssuesPanel, { JiraLink, jiraProjectOf } from "./JiraIssues.jsx";
 import UsagePanel from "./UsagePanel.jsx";
@@ -920,6 +921,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
               reloadAgents={reloadAgents}
             />
           )}
+          {activePage === "llmmodels" && <LlmModelsEditor />}
           {activePage === "rules" && <RulesEditor />}
           {activePage === "flow" && <FlowEditor />}
           {activePage === "config" && (

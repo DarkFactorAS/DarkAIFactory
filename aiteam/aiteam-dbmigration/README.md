@@ -63,6 +63,8 @@ Existing migration systems and IDs are retained; new upgrades append patches:
 | `LegacyAgentCleanup` | 8 | Removes the legacy labels `ai-manager-planned`, `ai-analyzed`, `ai-agent-picked` from `Dashboard.AiLabels`; if nothing is left, uses the `aiagent` labels from `workflow_labels` |
 | `LlmModels` | 1 | `llm_models` (`CREATE TABLE IF NOT EXISTS`; `llm_provider` ENUM('Claude','Copilot'), `name` for the dropdown, `model` value, `is_default`, `sort_order`; unique per provider and model, and per provider and name) |
 | `LlmModels` | 2 | Seed models (`INSERT IGNORE`): Claude `Default (Sonnet 5.5)` = `claude-sonnet-5-5` (default), Opus 5.5, Haiku 5.5, Fable 5.2; Copilot `Default` = empty (CLI default), GPT-5, Claude Sonnet 4.5 |
+| `LlmModels` | 3 | DFAI-474: adds `llm_models.status` (`ENUM('active','inactive','paused') NOT NULL DEFAULT 'active'`, `ADD COLUMN IF NOT EXISTS`, so it can run twice); existing rows become `active` |
+| `LlmModels` | 4 | Seeds the same models again with an explicit `status` of `active` (`INSERT IGNORE`; edited rows are kept) |
 | `CapabilityRules` | 1 | `capability_rulesets` (`CREATE TABLE IF NOT EXISTS`; `name` primary key, `capability` ENUM('Jira','Planning','Builder','Review'), `description`, `enabled`) |
 | `CapabilityRules` | 2 | `capability_rules` (`CREATE TABLE IF NOT EXISTS`; `ruleset` foreign key to `capability_rulesets.name` with cascade, `rule_key` unique per ruleset, `sort_order`, `rule_text`, `enabled`) |
 | `CapabilityRules` | 3-4 | Seed rulesets `Planning.Triage`, `Builder.Implement`, `Review.FixComments`, `Review.MergeConflict` and their prompt rules, taken from the text aiagent used to hard-code (`INSERT IGNORE`; edited, disabled or deleted rows are kept); run before deploying the new aiagent |

@@ -9,8 +9,17 @@ public sealed record AgentDefinition(
     string? LlmModel,
     bool Enabled,
     bool Deleted,
-    int PollIntervalSeconds = AgentDefinition.DefaultPollIntervalSeconds)
+    int PollIntervalSeconds = AgentDefinition.DefaultPollIntervalSeconds,
+    string? LlmModelStatus = null)
 {
+    public const string StatusActive = "active";
+    public const string StatusPaused = "paused";
+    public const string StatusInactive = "inactive";
+
+    public bool ModelPaused => string.Equals(LlmModelStatus?.Trim(), StatusPaused, StringComparison.OrdinalIgnoreCase);
+
+    public bool ModelInactive => string.Equals(LlmModelStatus?.Trim(), StatusInactive, StringComparison.OrdinalIgnoreCase);
+
     public const int DefaultPollIntervalSeconds = 30;
     public const int MinPollIntervalSeconds = 5;
     public const int MaxPollIntervalSeconds = 86400;

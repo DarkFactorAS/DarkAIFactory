@@ -54,6 +54,7 @@ builder.Services.AddScoped<IWaitingAlertMinutesStore, WaitingAlertMinutesStore>(
 builder.Services.AddScoped<WorkflowLabelRepository>();
 builder.Services.AddScoped<IAgentDefinitionRepository, AgentDefinitionRepository>();
 builder.Services.AddScoped<IAgentMetricsRepository, AgentMetricsRepository>();
+builder.Services.AddScoped<ILlmModelRepository, LlmModelRepository>();
 builder.Services.AddScoped<ICompletedTaskRepository, CompletedTaskRepository>();
 builder.Services.AddScoped<IReviewCommentCountRepository, ReviewCommentCountRepository>();
 builder.Services.AddScoped<IManagerProjectRepository, ManagerProjectRepository>();
@@ -143,6 +144,7 @@ app.MapGet("/api/stats/solved-by-project", SolvedByProjectEndpoint.HandleAsync);
 app.MapGet("/api/tasks/completed", CompletedTasksEndpoint.HandleAsync);
 AgentTaskEndpoints.Map(app);
 AgentEndpoints.Map(app);
+LlmModelEndpoints.Map(app);
 TaskActionEndpoints.Map(app);
 TaskFlowEndpoints.Map(app);
 JiraBoardEndpoints.Map(app);
