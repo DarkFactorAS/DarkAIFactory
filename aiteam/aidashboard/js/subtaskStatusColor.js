@@ -43,12 +43,23 @@ export function hasStartedSubtask(subtasks) {
   });
 }
 
+const BADGE_GREY = "bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200";
+const BADGE_GREEN = "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200";
+const BADGE_ORANGE = "bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200";
+
 // DFAI-400: 0 done but at least one subtask started = purple.
 export function subtaskBadgeClass(done, total, subtasks = []) {
   const d = Number(done) || 0;
   const t = Number(total) || 0;
   if (d <= 0 && hasStartedSubtask(subtasks)) return "bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200";
-  if (d <= 0) return "bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200";
-  if (t > 0 && d >= t) return "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200";
+  if (d <= 0) return BADGE_GREY;
+  if (t > 0 && d >= t) return BADGE_GREEN;
   return "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200";
+}
+
+// DFAI-450: chip colour of the small-view % label. 0/invalid = grey, 0 < pct < 100 = orange, 100 = green. No purple state.
+export function smallViewPctBadgeClass(pct) {
+  const p = typeof pct === "string" && pct.trim() === "" ? NaN : Number(pct);
+  if (!Number.isFinite(p) || p <= 0) return BADGE_GREY;
+  return p >= 100 ? BADGE_GREEN : BADGE_ORANGE;
 }
