@@ -907,12 +907,13 @@ function AuthGate() {
       </div>
     );
   }
-  if (loginOpen) {
-    return <LoginPage theme={theme} onThemeChange={setTheme} />;
-  }
   return (
-    <ErrorBoundary>
-      <Dashboard theme={theme} resolvedTheme={resolvedTheme} setTheme={setTheme} />
+    <ErrorBoundary key={loginOpen ? "login" : "dashboard"}>
+      {loginOpen ? (
+        <LoginPage theme={theme} onThemeChange={setTheme} />
+      ) : (
+        <Dashboard theme={theme} resolvedTheme={resolvedTheme} setTheme={setTheme} />
+      )}
     </ErrorBoundary>
   );
 }
