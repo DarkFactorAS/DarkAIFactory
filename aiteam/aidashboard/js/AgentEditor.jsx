@@ -9,13 +9,6 @@ import {
   listProjects,
   updateAgent,
 } from "./agentApi.js";
-import {
-  DEFAULT_POLL_INTERVAL_SECONDS,
-  POLL_INTERVAL_UNITS,
-  pollIntervalToSeconds,
-  secondsToPollInterval,
-  validatePollInterval,
-} from "./pollInterval.js";
 
 // Create/edit form for an agent definition. `agent` is null in create mode.
 export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
@@ -26,9 +19,6 @@ export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
   const [model, setModel] = useState(agent?.llmModel ?? "");
   const [container, setContainer] = useState(agent?.container ?? "");
   const [enabled, setEnabled] = useState(agent?.enabled ?? false);
-  const initialPoll = secondsToPollInterval(agent?.pollIntervalSeconds ?? DEFAULT_POLL_INTERVAL_SECONDS);
-  const [pollValue, setPollValue] = useState(initialPoll.value);
-  const [pollUnit, setPollUnit] = useState(initialPoll.unit);
   const [capabilities, setCapabilities] = useState(
     () => new Set((agent?.capabilities ?? []).filter((c) => c.enabled).map((c) => c.capability)),
   );
@@ -73,11 +63,6 @@ export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
   async function handleSubmit(event) {
     event.preventDefault();
     if (inFlight.current) return;
-    const pollError = validatePollInterval(pollValue, pollUnit);
-    if (pollError) {
-      setError(pollError);
-      return;
-    }
     inFlight.current = true;
     setSaving(true);
     setError(null);
@@ -89,7 +74,6 @@ export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
       llmModel: selectedModel || null,
       container: container || null,
       enabled,
-      pollIntervalSeconds: pollIntervalToSeconds(pollValue, pollUnit),
       capabilities: CAPABILITIES.map((c) => ({ capability: c, enabled: capabilities.has(c) })),
       projects: [...projects],
     };
@@ -182,35 +166,6 @@ export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
           ))}
         </select>
       </label>
-      <div>
-        <div className="flex items-end gap-2">
-          <label className={label}>
-            Poll interval
-            <input
-              type="number"
-              className={field}
-              value={pollValue}
-              min={0}
-              step="any"
-              required
-              onChange={(e) => setPollValue(e.target.value)}
-            />
-          </label>
-          <select
-            aria-label="Poll interval unit"
-            className={field + " !w-auto"}
-            value={pollUnit}
-            onChange={(e) => setPollUnit(e.target.value)}
-          >
-            {POLL_INTERVAL_UNITS.map((u) => (
-              <option key={u.key} value={u.key}>
-                {u.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <p className="text-xs text-slate-500 dark:text-slate-400">Allowed range: 5 s–24 h.</p>
-      </div>
       <label className="flex items-center gap-1 text-sm font-medium">
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
         Enabled
