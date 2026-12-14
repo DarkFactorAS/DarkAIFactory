@@ -22,13 +22,20 @@ public sealed record ActiveAiTask(string Key, string Summary, string Status, str
     public string ProjectKey => TaskKeys.ProjectOf(Key);
     public int SubtaskTotal { get; init; }
     public int SubtaskDone { get; init; }
+
+    /// <summary>Weighted subtask progress 0-100 (see <see cref="SubtaskProgress"/>); 0 without subtasks.</summary>
+    public int SubtaskPercent { get; init; }
     public IReadOnlyList<ActiveAiSubtask> Subtasks { get; init; } = [];
 }
 
 /// <summary>A subtask shown under its parent card. <see cref="Done"/> is true when its step is in the Done category;
 /// <see cref="Flags"/> are its flag keys (DFAI-349: the UI shows "Merge requested" for the merge-requested flag).</summary>
 public sealed record ActiveAiSubtask(string Key, string Summary, string Status, string StatusKey, bool Done,
-    IReadOnlyList<string>? Flags = null);
+    IReadOnlyList<string>? Flags = null)
+{
+    /// <summary>The step category, used for the progress weight when the step key is not a default one.</summary>
+    public TaskStepCategory? Category { get; init; }
+}
 
 public interface IActiveAiTaskService
 {
@@ -174,7 +181,7 @@ public sealed class ActiveAiTaskService(
     {
         var step = steps.FirstOrDefault(s => s.Key == task.StepKey);
         return new ActiveAiSubtask(task.Key, task.Title, step?.Name ?? task.StepKey, task.StepKey,
-            step?.Category == TaskStepCategory.Done, task.Flags.ToList());
+            step?.Category == TaskStepCategory.Done, task.Flags.ToList()) { Category = step?.Category };
     }
 
     internal static ActiveAiTask WithSubtasks(ActiveAiTask task, ILookup<string, ActiveAiSubtask> children)
@@ -182,7 +189,8 @@ public sealed class ActiveAiTaskService(
         var subtasks = children[task.Key].ToList();
         return subtasks.Count == 0
             ? task
-            : task with { Subtasks = subtasks, SubtaskTotal = subtasks.Count, SubtaskDone = subtasks.Count(s => s.Done) };
+            : task with { Subtasks = subtasks, SubtaskTotal = subtasks.Count, SubtaskDone = subtasks.Count(s => s.Done),
+                SubtaskPercent = SubtaskProgress.Calculate(subtasks) };
     }
 
     private Dictionary<string, string> FlagNames() =>
