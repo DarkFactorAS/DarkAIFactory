@@ -576,8 +576,9 @@ and, when logged in, "Edit AI labels"), fetched when the page opens; selecting i
 Agent ordering (DFAI-506): on the Agents page the agent cards are reordered with drag and drop (drag handle `Reorder <name>`; keyboard
 supported). The order is shared by all users and stored in the database column `agent_definitions.sort_order` (`NULL` sorts after
 ordered agents, by name then id); `GET /api/agents` returns the agents in that order. The new order is saved with
-`PUT /api/agents/order` (login required), body `{ "ids": [..] }` with every agent id once; 204 on success, 400 for missing, duplicate
-or unknown ids. The page updates optimistically and drags are ignored while a save is pending.
+`PUT /api/agents/order` (login required), body `{ "ids": [..] }`. `ids` may be partial: it does not need to contain every active agent, and agents left out are
+appended after the listed ones in their existing order. 204 on success; 400 for a missing `ids` field, duplicate ids or
+unknown ids. The page updates optimistically and drags are ignored while a save is pending.
 
 Manual check: toggle the menu, click each entry, and check the light and dark themes.
 Manual check (DFAI-287): Analytics shows both charts, "Edit AI labels" only when logged in; the header has no
