@@ -12,7 +12,7 @@ public sealed class AgentRepository(IDbConnectionFactory connectionFactory) : IA
         "`id`, `name`, `role`, `behavior`, `llm_provider`, " +
         "COALESCE(NULLIF(TRIM(`llm_model`), ''), (SELECT m.`model` FROM `llm_models` m " +
         "WHERE m.`llm_provider` = `agent_definitions`.`llm_provider` AND m.`is_default` = TRUE " +
-        "ORDER BY m.`sort_order`, m.`id` LIMIT 1)) AS `llm_model`, `enabled`, `deleted_at`";
+        "ORDER BY m.`sort_order`, m.`id` LIMIT 1)) AS `llm_model`, `enabled`, `deleted_at`, `poll_interval_seconds`";
 
     public IReadOnlyList<AgentDefinition> GetEnabledAgents()
     {
@@ -92,5 +92,8 @@ public sealed class AgentRepository(IDbConnectionFactory connectionFactory) : IA
         reader.GetString(reader.GetOrdinal("llm_provider")),
         reader.IsDBNull(reader.GetOrdinal("llm_model")) ? null : reader.GetString(reader.GetOrdinal("llm_model")),
         reader.GetBoolean(reader.GetOrdinal("enabled")),
-        !reader.IsDBNull(reader.GetOrdinal("deleted_at")));
+        !reader.IsDBNull(reader.GetOrdinal("deleted_at")),
+        reader.IsDBNull(reader.GetOrdinal("poll_interval_seconds"))
+            ? AgentDefinition.DefaultPollIntervalSeconds
+            : Convert.ToInt32(reader.GetValue(reader.GetOrdinal("poll_interval_seconds"))));
 }

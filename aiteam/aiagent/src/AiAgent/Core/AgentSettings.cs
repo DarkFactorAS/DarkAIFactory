@@ -4,6 +4,7 @@ namespace AiAgent.Core;
 
 public sealed class AgentSettings : AppSettings
 {
+    /// <summary>Host scan interval in seconds (min 5): how often agents are reloaded. Agents poll at their own interval.</summary>
     public int PollIntervalSeconds { get; set; } = 30;
 
     /// <summary>Maximum concurrent runner jobs (runner reads AIAGENT_RUNNER_MAX_JOBS; default 3).</summary>
