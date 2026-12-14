@@ -503,8 +503,8 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
             const pctLabel = layout.level === "small" && task.subtaskTotal > 0 ? (
               <span
                 data-testid="ai-task-pct"
-                title={`${task.subtaskDone} of ${task.subtaskTotal} subtasks completed`}
-                aria-label={`${subtaskPercent(task)}%, ${task.subtaskDone} of ${task.subtaskTotal} subtasks completed`}
+                title={`${task.subtaskDone} of ${task.subtaskTotal} subtasks done`}
+                aria-label={`Progress ${subtaskPercent(task)}%; ${task.subtaskDone} of ${task.subtaskTotal} subtasks done`}
                 className={`rounded ${subtaskBadgeClass(task.subtaskDone, task.subtaskTotal)} px-1.5 py-0.5 text-xs`}
               >
                 {subtaskPercent(task)}%
@@ -630,7 +630,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
               )}
               {layout.level !== "small" && task.subtaskTotal > 0 && (() => {
                 const pct = subtaskPercent(task);
-                const text = `${task.subtaskDone} of ${task.subtaskTotal} subtasks completed (${pct}%)`;
+                const text = `${task.subtaskDone} of ${task.subtaskTotal} subtasks done; progress ${pct}%`;
                 const open = isSubtasksOpen(task, subtaskOverrides);
                 return (
                   <div className="mt-2 flex items-center gap-2">
