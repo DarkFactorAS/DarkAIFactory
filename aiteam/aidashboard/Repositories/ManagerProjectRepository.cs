@@ -32,7 +32,7 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
         while (reader.Read())
         {
             result.Add(new ManagerProjectView(
-                reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
+                reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : NullIfEmpty(reader.GetString(2)),
                 reader.GetString(3), reader.GetBoolean(4)));
         }
 
