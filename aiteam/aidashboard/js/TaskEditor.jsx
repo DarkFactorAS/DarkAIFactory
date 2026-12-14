@@ -183,7 +183,11 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
 
   // The "+" button in the AI tasks panel moves the focus here.
   useEffect(() => {
-    if (focusSignal > 0) titleRef.current?.focus();
+    if (focusSignal > 0) {
+      // The title input only exists while expanded, so open the editor first and focus once it is rendered.
+      setExpanded(true);
+      setTimeout(() => titleRef.current?.focus(), 0);
+    }
   }, [focusSignal]);
 
   useEffect(() => {
@@ -243,8 +247,8 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
               data-testid="description-expand-toggle"
               onClick={() => setExpanded((v) => !v)}
               aria-expanded={expanded}
-              aria-label={expanded ? "Collapse description" : "Expand description"}
-              title={expanded ? "Collapse description" : "Expand description"}
+              aria-label={expanded ? "Collapse task input" : "Expand task input"}
+              title={expanded ? "Collapse task input" : "Expand task input"}
               className="inline-flex items-center rounded border border-slate-300 px-2 py-1 text-sm hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-700"
             >
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -252,6 +256,8 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
               </svg>
             </button>
           </div>
+          {expanded && (
+            <>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-semibold">New</span>
             <select
@@ -308,7 +314,7 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
               aria-label="Description"
               placeholder={modeInfo.placeholder}
               className={`${field} flex-1 resize-y`}
-              rows={expanded ? 10 : 2}
+              rows={10}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               onKeyDown={onKeyDown}
@@ -326,6 +332,8 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
               <span className="text-xs text-slate-500 dark:text-slate-400">⌘↵ to create</span>
             </div>
           </div>
+            </>
+          )}
           {created && (
             <p role="status" className="text-sm text-emerald-600 dark:text-emerald-400">
               {created.sparring
