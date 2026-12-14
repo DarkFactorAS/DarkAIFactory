@@ -53,12 +53,22 @@ public sealed class LlmModelRepository(IDbConnectionFactory connectionFactory) :
         var usage = new Dictionary<(string, string), List<LlmModelAgentRef>>();
         using (var command = connectionFactory.CreateCommand(
             "SELECT id, name, llm_provider, llm_model FROM agent_definitions " +
-            "WHERE deleted_at IS NULL AND llm_model IS NOT NULL ORDER BY name, id"))
+            "WHERE deleted_at IS NULL ORDER BY name, id"))
         using (var reader = command.ExecuteReader())
         {
             while (reader.Read())
             {
-                var key = (reader.GetString(2), reader.GetString(3));
+                var provider = reader.GetString(2);
+                // A NULL llm_model follows the provider's default row.
+                var model = reader.IsDBNull(3)
+                    ? rows.FirstOrDefault(r => r.IsDefault && r.Provider == provider && r.Status == "active")?.Model
+                    : reader.GetString(3);
+                if (model is null)
+                {
+                    continue;
+                }
+
+                var key = (provider, model);
                 if (!usage.TryGetValue(key, out var list))
                 {
                     usage[key] = list = [];
@@ -90,7 +100,9 @@ public sealed class LlmModelRepository(IDbConnectionFactory connectionFactory) :
         var result = new List<LlmModelAgentRef>();
         using var command = connectionFactory.CreateCommand(
             "SELECT id, name FROM agent_definitions WHERE deleted_at IS NULL " +
-            "AND llm_provider = @provider AND llm_model = @model ORDER BY name, id");
+            "AND llm_provider = @provider AND (llm_model = @model OR (llm_model IS NULL AND @model = " +
+            "(SELECT model FROM llm_models WHERE llm_provider = @provider AND is_default = 1 " +
+            "AND status = 'active' LIMIT 1))) ORDER BY name, id");
         command.AddParameter("@provider", provider);
         command.AddParameter("@model", model);
         using var reader = command.ExecuteReader();
