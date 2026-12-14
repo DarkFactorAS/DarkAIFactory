@@ -109,7 +109,7 @@ public sealed class LlmModelRepository(IDbConnectionFactory connectionFactory) :
                 ("@provider", model.Provider), ("@name", model.Name), ("@model", model.Model),
                 ("@isDefault", count == 0 ? 1 : 0), ("@sort", model.SortOrder), ("@status", model.Status));
             id = Convert.ToInt64(Scalar(connection, transaction, "SELECT LAST_INSERT_ID()"));
-        });
+        }, ProviderLockName(model.Provider));
         return Find(id) ?? throw new InvalidOperationException("Could not read back the created model.");
     }
 
@@ -204,7 +204,12 @@ public sealed class LlmModelRepository(IDbConnectionFactory connectionFactory) :
         return command;
     }
 
-    private void InTransaction(Action<IDbConnection, IDbTransaction> work)
+    /// <summary>
+    /// Runs <paramref name="work"/> in a transaction. When <paramref name="lockName"/> is given, a MySQL named lock
+    /// is held from before the transaction starts until after it ends, serializing concurrent callers (a row lock
+    /// cannot do this for an empty provider, since there is no row or unique key to lock).
+    /// </summary>
+    private void InTransaction(Action<IDbConnection, IDbTransaction> work, string? lockName = null)
     {
         using var connection = connectionFactory.CreateConnection();
         if (connection.State != ConnectionState.Open)
@@ -212,16 +217,42 @@ public sealed class LlmModelRepository(IDbConnectionFactory connectionFactory) :
             connection.Open();
         }
 
-        using var transaction = connection.BeginTransaction();
+        var locked = false;
         try
         {
-            work(connection, transaction);
-            transaction.Commit();
+            if (lockName is not null)
+            {
+                var got = Scalar(connection, null!, "SELECT GET_LOCK(@name, 30)", ("@name", lockName));
+                if (got is null || got is DBNull || Convert.ToInt64(got) != 1)
+                {
+                    throw new InvalidOperationException("Could not obtain the llm_models creation lock.");
+                }
+
+                locked = true;
+            }
+
+            using var transaction = connection.BeginTransaction();
+            try
+            {
+                work(connection, transaction);
+                transaction.Commit();
+            }
+            catch
+            {
+                transaction.Rollback();
+                throw;
+            }
         }
-        catch
+        finally
         {
-            transaction.Rollback();
-            throw;
+            if (locked)
+            {
+                Scalar(connection, null!, "SELECT RELEASE_LOCK(@name)", ("@name", lockName!));
+            }
         }
     }
+
+    private static string ProviderLockName(string provider) =>
+        "llm_models:" + Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(provider)))[..32];
 }
