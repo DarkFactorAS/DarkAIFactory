@@ -63,6 +63,8 @@ function ModelForm({ initial, submitLabel, onSubmit, onCancel }) {
   });
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+  // The server rejects provider/model changes on a default model, so don't let them be edited.
+  const lockIdentity = Boolean(initial.isDefault);
   const set = (key) => (event) => setDraft({ ...draft, [key]: event.target.value });
 
   const submit = async (event) => {
@@ -92,7 +94,7 @@ function ModelForm({ initial, submitLabel, onSubmit, onCancel }) {
     <form onSubmit={submit} data-testid="llm-form" className="mb-4 flex flex-col gap-2 rounded border border-slate-300 dark:border-slate-600 p-3">
       <label className="text-xs">
         Provider
-        <select aria-label="Provider" className={inputClass} value={draft.provider} onChange={set("provider")}>
+        <select aria-label="Provider" className={inputClass} value={draft.provider} onChange={set("provider")} disabled={lockIdentity} title={lockIdentity ? "The provider and model of a default model cannot be changed." : undefined}>
           {LLM_PROVIDERS.map((p) => (
             <option key={p} value={p}>{p}</option>
           ))}
@@ -104,7 +106,7 @@ function ModelForm({ initial, submitLabel, onSubmit, onCancel }) {
       </label>
       <label className="text-xs">
         Model
-        <input aria-label="Model" className={inputClass} value={draft.model} onChange={set("model")} />
+        <input aria-label="Model" className={inputClass} value={draft.model} onChange={set("model")} disabled={lockIdentity} title={lockIdentity ? "The provider and model of a default model cannot be changed." : undefined} />
       </label>
       <label className="text-xs">
         Status
