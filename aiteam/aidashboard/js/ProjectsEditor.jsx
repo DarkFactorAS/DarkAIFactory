@@ -147,7 +147,7 @@ export default function ProjectsEditor({ canEdit }) {
                   <div className="flex items-center gap-1">
                     {confirmingId === project.id ? (
                       <>
-                        <span className="text-xs">Remove {project.projectKey}? Its tasks and agents are deleted too.</span>
+                        <span className="text-xs">Remove {project.projectKey}? Its tasks and agent project assignments are removed too.</span>
                         <button
                           type="button"
                           disabled={busy}
