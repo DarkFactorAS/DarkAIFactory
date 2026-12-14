@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AGENTS_PAGE, CONFIG_PAGE, isProtectedPage, pageRequiresLogin, visibleMenuItems } from "./navPages.js";
+import { AGENTS_PAGE, CONFIG_PAGE, LLM_MODELS_PAGE, isProtectedPage, pageRequiresLogin, visibleMenuItems } from "./navPages.js";
 
 const items = [{ id: "rules" }, { id: AGENTS_PAGE }, { id: CONFIG_PAGE }];
 
@@ -21,4 +21,10 @@ test("agents is protected but stays visible when logged out", () => {
   assert.equal(pageRequiresLogin(AGENTS_PAGE, false), true);
   assert.equal(pageRequiresLogin(AGENTS_PAGE, true), false);
   assert.ok(visibleMenuItems(items, false).some((i) => i.id === AGENTS_PAGE));
+});
+
+test("llm models page is protected but stays visible when logged out", () => {
+  assert.equal(isProtectedPage(LLM_MODELS_PAGE), true);
+  assert.equal(pageRequiresLogin(LLM_MODELS_PAGE, false), true);
+  assert.equal(pageRequiresLogin(LLM_MODELS_PAGE, true), false);
 });

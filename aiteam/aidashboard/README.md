@@ -291,9 +291,10 @@ Dashboard columns (DFAI-263): on `xl` screens the grid is `minmax(20rem,1fr) 2fr
 
 Agent slots UI (`js/AgentSlots.jsx`, `js/AgentEditor.jsx`, `js/agentApi.js`) sits in the left column (stacked vertically, one agent per row) and
 uses `/api/agents` plus the read-only
-`GET /api/agents/projects` (sorted `jira_project_key` values) and `GET /api/agents/models` (the `llm_models`
-rows: `llmProvider`, `name`, `model`, `isDefault`). The editor's Model dropdown lists the models of the selected
-provider; the default row is selected for agents without a model and is saved as `llmModel: null`. Create and
+`GET /api/agents/projects` (sorted `jira_project_key` values) and `GET /api/agents/models[?agentId=]` (`llm_models`
+rows: `llmProvider`, `name`, `model`, `isDefault`, `status`; only `active` models, plus, when `agentId` is given, the
+model that agent currently uses even if it is paused or inactive, so an existing agent can still be edited). The
+editor's Model dropdown lists the models of the selected provider; the default row is selected for agents without a model and is saved as `llmModel: null`. Create and
 update reject a model not listed for the provider, except the agent's current model. It polls every 30 s (the aiAgent default poll
 interval). A card shows Disabled when not enabled (the card has no Enabled checkbox; enable or disable an agent via Edit -> Enabled -> Save), otherwise Offline when there is no status or the heartbeat is
 older than 90 s (3 polls), else Idle / the task key (or Running without a key) / Error. Idle shows no badge. The capability chips sit in the header row next to the agent name, before the badge. The Disabled badge is yellow and the Offline badge is red; the other statuses keep the neutral badge. While Running (and not Offline) — i.e. only while the capability holds an issue claim and is working on it, not merely triggered or polling — the capability chip matching `status.currentCapability` is highlighted (added if not enabled), the Jira key badge of that working card gets the same blue highlight, and the whole card gets a highlighted blue border (`data-working="true"`); Disabled, Offline, Idle and Error cards keep the normal border. `heartbeatAt` is treated as UTC (the heartbeat
@@ -563,6 +564,49 @@ and, when logged in, "Edit AI labels"), fetched when the page opens; selecting i
 Manual check: toggle the menu, click each entry, and check the light and dark themes.
 Manual check (DFAI-287): Analytics shows both charts, "Edit AI labels" only when logged in; the header has no
 bar-chart button or overlay; Agents shows the agents page; the title returns to the dashboard.
+
+## LLM Models page
+
+The left menu entry "LLM Models" (`js/LlmModelsEditor.jsx`, `js/llmModelApi.js`; login required, like Config and Agents)
+maintains the `llm_models` table (created by the `LlmModels` migration in aiteam-dbmigration): the models an agent can
+pick per provider (Claude, Copilot). The table is grouped by provider and shows name, model, status, default marker,
+sort order and the agents using the model. Actions: Create, Edit, Pause/Activate, Set as default and Delete (with a
+confirmation dialog). A paused or inactive model that agents still use is flagged "in use while paused/inactive".
+
+Status semantics (`status`, default `active`):
+
+- `active`: selectable in the agent editor and used normally by aiAgent.
+- `paused`: temporary. Not offered for new selections. aiAgent skips an agent whose model is paused: nothing is
+  claimed, a warning is logged, the agent shows Idle and the next poll retries, so the work resumes once the model is
+  active again. It is not recorded as a failure.
+- `inactive`: aiAgent does not start the run. The agent shows Error and each enabled capability reports "Model ... is
+  inactive; the run was not started". Re-activate the model or change the agent's model.
+
+A model without an `llm_models` row (a custom model name on an existing agent) counts as active for aiAgent.
+
+API (all endpoints need login, `/api/llm-models`): `GET` lists the rows (`id`, `provider`, `name`, `model`, `isDefault`,
+`sortOrder`, `status`, `agents` as `{id, name}` and `agentCount`); `POST` creates (body `provider`, `name`, `model`,
+optional `sortOrder`, `status`; 201); `PUT /{id}` updates (a missing `status` or `sortOrder` keeps the current value);
+`DELETE /{id}` (204); `POST /{id}/default` makes the model its provider's default. Invalid input returns 400, an
+unknown id 404. `provider` must be Claude or Copilot; `name` and `model` are trimmed and at most 255 characters;
+`model` is required by the API. `status` must be active, inactive or paused.
+
+Default-row rules: each provider has one default row, which agents without a model (`llm_model` NULL) follow. The first
+active model created for a provider becomes its default; a non-active model never does. Only an `active` model can be
+made default (otherwise 409), and setting a default clears the previous one in the same transaction. The default
+row cannot be paused, deactivated, deleted, or have its provider or model changed (409); make another model the default
+first. Its name and sort order can be edited. Saving an agent with the default model stores `llmModel: null`.
+
+409 Conflict rules:
+
+- Delete: refused for the default model, and for a model used by any (not deleted) agent; the response lists the
+  agents in `agents`.
+- Update: changing the provider or model value (a rename) is refused while any agent uses the model (`agents` lists
+  them). Changing only the name, sort order or status is allowed, so pausing or deactivating a model in use works.
+- Create/Update: a duplicate provider+name or provider+model returns 409.
+- The repository repeats these checks inside a transaction and locks the model row. The reference count does not lock
+  the referencing agent rows, so an agent update that commits at the same moment as a rename can still leave an agent
+  pointing at the old provider/model. The guard is therefore not strictly guaranteed under concurrent changes.
 
 ## Capability rules page
 

@@ -23,9 +23,16 @@ public sealed class AgentEndpointsTests
             new("Claude", "Opus 5.5", "claude-opus-5-5", false),
             new("Copilot", "Default", "", true),
             new("Copilot", "GPT-5", "gpt-5", false),
+            new("Claude", "Paused", "claude-paused", false, "paused"),
+            new("Claude", "Inactive", "claude-inactive", false, "inactive"),
         ];
 
-        public IReadOnlyList<LlmModelView> ListModels() => Models;
+        public IReadOnlyList<LlmModelView> ListModels(long? includeAgentId = null)
+        {
+            var current = includeAgentId is { } id ? Find(id) : null;
+            return Models.Where(m => m.Status == "active" ||
+                (current is not null && m.LlmProvider == current.LlmProvider && m.Model == current.LlmModel)).ToList();
+        }
 
         public IReadOnlyList<AgentView> List() => Rows.Where(r => !r.Deleted).Select(r => r.View).ToList();
         public AgentView? Find(long id) => List().FirstOrDefault(a => a.Id == id);
@@ -141,7 +148,44 @@ public sealed class AgentEndpointsTests
         var result = AgentEndpoints.ListModels(repository);
 
         Assert.Equal(200, Status(result));
-        Assert.Equal(repository.Models, Value(result));
+        Assert.Equal(repository.Models.Where(m => m.Status == "active").ToList(), Value(result));
+    }
+
+    private static void AddAgentWithModel(FakeRepository repository, string model) =>
+        repository.Rows.Add((new AgentView(1, "A", "Role", "Behavior", "Claude", model, false,
+            DateTime.UtcNow, DateTime.UtcNow, [], ["DFAI"], null), false));
+
+    [Fact]
+    public void Create_RejectsPausedAndInactiveModels()
+    {
+        var repository = new FakeRepository();
+        Assert.Equal(400, Status(AgentEndpoints.Create(repository, Valid() with { LlmModel = "claude-paused" })));
+        Assert.Equal(400, Status(AgentEndpoints.Create(repository, Valid() with { LlmModel = "claude-inactive" })));
+    }
+
+    [Fact]
+    public void Update_AllowsUnchangedPausedModelButNotNewOne()
+    {
+        var repository = new FakeRepository();
+        AddAgentWithModel(repository, "claude-paused");
+
+        Assert.Equal(200, Status(AgentEndpoints.Update(repository, 1, Valid("A") with { LlmModel = "claude-paused" })));
+        Assert.Equal(400, Status(AgentEndpoints.Update(repository, 1, Valid("A") with { LlmModel = "claude-inactive" })));
+        Assert.Equal(200, Status(AgentEndpoints.Update(repository, 1, Valid("A") with { LlmModel = null })));
+    }
+
+    [Fact]
+    public void ListModels_IncludesCurrentModelOfEditedAgentEvenWhenPaused()
+    {
+        var repository = new FakeRepository();
+        AddAgentWithModel(repository, "claude-paused");
+
+        var other = (IReadOnlyList<LlmModelView>)Value(AgentEndpoints.ListModels(repository))!;
+        var edited = (IReadOnlyList<LlmModelView>)Value(AgentEndpoints.ListModels(repository, 1))!;
+
+        Assert.DoesNotContain(other, m => m.Model == "claude-paused");
+        Assert.Contains(edited, m => m.Model == "claude-paused");
+        Assert.DoesNotContain(edited, m => m.Model == "claude-inactive");
     }
 
     [Fact]
@@ -316,7 +360,7 @@ public sealed class AgentEndpointsTests
     private sealed class ThrowingRepository : IAgentDefinitionRepository
     {
         public IReadOnlyList<AgentView> List() => throw new InvalidOperationException("secret");
-        public IReadOnlyList<LlmModelView> ListModels() => throw new InvalidOperationException("secret");
+        public IReadOnlyList<LlmModelView> ListModels(long? includeAgentId = null) => throw new InvalidOperationException("secret");
         public AgentView? Find(long id) => throw new InvalidOperationException("secret");
         public bool NameExists(string name, long? excludeId) => throw new InvalidOperationException("secret");
         public IReadOnlyList<string> ExistingProjectKeys(IReadOnlyCollection<string> keys) => [];

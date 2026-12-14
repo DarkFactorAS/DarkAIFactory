@@ -2,8 +2,10 @@ export const CONFIG_PAGE = "config";
 
 export const AGENTS_PAGE = "agents";
 
+export const LLM_MODELS_PAGE = "llmmodels";
+
 // Pages that require a logged-in user (Config edits settings, Agents manages agents).
-const PROTECTED_PAGES = new Set([CONFIG_PAGE, AGENTS_PAGE]);
+const PROTECTED_PAGES = new Set([CONFIG_PAGE, AGENTS_PAGE, LLM_MODELS_PAGE]);
 
 // Menu entries hidden from logged-out users. Independent of protection: a protected page
 // (Agents) stays visible so clicking it shows the login page.
