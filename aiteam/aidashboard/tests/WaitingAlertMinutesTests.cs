@@ -15,6 +15,11 @@ namespace AiDashboard.Tests;
 
 public sealed class WaitingAlertMinutesTests
 {
+    private sealed class NoopStatusOrderStore : IStatusOrderStore
+    {
+        public void Save(IReadOnlyList<string> statuses) { }
+    }
+
     private sealed class NoopLabelsStore : IAiLabelsStore
     {
         public void Save(IReadOnlyList<string> labels) { }
@@ -52,6 +57,7 @@ public sealed class WaitingAlertMinutesTests
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton<IWaitingAlertMinutesStore>(store);
         builder.Services.AddSingleton<IAiLabelsStore>(new NoopLabelsStore());
+        builder.Services.AddSingleton<IStatusOrderStore>(new NoopStatusOrderStore());
         builder.Services.AddSingleton<IActiveStatusesStore>(new NoopStatusesStore());
         builder.Services.AddSingleton<ICardLabelsStore>(new NoopCardLabelsStore());
         builder.Services.AddSingleton<ITeamNameStore>(new NoopTeamNameStore());
