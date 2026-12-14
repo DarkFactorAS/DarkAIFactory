@@ -34,7 +34,15 @@ Scaffold for the new agent (DFAI-154, stage 1). It replaces the removed legacy a
 
 Claude Code login for the runner: `./login_claude.sh` (Windows: `login_claude.cmd`).
 
-Configuration is read from `aiteam/config/appsettings.<Environment>.json` (`PollIntervalSeconds`). This is only the host scan interval (how often agents are reloaded); each agent polls at its own `poll_interval_seconds` (clamped to 5-86400 s), and a change applies from the loop's next wait without a restart.
+Configuration is read from `aiteam/config/appsettings.<Environment>.json`. The appsettings `PollIntervalSeconds` (also in `ConfigTemplates/appsettings.production.json` and `appsettings.staging.json`; JSON has no comments, so it is documented here) only controls how often the host scans for new, enabled or deleted agents. It is not the agent's polling interval.
+
+### Per-agent poll interval
+
+- Set on the dashboard agent config page with a value and a unit (seconds, minutes or hours).
+- Stored in seconds in `agent_definitions.poll_interval_seconds`.
+- Default is 30 s, set in the database by the migration (`aiteam-dbmigration`).
+- Limits: 5 s to 24 h (5-86400 s), also enforced by a database CHECK constraint.
+- A change applies at the start of the agent's next interval; no restart is needed.
 
 CI: `.github/workflows/aiagent-ci-*.yml`; deploy: `.github/workflows/aiagent-deploy.yml`.
 

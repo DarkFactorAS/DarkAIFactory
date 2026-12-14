@@ -4,7 +4,7 @@ The agents and dbmigration use the BotWebServer pattern: `IConfigurationHelper` 
 as `ConfigurationHelper<AgentSettings>` for the agents and
 `ConfigurationHelper<AppSettings>` for aidashboard and dbmigration, reading
 `Config/appsettings.<environment>.json`. JSON contains app/database settings and
-the agents' `PollIntervalSeconds` (integer, minimum 5), not Jira/GitHub settings.
+the agents' host-scan `PollIntervalSeconds` (integer, minimum 5; how often the agent host scans for new, enabled or deleted agents, not the per-agent poll interval), not Jira/GitHub settings.
 All three clients load Jira/GitHub settings from the same MariaDB `settings`
 table at startup, using the same loader. All four programs use the same
 environment-specific JSON files directly in this `aiteam/config` directory.
@@ -36,7 +36,7 @@ cp aiteam/config/appsettings.development.json.example \
 
 Run this from the repository root, only if the destination does not already
 contain your configuration. `AppName` is shared (`DarkAIFactory` in the templates).
-Both agents use the same `PollIntervalSeconds`; aidashboard and dbmigration
+Both agents use the same host-scan `PollIntervalSeconds`; aidashboard and dbmigration
 ignore this agent-only property. The `AccountServer` section (`Endpoint`, `ClientId`,
 `ClientSecret`, `Scope`) is read only by aidashboard for login (without an `Endpoint` every
 login returns 503). Do not put `AccountServer.ClientSecret` in this shared directory: Compose
@@ -128,7 +128,7 @@ row with an empty model lets the CLI pick its own default. The Claude Code CLI r
 volume); `Claude.AnthropicApiKey` is an optional override.
 The obsolete `Jira.JiraJql` setting was removed (IntegrationSettings patch 12); JQL is always generated per project.
 The agent (`aiagent`, see [its README](../aiagent/README.md)) reads the same
-`appsettings.<Environment>.json` (`PollIntervalSeconds`, `AgentsPerInstance` 1-3 agents per container, default 1,
+`appsettings.<Environment>.json` (`PollIntervalSeconds` = host scan only; the per-agent poll interval, 5 s-24 h, default 30 s, is set on the dashboard agent config page and stored in `agent_definitions.poll_interval_seconds`, applied from the agent's next interval; `AgentsPerInstance` 1-3 agents per container, default 1,
 overridden by the env var `AIAGENT_AGENTS_PER_INSTANCE`); its runner uses a separate
 Claude Code login in the `aiteam_aiagent_claude_config` volume (`./login_claude.sh`, on Windows `login_claude.cmd`).
 
