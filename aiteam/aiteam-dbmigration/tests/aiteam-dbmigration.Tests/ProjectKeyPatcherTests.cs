@@ -66,14 +66,21 @@ public sealed class ProjectKeyPatcherTests
     }
 
     [Fact]
-    public void FreshDatabaseSchema_UsesProjectKeyWithCascadingForeignKey()
+    public void AgentProjectsSchema_UsesAvailableParentKeyWithCascadingForeignKey()
     {
         var agentTables = new RecordingPatcher(succeed: true);
         Assert.True(AgentTablesPatcher.Run(agentTables));
         var agentProjects = agentTables.Sql[2];
         Assert.Contains("`project_key` VARCHAR(255) NOT NULL", agentProjects);
-        Assert.DoesNotContain("jira_project_key", agentProjects);
+        Assert.Contains("`COLUMN_NAME` = 'project_key'", agentProjects);
         Assert.Contains("REFERENCES `manager_projects` (`project_key`) ON DELETE CASCADE", agentProjects);
+        Assert.Contains("REFERENCES `manager_projects` (`jira_project_key`) ON DELETE CASCADE", agentProjects);
+        Assert.True(agentProjects.IndexOf("`COLUMN_NAME` = 'project_key'", StringComparison.Ordinal)
+            < agentProjects.IndexOf("REFERENCES `manager_projects` (`project_key`)", StringComparison.Ordinal));
+        Assert.True(agentProjects.IndexOf("REFERENCES `manager_projects` (`project_key`)", StringComparison.Ordinal)
+            < agentProjects.IndexOf("ELSE", StringComparison.Ordinal));
+        Assert.True(agentProjects.IndexOf("ELSE", StringComparison.Ordinal)
+            < agentProjects.IndexOf("REFERENCES `manager_projects` (`jira_project_key`)", StringComparison.Ordinal));
 
         var db = new RecordingPatcher(succeed: true);
         Assert.True(new AiDatabasePatcher(db).RunPatcher());
