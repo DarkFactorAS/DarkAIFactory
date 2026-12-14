@@ -17,6 +17,7 @@ import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
 import { pageRequiresLogin } from "./navPages.js";
 import ErrorIcon from "./ErrorIcon.jsx";
+import ErrorBoundary from "./ErrorBoundary.jsx";
 import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, mergeTask, workingIssueKeys } from "./agentApi.js";
 import { sparringState } from "./sparringState.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
@@ -735,6 +736,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const { autoHide: autoHideAgents, toggleAutoHide: toggleAutoHideAgents } = useAutoHideAgents();
   const visibleAgents = useMemo(() => filterAgentsByProjects(agentState.agents, isSelected), [agentState.agents, isSelected]);
   const agentReloadRef = useRef(() => {});
+  const reloadAgents = useCallback(() => agentReloadRef.current(), []);
   const [labelsVersion, setLabelsVersion] = useState(0);
   const handleLabelsSaved = () => setLabelsVersion(bumpVersion);
   const headerRef = useRef(null);
@@ -827,7 +829,8 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
       </header>
       {settingsOpen && <SettingsOverlay onClose={() => setSettingsOpen(false)} />}
       <div data-testid="dashboard-scroll" className="min-h-0 flex-1 overflow-y-auto">
-      {activePage && pageRequiresLogin(activePage, canEditPages) ? (
+      <ErrorBoundary key={activePage ?? "home"}>
+      {activePage &&pageRequiresLogin(activePage, canEditPages) ? (
         <main data-testid={`page-${activePage}`} className="p-6">
           <LoginPage theme={theme} onThemeChange={setTheme} />
         </main>
@@ -866,6 +869,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
             autoHide={autoHideAgents}
             nowMs={agentState.nowMs}
             error={agentState.error}
+            reloadAgents={reloadAgents}
           />
         </div>
         {/* Middle column: the New task bar sticks to the bottom of the window while this column scrolls. */}
@@ -883,6 +887,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         </div>
       </main>
       )}
+      </ErrorBoundary>
       </div>
       </div>
     </div>
@@ -902,10 +907,15 @@ function AuthGate() {
       </div>
     );
   }
-  if (loginOpen) {
-    return <LoginPage theme={theme} onThemeChange={setTheme} />;
-  }
-  return <Dashboard theme={theme} resolvedTheme={resolvedTheme} setTheme={setTheme} />;
+  return (
+    <ErrorBoundary key={loginOpen ? "login" : "dashboard"}>
+      {loginOpen ? (
+        <LoginPage theme={theme} onThemeChange={setTheme} />
+      ) : (
+        <Dashboard theme={theme} resolvedTheme={resolvedTheme} setTheme={setTheme} />
+      )}
+    </ErrorBoundary>
+  );
 }
 
 export default function App() {
