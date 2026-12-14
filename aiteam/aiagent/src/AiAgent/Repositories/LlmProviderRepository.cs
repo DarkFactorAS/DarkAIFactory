@@ -52,6 +52,17 @@ public sealed class LlmProviderRepository(IDbConnectionFactory connectionFactory
                 "WHERE `provider` = @provider");
             command.AddParameter("@paused", paused ? 1 : 0);
             command.AddParameter("@provider", provider);
-            return command.ExecuteNonQuery() > 0;
+            if (command.ExecuteNonQuery() > 0)
+            {
+                return true;
+            }
+
+            // No changed rows can also mean the row already holds these values
+            // (e.g. updated_at unchanged within the same second), so check existence.
+            using var exists = connectionFactory.CreateCommand(
+                "SELECT 1 FROM `llm_providers` WHERE `provider` = @provider");
+            exists.AddParameter("@provider", provider);
+            var value = exists.ExecuteScalar();
+            return value is not null and not DBNull;
         }, cancellationToken);
 }
