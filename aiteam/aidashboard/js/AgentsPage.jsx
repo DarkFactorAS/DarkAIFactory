@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import AgentEditorDialog from "./AgentEditorDialog.jsx";
 import AgentMetrics from "./AgentMetrics.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
@@ -10,6 +13,7 @@ import {
   deleteAgent,
   errorLines,
   listAgentMetrics,
+  saveAgentOrder,
   statusLabel,
 } from "./agentApi.js";
 import { METRIC_RANGES, enabledCapabilities, pageStatusText } from "./agentsPage.js";
@@ -24,10 +28,33 @@ function AgentRow({ agent, metrics, nowMs, canEdit, busy, confirming, onEdit, on
   const label = pageStatusText(statusLabel(agent, nowMs));
   const lastError = agentLastError(agent, nowMs);
   const capabilities = enabledCapabilities(agent);
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+    id: agent.id,
+    disabled: !canEdit,
+  });
+  const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.6 : undefined };
   return (
-    <li data-testid="agents-page-row" className="rounded border-2 border-slate-200 p-3 text-sm dark:border-slate-700">
+    <li
+      ref={setNodeRef}
+      style={style}
+      data-testid="agents-page-row"
+      className="rounded border-2 border-slate-200 p-3 text-sm dark:border-slate-700"
+    >
       <div className="flex items-start justify-between gap-2">
         <span className="flex items-center gap-1 font-semibold">
+          {canEdit && (
+            <button
+              type="button"
+              ref={setActivatorNodeRef}
+              data-testid="agent-drag-handle"
+              aria-label={`Reorder ${agent.name}`}
+              className="cursor-grab touch-none rounded px-1 font-normal text-slate-500"
+              {...attributes}
+              {...listeners}
+            >
+              ⠿
+            </button>
+          )}
           {agent.name}
           {lastError && <ErrorIcon label={`${agent.name} error`} lines={errorLines(lastError)} className="font-normal" />}
         </span>
@@ -110,6 +137,41 @@ export default function AgentsPage({ agents, nowMs, error, reloadAgents }) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(null);
   const editor = canEdit ? editorState : null;
+  const [localOrder, setLocalOrder] = useState(null); // optimistic id order while/after a drag
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  useEffect(() => {
+    setLocalOrder(null);
+  }, [agents]);
+
+  const sortedAgents = useMemo(() => {
+    if (!agents) return [];
+    const sorted = [...agents].sort(compareAgents);
+    if (!localOrder) return sorted;
+    const rank = new Map(localOrder.map((id, i) => [id, i]));
+    return sorted.sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
+  }, [agents, localOrder]);
+
+  async function handleDragEnd({ active, over }) {
+    if (!canEdit || !over || active.id === over.id) return;
+    const previous = sortedAgents.map((a) => a.id);
+    const from = previous.indexOf(active.id);
+    const to = previous.indexOf(over.id);
+    if (from < 0 || to < 0) return;
+    const next = arrayMove(previous, from, to);
+    setActionError(null);
+    setLocalOrder(next);
+    try {
+      await saveAgentOrder(next);
+      reloadAgents();
+    } catch (e) {
+      setLocalOrder(previous);
+      setActionError(e.message);
+    }
+  }
 
   const loadMetrics = useCallback(() => {
     listAgentMetrics()
@@ -173,27 +235,31 @@ export default function AgentsPage({ agents, nowMs, error, reloadAgents }) {
         </p>
       )}
       {agents && (
-        <ul className="flex flex-col gap-3">
-          {[...agents].sort(compareAgents).map((agent) => (
-            <AgentRow
-              key={agent.id}
-              agent={agent}
-              metrics={metrics[agent.id]}
-              nowMs={nowMs}
-              canEdit={canEdit}
-              busy={busy}
-              confirming={confirmId === agent.id}
-              onEdit={(a) => setEditor({ agent: a })}
-              onAskDelete={(a) => {
-                setActionError(null);
-                setConfirmId(a.id);
-              }}
-              onCancelDelete={() => setConfirmId(null)}
-              onDelete={handleDelete}
-            />
-          ))}
-          {agents.length === 0 && <li className="text-sm text-slate-500 dark:text-slate-400">No agents</li>}
-        </ul>
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+          <SortableContext items={sortedAgents.map((a) => a.id)} strategy={verticalListSortingStrategy}>
+            <ul className="flex flex-col gap-3">
+              {sortedAgents.map((agent) => (
+                <AgentRow
+                  key={agent.id}
+                  agent={agent}
+                  metrics={metrics[agent.id]}
+                  nowMs={nowMs}
+                  canEdit={canEdit}
+                  busy={busy}
+                  confirming={confirmId === agent.id}
+                  onEdit={(a) => setEditor({ agent: a })}
+                  onAskDelete={(a) => {
+                    setActionError(null);
+                    setConfirmId(a.id);
+                  }}
+                  onCancelDelete={() => setConfirmId(null)}
+                  onDelete={handleDelete}
+                />
+              ))}
+              {agents.length === 0 && <li className="text-sm text-slate-500 dark:text-slate-400">No agents</li>}
+            </ul>
+          </SortableContext>
+        </DndContext>
       )}
       <AgentEditorDialog
         open={Boolean(editor)}
