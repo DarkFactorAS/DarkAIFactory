@@ -38,3 +38,30 @@ it("App wires reloadAgents into the Agents page: deleting an agent refetches /ap
   await waitFor(() => expect(calls).toContain("DELETE /api/agents/1"));
   await waitFor(() => expect(calls.filter((c) => c === "GET /api/agents").length).toBeGreaterThan(before));
 });
+
+it("hides drag handles for non-editors", () => {
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("{}", { status: 200 }))));
+  const agents = [{ id: 1, name: "Steve", capabilities: [] }];
+  render(<AgentsPage agents={agents} nowMs={Date.now()} error={null} reloadAgents={vi.fn()} />);
+  expect(screen.queryAllByTestId("agent-drag-handle").length).toBe(0);
+});
+
+it("shows a labelled drag handle per row for authenticated editors", async () => {
+  const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  const agents = [
+    { id: 1, name: "Steve", capabilities: [] },
+    { id: 2, name: "Anna", capabilities: [] },
+  ];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url) => {
+      if (url === "/api/auth/me") return Promise.resolve(json({ username: "tester" }));
+      if (url === "/api/agents") return Promise.resolve(json(agents));
+      return Promise.resolve(json([]));
+    }),
+  );
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Agents" }));
+  expect(await screen.findByRole("button", { name: "Reorder Steve" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Reorder Anna" })).toBeTruthy();
+});

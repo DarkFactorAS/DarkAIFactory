@@ -13,6 +13,8 @@ public sealed record AgentRequest(
 
 public sealed record AgentEnabledRequest(bool? Enabled);
 
+public sealed record AgentOrderRequest(List<long>? Ids);
+
 public static class AgentEndpoints
 {
     public const int MaxNameLength = 255;
@@ -33,6 +35,7 @@ public static class AgentEndpoints
         app.MapGet("/api/agents/metrics", Metrics);
         app.MapGet("/api/agents/{id:long}", Get);
         app.MapPost("/api/agents", Create).RequireAuthorization();
+        app.MapPut("/api/agents/order", Reorder).RequireAuthorization();
         app.MapPut("/api/agents/{id:long}", Update).RequireAuthorization();
         app.MapPatch("/api/agents/{id:long}/enabled", SetEnabled).RequireAuthorization();
         app.MapDelete("/api/agents/{id:long}", Delete).RequireAuthorization();
@@ -99,6 +102,49 @@ public static class AgentEndpoints
         return Guard(() => repository.SetEnabled(id, enabled) && repository.Find(id) is { } agent
             ? Results.Ok(agent)
             : Results.NotFound());
+    }
+
+    public static async Task<IResult> Reorder(
+        IAgentDefinitionRepository repository, AgentOrderRequest? request, CancellationToken cancellationToken)
+    {
+        if (request?.Ids is not { } ids)
+        {
+            return Results.BadRequest(new { error = "ids is required and must be a list of agent ids." });
+        }
+
+        var duplicate = ids.GroupBy(i => i).FirstOrDefault(g => g.Count() > 1);
+        if (duplicate is not null)
+        {
+            return Results.BadRequest(new { error = $"Duplicate agent id {duplicate.Key}." });
+        }
+
+        try
+        {
+            var known = repository.List().Select(a => a.Id).ToHashSet();
+            var unknown = ids.FirstOrDefault(i => !known.Contains(i), -1);
+            if (ids.Any(i => !known.Contains(i)))
+            {
+                return Results.BadRequest(new { error = $"Unknown agent id {unknown}." });
+            }
+
+            await repository.ReorderAsync(ids, cancellationToken);
+            return Results.NoContent();
+        }
+        catch (ArgumentException ex)
+        {
+            // The repository re-checks inside its transaction (agents may be deleted concurrently).
+            return Results.BadRequest(new { error = ex.Message });
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
+        }
+        catch (Exception ex)
+        {
+            DFLogger.LogOutput(DFLogLevel.ERROR, "Agents", $"Agent reorder failed ({ex.GetType().Name}): {ex.Message}");
+            return Results.Json(new { error = "Unable to process the agent request." },
+                statusCode: StatusCodes.Status500InternalServerError);
+        }
     }
 
     public static IResult Delete(IAgentDefinitionRepository repository, long id) =>

@@ -47,7 +47,7 @@ public sealed record AgentView(
     long Id, string Name, string Role, string Behavior, string LlmProvider, string? LlmModel, bool Enabled,
     DateTime CreatedAt, DateTime UpdatedAt, IReadOnlyList<AgentCapabilityView> Capabilities,
     IReadOnlyList<string> Projects, AgentStatusView? Status, string? Container = null,
-    int PollIntervalSeconds = 30);
+    int PollIntervalSeconds = 30, int? SortOrder = null);
 
 public sealed record AgentWrite(
     string Name, string Role, string Behavior, string LlmProvider, string? LlmModel, bool Enabled,
@@ -76,12 +76,17 @@ public interface IAgentDefinitionRepository
     AgentView? Update(long id, AgentWrite agent);
     bool SetEnabled(long id, bool enabled);
     bool SoftDelete(long id);
+    /// <summary>
+    /// Sets sort_order = index for each listed id in one transaction. Agents not listed follow in their previous
+    /// order (sort_order, name, id). Throws, with nothing changed, on duplicate or unknown ids.
+    /// </summary>
+    Task ReorderAsync(IReadOnlyList<long> ids, CancellationToken cancellationToken = default);
 }
 
 public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFactory) : IAgentDefinitionRepository
 {
     private const string AgentColumns =
-        "id, name, role, behavior, llm_provider, llm_model, enabled, created_at, updated_at, container, poll_interval_seconds";
+        "id, name, role, behavior, llm_provider, llm_model, enabled, created_at, updated_at, container, poll_interval_seconds, sort_order";
 
     public IReadOnlyList<AgentView> List() => Load(null);
 
@@ -111,10 +116,10 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
     private List<AgentView> Load(long? id)
     {
         var agents = new List<(long Id, string Name, string Role, string Behavior, string Provider, string? Model,
-            bool Enabled, DateTime Created, DateTime Updated, string? Container, int PollInterval)>();
+            bool Enabled, DateTime Created, DateTime Updated, string? Container, int PollInterval, int? SortOrder)>();
         using (var command = connectionFactory.CreateCommand(
             $"SELECT {AgentColumns} FROM agent_definitions WHERE deleted_at IS NULL " +
-            "AND (@id = 0 OR id = @id) ORDER BY name, id"))
+            "AND (@id = 0 OR id = @id) ORDER BY sort_order IS NULL, sort_order, name, id"))
         {
             command.AddParameter("@id", id ?? 0L);
             using var reader = command.ExecuteReader();
@@ -123,7 +128,8 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
                 agents.Add((reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
                     reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5),
                     Convert.ToInt64(reader.GetValue(6)) != 0, reader.GetDateTime(7), reader.GetDateTime(8),
-                    reader.IsDBNull(9) ? null : reader.GetString(9), Convert.ToInt32(reader.GetValue(10))));
+                    reader.IsDBNull(9) ? null : reader.GetString(9), Convert.ToInt32(reader.GetValue(10)),
+                    reader.IsDBNull(11) ? null : Convert.ToInt32(reader.GetValue(11))));
             }
         }
 
@@ -182,7 +188,7 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
             capabilities.GetValueOrDefault(a.Id) ?? [],
             projects.GetValueOrDefault(a.Id) ?? [],
             statuses.GetValueOrDefault(a.Id),
-            a.Container, a.PollInterval)).ToList();
+            a.Container, a.PollInterval, a.SortOrder)).ToList();
     }
 
     private static AgentLastErrorView? ReadLastError(IDataReader reader, DateTime nowUtc) =>
@@ -308,19 +314,29 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
         long id = 0;
         InTransaction((connection, transaction) =>
         {
+            // A new agent lists last: max existing sort_order + 1, or 0 when there are none.
+            int sortOrder;
+            using (var max = connection.CreateCommand())
+            {
+                max.Transaction = transaction;
+                max.CommandText = "SELECT MAX(sort_order) FROM agent_definitions";
+                var value = max.ExecuteScalar();
+                sortOrder = value is null or DBNull ? 0 : Convert.ToInt32(value) + 1;
+            }
+
             // An omitted poll interval is left out of the INSERT so the column default (30) applies.
             var withPoll = agent.PollIntervalSeconds is not null;
             Execute(connection, transaction,
-                "INSERT INTO agent_definitions (name, role, behavior, llm_provider, llm_model, enabled, container" +
+                "INSERT INTO agent_definitions (name, role, behavior, llm_provider, llm_model, enabled, container, sort_order" +
                 (withPoll ? ", poll_interval_seconds" : "") + ") " +
-                "VALUES (@name, @role, @behavior, @provider, @model, @enabled, @container" +
+                "VALUES (@name, @role, @behavior, @provider, @model, @enabled, @container, " + sortOrder +
                 (withPoll ? ", @poll" : "") + ")", agent);
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "SELECT LAST_INSERT_ID()";
             id = Convert.ToInt64(command.ExecuteScalar());
             ReplaceChildren(connection, transaction, id, agent);
-        });
+        }, SortOrderLock);
         return Find(id) ?? throw new InvalidOperationException("Could not read back the created agent.");
     }
 
@@ -360,7 +376,50 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
         return command.ExecuteNonQuery() > 0;
     }
 
-    private void InTransaction(Action<IDbConnection, IDbTransaction> work)
+    public Task ReorderAsync(IReadOnlyList<long> ids, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (ids.Distinct().Count() != ids.Count)
+        {
+            throw new ArgumentException("The agent ids must be unique.", nameof(ids));
+        }
+
+        InTransaction((connection, transaction) =>
+        {
+            var current = new List<long>();
+            using (var command = connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+                command.CommandText = "SELECT id FROM agent_definitions WHERE deleted_at IS NULL " +
+                    "ORDER BY sort_order IS NULL, sort_order, name, id FOR UPDATE";
+                using var reader = command.ExecuteReader();
+                while (reader.Read())
+                {
+                    current.Add(reader.GetInt64(0));
+                }
+            }
+
+            var known = current.ToHashSet();
+            var unknown = ids.FirstOrDefault(id => !known.Contains(id));
+            if (ids.Any(id => !known.Contains(id)))
+            {
+                throw new ArgumentException($"Unknown agent id {unknown}.", nameof(ids));
+            }
+
+            var listed = ids.ToHashSet();
+            var order = ids.Concat(current.Where(id => !listed.Contains(id))).ToList();
+            for (var index = 0; index < order.Count; index++)
+            {
+                NonQuery(connection, transaction, "UPDATE agent_definitions SET sort_order = @order WHERE id = @id",
+                    ("@order", index), ("@id", order[index]));
+            }
+        });
+        return Task.CompletedTask;
+    }
+
+    private const string SortOrderLock = "agent_definitions_sort_order";
+
+    private void InTransaction(Action<IDbConnection, IDbTransaction> work, string? lockName = null)
     {
         using var connection = connectionFactory.CreateConnection();
         // DFCommonLib's MySQL connection is already open when created; opening it again throws.
@@ -369,16 +428,48 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
             connection.Open();
         }
 
-        using var transaction = connection.BeginTransaction();
+        // A named lock serializes work (e.g. sort_order allocation) across concurrent requests;
+        // it is held until after commit so the next caller sees the committed rows.
+        if (lockName is not null)
+        {
+            using var acquire = connection.CreateCommand();
+            acquire.CommandText = "SELECT GET_LOCK(@lock, 30)";
+            var parameter = acquire.CreateParameter();
+            parameter.ParameterName = "@lock";
+            parameter.Value = lockName;
+            acquire.Parameters.Add(parameter);
+            if (Convert.ToInt32(acquire.ExecuteScalar()) != 1)
+            {
+                throw new InvalidOperationException("Could not acquire the agent ordering lock.");
+            }
+        }
+
         try
         {
-            work(connection, transaction);
-            transaction.Commit();
+            using var transaction = connection.BeginTransaction();
+            try
+            {
+                work(connection, transaction);
+                transaction.Commit();
+            }
+            catch
+            {
+                transaction.Rollback();
+                throw;
+            }
         }
-        catch
+        finally
         {
-            transaction.Rollback();
-            throw;
+            if (lockName is not null)
+            {
+                using var release = connection.CreateCommand();
+                release.CommandText = "SELECT RELEASE_LOCK(@lock)";
+                var parameter = release.CreateParameter();
+                parameter.ParameterName = "@lock";
+                parameter.Value = lockName;
+                release.Parameters.Add(parameter);
+                release.ExecuteScalar();
+            }
         }
     }
 

@@ -3,7 +3,7 @@ import AgentMetrics from "./AgentMetrics.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
 import { AGENT_VIEWS, agentViewFields } from "./agentView.js";
 import useAgentView from "./useAgentView.js";
-import { POLL_INTERVAL_MS, activeCapability, agentLastError, errorLines, compareByContainer, isWorking, listAgentMetrics, statusLabel } from "./agentApi.js";
+import { POLL_INTERVAL_MS, activeCapability, agentLastError, errorLines, compareAgents, isWorking, listAgentMetrics, statusLabel } from "./agentApi.js";
 
 const ACTIVE_HIGHLIGHT = "bg-blue-600 text-white font-semibold ring-2 ring-blue-300";
 
@@ -140,7 +140,7 @@ export default function AgentSlots({ agents, nowMs, error }) {
       )}
       {agents && agentView !== "none" && (
         <ul className="flex flex-col gap-3">
-          {[...(agents ?? [])].sort(compareByContainer).map((agent) => (
+          {[...(agents ?? [])].sort(compareAgents).map((agent) => (
             <AgentCard key={agent.id} agent={agent} metrics={metrics[agent.id]} view={agentView} nowMs={nowMs} />
           ))}
         </ul>
