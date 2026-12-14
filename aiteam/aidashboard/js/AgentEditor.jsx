@@ -34,7 +34,7 @@ export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
     listProjects()
       .then(setProjectOptions)
       .catch((e) => setError(e.message));
-    listModels()
+    listModels(agent?.id)
       .then(setModelOptions)
       .catch((e) => setError(e.message));
   }, []);
