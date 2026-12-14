@@ -200,7 +200,7 @@ public sealed class LlmModelRepository(IDbConnectionFactory connectionFactory) :
             // Shared lock on the referencing agent rows so a concurrent agent update waits for this transaction.
             var used = Convert.ToInt64(Scalar(connection, transaction,
                 "SELECT COUNT(*) FROM agent_definitions WHERE deleted_at IS NULL " +
-                "AND llm_provider = @provider AND llm_model = @model FOR SHARE",
+                "AND llm_provider = @provider AND llm_model = @model LOCK IN SHARE MODE",
                 ("@provider", provider), ("@model", model)));
             if (used > 0)
             {
