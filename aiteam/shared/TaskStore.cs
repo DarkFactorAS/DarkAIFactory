@@ -675,40 +675,25 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             throw new InvalidOperationException($"'{flag}' is not a valid flag key.");
         }
 
-        var wasWaiting = TaskWaiting.IsWaiting(ReadFlags(key));
-
-        // Flags used by code but missing in task_flags (for example a renamed workflow label) are registered so the
-        // dashboard can list them; a human can give them a readable name later.
-        using (var register = connectionFactory.CreateCommand(
-            "INSERT IGNORE INTO `task_flags` (`flag_key`, `name`, `description`) VALUES (@flag, @flag, '')"))
+        var added = ChangeFlags(key, (connection, transaction, taskId) =>
         {
-            register.AddParameter("@flag", flag);
-            register.ExecuteNonQuery();
-        }
+            // Flags used by code but missing in task_flags (for example a renamed workflow label) are registered so
+            // the dashboard can list them; a human can give them a readable name later.
+            using (var register = CreateTransactionCommand(
+                "INSERT IGNORE INTO `task_flags` (`flag_key`, `name`, `description`) VALUES (@flag, @flag, '')",
+                connection, transaction, ("@flag", flag)))
+            {
+                register.ExecuteNonQuery();
+            }
 
-        using var command = connectionFactory.CreateCommand(blockerManaged
-            ? """
-              INSERT IGNORE INTO `agent_task_flags` (`task_id`, `flag_key`, `blocker_managed`)
-              SELECT `id`, @flag, TRUE FROM `agent_tasks` WHERE `task_key` = @key
-              """
-            : """
-              INSERT INTO `agent_task_flags` (`task_id`, `flag_key`, `blocker_managed`)
-              SELECT `id`, @flag, FALSE FROM `agent_tasks` WHERE `task_key` = @key
-              ON DUPLICATE KEY UPDATE `blocker_managed` = FALSE
-              """);
-        command.AddParameter("@flag", flag);
-        command.AddParameter("@key", key.Trim());
-        var added = command.ExecuteNonQuery() > 0;
-        if (added)
-        {
-            Touch(key);
-            UpdateWaitingSince(key, wasWaiting, TaskWaiting.IsWaiting(ReadFlags(key)));
-        }
-        else
-        {
-            RequireTask(key);
-        }
-
+            using var command = CreateTransactionCommand(
+                blockerManaged
+                    ? "INSERT IGNORE INTO `agent_task_flags` (`task_id`, `flag_key`, `blocker_managed`) VALUES (@task, @flag, TRUE)"
+                    : "INSERT INTO `agent_task_flags` (`task_id`, `flag_key`, `blocker_managed`) VALUES (@task, @flag, FALSE) " +
+                      "ON DUPLICATE KEY UPDATE `blocker_managed` = FALSE",
+                connection, transaction, ("@task", taskId), ("@flag", flag));
+            return command.ExecuteNonQuery();
+        }) > 0;
         return added;
     }
 
@@ -716,43 +701,86 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
 
     public bool RemoveBlockerFlag(string key, string flag) => RemoveFlagCore(key, flag, true);
 
-    private bool RemoveFlagCore(string key, string flag, bool blockerManaged)
-    {
-        var wasWaiting = TaskWaiting.IsWaiting(ReadFlags(key));
-        using var command = connectionFactory.CreateCommand(
-            """
-            DELETE f FROM `agent_task_flags` f JOIN `agent_tasks` t ON t.`id` = f.`task_id`
-            WHERE t.`task_key` = @key AND f.`flag_key` = @flag
-            """ + (blockerManaged ? " AND f.`blocker_managed` = TRUE" : ""));
-        command.AddParameter("@flag", flag.Trim());
-        command.AddParameter("@key", key.Trim());
-        var removed = command.ExecuteNonQuery() > 0;
-        if (removed)
+    private bool RemoveFlagCore(string key, string flag, bool blockerManaged) =>
+        ChangeFlags(key, (connection, transaction, taskId) =>
         {
-            Touch(key);
-            UpdateWaitingSince(key, wasWaiting, TaskWaiting.IsWaiting(ReadFlags(key)));
+            using var command = CreateTransactionCommand(
+                "DELETE FROM `agent_task_flags` WHERE `task_id` = @task AND `flag_key` = @flag" +
+                (blockerManaged ? " AND `blocker_managed` = TRUE" : ""),
+                connection, transaction, ("@task", taskId), ("@flag", flag.Trim()));
+            return command.ExecuteNonQuery();
+        }) > 0;
+
+    public int ClearFlags(string key) =>
+        ChangeFlags(key, (connection, transaction, taskId) =>
+        {
+            using var command = CreateTransactionCommand(
+                "DELETE FROM `agent_task_flags` WHERE `task_id` = @task",
+                connection, transaction, ("@task", taskId));
+            return command.ExecuteNonQuery();
+        });
+
+    /// <summary>
+    /// Runs a flag mutation and the waiting_since transition in one transaction while the task and its flag rows are
+    /// locked, so concurrent flag changes cannot interleave and leave a waiting task without a timestamp.
+    /// </summary>
+    private int ChangeFlags(string key, Func<IDbConnection, IDbTransaction, long, int> mutate)
+    {
+        using var connection = connectionFactory.CreateConnection();
+        if (connection.State != ConnectionState.Open)
+        {
+            connection.Open();
         }
 
-        return removed;
+        using var transaction = connection.BeginTransaction();
+        long taskId;
+        using (var read = CreateTransactionCommand(
+            "SELECT `id` FROM `agent_tasks` WHERE `task_key` = @key FOR UPDATE",
+            connection, transaction, ("@key", key.Trim())))
+        {
+            var id = read.ExecuteScalar();
+            if (id is null || id is DBNull)
+            {
+                throw new KeyNotFoundException($"Task {key} does not exist.");
+            }
+            taskId = Convert.ToInt64(id);
+        }
+
+        var wasWaiting = TaskWaiting.IsWaiting(ReadFlagsLocked(connection, transaction, taskId));
+        var changed = mutate(connection, transaction, taskId);
+        if (changed > 0)
+        {
+            using (var touch = CreateTransactionCommand(
+                "UPDATE `agent_tasks` SET `updated` = CURRENT_TIMESTAMP WHERE `id` = @task",
+                connection, transaction, ("@task", taskId)))
+            {
+                touch.ExecuteNonQuery();
+            }
+
+            var isWaiting = TaskWaiting.IsWaiting(ReadFlagsLocked(connection, transaction, taskId));
+            // Already waiting: the clock keeps running (also for an existing row whose waiting_since is NULL).
+            if (!(isWaiting && wasWaiting))
+            {
+                using var waiting = CreateTransactionCommand(
+                    WaitingSinceSql(isWaiting, "`id` = @task"), connection, transaction,
+                    ("@task", taskId), ("@now", DateTime.UtcNow));
+                waiting.ExecuteNonQuery();
+            }
+        }
+
+        transaction.Commit();
+        return changed;
     }
 
-    public int ClearFlags(string key)
+    private static List<string> ReadFlagsLocked(IDbConnection connection, IDbTransaction transaction, long taskId)
     {
-        var wasWaiting = TaskWaiting.IsWaiting(ReadFlags(key));
-        using var command = connectionFactory.CreateCommand(
-            """
-            DELETE f FROM `agent_task_flags` f JOIN `agent_tasks` t ON t.`id` = f.`task_id`
-            WHERE t.`task_key` = @key
-            """);
-        command.AddParameter("@key", key.Trim());
-        var removed = command.ExecuteNonQuery();
-        if (removed > 0)
-        {
-            Touch(key);
-            UpdateWaitingSince(key, wasWaiting, TaskWaiting.IsWaiting(ReadFlags(key)));
-        }
-
-        return removed;
+        using var read = CreateTransactionCommand(
+            "SELECT `flag_key` FROM `agent_task_flags` WHERE `task_id` = @task FOR UPDATE",
+            connection, transaction, ("@task", taskId));
+        using var reader = read.ExecuteReader();
+        var flags = new List<string>();
+        while (reader.Read()) flags.Add(reader.GetString(0));
+        return flags;
     }
 
     public long AddComment(
