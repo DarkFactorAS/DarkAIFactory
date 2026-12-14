@@ -112,7 +112,8 @@ public sealed class AgentLoop(
 
         if (agent.ModelInactive)
         {
-            var message = $"Model '{agent.LlmModel}' ({agent.LlmProvider}) is inactive; the run was not started";
+            var modelLabel = string.IsNullOrWhiteSpace(agent.LlmModel) ? "provider default" : agent.LlmModel;
+            var message = $"Model '{modelLabel}' ({agent.LlmProvider}) is inactive; the run was not started";
             AgentLog.LogOutput(DFLogLevel.ERROR, "AgentLoop", $"Agent {agentId}: {message}");
             foreach (var capability in _capabilities.Where(capability => enabled.Contains(capability.Kind)))
             {
