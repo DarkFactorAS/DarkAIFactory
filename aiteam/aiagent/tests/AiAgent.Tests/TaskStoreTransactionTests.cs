@@ -60,13 +60,14 @@ public sealed class TaskStoreTransactionTests
         new TaskStore(database).ReconcileJiraFlagsAndSync(task, ["needs-review"], "new-hash");
 
         var connection = Assert.Single(database.Connections);
-        Assert.Equal(4, connection.Commands.Count);
+        Assert.Equal(5, connection.Commands.Count);
         Assert.All(connection.Commands, command => Assert.Same(connection.Transaction, command.Transaction));
         Assert.Equal(1, connection.Transaction.CommitCount);
         Assert.Equal(0, connection.Transaction.RollbackCount);
         Assert.Equal(0, database.FactoryCommandCalls);
         Assert.Contains("INSERT IGNORE INTO `task_flags`", connection.Commands[1].CommandText);
         Assert.Contains("ON DUPLICATE KEY UPDATE `blocker_managed` = FALSE", connection.Commands[2].CommandText);
+        Assert.Contains("FROM `workflow_labels`", connection.Commands[3].CommandText);
         Assert.Contains("UPDATE `agent_tasks`", connection.Commands[^1].CommandText);
     }
 

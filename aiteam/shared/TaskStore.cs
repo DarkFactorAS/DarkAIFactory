@@ -509,7 +509,29 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
     public string MoveTo(string key, string step)
     {
         var stepKey = ResolveStep(step);
-        using var command = connectionFactory.CreateCommand(
+        using var connection = connectionFactory.CreateConnection();
+        if (connection.State != ConnectionState.Open)
+        {
+            connection.Open();
+        }
+
+        using var transaction = connection.BeginTransaction();
+        long taskId;
+        using (var read = CreateTransactionCommand(
+            "SELECT `id` FROM `agent_tasks` WHERE `task_key` = @key FOR UPDATE",
+            connection, transaction, ("@key", key.Trim())))
+        {
+            var id = read.ExecuteScalar();
+            if (id is null || id is DBNull)
+            {
+                throw new KeyNotFoundException($"Task {key} does not exist.");
+            }
+            taskId = Convert.ToInt64(id);
+        }
+
+        var approvalLabel = ReadApprovalLabel(connection, transaction);
+        var isWaiting = TaskWaiting.IsWaiting(ReadFlagsLocked(connection, transaction, taskId), approvalLabel);
+        using (var command = CreateTransactionCommand(
             """
             UPDATE `agent_tasks` t
             JOIN `task_flow_steps` target ON target.`step_key` = @step
@@ -521,15 +543,21 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                     WHEN target.`category` <> 'Done' THEN NULL
                     ELSE t.`completed_at`
                 END
-            WHERE t.`task_key` = @key
-            """);
-        command.AddParameter("@step", stepKey);
-        command.AddParameter("@key", key.Trim());
-        if (command.ExecuteNonQuery() == 0 && Find(key) is null)
+            WHERE t.`id` = @task
+            """,
+            connection, transaction, ("@step", stepKey), ("@task", taskId)))
         {
-            throw new KeyNotFoundException($"Task {key} does not exist.");
+            command.ExecuteNonQuery();
         }
 
+        if (!isWaiting)
+        {
+            using var waiting = CreateTransactionCommand(
+                WaitingSinceSql(false, "`id` = @task"), connection, transaction, ("@task", taskId));
+            waiting.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
         return stepKey;
     }
 
