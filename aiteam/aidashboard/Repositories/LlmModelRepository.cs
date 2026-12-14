@@ -12,6 +12,9 @@ public sealed record LlmModelItem(
     public int AgentCount => Agents.Count;
 }
 
+/// <summary>Thrown by <see cref="ILlmModelRepository.Update"/> when state changed after the caller's guards passed.</summary>
+public sealed class LlmModelConflictException(string message) : InvalidOperationException(message);
+
 public sealed record LlmModelWrite(string Provider, string Name, string Model, int SortOrder, string Status);
 
 public interface ILlmModelRepository
@@ -120,6 +123,40 @@ public sealed class LlmModelRepository(IDbConnectionFactory connectionFactory) :
         var updated = false;
         InTransaction((connection, transaction) =>
         {
+            // Lock the row (serializes with SetDefault) and revalidate the endpoint's guards inside the transaction.
+            using (var check = Build(connection, transaction,
+                "SELECT llm_provider, model, is_default FROM llm_models WHERE id = @id FOR UPDATE", [("@id", id)]))
+            using (var reader = check.ExecuteReader())
+            {
+                if (!reader.Read())
+                {
+                    return;
+                }
+
+                var oldProvider = reader.GetString(0);
+                var oldModel = reader.GetString(1);
+                var isDefault = Convert.ToInt64(reader.GetValue(2)) != 0;
+                reader.Close();
+
+                var identityChanged = oldProvider != model.Provider || oldModel != model.Model;
+                if (isDefault && (identityChanged || !string.Equals(model.Status, "active", StringComparison.Ordinal)))
+                {
+                    throw new LlmModelConflictException("The default model cannot be changed or deactivated.");
+                }
+
+                if (identityChanged)
+                {
+                    var used = Convert.ToInt64(Scalar(connection, transaction,
+                        "SELECT COUNT(*) FROM agent_definitions WHERE deleted_at IS NULL " +
+                        "AND llm_provider = @provider AND llm_model = @model",
+                        ("@provider", oldProvider), ("@model", oldModel)));
+                    if (used > 0)
+                    {
+                        throw new LlmModelConflictException("The model is referenced by agents.");
+                    }
+                }
+            }
+
             updated = Run(connection, transaction,
                 "UPDATE llm_models SET llm_provider = @provider, name = @name, model = @model, " +
                 "sort_order = @sort, status = @status WHERE id = @id",
