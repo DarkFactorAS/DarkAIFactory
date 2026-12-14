@@ -604,7 +604,9 @@ first. Its name and sort order can be edited. Saving an agent with the default m
 - Update: changing the provider or model value (a rename) is refused while any agent uses the model (`agents` lists
   them). Changing only the name, sort order or status is allowed, so pausing or deactivating a model in use works.
 - Create/Update: a duplicate provider+name or provider+model returns 409.
-- The repository repeats these checks under row locks, so concurrent changes cannot bypass them.
+- The repository repeats these checks inside a transaction and locks the model row. The reference count does not lock
+  the referencing agent rows, so an agent update that commits at the same moment as a rename can still leave an agent
+  pointing at the old provider/model. The guard is therefore not strictly guaranteed under concurrent changes.
 
 ## Capability rules page
 
