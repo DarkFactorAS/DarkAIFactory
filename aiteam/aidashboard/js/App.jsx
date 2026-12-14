@@ -476,7 +476,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
             const childWorking = childWorkingKeys.has(String(task.key).toLowerCase());
             const highlighted = working || childWorking;
             const sparring = sparringState(task.flags);
-            const waitingForInput = waitingForInputRule(task.labels, approvalLabels, sparring?.canApprove);
+            const waitingForInput = waitingForInputRule(task.labels, approvalLabels, sparring?.awaitingUser);
             // Backlog tasks are not started yet: a dotted border sets them apart (darker, so the dots stay visible).
             const backlog = task.statusKey === "Backlog";
             const keyButton = (
@@ -761,7 +761,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                       >
                         <span className="font-semibold">{sub.key}</span> {sub.summary}
                       </button>
-                      {(sub.waitingSince || waitingForInputRule(sub.flags, approvalLabels, false)) && (
+                      {(sub.waitingSince || waitingForInputRule(sub.flags, approvalLabels, sparringState(sub.flags)?.awaitingUser)) && (
                         <WaitingIcon
                           waitingSince={sub.waitingSince}
                           nowMs={nowMs}

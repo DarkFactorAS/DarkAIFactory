@@ -16,14 +16,30 @@ public sealed class TaskWaitingTests
     public void LabelTriggersMakeATaskWaiting(string flag) => Assert.True(TaskWaiting.IsWaiting([flag]));
 
     [Fact]
-    public void ApprovableSparringPlanMakesATaskWaiting()
+    public void SparringTaskAwaitingTheUserIsWaiting()
     {
         Assert.True(TaskWaiting.IsWaiting([SparringFlags.Sparring, SparringFlags.Ready]));
-        Assert.False(TaskWaiting.IsWaiting([SparringFlags.Sparring]));
+        Assert.True(TaskWaiting.IsWaiting([SparringFlags.Sparring]));
+        Assert.False(TaskWaiting.IsWaiting([SparringFlags.Sparring, SparringFlags.TechDiscussion]));
+        Assert.False(TaskWaiting.IsWaiting([SparringFlags.Sparring, SparringFlags.Approved]));
         Assert.False(TaskWaiting.IsWaiting([SparringFlags.Ready]));
         Assert.False(TaskWaiting.IsWaiting([SparringFlags.Sparring, SparringFlags.Ready, SparringFlags.TechDiscussion]));
         Assert.False(TaskWaiting.IsWaiting([SparringFlags.Sparring, SparringFlags.Ready, SparringFlags.Approved]));
         Assert.False(TaskWaiting.IsWaiting(["other"]));
+    }
+
+    [Fact]
+    public void SparringWaitingRuleIgnoresReadyForEveryCombination()
+    {
+        for (var m = 0; m < 16; m++)
+        {
+            var flags = new List<string>();
+            if ((m & 1) != 0) flags.Add(SparringFlags.Sparring);
+            if ((m & 2) != 0) flags.Add(SparringFlags.TechDiscussion);
+            if ((m & 4) != 0) flags.Add(SparringFlags.Approved);
+            if ((m & 8) != 0) flags.Add(SparringFlags.Ready);
+            Assert.Equal((m & 1) != 0 && (m & 2) == 0 && (m & 4) == 0, TaskWaiting.IsWaiting(flags));
+        }
     }
 
     [Fact]
@@ -48,15 +64,16 @@ public sealed class TaskWaitingTests
     }
 
     [Fact]
-    public void NeedsCloserLookAndSparringReadyAlsoStamp()
+    public void NeedsCloserLookAndSparringAwaitingUserAlsoStamp()
     {
         var closer = new FakeTaskDatabase();
         new TaskStore(closer).AddFlag("DFAI-1", TaskWaiting.NeedsCloserLookFlag);
         Assert.NotNull(closer.WaitingSince);
 
-        var sparring = new FakeTaskDatabase(SparringFlags.Sparring);
+        // The AI replied: TechDiscussion is removed and the sparring task starts waiting for the user.
+        var sparring = new FakeTaskDatabase(SparringFlags.Sparring, SparringFlags.TechDiscussion);
         var store = new TaskStore(sparring);
-        store.AddFlag("DFAI-1", SparringFlags.Ready);
+        store.RemoveFlag("DFAI-1", SparringFlags.TechDiscussion);
         Assert.NotNull(sparring.WaitingSince);
     }
 
@@ -119,6 +136,26 @@ public sealed class TaskWaitingTests
         store.ClearFlags("DFAI-1");
         store.AddFlag("DFAI-1", TaskWaiting.ApprovalFlag);
         Assert.NotNull(db.WaitingSince);
+    }
+
+    [Fact]
+    public void ExistingNonReadySparringRowWithNullIsReconciledOnFlagChange()
+    {
+        var db = new FakeTaskDatabase(SparringFlags.Sparring);
+        new TaskStore(db).AddFlag("DFAI-1", "other");
+        Assert.NotNull(db.WaitingSince);
+    }
+
+    [Fact]
+    public void ExistingSparringRowAlreadyWaitingUnderOldRuleKeepsNull()
+    {
+        var ready = new FakeTaskDatabase(SparringFlags.Sparring, SparringFlags.Ready);
+        new TaskStore(ready).AddFlag("DFAI-1", "other");
+        Assert.Null(ready.WaitingSince);
+
+        var approval = new FakeTaskDatabase(SparringFlags.Sparring, TaskWaiting.ApprovalFlag);
+        new TaskStore(approval).AddFlag("DFAI-1", "other");
+        Assert.Null(approval.WaitingSince);
     }
 
     /// <summary>Emulates the flags and waiting_since of one task by interpreting the SQL TaskStore issues.</summary>
