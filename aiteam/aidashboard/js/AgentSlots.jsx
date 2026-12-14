@@ -14,24 +14,6 @@ function statusBadgeColors(label, highlightKey) {
   return "bg-slate-100 dark:bg-slate-700";
 }
 
-const AUTO_HIDE_STORAGE_KEY = "aidashboard.autoHideAgents";
-
-function readAutoHide() {
-  try {
-    return window.localStorage.getItem(AUTO_HIDE_STORAGE_KEY) === "true";
-  } catch {
-    return false;
-  }
-}
-
-function writeAutoHide(value) {
-  try {
-    window.localStorage.setItem(AUTO_HIDE_STORAGE_KEY, String(value));
-  } catch {
-    // Preference is browser-only; ignore blocked storage.
-  }
-}
-
 const VIEW_LABELS = { full: "Full", medium: "Medium", small: "Small", none: "None" };
 
 function AgentViewSelector({ view, onChange }) {
@@ -127,12 +109,6 @@ function AgentCard({ agent, metrics, view, nowMs }) {
 export default function AgentSlots({ agents, nowMs, error }) {
   const { agentView, setAgentView } = useAgentView();
   const [metrics, setMetrics] = useState({});
-  const [autoHide, setAutoHide] = useState(readAutoHide);
-  const toggleAutoHide = (value) => {
-    setAutoHide(value);
-    writeAutoHide(value);
-  };
-
   const loadMetrics = useCallback(() => {
     listAgentMetrics()
       .then((nextMetrics) => setMetrics(nextMetrics))
@@ -146,23 +122,11 @@ export default function AgentSlots({ agents, nowMs, error }) {
     return () => clearInterval(timer);
   }, [loadMetrics, agentView]);
 
-  // Auto-hide drops agents that are disabled or offline.
-  const shownAgents = (agents ?? []).filter((agent) => {
-    if (!autoHide) return true;
-    const label = statusLabel(agent, nowMs);
-    return label !== "Disabled" && label !== "Offline";
-  });
   return (
     <section data-testid="agent-slots" className="space-y-3 rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">Agents</h2>
-        <div className="flex items-center gap-2">
-          <label className="flex items-center gap-1 text-xs">
-            <input type="checkbox" checked={autoHide} onChange={(e) => toggleAutoHide(e.target.checked)} />
-            Auto-hide agents
-          </label>
-          <AgentViewSelector view={agentView} onChange={setAgentView} />
-        </div>
+      <h2 className="text-lg font-semibold">Agents</h2>
+      <div className="flex justify-start">
+        <AgentViewSelector view={agentView} onChange={setAgentView} />
       </div>
       {!agents && !error && (
         <p role="status" className="text-slate-500 dark:text-slate-400">
@@ -176,7 +140,7 @@ export default function AgentSlots({ agents, nowMs, error }) {
       )}
       {agents && agentView !== "none" && (
         <ul className="flex flex-col gap-3">
-          {[...shownAgents].sort(compareByContainer).map((agent) => (
+          {[...(agents ?? [])].sort(compareByContainer).map((agent) => (
             <AgentCard key={agent.id} agent={agent} metrics={metrics[agent.id]} view={agentView} nowMs={nowMs} />
           ))}
         </ul>
