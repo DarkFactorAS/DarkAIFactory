@@ -89,7 +89,8 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
         using var command = connectionFactory.CreateCommand(
             "SELECT m.llm_provider, m.name, m.model, m.is_default, m.status FROM llm_models m " +
             "WHERE m.status = 'active' OR EXISTS (SELECT 1 FROM agent_definitions a WHERE a.id = @agentId " +
-            "AND a.llm_provider = m.llm_provider AND a.llm_model = m.model) " +
+            "AND a.llm_provider = m.llm_provider " +
+            "AND (a.llm_model = m.model OR (a.llm_model IS NULL AND m.is_default = 1))) " +
             "ORDER BY m.llm_provider, m.is_default DESC, m.sort_order, m.name");
         command.AddParameter("@agentId", includeAgentId ?? 0L);
         using var reader = command.ExecuteReader();
