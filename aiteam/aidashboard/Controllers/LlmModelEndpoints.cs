@@ -154,9 +154,13 @@ public static class LlmModelEndpoints
         }
 
         var model = request.Model?.Trim();
-        if (string.IsNullOrEmpty(model) || model.Length > MaxLength)
+        model ??= string.Empty;
+        var allowEmptyModel = string.Equals(provider, "Copilot", StringComparison.OrdinalIgnoreCase);
+        if ((model.Length == 0 && !allowEmptyModel) || model.Length > MaxLength)
         {
-            return (null, $"model is required and must be at most {MaxLength} characters.");
+            return (null, allowEmptyModel
+                ? $"model must be at most {MaxLength} characters."
+                : $"model is required and must be at most {MaxLength} characters.");
         }
 
         var status = existing?.Status ?? "active";
