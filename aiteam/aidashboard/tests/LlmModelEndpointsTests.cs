@@ -264,9 +264,8 @@ public sealed class LlmModelEndpointsTests
     }
 
     [Theory]
-    [InlineData("paused")]
     [InlineData("inactive")]
-    public async Task DefaultCannotBePausedOrDeactivated(string status)
+    public async Task DefaultCannotBeDeactivated(string status)
     {
         var (app, client, repo) = await StartAsync();
         await using var _a = app;
@@ -275,6 +274,19 @@ public sealed class LlmModelEndpointsTests
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Contains("default", await response.Content.ReadAsStringAsync());
         Assert.Equal("active", repo.Rows[0].Status);
+    }
+
+    [Theory]
+    [InlineData("/api/llm-models/2", "PUT")]
+    [InlineData("/api/llm-models", "POST")]
+    public async Task PausedStatusReturns400(string url, string method)
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(new HttpMethod(method), url, body: Body("Claude", "Other", "claude-x", "paused")));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("active", repo.Rows[1].Status);
     }
 
     [Fact]
