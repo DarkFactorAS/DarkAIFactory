@@ -775,8 +775,8 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
     private static string ReadApprovalLabel(IDbConnection connection, IDbTransaction transaction)
     {
         using var read = CreateTransactionCommand(
-            "SELECT `label_name` FROM `workflow_labels` WHERE `code_key` = 'ApprovalLabel' " +
-            "ORDER BY `agent_name` = 'aimanager' DESC LIMIT 1",
+            "SELECT `label_name` FROM `workflow_labels` WHERE `code_key` = 'ApprovalLabel' AND `agent_name` = 'aiagent' " +
+            "LIMIT 1",
             connection, transaction);
         return read.ExecuteScalar() is string label && !string.IsNullOrWhiteSpace(label)
             ? label.Trim()
@@ -1024,8 +1024,8 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 SET `jira_synced_hash` = @hash, `jira_labels_synced` = TRUE, `updated` = `updated`,
                     `waiting_since` = CASE WHEN `waiting_since` IS NULL AND (
                         EXISTS (SELECT 1 FROM `agent_task_flags` f WHERE f.`task_id` = @id AND f.`flag_key` IN (
-                            COALESCE((SELECT w.`label_name` FROM `workflow_labels` w WHERE w.`code_key` = 'ApprovalLabel'
-                                ORDER BY w.`agent_name` = 'aimanager' DESC LIMIT 1), @approval),
+                            COALESCE((SELECT w.`label_name` FROM `workflow_labels` w WHERE w.`code_key` = 'ApprovalLabel' AND w.`agent_name` = 'aiagent'
+                                LIMIT 1), @approval),
                             @closer))
                         OR (SELECT COUNT(*) FROM `agent_task_flags` f WHERE f.`task_id` = @id AND f.`flag_key` IN
                             (@sparring, @ready)) = 2
