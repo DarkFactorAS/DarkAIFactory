@@ -93,7 +93,21 @@ public static class DashboardSettingsEndpoints
         app.MapGet("/api/settings/active-statuses", GetStatuses);
         app.MapPut("/api/settings/active-statuses", PutStatuses).RequireAuthorization();
         app.MapGet("/api/settings/status-order", GetStatusOrder);
-        app.MapPut("/api/settings/status-order", PutStatusOrder).RequireAuthorization();
+        app.MapPut("/api/settings/status-order", async (HttpContext context, IntegrationSettings settings) =>
+        {
+            StatusOrderRequest? request;
+            try
+            {
+                request = await context.Request.ReadFromJsonAsync<StatusOrderRequest>();
+            }
+            catch (JsonException)
+            {
+                return Results.BadRequest(new { error = "statuses is required." });
+            }
+
+            var store = context.RequestServices.GetRequiredService<IStatusOrderStore>();
+            return PutStatusOrder(settings, store, request);
+        }).RequireAuthorization();
         app.MapGet("/api/settings/card-labels", GetCardLabels);
         app.MapPut("/api/settings/card-labels", PutCardLabels).RequireAuthorization();
         app.MapGet("/api/settings/waiting-alert-minutes", GetWaitingAlertMinutes);
