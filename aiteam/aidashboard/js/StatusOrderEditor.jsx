@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import { getStatusOrder, saveStatusOrder } from "./agentApi.js";
-import { mergeStatusOrder, moveItem, statusOrderLabel } from "./statusOrder.js";
+import { getStatusOrder, listFlowSteps, saveStatusOrder } from "./agentApi.js";
+import { request } from "./TaskEditor.jsx";
+import { collectKnownStatuses, mergeStatusOrder, moveItem, statusOrderLabel } from "./statusOrder.js";
 
 const btn = "rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-sm disabled:opacity-50";
 
 // Inline editor for the order of statuses in the task list (status sort mode).
-export default function StatusOrderEditor({ onSaved, onCancel, knownStatuses = [] }) {
+export default function StatusOrderEditor({ onSaved, onCancel, knownStatuses: knownStatusesProp = [] }) {
+  const [fetchedStatuses, setFetchedStatuses] = useState([]);
+  const [statusesLoaded, setStatusesLoaded] = useState(false);
   const [stored, setStored] = useState([]);
   const [items, setItems] = useState([]);
-  const [loaded, setLoaded] = useState(false);
+  const [orderLoaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [dirty, setDirty] = useState(false);
@@ -27,6 +30,23 @@ export default function StatusOrderEditor({ onSaved, onCancel, knownStatuses = [
   useEffect(() => {
     load();
   }, []);
+
+  // The flow/task statuses are loaded here so Save stays disabled until both sources are ready.
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([listFlowSteps().catch(() => []), request("/api/tasks/active-ai").catch(() => [])]).then(([steps, tasks]) => {
+      if (cancelled) return;
+      const taskList = Array.isArray(tasks) ? tasks : tasks?.items ?? tasks?.tasks ?? [];
+      setFetchedStatuses(collectKnownStatuses(Array.isArray(steps) ? steps : steps?.steps ?? [], taskList));
+      setStatusesLoaded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const loaded = orderLoaded && statusesLoaded;
+  const knownStatuses = useMemo(() => [...knownStatusesProp, ...fetchedStatuses], [knownStatusesProp, fetchedStatuses]);
 
   // Until the user reorders, the list follows the stored order and the known statuses.
   const merged = useMemo(() => mergeStatusOrder(stored, knownStatuses), [stored, knownStatuses]);
