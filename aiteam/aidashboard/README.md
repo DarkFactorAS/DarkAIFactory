@@ -156,7 +156,9 @@ and **Tasks** (`data-testid` `ai-task-filter-all`, `ai-task-filter-sparring`, `a
 - Tasks shows all tasks that are not in the `Backlog` step.
 - All is on when both of the others are on. Switching All on turns both on; switching All off turns both off.
   Switching either of the others off turns All off.
-- With both off the list is empty and shows "No filter selected" (`ai-task-filter-empty`).
+- With both off the list is empty. When the selected projects contain at least one active task, it shows
+  "No filter selected" (`ai-task-filter-empty`). When they contain no active tasks, `App.jsx` shows its general
+  empty-panel message instead, because that check runs before the filter state is checked.
 - With All on, every task is shown, including non-sparring Backlog tasks. An approved sparring task outside Backlog
   matches both Sparring and Tasks.
 - The choice is saved in `localStorage` under `aidashboard.taskFilter` and survives a reload.
