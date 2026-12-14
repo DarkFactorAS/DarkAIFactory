@@ -100,14 +100,16 @@ public sealed class LlmModelRepository(IDbConnectionFactory connectionFactory) :
         long id = 0;
         InTransaction((connection, transaction) =>
         {
-            // The first row of a provider becomes its default.
+            // The first active row of a provider becomes its default; non-active rows never do.
             var count = Convert.ToInt64(Scalar(connection, transaction,
-                "SELECT COUNT(*) FROM llm_models WHERE llm_provider = @provider", ("@provider", model.Provider)));
+                "SELECT COUNT(*) FROM llm_models WHERE llm_provider = @provider AND is_default = 1 AND status = 'active'",
+                ("@provider", model.Provider)));
+            var makeDefault = count == 0 && string.Equals(model.Status, "active", StringComparison.Ordinal);
             Run(connection, transaction,
                 "INSERT INTO llm_models (llm_provider, name, model, is_default, sort_order, status) " +
                 "VALUES (@provider, @name, @model, @isDefault, @sort, @status)",
                 ("@provider", model.Provider), ("@name", model.Name), ("@model", model.Model),
-                ("@isDefault", count == 0 ? 1 : 0), ("@sort", model.SortOrder), ("@status", model.Status));
+                ("@isDefault", makeDefault ? 1 : 0), ("@sort", model.SortOrder), ("@status", model.Status));
             id = Convert.ToInt64(Scalar(connection, transaction, "SELECT LAST_INSERT_ID()"));
         }, ProviderLockName(model.Provider));
         return Find(id) ?? throw new InvalidOperationException("Could not read back the created model.");
