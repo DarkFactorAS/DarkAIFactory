@@ -8,7 +8,8 @@ public sealed record AgentCapabilityRequest(string? Capability, bool Enabled);
 
 public sealed record AgentRequest(
     string? Name, string? Role, string? Behavior, string? LlmProvider, string? LlmModel, bool? Enabled,
-    List<AgentCapabilityRequest>? Capabilities, List<string>? Projects, string? Container = null);
+    List<AgentCapabilityRequest>? Capabilities, List<string>? Projects, string? Container = null,
+    int? PollIntervalSeconds = null);
 
 public sealed record AgentEnabledRequest(bool? Enabled);
 
@@ -17,6 +18,8 @@ public static class AgentEndpoints
     public const int MaxNameLength = 255;
     public const int MaxBehaviorLength = 8000;
     public const int MaxModelLength = 255;
+    public const int MinPollIntervalSeconds = 5;
+    public const int MaxPollIntervalSeconds = 86400;
     private const int MySqlDuplicateKeyError = 1062;
     public static readonly string[] LlmProviders = ["Claude", "Copilot"];
     public static readonly string[] Containers = ["aiagent-1", "aiagent-2", "aiagent-3"];
@@ -176,6 +179,12 @@ public static class AgentEndpoints
             }
         }
 
+        if (request.PollIntervalSeconds is < MinPollIntervalSeconds or > MaxPollIntervalSeconds)
+        {
+            return (null,
+                $"pollIntervalSeconds must be between {MinPollIntervalSeconds} and {MaxPollIntervalSeconds} seconds.");
+        }
+
         var enabledByCapability = new Dictionary<string, bool>();
         foreach (var item in request.Capabilities ?? [])
         {
@@ -223,7 +232,7 @@ public static class AgentEndpoints
             name, role, behavior, provider, string.IsNullOrEmpty(model) ? null : model,
             request.Enabled ?? false,
             Capabilities.Select(c => new AgentCapabilityView(c, enabledByCapability.GetValueOrDefault(c))).ToArray(),
-            requested.Select(k => known[k]).ToArray(), container), null);
+            requested.Select(k => known[k]).ToArray(), container, request.PollIntervalSeconds), null);
     }
 
     private static IResult Guard(Func<IResult> action)
