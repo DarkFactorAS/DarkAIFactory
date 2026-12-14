@@ -17,6 +17,8 @@ public sealed class AgentLoop(
     TimeSpan? heartbeatInterval = null,
     ICapabilityRuleRepository? rules = null)
 {
+    private long _intervalTicks = interval.Ticks;
+
     private readonly List<IAgentCapability> _capabilities =
         capabilities.OrderBy(capability => capability.Kind).ToList();
 
@@ -33,6 +35,16 @@ public sealed class AgentLoop(
     private bool _errorReported;
 
     public long AgentId => agentId;
+
+    /// <summary>
+    /// Pause between cycles. May be changed while the loop runs: the new value applies from the next wait, a
+    /// wait or cycle in progress is not interrupted.
+    /// </summary>
+    public TimeSpan Interval
+    {
+        get => TimeSpan.FromTicks(Interlocked.Read(ref _intervalTicks));
+        set => Interlocked.Exchange(ref _intervalTicks, value.Ticks);
+    }
 
     public bool StopRequested => _stop.IsCancellationRequested;
 
@@ -61,7 +73,7 @@ public sealed class AgentLoop(
 
             try
             {
-                await Task.Delay(interval, linked.Token);
+                await Task.Delay(Interval, linked.Token);
             }
             catch (OperationCanceledException)
             {
@@ -165,7 +177,7 @@ public sealed class AgentLoop(
             return;
         }
 
-        var period = heartbeatInterval ?? interval;
+        var period = heartbeatInterval ?? Interval;
         try
         {
             while (true)

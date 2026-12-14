@@ -8,7 +8,17 @@ public sealed record AgentDefinition(
     string LlmProvider,
     string? LlmModel,
     bool Enabled,
-    bool Deleted);
+    bool Deleted,
+    int PollIntervalSeconds = AgentDefinition.DefaultPollIntervalSeconds)
+{
+    public const int DefaultPollIntervalSeconds = 30;
+    public const int MinPollIntervalSeconds = 5;
+    public const int MaxPollIntervalSeconds = 86400;
+
+    /// <summary>The agent's poll interval, clamped to 5-86400 seconds.</summary>
+    public TimeSpan PollInterval =>
+        TimeSpan.FromSeconds(Math.Clamp(PollIntervalSeconds, MinPollIntervalSeconds, MaxPollIntervalSeconds));
+}
 
 public sealed record AgentPullRequestRecord(
     long AgentId, string JiraKey, string RepositoryUrl, long PullRequestNumber, string PullRequestUrl);
