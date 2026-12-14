@@ -13,7 +13,7 @@ public sealed class TaskModeFlagsPatcherTests
         Assert.True(TaskModeFlagsPatcher.Run(patcher));
 
         Assert.Equal("TaskModeFlags", patcher.System);
-        Assert.Equal([1, 2], patcher.PatchIds);
+        Assert.Equal([1, 2, 3], patcher.PatchIds);
         var sql = patcher.Sql[0];
         Assert.Contains("INSERT INTO `task_flags` (`flag_key`, `name`, `description`, `is_system`)", sql);
         Assert.Contains("'aiagent-tech-discussion', 'Tech discussion'", sql);
@@ -30,6 +30,10 @@ public sealed class TaskModeFlagsPatcherTests
         Assert.Contains("'aiagent-sparring-ready'", sparring);
         Assert.Contains("'aiagent-sparring-approved'", sparring);
         Assert.Contains("ON DUPLICATE KEY UPDATE", sparring);
+
+        var review = patcher.Sql[2];
+        Assert.Contains("'aiagent-review-stuck', 'Review stuck'", review);
+        Assert.Contains("ON DUPLICATE KEY UPDATE", review);
     }
 
     [Fact]
@@ -39,7 +43,9 @@ public sealed class TaskModeFlagsPatcherTests
         Assert.Equal(
             ["aiagent-sparring", "aiagent-sparring-ready", "aiagent-sparring-approved"],
             TaskModeFlagsPatcher.SparringFlags.Select(flag => flag.Key));
-        Assert.DoesNotContain(TaskModeFlagsPatcher.Flags.Concat(TaskModeFlagsPatcher.SparringFlags),
+        Assert.Equal(["aiagent-review-stuck"], TaskModeFlagsPatcher.ReviewFlags.Select(flag => flag.Key));
+        Assert.DoesNotContain(
+            TaskModeFlagsPatcher.Flags.Concat(TaskModeFlagsPatcher.SparringFlags).Concat(TaskModeFlagsPatcher.ReviewFlags),
             flag => TaskTrackerPatcher.Flags.Any(seeded => seeded.Key == flag.Key));
     }
 

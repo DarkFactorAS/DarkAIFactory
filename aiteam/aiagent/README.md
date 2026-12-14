@@ -280,6 +280,13 @@ comments until the next cycle.
 - Each scan logs how many comments are actionable, already handled and marked failed (warning), and which other
   reviewers were ignored. When a pull request has no unresolved review threads (outdated ones included) and no
   fix failed, `... is ready to be merged` is logged.
+- Review stuck: while a pull request has unresolved comments the agent gave up on (status `Failed`, or attempts used
+  up, for example because the fix needed changes outside the commented file), the task gets the flag
+  `aiagent-review-stuck` and a task comment naming the pull request. The parent task of a sub-task gets the flag
+  too, while any of its sub-tasks has it. The flag counts as "waiting for the user" (dashboard badge "Review stuck",
+  waiting alert) and is removed automatically once no given-up comment is left unresolved (fix it or resolve the
+  thread on GitHub) or the pull request is merged or closed. Flags are synced once per cycle, after all pull requests
+  were scanned, so a task with several pull requests is judged on all of them.
 - Automatic merge (opt-in per project: `manager_projects.auto_merge`, off by default, set in the dashboard Projects settings): a ready pull request is merged when it is not a draft, GitHub
   reports `mergeable_state` `clean` (checks and branch protection are never bypassed), every check run and commit
   status on the head is green (success/skipped/neutral), and it has at least one review thread or the reviewer
