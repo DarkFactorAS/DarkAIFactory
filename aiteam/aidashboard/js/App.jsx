@@ -630,7 +630,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
               )}
               {layout.level !== "small" && task.subtaskTotal > 0 && (() => {
                 const pct = subtaskPercent(task);
-                const text = `${task.subtaskDone} of ${task.subtaskTotal} subtasks done; progress ${pct}%`;
+                const text = `${task.subtaskDone} of ${task.subtaskTotal} subtasks completed; progress ${pct}%`;
                 const open = isSubtasksOpen(task, subtaskOverrides);
                 return (
                   <div className="mt-2 flex items-center gap-2">
