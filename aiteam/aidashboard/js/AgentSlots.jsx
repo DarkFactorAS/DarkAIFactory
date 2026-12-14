@@ -16,6 +16,24 @@ function statusBadgeColors(label, highlightKey) {
   return "bg-slate-100 dark:bg-slate-700";
 }
 
+const AUTO_HIDE_STORAGE_KEY = "aidashboard.autoHideAgents";
+
+function readAutoHide() {
+  try {
+    return window.localStorage.getItem(AUTO_HIDE_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function writeAutoHide(value) {
+  try {
+    window.localStorage.setItem(AUTO_HIDE_STORAGE_KEY, String(value));
+  } catch {
+    // Preference is browser-only; ignore blocked storage.
+  }
+}
+
 const VIEW_LABELS = { full: "Full", medium: "Medium", small: "Small" };
 
 function AgentViewSelector({ view, onChange }) {
@@ -117,6 +135,11 @@ export default function AgentSlots({ agents, nowMs, error, reloadAgents }) {
   const { agentView, setAgentView } = useAgentView();
   const { canEdit } = useAuth();
   const [metrics, setMetrics] = useState({});
+  const [autoHide, setAutoHide] = useState(readAutoHide);
+  const toggleAutoHide = (value) => {
+    setAutoHide(value);
+    writeAutoHide(value);
+  };
   const [editor, setEditor] = useState({ open: false, agent: null });
   const closeEditor = () => setEditor({ open: false, agent: null });
   const closeAndReload = () => {
@@ -136,7 +159,12 @@ export default function AgentSlots({ agents, nowMs, error, reloadAgents }) {
     return () => clearInterval(timer);
   }, [loadMetrics]);
 
-  const shownAgents = agents ?? [];
+  // Auto-hide drops agents that are disabled or offline.
+  const shownAgents = (agents ?? []).filter((agent) => {
+    if (!autoHide) return true;
+    const label = statusLabel(agent, nowMs);
+    return label !== "Disabled" && label !== "Offline";
+  });
   return (
     <section data-testid="agent-slots" className="space-y-3 rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
       <div className="flex items-center justify-between gap-2">
@@ -147,6 +175,10 @@ export default function AgentSlots({ agents, nowMs, error, reloadAgents }) {
               Add agent
             </button>
           )}
+          <label className="flex items-center gap-1 text-xs">
+            <input type="checkbox" checked={autoHide} onChange={(e) => toggleAutoHide(e.target.checked)} />
+            Auto-hide agents
+          </label>
           <AgentViewSelector view={agentView} onChange={setAgentView} />
         </div>
       </div>
