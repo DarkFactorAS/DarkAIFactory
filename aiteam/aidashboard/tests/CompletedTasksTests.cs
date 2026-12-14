@@ -46,7 +46,7 @@ public sealed class CompletedTasksTests
     {
         public IReadOnlyList<string>? BuilderKeys { get; init; }
         public IReadOnlyList<AgentView> List() => [];
-        public IReadOnlyList<LlmModelView> ListModels() => [];
+        public IReadOnlyList<LlmModelView> ListModels(long? includeAgentId = null) => [];
         public AgentView? Find(long id) => null;
         public bool NameExists(string name, long? excludeId) => false;
         public IReadOnlyList<string> ExistingProjectKeys(IReadOnlyCollection<string> k) => [];
