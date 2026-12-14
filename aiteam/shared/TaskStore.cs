@@ -301,6 +301,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             return [];
         }
 
+        BackfillSparringWaitingSince();
         var sql = new StringBuilder($"SELECT {Columns} {From} ");
         var parameters = new List<(string Name, object Value)>();
         sql.Append("WHERE t.`project_key` IN (").Append(AddList(parameters, "p", query.ProjectKeys)).Append(')');
@@ -1217,6 +1218,44 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         var flags = new List<string>();
         while (reader.Read()) flags.Add(reader.GetString(0));
         return flags;
+    }
+
+    private static int sparringBackfillDone;
+
+    /// <summary>
+    /// Once per process (idempotent): stamps waiting_since on sparring tasks that the current rule classifies as waiting
+    /// but the previous rule did not (sparring, not ready, not tech-discussion/approved, no approval/closer-look flag).
+    /// Rows that were already waiting under the old rule keep their NULL (unknown start).
+    /// </summary>
+    private void BackfillSparringWaitingSince()
+    {
+        if (Volatile.Read(ref sparringBackfillDone) == 1) return;
+        try
+        {
+            using var command = connectionFactory.CreateCommand(
+                $"""
+                UPDATE `agent_tasks` t SET t.`waiting_since` = @now, t.`updated` = t.`updated`
+                WHERE t.`waiting_since` IS NULL
+                  AND EXISTS (SELECT 1 FROM `agent_task_flags` f WHERE f.`task_id` = t.`id` AND f.`flag_key` = @sparring)
+                  AND NOT EXISTS (SELECT 1 FROM `agent_task_flags` f WHERE f.`task_id` = t.`id` AND f.`flag_key` IN
+                      (@tech, @approved, @ready, @closer,
+                       COALESCE((SELECT `label_name` FROM `workflow_labels`
+                                 WHERE `code_key` = 'ApprovalLabel' AND `agent_name` = 'aiagent' LIMIT 1), @approval)))
+                """);
+            command.AddParameter("@now", DateTime.UtcNow);
+            command.AddParameter("@sparring", SparringFlags.Sparring);
+            command.AddParameter("@tech", SparringFlags.TechDiscussion);
+            command.AddParameter("@approved", SparringFlags.Approved);
+            command.AddParameter("@ready", SparringFlags.Ready);
+            command.AddParameter("@closer", TaskWaiting.NeedsCloserLookFlag);
+            command.AddParameter("@approval", TaskWaiting.ApprovalFlag);
+            command.ExecuteNonQuery();
+            Volatile.Write(ref sparringBackfillDone, 1);
+        }
+        catch (Exception)
+        {
+            // Best effort: retried on the next search.
+        }
     }
 
     /// <summary>Applies <see cref="TaskWaiting.Next"/>: stamps @now where waiting_since is NULL, or clears it.</summary>
