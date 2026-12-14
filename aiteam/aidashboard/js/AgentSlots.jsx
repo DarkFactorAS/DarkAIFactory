@@ -3,7 +3,6 @@ import AgentEditorDialog from "./AgentEditorDialog.jsx";
 import { useAuth } from "./auth.jsx";
 import AgentMetrics from "./AgentMetrics.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
-import { shouldShowAgent } from "./autoHideAgents.js";
 import { AGENT_VIEWS, agentViewFields } from "./agentView.js";
 import useAgentView from "./useAgentView.js";
 import { POLL_INTERVAL_MS, activeCapability, agentLastError, errorLines, compareByContainer, isWorking, listAgentMetrics, statusLabel } from "./agentApi.js";
@@ -15,6 +14,24 @@ function statusBadgeColors(label, highlightKey) {
   if (label === "Disabled") return "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200";
   if (label === "Offline") return "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200";
   return "bg-slate-100 dark:bg-slate-700";
+}
+
+const AUTO_HIDE_STORAGE_KEY = "aidashboard.autoHideAgents";
+
+function readAutoHide() {
+  try {
+    return window.localStorage.getItem(AUTO_HIDE_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function writeAutoHide(value) {
+  try {
+    window.localStorage.setItem(AUTO_HIDE_STORAGE_KEY, String(value));
+  } catch {
+    // Preference is browser-only; ignore blocked storage.
+  }
 }
 
 const VIEW_LABELS = { full: "Full", medium: "Medium", small: "Small" };
@@ -114,10 +131,15 @@ function AgentCard({ agent, metrics, view, nowMs, onEdit }) {
 
 // Agents are visible to everyone; logged-in users can also create and edit them.
 // The card detail level is a browser-only preference.
-export default function AgentSlots({ agents, nowMs, error, autoHide = false, reloadAgents }) {
+export default function AgentSlots({ agents, nowMs, error, reloadAgents }) {
   const { agentView, setAgentView } = useAgentView();
   const { canEdit } = useAuth();
   const [metrics, setMetrics] = useState({});
+  const [autoHide, setAutoHide] = useState(readAutoHide);
+  const toggleAutoHide = (value) => {
+    setAutoHide(value);
+    writeAutoHide(value);
+  };
   const [editor, setEditor] = useState({ open: false, agent: null });
   const closeEditor = () => setEditor({ open: false, agent: null });
   const closeAndReload = () => {
@@ -137,9 +159,12 @@ export default function AgentSlots({ agents, nowMs, error, autoHide = false, rel
     return () => clearInterval(timer);
   }, [loadMetrics]);
 
-  const statusHelpers = { isWorking, agentLastError };
-  const shownAgents = (agents ?? []).filter((a) => shouldShowAgent(a, autoHide, nowMs, statusHelpers));
-  const hiddenCount = (agents?.length ?? 0) - shownAgents.length;
+  // Auto-hide drops agents that are disabled or offline.
+  const shownAgents = (agents ?? []).filter((agent) => {
+    if (!autoHide) return true;
+    const label = statusLabel(agent, nowMs);
+    return label !== "Disabled" && label !== "Offline";
+  });
   return (
     <section data-testid="agent-slots" className="space-y-3 rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
       <div className="flex items-center justify-between gap-2">
@@ -150,6 +175,10 @@ export default function AgentSlots({ agents, nowMs, error, autoHide = false, rel
               Add agent
             </button>
           )}
+          <label className="flex items-center gap-1 text-xs">
+            <input type="checkbox" checked={autoHide} onChange={(e) => toggleAutoHide(e.target.checked)} />
+            Auto-hide agents
+          </label>
           <AgentViewSelector view={agentView} onChange={setAgentView} />
         </div>
       </div>
@@ -168,11 +197,6 @@ export default function AgentSlots({ agents, nowMs, error, autoHide = false, rel
           {[...shownAgents].sort(compareByContainer).map((agent) => (
             <AgentCard key={agent.id} agent={agent} metrics={metrics[agent.id]} view={agentView} nowMs={nowMs} />
           ))}
-          {hiddenCount > 0 && shownAgents.length === 0 && (
-            <li data-testid="agents-all-hidden" className="text-sm text-slate-500 dark:text-slate-400">
-              No active agents ({hiddenCount} hidden)
-            </li>
-          )}
         </ul>
       )}
       <AgentEditorDialog open={editor.open} agent={editor.agent} onSave={closeAndReload} onCancel={closeEditor} onDeleted={closeAndReload} />

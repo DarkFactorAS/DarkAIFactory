@@ -62,16 +62,7 @@ function FlowIcon() {
   );
 }
 
-function EyeOffIcon() {
-  return (
-    <Svg>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.1A9.8 9.8 0 0112 5c4.5 0 8.3 3 9.5 7a10 10 0 01-2.7 4.2M6.2 6.2A10 10 0 002.5 12c1.2 4 5 7 9.5 7a9.7 9.7 0 004-.9" />
-    </Svg>
-  );
-}
-
 export const MENU_ITEMS = [
-  { id: "setup", label: "Setup", icon: CogIcon },
   { id: "agents", label: "Agents", icon: AgentsIcon },
   { id: "rules", label: "Rules", icon: RulesIcon },
   { id: "flow", label: "Flow", icon: FlowIcon },
@@ -81,7 +72,7 @@ export const MENU_ITEMS = [
 
 // Left navigation. Expanded shows icon + text, collapsed shows icons only. Below the lg
 // breakpoint it is always collapsed so it does not squeeze the dashboard grid.
-export default function SideMenu({ activePage, onSelect, navRef, autoHideAgents = false, onToggleAutoHideAgents }) {
+export default function SideMenu({ activePage, onSelect, navRef }) {
   const [expanded, setExpanded] = useState(readStoredExpanded);
   const { canEdit } = useAuth();
 
@@ -144,20 +135,6 @@ export default function SideMenu({ activePage, onSelect, navRef, autoHideAgents 
           );
         })}
       </ul>
-      {onToggleAutoHideAgents && (
-        <button
-          type="button"
-          data-testid="auto-hide-agents-toggle"
-          aria-pressed={autoHideAgents}
-          aria-label="Auto-hide agents"
-          title={autoHideAgents ? "Auto-hide agents: on (showing only active agents)" : "Auto-hide agents: off"}
-          onClick={onToggleAutoHideAgents}
-          className={`${itemClass(autoHideAgents)} mt-2`}
-        >
-          <EyeOffIcon />
-          <span className={labelClass}>Auto-hide agents</span>
-        </button>
-      )}
     </nav>
   );
 }
