@@ -8,7 +8,8 @@ namespace dbmigration.Repository;
 /// <c>manager_projects</c> keeps a backfilled, NOT NULL <c>jira_project_key</c> (legacy consumers still use it),<c>manager_projects.project_key</c>
 /// is unique, orphan child rows are deleted (counts are written to <c>project_key_migration_log</c>) and every child
 /// table with a <c>project_key</c> column gets a cascading foreign key to <c>manager_projects(project_key)</c>.
-/// Every patch is idempotent, so a fresh database (already created with the new schema) and a re-run change nothing.
+/// Dynamic SQL uses EXECUTE IMMEDIATE with local variables: MySql.Data rejects session (<c>@</c>) variables unless
+/// the connection string allows user variables. Every patch is idempotent, so a fresh database (already created with the new schema) and a re-run change nothing.
 /// </summary>
 public static class ProjectKeyPatcher
 {
@@ -39,11 +40,8 @@ public static class ProjectKeyPatcher
                 rename_loop: LOOP
                     FETCH cur INTO tbl;
                     IF done = 1 THEN LEAVE rename_loop; END IF;
-                    SET @project_key_sql = CONCAT('ALTER TABLE `', tbl,
+                    EXECUTE IMMEDIATE CONCAT('ALTER TABLE `', tbl,
                         '` RENAME COLUMN `jira_project_key` TO `project_key`');
-                    PREPARE project_key_stmt FROM @project_key_sql;
-                    EXECUTE project_key_stmt;
-                    DEALLOCATE PREPARE project_key_stmt;
                 END LOOP;
                 CLOSE cur;
             END
@@ -103,6 +101,7 @@ public static class ProjectKeyPatcher
             BEGIN NOT ATOMIC
                 DECLARE done INT DEFAULT 0;
                 DECLARE tbl VARCHAR(64);
+                DECLARE deleted BIGINT DEFAULT 0;
                 DECLARE cur CURSOR FOR
                     SELECT c.`TABLE_NAME` FROM information_schema.`COLUMNS` c
                     JOIN information_schema.`TABLES` t
@@ -123,15 +122,12 @@ public static class ProjectKeyPatcher
                 orphan_loop: LOOP
                     FETCH cur INTO tbl;
                     IF done = 1 THEN LEAVE orphan_loop; END IF;
-                    SET @project_key_sql = CONCAT('DELETE FROM `', tbl, '` WHERE `project_key` IS NOT NULL ',
+                    EXECUTE IMMEDIATE CONCAT('DELETE FROM `', tbl, '` WHERE `project_key` IS NOT NULL ',
                         'AND NOT EXISTS (SELECT 1 FROM `manager_projects` m WHERE m.`project_key` = `',
                         tbl, '`.`project_key`)');
-                    PREPARE project_key_stmt FROM @project_key_sql;
-                    EXECUTE project_key_stmt;
-                    SET @project_key_deleted = ROW_COUNT();
-                    DEALLOCATE PREPARE project_key_stmt;
+                    SET deleted = ROW_COUNT();
                     INSERT INTO `project_key_migration_log` (`table_name`, `orphans_deleted`)
-                        VALUES (tbl, @project_key_deleted);
+                        VALUES (tbl, deleted);
                 END LOOP;
                 CLOSE cur;
             END
@@ -169,17 +165,11 @@ public static class ProjectKeyPatcher
                             AND k.`COLUMN_NAME` = 'project_key' AND k.`REFERENCED_TABLE_NAME` = 'manager_projects'
                         LIMIT 1);
                     IF old_fk IS NOT NULL THEN
-                        SET @project_key_sql = CONCAT('ALTER TABLE `', tbl, '` DROP FOREIGN KEY `', old_fk, '`');
-                        PREPARE project_key_stmt FROM @project_key_sql;
-                        EXECUTE project_key_stmt;
-                        DEALLOCATE PREPARE project_key_stmt;
+                        EXECUTE IMMEDIATE CONCAT('ALTER TABLE `', tbl, '` DROP FOREIGN KEY `', old_fk, '`');
                     END IF;
-                    SET @project_key_sql = CONCAT('ALTER TABLE `', tbl, '` ADD CONSTRAINT `fk_', tbl,
+                    EXECUTE IMMEDIATE CONCAT('ALTER TABLE `', tbl, '` ADD CONSTRAINT `fk_', tbl,
                         '_project_key` FOREIGN KEY (`project_key`) REFERENCES `manager_projects` (`project_key`) ',
                         'ON DELETE CASCADE');
-                    PREPARE project_key_stmt FROM @project_key_sql;
-                    EXECUTE project_key_stmt;
-                    DEALLOCATE PREPARE project_key_stmt;
                 END LOOP;
                 CLOSE cur;
             END
