@@ -187,4 +187,43 @@ public static class IntegrationSettingsPatcher
             "DELETE FROM `settings` WHERE `client` = 'shared' AND `name` = 'Jira.JiraJql'");
         return patcher.Successful();
     }
+
+    // DFAI-446: Dashboard.WaitingAlertMinutes (minutes before a waiting task raises an alert; default 60).
+    // Runs after LegacyAgentCleanupPatcher, which owns the final ck_settings_scope constraint.
+    public static bool RunWaitingAlertMinutes(IDBPatcher patcher)
+    {
+        const string system = "IntegrationSettingsWaitingAlert";
+        patcher.Init(system);
+        patcher.Patch(system, 1,
+            """
+            ALTER TABLE `settings`
+                DROP CONSTRAINT `ck_settings_scope`,
+                ADD CONSTRAINT `ck_settings_scope` CHECK (
+                    (`client` = 'shared' AND `name` NOT IN
+                        ('GitHub.GitHubRepositoryToken', 'Claude.AnthropicApiKey', 'Claude.AgentModel',
+                         'GitHub.AgentModel', 'Jira.JiraPickupLabel', 'Jira.JiraAnalyzedLabel',
+                         'Dashboard.AiLabels', 'Dashboard.ActiveStatuses', 'Dashboard.CardLabels', 'Dashboard.TeamName',
+                         'Dashboard.WaitingAlertMinutes'))
+                    OR
+                    (`client` = 'aidashboard' AND `name` IN
+                        ('Dashboard.AiLabels', 'Dashboard.ActiveStatuses', 'Dashboard.CardLabels',
+                         'Dashboard.TeamName', 'Dashboard.WaitingAlertMinutes'))
+                    OR
+                    (`client` = 'aiagent' AND `name` IN
+                        ('GitHub.GitHubRepositoryToken', 'Claude.AnthropicApiKey'))
+                )
+            """);
+        if (!patcher.Successful())
+        {
+            return false;
+        }
+
+        patcher.Patch(system, 2,
+            """
+            INSERT INTO `settings` (`client`, `name`, `value`) VALUES
+                ('aidashboard', 'Dashboard.WaitingAlertMinutes', '60')
+            ON DUPLICATE KEY UPDATE `value` = `settings`.`value`
+            """);
+        return patcher.Successful();
+    }
 }

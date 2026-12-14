@@ -250,6 +250,12 @@ the browser tab title and the login page heading, without a reload (`js/useTeamN
 default. It is always rendered as text. Logged out the overlay shows the name read-only. Requires dbmigration
 `AgentTables` 18 (`ck_settings_scope`) to run before the new app is deployed.
 
+### Waiting alert minutes
+
+`GET /api/settings/waiting-alert-minutes` returns `{ "waitingAlertMinutes": n }` (default 60). `PUT` (authenticated) takes
+`{ "waitingAlertMinutes": n }`, rejects values below 1 or non-integers with 400, and writes only
+`settings[aidashboard, Dashboard.WaitingAlertMinutes]`. The Settings overlay has a field to view and edit it.
+
 Projects (DFAI-252): the settings overlay has a "Projects" section (`js/ProjectsEditor.jsx`) that lists, adds, edits and
 removes `manager_projects` rows. `GET /api/settings/projects` (public) returns `[{ id, jiraProjectKey, targetRepositoryUrl, autoMerge }]`;
 `POST` and `PUT` also accept `autoMerge` (boolean, default false; the Auto merge checkbox of the Projects editor): the Review capability merges pull requests automatically only for projects where it is on (sub-task pull requests into a parent branch are always merged automatically once ready). `POST /api/settings/projects`, `PUT /api/settings/projects/{id}` and `DELETE /api/settings/projects/{id}` need a login (401
