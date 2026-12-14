@@ -323,12 +323,17 @@ In the small, medium and full views an eligible task (planning ready for approva
 shows a green **Approve Plan** button (`ai-task-approve-plan-button`) among the buttons.
 
 Subtasks (DFAI-337): an AI task card with subtasks shows a badge (colours, DFAI-352 and DFAI-400, `subtaskBadgeClass`: green when all subtasks are done; yellow/orange when partly done; purple at 0% done when at least one subtask is started, i.e. has any status other than To Do, Backlog or Done; grey only at 0% with nothing started. These colours apply to the full "● N subtasks · %" badge, whether the subtask list is collapsed or expanded; the % chip in the small-card view does not receive the subtask list, so a 0%-done started task stays grey there instead of purple) at the bottom
-(`ai-task-subtask-badge`, e.g. "● 3 subtasks · 33%", the percentage of subtasks in a Done step) and a chevron toggle
+(`ai-task-subtask-badge`, e.g. "● 3 subtasks · 42%", the weighted subtask percentage, see below) and a chevron toggle
 (`ai-task-subtasks-toggle`, `aria-expanded`, DFAI-354) that expands or collapses the subtask list. Collapsed shows no list; expanded shows a compact list of
 the subtasks with their status (`ai-task-subtasks`; click one to open it). Subtask cards are not shown under the parent. By default the list is collapsed
 when the percentage is 0 and expanded when it is above 0 (`js/subtaskExpand.js`); a manual toggle overrides that until reload. Not persisted. `/api/tasks/active-ai` returns `subtaskTotal`,
 `subtaskDone` and `subtasks` (read from the task store, so Done subtasks count; only projects in scope and not
 filtered out).
+
+Subtask percentage weighting (DFAI-422, `Providers/SubtaskProgress.cs`, returned as `subtaskPercent`): the percentage is the
+average of per-subtask step weights: Backlog/ToDo 0%, Selected for development 25%, In Progress 50%, In Review 75%
+(Code Review counts as In Review) and Done 100%. A step with an unknown key falls back by its category (ToDo 0, InProgress 50,
+Done 100). No subtasks gives 0%, and the average is rounded half up.
 
 AI task cards show a yellow badge (text = label name) next to the status for each configured
 flag (`Dashboard.CardLabels`; default `ai-approved`, `aiagent-needs-clarification` and
