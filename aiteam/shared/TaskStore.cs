@@ -50,12 +50,12 @@ public static class TaskWaiting
     public const string ApprovalFlag = "aiagent-awaiting-approval";
     public const string NeedsCloserLookFlag = "aiagent-needs-closer-look";
 
-    public static bool IsWaiting(IEnumerable<string> flags)
+    public static bool IsWaiting(IEnumerable<string> flags, string approvalFlag = ApprovalFlag)
     {
         var set = new HashSet<string>(flags, StringComparer.OrdinalIgnoreCase);
         var canApprove = set.Contains(SparringFlags.Sparring) && set.Contains(SparringFlags.Ready) &&
                          !set.Contains(SparringFlags.TechDiscussion) && !set.Contains(SparringFlags.Approved);
-        return set.Contains(ApprovalFlag) || set.Contains(NeedsCloserLookFlag) || canApprove;
+        return set.Contains(approvalFlag) || set.Contains(NeedsCloserLookFlag) || canApprove;
     }
 
     /// <summary>
@@ -583,7 +583,8 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         }
 
         var flag = approve ? SparringFlags.Approved : SparringFlags.TechDiscussion;
-        var wasWaiting = TaskWaiting.IsWaiting(flags);
+        var approvalLabel = ReadApprovalLabel(connection, transaction);
+        var wasWaiting = TaskWaiting.IsWaiting(flags, approvalLabel);
         flags.Add(flag);
         if (!approve) flags.Remove(SparringFlags.Ready);
         using (var register = CreateTransactionCommand(
@@ -636,7 +637,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 }
             }
         }
-        var isWaiting = TaskWaiting.IsWaiting(flags);
+        var isWaiting = TaskWaiting.IsWaiting(flags, approvalLabel);
         if (!(isWaiting && wasWaiting))
         {
             using var waiting = CreateTransactionCommand(
@@ -746,7 +747,8 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             taskId = Convert.ToInt64(id);
         }
 
-        var wasWaiting = TaskWaiting.IsWaiting(ReadFlagsLocked(connection, transaction, taskId));
+        var approvalLabel = ReadApprovalLabel(connection, transaction);
+        var wasWaiting = TaskWaiting.IsWaiting(ReadFlagsLocked(connection, transaction, taskId), approvalLabel);
         var changed = mutate(connection, transaction, taskId);
         if (changed > 0)
         {
@@ -757,7 +759,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 touch.ExecuteNonQuery();
             }
 
-            var isWaiting = TaskWaiting.IsWaiting(ReadFlagsLocked(connection, transaction, taskId));
+            var isWaiting = TaskWaiting.IsWaiting(ReadFlagsLocked(connection, transaction, taskId), approvalLabel);
             // Already waiting: the clock keeps running (also for an existing row whose waiting_since is NULL).
             if (!(isWaiting && wasWaiting))
             {
@@ -770,6 +772,18 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
 
         transaction.Commit();
         return changed;
+    }
+
+    /// <summary>The approval label configured in workflow_labels (it can be renamed), else the default.</summary>
+    private static string ReadApprovalLabel(IDbConnection connection, IDbTransaction transaction)
+    {
+        using var read = CreateTransactionCommand(
+            "SELECT `label_name` FROM `workflow_labels` WHERE `code_key` = 'ApprovalLabel' " +
+            "ORDER BY `agent_name` = 'aimanager' DESC LIMIT 1",
+            connection, transaction);
+        return read.ExecuteScalar() is string label && !string.IsNullOrWhiteSpace(label)
+            ? label.Trim()
+            : TaskWaiting.ApprovalFlag;
     }
 
     private static List<string> ReadFlagsLocked(IDbConnection connection, IDbTransaction transaction, long taskId)
@@ -1010,12 +1024,29 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             using (var update = CreateTransactionCommand(
                 """
                 UPDATE `agent_tasks`
-                SET `jira_synced_hash` = @hash, `jira_labels_synced` = TRUE, `updated` = `updated`
+                SET `jira_synced_hash` = @hash, `jira_labels_synced` = TRUE, `updated` = `updated`,
+                    `waiting_since` = CASE WHEN `waiting_since` IS NULL AND (
+                        EXISTS (SELECT 1 FROM `agent_task_flags` f WHERE f.`task_id` = @id AND f.`flag_key` IN (
+                            COALESCE((SELECT w.`label_name` FROM `workflow_labels` w WHERE w.`code_key` = 'ApprovalLabel'
+                                ORDER BY w.`agent_name` = 'aimanager' DESC LIMIT 1), @approval),
+                            @closer))
+                        OR (SELECT COUNT(*) FROM `agent_task_flags` f WHERE f.`task_id` = @id AND f.`flag_key` IN
+                            (@sparring, @ready)) = 2
+                        AND NOT EXISTS (SELECT 1 FROM `agent_task_flags` f WHERE f.`task_id` = @id AND f.`flag_key` IN
+                            (@discussion, @approved))
+                    ) THEN @now ELSE `waiting_since` END
                 WHERE `id` = @id AND `jira_labels_synced` = FALSE
                 """,
                 connection, transaction,
                 ("@hash", (object?)jiraSyncedHash ?? DBNull.Value),
-                ("@id", expectedTask.Id)))
+                ("@id", expectedTask.Id),
+                ("@now", DateTime.UtcNow),
+                ("@approval", TaskWaiting.ApprovalFlag),
+                ("@closer", TaskWaiting.NeedsCloserLookFlag),
+                ("@sparring", SparringFlags.Sparring),
+                ("@ready", SparringFlags.Ready),
+                ("@discussion", SparringFlags.TechDiscussion),
+                ("@approved", SparringFlags.Approved)))
             {
                 update.ExecuteNonQuery();
             }
