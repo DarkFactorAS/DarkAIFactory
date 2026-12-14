@@ -38,8 +38,14 @@ public static partial class ManagerProjectEndpoints
 
     private static IResult? Validate(ManagerProjectRequest? request, out string key, out string? jiraKey, out string url)
     {
-        key = (request?.ProjectKey ?? string.Empty).Trim().ToUpperInvariant();
         var rawJiraKey = (request?.JiraProjectKey ?? string.Empty).Trim().ToUpperInvariant();
+        key = (request?.ProjectKey ?? string.Empty).Trim().ToUpperInvariant();
+        if (key.Length == 0)
+        {
+            // Legacy contract: clients that only send jiraProjectKey use it as the project key too.
+            key = rawJiraKey;
+        }
+
         jiraKey = rawJiraKey.Length == 0 ? null : rawJiraKey;
         url = (request?.TargetRepositoryUrl ?? string.Empty).Trim();
         if (!KeyPattern().IsMatch(key))
