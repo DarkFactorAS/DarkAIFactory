@@ -324,6 +324,7 @@ const DEFAULT_APPROVAL_LABELS = {
   readyToMergeLabel: "aiagent-ready-to-merge",
   failureLabel: "aiagent-failed",
   needsCloserLookLabel: "aiagent-needs-closer-look",
+  clarificationLabel: "aiagent-needs-clarification",
 };
 
 function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, detailLevel, sortMode, backlogHost }) {
