@@ -735,6 +735,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const { autoHide: autoHideAgents, toggleAutoHide: toggleAutoHideAgents } = useAutoHideAgents();
   const visibleAgents = useMemo(() => filterAgentsByProjects(agentState.agents, isSelected), [agentState.agents, isSelected]);
   const agentReloadRef = useRef(() => {});
+  const reloadAgents = useCallback(() => agentReloadRef.current(), []);
   const [labelsVersion, setLabelsVersion] = useState(0);
   const handleLabelsSaved = () => setLabelsVersion(bumpVersion);
   const headerRef = useRef(null);
