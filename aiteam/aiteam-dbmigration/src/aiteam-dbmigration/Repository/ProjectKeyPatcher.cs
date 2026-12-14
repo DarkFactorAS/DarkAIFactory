@@ -5,7 +5,7 @@ namespace dbmigration.Repository;
 /// <summary>
 /// DFAI-486: <c>jira_project_key</c> becomes the generic <c>project_key</c>. Every table that has the old column is
 /// renamed (found through information_schema, only where <c>project_key</c> does not exist yet),
-/// <c>manager_projects</c> keeps a nullable, backfilled <c>jira_project_key</c>, <c>manager_projects.project_key</c>
+/// <c>manager_projects</c> keeps a backfilled, NOT NULL <c>jira_project_key</c> (legacy consumers still use it),<c>manager_projects.project_key</c>
 /// is unique, orphan child rows are deleted (counts are written to <c>project_key_migration_log</c>) and every child
 /// table with a <c>project_key</c> column gets a cascading foreign key to <c>manager_projects(project_key)</c>.
 /// Every patch is idempotent, so a fresh database (already created with the new schema) and a re-run change nothing.
@@ -59,14 +59,19 @@ public static class ProjectKeyPatcher
                 END IF;
             END
             """,
-            // 3. Nullable jira_project_key on manager_projects (the Jira specific key of the project).
+            // 3. jira_project_key on manager_projects (the Jira specific key of the project); added nullable, backfilled
+            // and made NOT NULL in the next patch until all consumers are migrated to project_key.
             """
             ALTER TABLE `manager_projects`
                 ADD COLUMN IF NOT EXISTS `jira_project_key` VARCHAR(255) NULL
             """,
-            // Backfill; only rows that are still empty are touched.
+            // Backfill; only rows that are still empty are touched. The column is then made NOT NULL because the
+            // existing dashboard/aiagent repositories still read it with GetString and write only this column.
             """
-            UPDATE `manager_projects` SET `jira_project_key` = `project_key` WHERE `jira_project_key` IS NULL
+            BEGIN NOT ATOMIC
+                UPDATE `manager_projects` SET `jira_project_key` = `project_key` WHERE `jira_project_key` IS NULL;
+                ALTER TABLE `manager_projects` MODIFY COLUMN `jira_project_key` VARCHAR(255) NOT NULL;
+            END
             """,
             // 4. UNIQUE on manager_projects.project_key unless a single-column unique index already covers it
             // (the legacy uq_manager_projects_jira_project_key index follows the renamed column).
