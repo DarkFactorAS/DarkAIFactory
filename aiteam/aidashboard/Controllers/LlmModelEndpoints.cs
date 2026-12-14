@@ -72,9 +72,9 @@ public static class LlmModelEndpoints
                 });
             }
 
-            if (existing.IsDefault && write.Provider != existing.Provider)
+            if (existing.IsDefault && (write.Provider != existing.Provider || write.Model != existing.Model))
             {
-                return Results.Conflict(new { error = "The default model cannot change provider." });
+                return Results.Conflict(new { error = "The default model cannot change provider or model." });
             }
 
             // Pausing or deactivating a model in use is allowed; the returned model lists the affected agents.
