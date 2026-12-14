@@ -317,6 +317,8 @@ function FiltersSection({ sortMode, setSortMode, detailLevel, setDetailLevel }) 
   );
 }
 
+const DEFAULT_CARD_LABELS = ["ai-approved", "aiagent-needs-clarification", "aiagent-ready-to-merge"];
+
 const DEFAULT_APPROVAL_LABELS = {
   approvalLabel: "aiagent-awaiting-approval",
   approvedLabel: "aiagent-approved",
@@ -341,7 +343,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, detailLev
   const [detailKey, setDetailKey] = useState(null);
   const [approvalLabels, setApprovalLabels] = useState(DEFAULT_APPROVAL_LABELS);
   const [jiraBaseUrl, setJiraBaseUrl] = useState(null);
-  const [cardLabels, setCardLabels] = useState([]);
+  const [cardLabels, setCardLabels] = useState(DEFAULT_CARD_LABELS);
   const [statusOrder, setStatusOrder] = useState([]);
   useEffect(() => {
     let cancelled = false;
@@ -359,7 +361,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, detailLev
   useEffect(() => {
     let cancelled = false;
     getCardLabels()
-      .then((body) => !cancelled && setCardLabels(body?.labels ?? []))
+      .then((body) => !cancelled && setCardLabels(body?.labels?.length ? body.labels : DEFAULT_CARD_LABELS))
       .catch(() => {});
     getStatusOrder()
       .then((body) => !cancelled && setStatusOrder(body?.statuses ?? []))
