@@ -20,7 +20,10 @@ function compareIds(a, b) {
 // Order-list entry that stands for merge-requested items, independent of the label value.
 export const MERGE_REQUESTED_ORDER_KEY = "merge-requested";
 
-// Default order, top to bottom; keys are the seeded workflow step keys (TaskTrackerPatcher), normalized.
+// Default order, top to bottom; keys are the seeded workflow step keys (TaskTrackerPatcher), normalized:
+// Done, Merge requested, In Review, Code Review, In Progress, Selected for Development, To Do, Backlog;
+// any other status sorts after these. A saved custom order overrides this default; it only applies
+// when no order has been saved.
 export const DEFAULT_STATUS_ORDER_KEYS = [
   "done",
   MERGE_REQUESTED_ORDER_KEY,
