@@ -87,7 +87,7 @@ test("truncateTitle caps at max characters and appends an ellipsis", async () =>
 // There is no App render harness (App.jsx needs React and a bundler), so these tests slice the card
 // markup out of the App source per layout and check the rendered structure of each slice (DFAI-383).
 const { readFileSync } = await import("node:fs");
-const appSource = readFileSync(new URL("./App.jsx", import.meta.url), "utf8");
+const appSource = readFileSync(new URL("./TaskCard.jsx", import.meta.url), "utf8");
 
 // Returns the source from `start` through the parenthesis/brace that balances the first opener at or after `open`.
 function balanced(src, start, open = start) {
@@ -156,7 +156,7 @@ test("App: subtask badge, toggle and list are rendered only inside the non-small
   // Not rendered anywhere else, in particular not inside the small layout branch.
   for (const id of ["ai-task-subtask-badge", "ai-task-subtasks-toggle", "ai-task-subtasks"]) {
     const total = appSource.split(`data-testid="${id}"`).length - 1;
-    assert.equal(total, 1, `${id} appears exactly once in App.jsx`);
+    assert.equal(total, 1, `${id} appears exactly once in TaskCard.jsx`);
     assert.ok(!branches.small.includes(`data-testid="${id}"`), `${id} not in small branch`);
   }
 });
