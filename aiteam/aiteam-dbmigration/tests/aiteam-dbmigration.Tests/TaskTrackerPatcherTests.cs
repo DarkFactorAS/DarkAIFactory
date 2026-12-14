@@ -12,7 +12,7 @@ public sealed class TaskTrackerPatcherTests
         Assert.True(TaskTrackerPatcher.Run(patcher));
 
         Assert.Equal("TaskTracker", patcher.System);
-        Assert.Equal(Enumerable.Range(1, 28), patcher.Numbers);
+        Assert.Equal(Enumerable.Range(1, 29), patcher.Numbers);
         Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `task_flow_steps`"));
         Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `task_flags`"));
         Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `agent_task_flags`"));
@@ -85,6 +85,26 @@ public sealed class TaskTrackerPatcherTests
 
         Assert.Contains(patcher.Sql, sql =>
             sql.Contains("SELECT `agent_id`, 'ScrumMaster', `enabled` FROM `agent_capabilities` WHERE `capability` = 'Jira'"));
+    }
+
+    [Fact]
+    public void Patcher_AddsNullableWaitingSinceColumnWithoutBackfill()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(TaskTrackerPatcher.Run(patcher));
+
+        var patch = patcher.Sql[28];
+        // (1) the column is added to agent_tasks; (3) IF NOT EXISTS makes a second run a no-op.
+        Assert.Contains("ALTER TABLE `agent_tasks`", patch);
+        Assert.Contains("ADD COLUMN IF NOT EXISTS `waiting_since` DATETIME NULL", patch);
+        // (2) existing rows stay NULL: no default and no backfill.
+        Assert.DoesNotContain("DEFAULT", patch, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(patcher.Sql, sql => sql.Contains("`waiting_since` =", StringComparison.Ordinal));
+
+        var second = new RecordingPatcher(0);
+        Assert.True(TaskTrackerPatcher.Run(second));
+        Assert.True(TaskTrackerPatcher.Run(second));
+        Assert.Equal(patcher.Sql[28], second.Sql[28]);
     }
 
     [Fact]
