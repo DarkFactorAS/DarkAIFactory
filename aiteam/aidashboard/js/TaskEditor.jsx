@@ -136,7 +136,7 @@ function TaskForm({ initial, submitLabel, onSubmit, onCancel, projectKeys = [], 
 
 // New task bar: fixed at the bottom of the board's middle column (like the prompt bar in ThorDashboard), so a task can be added
 // from anywhere without opening a dialog. Without a login only a login hint is shown. Cmd/Ctrl+Enter submits.
-export function NewTaskBar({ onCreated, focusSignal = 0 }) {
+export function NewTaskBar({ onCreated }) {
   const { canEdit, openLogin } = useAuth();
   const { selected: selectedProjects } = useProjectSelection();
   const [projectKeys, setProjectKeys] = useState([]);
@@ -180,15 +180,6 @@ export function NewTaskBar({ onCreated, focusSignal = 0 }) {
     window.addEventListener("aidashboard:projects-changed", loadConfig);
     return () => window.removeEventListener("aidashboard:projects-changed", loadConfig);
   }, []);
-
-  // The "+" button in the AI tasks panel moves the focus here.
-  useEffect(() => {
-    if (focusSignal > 0) {
-      // The title input only exists while expanded, so open the editor first and focus once it is rendered.
-      setExpanded(true);
-      setTimeout(() => titleRef.current?.focus(), 0);
-    }
-  }, [focusSignal]);
 
   useEffect(() => {
     if (!created) return undefined;
