@@ -8,19 +8,42 @@ export const CAPABILITIES = ["ScrumMaster", "Planning", "Builder", "Review", "Me
 export const PROVIDERS = ["Claude", "Copilot"];
 export const CONTAINERS = ["aiagent-1", "aiagent-2", "aiagent-3"];
 
-// Orders agents by assigned container (CONTAINERS order); agents with no or an
-// unknown container go last. Ties are broken by name, then id (stable across polls).
-function containerRank(agent) {
-  const index = CONTAINERS.indexOf(String(agent?.container ?? "").trim().toLowerCase());
-  return index === -1 ? CONTAINERS.length : index;
+// Orders agents by sort_order ascending (null/undefined last). Ties are broken by
+// name, then id (stable across polls). Both agent pages share this comparator.
+function orderValue(agent) {
+  const value = agent?.sort_order ?? agent?.sortOrder;
+  return value === null || value === undefined || Number.isNaN(Number(value)) ? Infinity : Number(value);
 }
 
-export function compareByContainer(a, b) {
+export function compareAgents(a, b) {
+  const oa = orderValue(a);
+  const ob = orderValue(b);
   return (
-    containerRank(a) - containerRank(b) ||
+    (oa === ob ? 0 : oa < ob ? -1 : 1) ||
     String(a?.name ?? "").localeCompare(String(b?.name ?? "")) ||
     (a?.id > b?.id ? 1 : a?.id < b?.id ? -1 : 0)
   );
+}
+
+// Persists the agent display order; ids is the full list of agent ids in order.
+export async function saveAgentOrder(ids) {
+  const response = await apiFetch("/api/agents/order", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
+  });
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    try {
+      const body = await response.json();
+      if (body.error) message = body.error;
+    } catch {
+      // keep generic message
+    }
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
+  }
 }
 
 // Returns { agents, nowMs }; nowMs comes from the server Date header (browser clock as fallback).

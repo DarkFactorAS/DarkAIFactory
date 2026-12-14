@@ -67,6 +67,19 @@ public sealed class AgentEndpointsTests
             return true;
         }
 
+        public Task ReorderAsync(IReadOnlyList<long> ids, CancellationToken cancellationToken = default)
+        {
+            var active = Rows.Where(r => !r.Deleted).Select(r => r.View.Id).ToList();
+            var order = ids.Concat(active.Where(id => !ids.Contains(id))).ToList();
+            for (var i = 0; i < order.Count; i++)
+            {
+                var index = Rows.FindIndex(r => r.View.Id == order[i] && !r.Deleted);
+                Rows[index] = (Rows[index].View with { SortOrder = i }, false);
+            }
+
+            Rows.Sort((a, b) => (a.View.SortOrder ?? int.MaxValue).CompareTo(b.View.SortOrder ?? int.MaxValue));
+            return Task.CompletedTask;
+        }
         public bool SoftDelete(long id)
         {
             var index = Rows.FindIndex(r => r.View.Id == id && !r.Deleted);
@@ -371,6 +384,7 @@ public sealed class AgentEndpointsTests
         public AgentView Create(AgentWrite agent) => throw new InvalidOperationException("secret");
         public AgentView? Update(long id, AgentWrite agent) => throw new InvalidOperationException("secret");
         public bool SetEnabled(long id, bool enabled) => throw new InvalidOperationException("secret");
+        public Task ReorderAsync(IReadOnlyList<long> ids, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public bool SoftDelete(long id) => throw new InvalidOperationException("secret");
     }
 
@@ -440,6 +454,73 @@ public sealed class AgentEndpointsTests
         Assert.Single(repository.Rows);
         Assert.False(repository.Rows[0].Deleted);
         Assert.False(repository.Find(1)!.Enabled);
+    }
+
+    private static async Task<HttpClient> StartWithThreeAgentsAsync(List<WebApplication> apps)
+    {
+        var (app, client, repository) = await StartAsync();
+        apps.Add(app);
+        foreach (var name in new[] { "A", "B", "C" })
+        {
+            AgentEndpoints.Create(repository, Valid(name));
+        }
+
+        return client;
+    }
+
+    [Fact]
+    public async Task Reorder_PersistsOrderAndShowsSortOrderInListAndGet()
+    {
+        var apps = new List<WebApplication>();
+        var client = await StartWithThreeAgentsAsync(apps);
+        await using var app = apps[0];
+        using var _ = client;
+
+        using var response = await client.SendAsync(
+            Request(HttpMethod.Put, "/api/agents/order", Token, new { ids = new long[] { 3, 1 } }));
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        var list = await client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/agents");
+        Assert.Equal([3L, 1L, 2L], list.EnumerateArray().Select(a => a.GetProperty("id").GetInt64()).ToArray());
+        Assert.Equal([0, 1, 2], list.EnumerateArray().Select(a => a.GetProperty("sortOrder").GetInt32()).ToArray());
+        var one = await client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/agents/1");
+        Assert.Equal(1, one.GetProperty("sortOrder").GetInt32());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("wrong")]
+    public async Task Reorder_WithoutValidToken_IsRejectedAndChangesNothing(string? token)
+    {
+        var apps = new List<WebApplication>();
+        var client = await StartWithThreeAgentsAsync(apps);
+        await using var app = apps[0];
+        using var _ = client;
+
+        using var response = await client.SendAsync(
+            Request(HttpMethod.Put, "/api/agents/order", token, new { ids = new long[] { 3, 1 } }));
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var one = await client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/agents/1");
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, one.GetProperty("sortOrder").ValueKind);
+    }
+
+    [Theory]
+    [InlineData("[1, 99]", "Unknown agent id 99")]
+    [InlineData("[2, 1, 2]", "Duplicate agent id 2")]
+    public async Task Reorder_RejectsUnknownAndDuplicateIds(string ids, string message)
+    {
+        var apps = new List<WebApplication>();
+        var client = await StartWithThreeAgentsAsync(apps);
+        await using var app = apps[0];
+        using var _ = client;
+
+        using var request = Request(HttpMethod.Put, "/api/agents/order", Token);
+        request.Content = new StringContent("{\"ids\":" + ids + "}", System.Text.Encoding.UTF8, "application/json");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(message, await response.Content.ReadAsStringAsync());
+        var one = await client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/agents/1");
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, one.GetProperty("sortOrder").ValueKind);
     }
 
     [Fact]

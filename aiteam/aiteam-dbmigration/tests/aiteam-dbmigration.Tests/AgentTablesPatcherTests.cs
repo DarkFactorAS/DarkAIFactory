@@ -12,7 +12,7 @@ public sealed class AgentTablesPatcherTests
         Assert.True(AgentTablesPatcher.Run(patcher));
 
         Assert.Equal("AgentTables", patcher.System);
-        Assert.Equal(24, patcher.Sql.Count);
+        Assert.Equal(26, patcher.Sql.Count);
         string[] tables =
         [
             "agent_definitions", "agent_capabilities", "agent_projects",
@@ -257,6 +257,17 @@ public sealed class AgentTablesPatcherTests
         Assert.Contains("ADD CONSTRAINT `ck_agent_definitions_poll_interval`", sql);
         Assert.Contains("CHECK (`poll_interval_seconds` BETWEEN 5 AND 86400)", sql);
         Assert.DoesNotContain("ADD CONSTRAINT IF NOT EXISTS", sql);
+    }
+
+    [Fact]
+    public void Patcher_AddsSortOrderColumnAndBackfillsByNameAndId()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(AgentTablesPatcher.Run(patcher));
+
+        Assert.Contains("ADD COLUMN IF NOT EXISTS `sort_order` INT NULL", patcher.Sql[24]);
+        Assert.Contains("ROW_NUMBER() OVER (ORDER BY `name`, `id`) - 1", patcher.Sql[25]);
+        Assert.Contains("WHERE `a`.`sort_order` IS NULL", patcher.Sql[25]);
     }
 
     [Fact]
