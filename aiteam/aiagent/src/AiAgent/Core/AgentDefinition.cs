@@ -10,13 +10,11 @@ public sealed record AgentDefinition(
     bool Enabled,
     bool Deleted,
     int PollIntervalSeconds = AgentDefinition.DefaultPollIntervalSeconds,
-    string? LlmModelStatus = null)
+    string? LlmModelStatus = null,
+    bool ProviderPaused = false)
 {
     public const string StatusActive = "active";
-    public const string StatusPaused = "paused";
     public const string StatusInactive = "inactive";
-
-    public bool ModelPaused => string.Equals(LlmModelStatus?.Trim(), StatusPaused, StringComparison.OrdinalIgnoreCase);
 
     public bool ModelInactive => string.Equals(LlmModelStatus?.Trim(), StatusInactive, StringComparison.OrdinalIgnoreCase);
 
