@@ -202,17 +202,22 @@ public static class JiraBoardEndpoints
         try
         {
             var issue = await jira.GetIssueAsync(jiraKey, cancellationToken);
-            var projectKey = issue is null
-                ? null
+            var matches = issue is null
+                ? []
                 : projects.ListJiraProjectKeys()
                     .Where(pair => string.Equals(pair.Value, issue.ProjectKey, StringComparison.OrdinalIgnoreCase))
-                    .Select(pair => pair.Key).FirstOrDefault();
-            if (issue is null || projectKey is null)
+                    .Select(pair => pair.Key).Take(2).ToList();
+            if (issue is null || matches.Count == 0)
             {
                 return Results.NotFound(new { error = "The Jira issue does not exist in a configured project." });
             }
 
-            return await action(issue, projectKey);
+            if (matches.Count > 1)
+            {
+                return Results.Conflict(new { error = $"Jira project {issue.ProjectKey} is mapped to more than one project; the target project is ambiguous." });
+            }
+
+            return await action(issue, matches[0]);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
