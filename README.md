@@ -80,8 +80,8 @@ Actions → Snyk → Run workflow; manual runs always scan. It requires the
 repository secret `SNYK_TOKEN`; the run fails with a clear error if it is missing.
 
 A CodeQL workflow (`codeql.yml`) scans C# and the workflow files on pull
-requests, pushes to `main` and weekly. Results appear under Security > Code
-scanning. Pull requests from forks have no NuGet secrets, so the C# restore may
+requests targeting `main`/`master`, in merge groups and on a weekly schedule.
+Results appear under Security > Code scanning. Pull requests from forks have no NuGet secrets, so the C# restore may
 fail there.
 
 ### Docker Compose
