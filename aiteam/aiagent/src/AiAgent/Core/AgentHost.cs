@@ -7,6 +7,8 @@ namespace AiAgent.Core;
 /// for new or re-enabled agents and stop for disabled or deleted ones. A run in progress finishes first.
 /// With an <see cref="IAgentOwnershipLock"/>, several aiagent containers share the agents: a container starts a
 /// loop only for an agent whose lock it holds, and for at most <c>maxAgents</c> agents at a time.
+/// Each loop polls at its agent's own <c>poll_interval_seconds</c> (clamped to 5-86400); <c>interval</c> is only
+/// the host's scan interval for noticing new, enabled, changed or deleted agents.
 /// </summary>
 public sealed class AgentHost(
     IAgentRepository repository,
@@ -60,6 +62,8 @@ public sealed class AgentHost(
         }
     }
 
+    internal AgentLoop LoopFor(long agentId) => _loops[agentId].Loop;
+
     /// <summary>Starts loops for enabled agents and stops loops of disabled or deleted agents.</summary>
     internal IReadOnlyCollection<long> Reconcile(CancellationToken cancellationToken)
     {
@@ -98,8 +102,10 @@ public sealed class AgentHost(
         foreach (var agent in agents.Where(agent => runnable.Contains(agent.Id)))
         {
             // A loop that is stopping but still finishing a run is replaced once it has ended.
-            if (_loops.ContainsKey(agent.Id))
+            if (_loops.TryGetValue(agent.Id, out var existing))
             {
+                // A changed interval is picked up by the running loop from its next wait; it is not restarted.
+                existing.Loop.Interval = agent.PollInterval;
                 continue;
             }
 
@@ -111,7 +117,7 @@ public sealed class AgentHost(
 
             _disabledWritten.Remove(agent.Id);
             var loop = new AgentLoop(
-                agent.Id, repository, _capabilities, claimLock, interval, statusWriter, heartbeatInterval, rules);
+                agent.Id, repository, _capabilities, claimLock, agent.PollInterval, statusWriter, heartbeatInterval, rules);
             _loops[agent.Id] = (loop, Task.Run(() => loop.RunAsync(cancellationToken), CancellationToken.None));
         }
 
