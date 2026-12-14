@@ -223,17 +223,161 @@ function SolvedByProjectPanel({ labelsVersion, resolvedTheme }) {
   const state = useApiData("/api/stats/solved-by-project");
   useReloadOn(labelsVersion, state.reload);
   const { isSelected } = useProjectSelection();
+  const { canEdit } = useAuth();
+  const [editingLabels, setEditingLabels] = useState(false);
   return (
     <Panel
       title="Tasks solved per project"
       state={state}
       emptyText="No solved tasks yet."
+      actions={
+        canEdit && (
+          <button
+            type="button"
+            onClick={() => setEditingLabels((value) => !value)}
+            className="rounded border border-slate-300 px-2 py-0.5 text-xs dark:border-slate-600"
+          >
+            Edit AI labels
+          </button>
+        )
+      }
+      before={
+        editingLabels && (
+          <div className="mb-3">
+            <AiLabelsEditor
+              onCancel={() => setEditingLabels(false)}
+              onSaved={() => {
+                setEditingLabels(false);
+                state.reload();
+              }}
+            />
+          </div>
+        )
+      }
+    >
+      {(allItems) => {
+        const items = allItems.filter((item) => isSelected(item.project));
+        const aiTotal = items.reduce((sum, item) => sum + (item.aiCount ?? 0), 0);
+        const nonAiTotal = items.reduce((sum, item) => sum + (item.nonAiCount ?? 0), 0);
+        return (
+          <>
+            <PieWithLegend
+              title="Solved per project"
+              testId="solved-project-chart"
+              resolvedTheme={resolvedTheme}
+              slices={items.map((item, index) => ({
+                name: item.project,
+                value: item.solvedCount ?? 0,
+                color: PROJECT_COLORS[index % PROJECT_COLORS.length],
+              }))}
+            />
+            <PieWithLegend
+              title="AI vs non-AI"
+              testId="solved-ai-pie"
+              resolvedTheme={resolvedTheme}
+              slices={[
+                { name: "AI", value: aiTotal, color: AI_COLORS.ai },
+                { name: "Non-AI", value: nonAiTotal, color: AI_COLORS.nonAi },
+              ]}
+            />
+            <AiShareBarChart items={items} resolvedTheme={resolvedTheme} />
+          </>
+        );
+      }}
+    </Panel>
+  );
+}
+
+function FiltersSection({ sortMode, setSortMode, detailLevel, setDetailLevel }) {
+  const selectClass = "rounded border border-slate-300 bg-white px-2 py-1 text-sm dark:border-slate-600 dark:bg-slate-900";
+  return (
+    <section data-testid="filters-section" className="rounded-lg bg-white p-4 shadow dark:bg-slate-800">
+      <h2 className="mb-3 text-lg font-semibold">Filters</h2>
+      <ProjectSelector />
+      <div className="mt-3 flex flex-wrap gap-4 text-sm">
+        <label className="flex items-center gap-2">
+          Sort
+          <select value={sortMode} onChange={(e) => setSortMode(e.target.value)} className={selectClass}>
+            <option value="id">ID</option>
+            <option value="status">Status</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2">
+          Detail
+          <select value={detailLevel} onChange={(e) => setDetailLevel(e.target.value)} className={selectClass}>
+            {CARD_DETAIL_LEVELS.map((level) => (
+              <option key={level} value={level}>
+                {level.charAt(0).toUpperCase() + level.slice(1)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+    </section>
+  );
+}
+
+const DEFAULT_APPROVAL_LABELS = {
+  approvalLabel: "aiagent-awaiting-approval",
+  approvedLabel: "aiagent-approved",
+  mergeRequestedLabel: "aiagent-merge-requested",
+  readyToMergeLabel: "aiagent-ready-to-merge",
+  failureLabel: "aiagent-failed",
+  needsCloserLookLabel: "aiagent-needs-closer-look",
+};
+
+function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, detailLevel, sortMode, backlogHost }) {
+  const state = useApiData("/api/tasks/active-ai", { pollMs: POLL_INTERVAL_MS });
+  useReloadOn(labelsVersion, state.reload);
+  useReloadOn(tasksVersion, state.reload);
+  const { isSelected } = useProjectSelection();
+  const layout = detailLevelLayout(detailLevel);
+  const [detailKey, setDetailKey] = useState(null);
+  const [approvalLabels, setApprovalLabels] = useState(DEFAULT_APPROVAL_LABELS);
+  const [jiraBaseUrl, setJiraBaseUrl] = useState(null);
+  const [cardLabels, setCardLabels] = useState([]);
+  const [statusOrder, setStatusOrder] = useState([]);
+  useEffect(() => {
+    let cancelled = false;
+    request("/api/tasks/config")
+      .then((config) => {
+        if (cancelled) return;
+        setApprovalLabels({ ...DEFAULT_APPROVAL_LABELS, ...config });
+        setJiraBaseUrl(config.jiraBaseUrl ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  useEffect(() => {
+    let cancelled = false;
+    getCardLabels()
+      .then((body) => !cancelled && setCardLabels(body?.labels ?? []))
+      .catch(() => {});
+    getStatusOrder()
+      .then((body) => !cancelled && setStatusOrder(body?.statuses ?? []))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [labelsVersion, tasksVersion]);
+  const actions = useTaskCardActions({ tasks: state.data, mergeRequestedLabel: approvalLabels.mergeRequestedLabel, reload: state.reload });
+  const waiting = useWaitingClock();
+  const workingKeys = useMemo(() => workingIssueKeys(agentState.agents, agentState.nowMs), [agentState.agents, agentState.nowMs]);
+  const workingCaps = useMemo(() => workingCapabilitiesByKey(agentState.agents, agentState.nowMs), [agentState.agents, agentState.nowMs]);
+  return (
+    <>
+    <Panel
+      title="Active AI tasks"
+      state={state}
+      emptyText="No active AI tasks."
+      bare
     >
       {(allItems) => {
         const visible = allItems.filter((task) => isSelected(task.projectKey ?? jiraProjectOf(task.key)));
         // DFAI-505: Backlog parent tasks are shown in the left-column panel instead of the center list.
         const { backlog, center: items } = splitBacklog(visible);
-        const itemKeys = new Set(items.map((t) => String(t.key).toLowerCase()));
         const childWorkingKeys = ancestorsOfWorking(allItems, workingKeys);
         const renderCard = ({ task, depth }, list) => (
           <TaskCard
