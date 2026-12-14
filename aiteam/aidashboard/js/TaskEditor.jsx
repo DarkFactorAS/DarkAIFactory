@@ -152,6 +152,7 @@ export function NewTaskBar({ onCreated }) {
   const titleRef = useRef(null);
   // "Task" creates a task Planning triages; "Sparring" creates a task the Tech lead discusses until the plan is approved.
   const modeInfo = newTaskMode(mode);
+
   const projectKey =
     chosenProject && projectKeys.includes(chosenProject) ? chosenProject : defaultProjectKey ?? projectKeys[0] ?? null;
 
