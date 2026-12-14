@@ -21,6 +21,7 @@ public sealed class AgentTaskEndpointsTests
     internal sealed class FakeProjects(params string[] keys) : IAgentDefinitionRepository
     {
         public IReadOnlyList<string> ListProjectKeys() => keys;
+        public IReadOnlyDictionary<string, string> ListJiraProjectKeys() => ListProjectKeys().ToDictionary(k => k, k => k);
         public IReadOnlyList<AgentView> List() => [];
         public IReadOnlyList<LlmModelView> ListModels(long? includeAgentId = null) => [];
         public AgentView? Find(long id) => null;

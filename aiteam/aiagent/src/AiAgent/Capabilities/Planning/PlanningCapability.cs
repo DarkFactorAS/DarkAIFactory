@@ -54,7 +54,7 @@ internal sealed class PlanningCapability(
     public async Task RunCycleAsync(AgentContext context, CancellationToken cancellationToken)
     {
         var keys = context.ProjectKeys.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var projects = loadProjects().Where(project => keys.Contains(project.JiraProjectKey.Trim())).ToList();
+        var projects = loadProjects().Where(project => keys.Contains(project.ProjectKey.Trim())).ToList();
         if (projects.Count == 0)
         {
             return;
@@ -76,7 +76,7 @@ internal sealed class PlanningCapability(
                 {
                     AgentLog.LogOutput(
                         DFLogLevel.ERROR, "Planning",
-                        $"Planning project {project.JiraProjectKey} failed: {exception.Message}. Retrying next cycle.");
+                        $"Planning project {project.ProjectKey} failed: {exception.Message}. Retrying next cycle.");
                 }
             }
         }
@@ -107,7 +107,7 @@ internal sealed class PlanningCapability(
                 runner.CreateParentPullRequestAsync(context, settings, config, head, key, summary, token));
         var discussed = await DiscussAsync(context, settings, configuration, jira, record, cancellationToken);
         await SparAsync(context, settings, configuration, jira, planner, project.Id, record, cancellationToken);
-        await planner.ReportExcludedIssuesAsync(project.JiraProjectKey, cancellationToken);
+        await planner.ReportExcludedIssuesAsync(project.ProjectKey, cancellationToken);
         foreach (var issue in await jira.SearchAsync(configuration.Query, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();

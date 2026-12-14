@@ -486,10 +486,10 @@ internal sealed class AgentPlanner(
 
     private sealed record SparringState(string Plan, SparringSubtask[] Subtasks);
 
-    public async Task ReportExcludedIssuesAsync(string jiraProjectKey, CancellationToken cancellationToken)
+    public async Task ReportExcludedIssuesAsync(string projectKey, CancellationToken cancellationToken)
     {
         var issues = await jira.SearchAsync(
-            TaskQuery.ForProject(jiraProjectKey) with
+            TaskQuery.ForProject(projectKey) with
             {
                 Steps = [configuration.SelectedStatus],
                 RequireJiraLabelsSynced = true

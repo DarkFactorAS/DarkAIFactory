@@ -15,26 +15,25 @@ public sealed class ManagerProjectEndpointsTests
 {
     private sealed class FakeRepository : IManagerProjectRepository
     {
-        public List<ManagerProjectView> Items { get; } = [new(1, "ABC", "https://example.com/a.git", false)];
+        public List<ManagerProjectView> Items { get; } = [new(1, "ABC", "ABC", "https://example.com/a.git", false)];
         public HashSet<long> Referenced { get; } = [];
 
         public IReadOnlyList<ManagerProjectView> List() => Items.ToList();
 
-        public ProjectWriteResult Create(string key, string url, bool autoMerge)
+        public ProjectWriteResult Create(string key, string? jiraKey, string url, bool autoMerge)
         {
-            if (Items.Any(p => p.JiraProjectKey == key)) return new(ProjectWriteStatus.Duplicate);
-            var project = new ManagerProjectView(Items.Max(p => p.Id) + 1, key, url, autoMerge);
+            if (Items.Any(p => p.ProjectKey == key)) return new(ProjectWriteStatus.Duplicate);
+            var project = new ManagerProjectView(Items.Max(p => p.Id) + 1, key, jiraKey, url, autoMerge);
             Items.Add(project);
             return new(ProjectWriteStatus.Ok, project);
         }
 
-        public ProjectWriteResult Update(long id, string key, string url, bool autoMerge)
+        public ProjectWriteResult Update(long id, string key, string? jiraKey, string url, bool autoMerge)
         {
             var existing = Items.FirstOrDefault(p => p.Id == id);
             if (existing is null) return new(ProjectWriteStatus.NotFound);
-            if (Items.Any(p => p.Id != id && p.JiraProjectKey == key)) return new(ProjectWriteStatus.Duplicate);
-            if (existing.JiraProjectKey != key && Referenced.Contains(id)) return new(ProjectWriteStatus.Referenced);
-            var updated = new ManagerProjectView(id, key, url, autoMerge);
+            if (existing.ProjectKey != key) return new(ProjectWriteStatus.KeyChanged);
+            var updated = new ManagerProjectView(id, key, jiraKey, url, autoMerge);
             Items[Items.IndexOf(existing)] = updated;
             return new(ProjectWriteStatus.Ok, updated);
         }
@@ -74,7 +73,7 @@ public sealed class ManagerProjectEndpointsTests
         return message;
     }
 
-    private static object Body(string key, string url) => new { jiraProjectKey = key, targetRepositoryUrl = url };
+    private static object Body(string key, string url) => new { projectKey = key, jiraProjectKey = key, targetRepositoryUrl = url };
 
     [Fact]
     public async Task GetWorksWithoutLogin()
@@ -94,12 +93,12 @@ public sealed class ManagerProjectEndpointsTests
         await using var _a = app;
         using var _c = client;
         var created = await client.SendAsync(Send(HttpMethod.Post, "/api/settings/projects", true,
-            new { jiraProjectKey = "NEW", targetRepositoryUrl = "https://example.com/n.git", autoMerge = true }));
+            new { projectKey = "NEW", jiraProjectKey = "NEW", targetRepositoryUrl = "https://example.com/n.git", autoMerge = true }));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        Assert.Contains(repo.Items, p => p.JiraProjectKey == "NEW" && p.AutoMerge);
+        Assert.Contains(repo.Items, p => p.ProjectKey == "NEW" && p.AutoMerge);
 
         var updated = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true,
-            new { jiraProjectKey = "ABC", targetRepositoryUrl = "https://example.com/a.git", autoMerge = true }));
+            new { projectKey = "ABC", jiraProjectKey = "ABC", targetRepositoryUrl = "https://example.com/a.git", autoMerge = true }));
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         Assert.True(repo.Items[0].AutoMerge);
 
@@ -132,7 +131,7 @@ public sealed class ManagerProjectEndpointsTests
         var response = await client.SendAsync(Send(HttpMethod.Post, "/api/settings/projects", true,
             Body("  xyz_1 ", " https://example.com/x.git ")));
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Contains(repo.Items, p => p.JiraProjectKey == "XYZ_1" && p.TargetRepositoryUrl == "https://example.com/x.git");
+        Assert.Contains(repo.Items, p => p.ProjectKey == "XYZ_1" && p.JiraProjectKey == "XYZ_1" && p.TargetRepositoryUrl == "https://example.com/x.git");
     }
 
     [Theory]
@@ -167,6 +166,60 @@ public sealed class ManagerProjectEndpointsTests
     }
 
     [Fact]
+    public async Task EmptyJiraKeyIsAccepted()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var created = await client.SendAsync(Send(HttpMethod.Post, "/api/settings/projects", true,
+            new { projectKey = "NOJIRA", jiraProjectKey = "  ", targetRepositoryUrl = "https://example.com/n.git" }));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Contains(repo.Items, p => p.ProjectKey == "NOJIRA" && p.JiraProjectKey is null);
+
+        var omitted = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true,
+            new { projectKey = "ABC", targetRepositoryUrl = "https://example.com/a.git" }));
+        Assert.Equal(HttpStatusCode.OK, omitted.StatusCode);
+        Assert.Null(repo.Items[0].JiraProjectKey);
+    }
+
+    [Fact]
+    public async Task InvalidJiraKeyIsBadRequest()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Post, "/api/settings/projects", true,
+            new { projectKey = "XYZ", jiraProjectKey = "1-bad", targetRepositoryUrl = "https://example.com/x.git" }));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Single(repo.Items);
+    }
+
+    [Fact]
+    public async Task DuplicateProjectKeyIsConflictWithMessage()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Post, "/api/settings/projects", true,
+            new { projectKey = "abc", jiraProjectKey = "OTHER", targetRepositoryUrl = "https://example.com/o.git" }));
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("project key already exists", await response.Content.ReadAsStringAsync());
+        Assert.Single(repo.Items);
+    }
+
+    [Fact]
+    public async Task ProjectKeyIsImmutableOnUpdate()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true,
+            new { projectKey = "NEW", jiraProjectKey = "ABC", targetRepositoryUrl = "https://example.com/a.git" }));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("ABC", repo.Items[0].ProjectKey);
+    }
+
+    [Fact]
     public async Task UpdateChangesUrl()
     {
         var (app, client, repo) = await StartAsync();
@@ -180,18 +233,15 @@ public sealed class ManagerProjectEndpointsTests
     }
 
     [Fact]
-    public async Task RenameOrDeleteOfReferencedProjectIsConflict()
+    public async Task DeleteOfReferencedProjectIsConflict()
     {
         var (app, client, repo) = await StartAsync();
         await using var _a = app;
         using var _c = client;
         repo.Referenced.Add(1);
-        var rename = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true,
-            Body("NEW", "https://example.com/a.git")));
-        Assert.Equal(HttpStatusCode.Conflict, rename.StatusCode);
         var delete = await client.SendAsync(Send(HttpMethod.Delete, "/api/settings/projects/1", true));
         Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);
-        Assert.Equal("ABC", repo.Items[0].JiraProjectKey);
+        Assert.Equal("ABC", repo.Items[0].ProjectKey);
     }
 
     [Fact]

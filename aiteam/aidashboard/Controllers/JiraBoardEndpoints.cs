@@ -44,14 +44,16 @@ public static class JiraBoardEndpoints
 
         try
         {
-            var projectKeys = projects.ListProjectKeys();
-            var linked = LinkedTasks(store, projectKeys);
+            // Projects without a Jira key are skipped: there is nothing to fetch for them.
+            var jiraKeys = projects.ListJiraProjectKeys();
+            var jiraProjectKeys = jiraKeys.Values.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var linked = LinkedTasks(store, jiraKeys.Keys.ToList());
             // Connected issues are hidden, so fetch extra to still fill the list up to MaxIssues. The request size grows
             // stepwise but stays bounded (Jira caps a page at 100), however many tasks were ever linked.
             var issues = new List<JiraIssue>();
             for (var size = MaxIssues; ; size = Math.Min(size * 2, MaxFetchSize))
             {
-                var fetched = await jira.GetOpenIssuesAsync(projectKeys, size, cancellationToken);
+                var fetched = await jira.GetOpenIssuesAsync(jiraProjectKeys, size, cancellationToken);
                 issues = fetched.Where(issue => !linked.ContainsKey(issue.Key)).Take(MaxIssues).ToList();
                 if (issues.Count >= MaxIssues || fetched.Count < size || size >= MaxFetchSize)
                 {
@@ -202,7 +204,9 @@ public static class JiraBoardEndpoints
             var issue = await jira.GetIssueAsync(jiraKey, cancellationToken);
             var projectKey = issue is null
                 ? null
-                : projects.ListProjectKeys().FirstOrDefault(key => string.Equals(key, issue.ProjectKey, StringComparison.OrdinalIgnoreCase));
+                : projects.ListJiraProjectKeys()
+                    .Where(pair => string.Equals(pair.Value, issue.ProjectKey, StringComparison.OrdinalIgnoreCase))
+                    .Select(pair => pair.Key).FirstOrDefault();
             if (issue is null || projectKey is null)
             {
                 return Results.NotFound(new { error = "The Jira issue does not exist in a configured project." });

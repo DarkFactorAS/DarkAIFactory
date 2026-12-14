@@ -4,9 +4,9 @@ using DFCommonLib.Logger;
 
 namespace AiDashboard.Tasks;
 
-public sealed record ManagerProjectRequest(string? JiraProjectKey, string? TargetRepositoryUrl, bool AutoMerge = false);
+public sealed record ManagerProjectRequest(string? ProjectKey, string? JiraProjectKey, string? TargetRepositoryUrl, bool AutoMerge = false);
 
-// CRUD of the manager_projects table. Listing is public (non-secret); writes require a session.
+// CRUD of the manager_projects table (project_key identity, optional jira_project_key). Listing is public (non-secret); writes require a session.
 public static partial class ManagerProjectEndpoints
 {
     public const int MaxUrlLength = 2048;
@@ -26,25 +26,35 @@ public static partial class ManagerProjectEndpoints
         Run("Loading projects", () => Results.Ok(repository.List()));
 
     public static IResult Create(IManagerProjectRepository repository, ManagerProjectRequest? request) =>
-        Validate(request, out var key, out var url) ??
-        Run("Creating project", () => ToResult(repository.Create(key, url, request!.AutoMerge), created: true));
+        Validate(request, out var key, out var jiraKey, out var url) ??
+        Run("Creating project", () => ToResult(repository.Create(key, jiraKey, url, request!.AutoMerge), created: true));
 
     public static IResult Update(IManagerProjectRepository repository, long id, ManagerProjectRequest? request) =>
-        Validate(request, out var key, out var url) ??
-        Run("Updating project", () => ToResult(repository.Update(id, key, url, request!.AutoMerge)));
+        Validate(request, out var key, out var jiraKey, out var url) ??
+        Run("Updating project", () => ToResult(repository.Update(id, key, jiraKey, url, request!.AutoMerge)));
 
     public static IResult Delete(IManagerProjectRepository repository, long id) =>
         Run("Deleting project", () => ToResult(repository.Delete(id), noContent: true));
 
-    private static IResult? Validate(ManagerProjectRequest? request, out string key, out string url)
+    private static IResult? Validate(ManagerProjectRequest? request, out string key, out string? jiraKey, out string url)
     {
-        key = (request?.JiraProjectKey ?? string.Empty).Trim().ToUpperInvariant();
+        key = (request?.ProjectKey ?? string.Empty).Trim().ToUpperInvariant();
+        var rawJiraKey = (request?.JiraProjectKey ?? string.Empty).Trim().ToUpperInvariant();
+        jiraKey = rawJiraKey.Length == 0 ? null : rawJiraKey;
         url = (request?.TargetRepositoryUrl ?? string.Empty).Trim();
         if (!KeyPattern().IsMatch(key))
         {
             return Results.BadRequest(new
             {
                 error = "The project key must start with a letter and contain only letters, digits and underscores (max 255)."
+            });
+        }
+
+        if (jiraKey is not null && !KeyPattern().IsMatch(jiraKey))
+        {
+            return Results.BadRequest(new
+            {
+                error = "The Jira project key must be empty or start with a letter and contain only letters, digits and underscores (max 255)."
             });
         }
 
@@ -65,10 +75,11 @@ public static partial class ManagerProjectEndpoints
         result.Status switch
         {
             ProjectWriteStatus.NotFound => Results.NotFound(new { error = "Project not found." }),
-            ProjectWriteStatus.Duplicate => Results.Conflict(new { error = "A project with this key already exists." }),
+            ProjectWriteStatus.Duplicate => Results.Conflict(new { error = "A project with this project key already exists." }),
+            ProjectWriteStatus.KeyChanged => Results.BadRequest(new { error = "The project key cannot be changed." }),
             ProjectWriteStatus.Referenced => Results.Conflict(new
             {
-                error = "The project is still used by agents or plans; remove those references first."
+                error = "The project still has plans; remove them first."
             }),
             _ when noContent => Results.NoContent(),
             _ when created => Results.Created($"/api/settings/projects/{result.Project!.Id}", result.Project),

@@ -131,6 +131,7 @@ public sealed class AgentMetricsTests
         public bool NameExists(string name, long? excludeId) => false;
         public IReadOnlyList<string> ExistingProjectKeys(IReadOnlyCollection<string> keys) => [];
         public IReadOnlyList<string> ListProjectKeys() => [];
+        public IReadOnlyDictionary<string, string> ListJiraProjectKeys() => ListProjectKeys().ToDictionary(k => k, k => k);
         public IReadOnlyList<string> ListBuilderProjectKeys() => [];
         public AgentView Create(AgentWrite agent) => throw new NotSupportedException();
         public AgentView? Update(long id, AgentWrite agent) => throw new NotSupportedException();

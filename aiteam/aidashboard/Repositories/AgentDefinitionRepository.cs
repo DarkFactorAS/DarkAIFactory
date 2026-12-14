@@ -69,6 +69,8 @@ public interface IAgentDefinitionRepository
     bool NameExists(string name, long? excludeId);
     IReadOnlyList<string> ExistingProjectKeys(IReadOnlyCollection<string> keys);
     IReadOnlyList<string> ListProjectKeys();
+    /// <summary>project_key to jira_project_key of the projects that have a Jira key; the others are skipped by Jira code.</summary>
+    IReadOnlyDictionary<string, string> ListJiraProjectKeys();
     IReadOnlyList<string> ListBuilderProjectKeys();
     AgentView Create(AgentWrite agent);
     AgentView? Update(long id, AgentWrite agent);
@@ -214,7 +216,7 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
     public IReadOnlyList<string> ListProjectKeys()
     {
         using var command = connectionFactory.CreateCommand(
-            "SELECT jira_project_key FROM manager_projects ORDER BY jira_project_key");
+            "SELECT project_key FROM manager_projects ORDER BY project_key");
         using var reader = command.ExecuteReader();
         var keys = new List<string>();
         while (reader.Read())
@@ -230,6 +232,21 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
     // been explicitly configured as a builder. Definition
     // counts are not used because migrations seed a disabled 'aiAgent' with every capability off; an agent
     // whose Builder capability is on but which is disabled or has no projects still yields an empty list.
+    public IReadOnlyDictionary<string, string> ListJiraProjectKeys()
+    {
+        using var command = connectionFactory.CreateCommand(
+            "SELECT project_key, jira_project_key FROM manager_projects " +
+            "WHERE jira_project_key IS NOT NULL AND jira_project_key <> '' ORDER BY project_key");
+        using var reader = command.ExecuteReader();
+        var keys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        while (reader.Read())
+        {
+            keys[reader.GetString(0)] = reader.GetString(1);
+        }
+
+        return keys;
+    }
+
     public IReadOnlyList<string> ListBuilderProjectKeys()
     {
         using (var count = connectionFactory.CreateCommand(
@@ -248,7 +265,7 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
             "SELECT DISTINCT p.project_key FROM agent_projects p " +
             "JOIN agent_definitions a ON a.id = p.agent_id AND a.deleted_at IS NULL AND a.enabled = TRUE " +
             "JOIN agent_capabilities c ON c.agent_id = a.id AND c.capability = 'Builder' AND c.enabled = TRUE " +
-            "JOIN manager_projects m ON m.jira_project_key = p.project_key " +
+            "JOIN manager_projects m ON m.project_key = p.project_key " +
             "ORDER BY p.project_key");
         using var reader = command.ExecuteReader();
         var keys = new List<string>();
@@ -269,7 +286,7 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
 
         var names = keys.Select((_, i) => $"@k{i}").ToArray();
         using var command = connectionFactory.CreateCommand(
-            $"SELECT jira_project_key FROM manager_projects WHERE jira_project_key IN ({string.Join(", ", names)})");
+            $"SELECT project_key FROM manager_projects WHERE project_key IN ({string.Join(", ", names)})");
         var index = 0;
         foreach (var key in keys)
         {

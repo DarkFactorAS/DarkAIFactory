@@ -8,13 +8,16 @@ namespace AiAgent.Capabilities.Jira;
 /// Jira capability: an optional mirror of the agent's tasks to Jira. It creates new Jira issues, keeps summary,
 /// description, labels (the task flags) and status (the flow step's <c>jira_status</c>) in step, and posts new task
 /// comments. Existing Jira labels are imported once before a migrated task is enabled for local processing.
-/// Without Jira settings (base URL, email, API token) it does nothing.
+/// Without Jira settings (base URL, email, API token) it does nothing. Tasks are identified by the project key; the
+/// Jira calls use the project's optional Jira project key, and projects without one are skipped.
+/// <c>loadJiraProjectKeys</c> maps project key to Jira project key; without it both keys are the same.
 /// </summary>
 public sealed class JiraCapability(
     Func<JiraCapabilityConfig?> loadConfig,
     Func<JiraCapabilityConfig, IJiraMirrorClient> createClient,
     ITaskStore store,
-    AiAgent.Metrics.IAgentRunRecorder? recorder = null) : IAgentCapability
+    AiAgent.Metrics.IAgentRunRecorder? recorder = null,
+    Func<IReadOnlyDictionary<string, string>>? loadJiraProjectKeys = null) : IAgentCapability
 {
     private const string Source = "JiraMirror";
     private int _notConfiguredLogged;
@@ -38,8 +41,19 @@ public sealed class JiraCapability(
 
         Interlocked.Exchange(ref _notConfiguredLogged, 0);
         var jiraStatuses = store.GetSteps().ToDictionary(step => step.Key, step => step.JiraStatus, StringComparer.Ordinal);
-        var withComments = store.TasksWithUnsyncedComments(context.ProjectKeys);
-        var pending = store.Search(new TaskQuery(context.ProjectKeys) { Order = TaskOrder.UpdatedAscending })
+        var jiraKeys = loadJiraProjectKeys?.Invoke();
+        var mirrored = context.ProjectKeys;
+        if (jiraKeys is not null)
+        {
+            mirrored = context.ProjectKeys.Where(key => !string.IsNullOrWhiteSpace(JiraKeyFor(jiraKeys, key))).ToList();
+            foreach (var skipped in context.ProjectKeys.Except(mirrored, StringComparer.OrdinalIgnoreCase))
+            {
+                AgentLog.LogOutput(DFLogLevel.DEBUG, Source, $"Project {skipped} has no Jira project key; not mirrored to Jira.");
+            }
+        }
+
+        var withComments = store.TasksWithUnsyncedComments(mirrored);
+        var pending = store.Search(new TaskQuery(mirrored) { Order = TaskOrder.UpdatedAscending })
             .Where(task => !task.JiraLabelsSynced || task.JiraKey is null || withComments.Contains(task.Id) ||
                 task.JiraSyncedHash != TaskMirrorHash.Compute(task, jiraStatuses.GetValueOrDefault(task.StepKey)))
             .Take(JiraCapabilityConfig.MaxTasksPerCycle)
@@ -67,7 +81,9 @@ public sealed class JiraCapability(
                 {
                     await record(task.Key, async run =>
                     {
-                        if (await MirrorAsync(jira, task.Id, jiraStatuses, cancellationToken))
+                        if (await MirrorAsync(
+                                jira, task.Id, jiraStatuses, cancellationToken,
+                                jiraKeys is null ? null : JiraKeyFor(jiraKeys, task.ProjectKey)))
                         {
                             run.Succeed();
                         }
@@ -94,10 +110,13 @@ public sealed class JiraCapability(
         }
     }
 
+    private static string? JiraKeyFor(IReadOnlyDictionary<string, string> jiraKeys, string projectKey) =>
+        jiraKeys.FirstOrDefault(pair => string.Equals(pair.Key, projectKey, StringComparison.OrdinalIgnoreCase)).Value;
+
     /// <summary>Writes one task to Jira. Returns false when nothing could be done yet (sub-task of an unmirrored parent).</summary>
     internal async Task<bool> MirrorAsync(
         IJiraMirrorClient jira, long taskId, IReadOnlyDictionary<string, string?> jiraStatuses,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? jiraProjectKey = null)
     {
         // Re-read under the claim: another agent may have mirrored it since the search.
         var task = store.FindById(taskId);
@@ -147,7 +166,7 @@ public sealed class JiraCapability(
             }
 
             jiraKey = await jira.CreateIssueAsync(
-                task.ProjectKey, task.Title, task.Description, task.Flags, parentJiraKey, cancellationToken);
+                jiraProjectKey ?? task.ProjectKey, task.Title, task.Description, task.Flags, parentJiraKey, cancellationToken);
             if (!store.SetJiraKey(task.Id, jiraKey))
             {
                 AgentLog.LogOutput(

@@ -51,6 +51,7 @@ public sealed class CompletedTasksTests
         public bool NameExists(string name, long? excludeId) => false;
         public IReadOnlyList<string> ExistingProjectKeys(IReadOnlyCollection<string> k) => [];
         public IReadOnlyList<string> ListProjectKeys() => keys;
+        public IReadOnlyDictionary<string, string> ListJiraProjectKeys() => ListProjectKeys().ToDictionary(k => k, k => k);
         public IReadOnlyList<string> ListBuilderProjectKeys() => BuilderKeys ?? keys;
         public AgentView Create(AgentWrite agent) => throw new NotSupportedException();
         public AgentView? Update(long id, AgentWrite agent) => throw new NotSupportedException();
