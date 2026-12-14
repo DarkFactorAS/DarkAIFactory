@@ -16,6 +16,10 @@ public sealed record ActiveAiTask(string Key, string Summary, string Status, str
     public string? JiraKey { get; init; }
     public string? ParentKey { get; init; }
 
+    /// <summary>UTC ISO 8601 time since which the task waits for a human, or null. For a mastertask: the oldest
+    /// waiting subtask's value, falling back to its own.</summary>
+    public string? WaitingSince { get; init; }
+
     /// <summary>Why the ready pull request is not merged automatically (agent_pull_requests.auto_merge_blocked).</summary>
     public string? AutoMergeBlocked { get; init; }
 
@@ -35,6 +39,9 @@ public sealed record ActiveAiSubtask(string Key, string Summary, string Status, 
 {
     /// <summary>The step category, used for the progress weight when the step key is not a default one.</summary>
     public TaskStepCategory? Category { get; init; }
+
+    /// <summary>UTC ISO 8601 time since which the subtask waits for a human, or null.</summary>
+    public string? WaitingSince { get; init; }
 }
 
 public interface IActiveAiTaskService
@@ -181,15 +188,24 @@ public sealed class ActiveAiTaskService(
     {
         var step = steps.FirstOrDefault(s => s.Key == task.StepKey);
         return new ActiveAiSubtask(task.Key, task.Title, step?.Name ?? task.StepKey, task.StepKey,
-            step?.Category == TaskStepCategory.Done, task.Flags.ToList()) { Category = step?.Category };
+            step?.Category == TaskStepCategory.Done, task.Flags.ToList())
+            { Category = step?.Category, WaitingSince = FormatWaitingSince(task.WaitingSince) };
     }
+
+    /// <summary>Formats a stored timestamp (UTC) as an ISO 8601 string with a Z suffix; null stays null.</summary>
+    internal static string? FormatWaitingSince(DateTime? value) => value is { } time
+        ? (time.Kind == DateTimeKind.Local ? time.ToUniversalTime() : DateTime.SpecifyKind(time, DateTimeKind.Utc))
+            .ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture)
+        : null;
 
     internal static ActiveAiTask WithSubtasks(ActiveAiTask task, ILookup<string, ActiveAiSubtask> children)
     {
         var subtasks = children[task.Key].ToList();
         return subtasks.Count == 0
             ? task
-            : task with { Subtasks = subtasks, SubtaskTotal = subtasks.Count, SubtaskDone = subtasks.Count(s => s.Done),
+            : task with { WaitingSince = subtasks.Where(s => s.WaitingSince is not null).Select(s => s.WaitingSince)
+                    .Min(StringComparer.Ordinal) ?? task.WaitingSince,
+                Subtasks = subtasks, SubtaskTotal = subtasks.Count, SubtaskDone = subtasks.Count(s => s.Done),
                 SubtaskPercent = SubtaskProgress.Calculate(subtasks) };
     }
 
@@ -205,6 +221,7 @@ public sealed class ActiveAiTaskService(
             StatusKey = task.StepKey,
             FlagNames = task.Flags.Select(flag => flagNames.GetValueOrDefault(flag, flag)).ToList(),
             JiraKey = task.JiraKey,
-            ParentKey = task.ParentKey
+            ParentKey = task.ParentKey,
+            WaitingSince = FormatWaitingSince(task.WaitingSince)
         };
 }

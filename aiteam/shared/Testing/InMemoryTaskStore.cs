@@ -356,6 +356,12 @@ public sealed class InMemoryTaskStore : ITaskStore
         row.Task = row.Task with { IssueType = TaskIssueTypes.SubTask };
     }
 
+    public void SetWaitingSince(string key, DateTime? waitingSince)
+    {
+        var row = RowOf(key)!;
+        row.Task = row.Task with { WaitingSince = waitingSince };
+    }
+
     private Row? RowOf(string key) =>
         _rows.FirstOrDefault(row => string.Equals(row.Task.Key, key.Trim(), StringComparison.OrdinalIgnoreCase));
 
