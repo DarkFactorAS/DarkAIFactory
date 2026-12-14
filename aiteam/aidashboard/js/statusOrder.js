@@ -1,9 +1,9 @@
 // DFAI-459: pure helpers of the status order editor.
-import { MERGE_REQUESTED_ORDER_KEY } from "./taskSort.js";
+import { MERGE_REQUESTED_ORDER_KEY, DEFAULT_STATUS_ORDER_KEYS } from "./taskSort.js";
 import { normalizeStatusKey } from "./subtaskStatusColor.js";
 
 // Order used by taskSort.js when nothing is stored.
-export const DEFAULT_STATUS_ORDER = [MERGE_REQUESTED_ORDER_KEY, "inprogress", "selected", "backlog"];
+export const DEFAULT_STATUS_ORDER = DEFAULT_STATUS_ORDER_KEYS;
 
 export function statusOrderLabel(key) {
   return key === MERGE_REQUESTED_ORDER_KEY ? "Merge requested" : key;
@@ -60,11 +60,13 @@ export function mergeStatusOrder(stored, known, steps) {
   return dedupe([...toStepKeys(base, steps), ...(Array.isArray(known) ? known : [])]);
 }
 
-// Returns a new list with the item at index moved by delta (-1 up, +1 down); unchanged when out of range.
-export function moveItem(list, index, delta) {
-  const to = index + delta;
-  if (index < 0 || index >= list.length || to < 0 || to >= list.length) return list;
+// Returns a new list with the item at `from` moved to index `to` (splice semantics); the input is never mutated.
+// Out-of-range indexes or from === to return the original list unchanged.
+export function reorderItem(list, from, to) {
+  if (!Array.isArray(list) || !Number.isInteger(from) || !Number.isInteger(to)) return list;
+  if (from === to || from < 0 || from >= list.length || to < 0 || to >= list.length) return list;
   const next = list.slice();
-  [next[index], next[to]] = [next[to], next[index]];
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item);
   return next;
 }

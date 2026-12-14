@@ -15,7 +15,12 @@ test("id mode: project keys alphabetical", () => {
 
 test("status mode: full rank order", () => {
   const items = [t("A-1", "Done"), t("A-2", "Backlog"), t("A-3", "Selected"), t("A-4", "InProgress"), t("A-5", "InReview", ["aiagent-merge-requested"])];
-  assert.deepEqual(keys(sortTasks(items, "status")), ["A-5", "A-4", "A-3", "A-2", "A-1"]);
+  assert.deepEqual(keys(sortTasks(items, "status")), ["A-1", "A-5", "A-4", "A-3", "A-2"]);
+});
+
+test("status mode: default order, unknown last", () => {
+  const items = [t("A-1", "Weird"), t("A-2", "Backlog"), t("A-3", "ToDo"), t("A-4", "Selected"), t("A-5", "InProgress"), t("A-6", "CodeReview"), t("A-7", "InReview"), t("A-8", "X", ["aiagent-merge-requested"]), t("A-9", "Done")];
+  assert.deepEqual(keys(sortTasks(items, "status")), ["A-9", "A-8", "A-7", "A-6", "A-5", "A-4", "A-3", "A-2", "A-1"]);
 });
 
 test("status mode: merge flag beats statusKey", () => {
@@ -25,7 +30,7 @@ test("status mode: merge flag beats statusKey", () => {
 
 test("status mode: unknown statuses last, ordered by ID", () => {
   const items = [t("A-12", "InReview"), t("A-3", "Weird"), t("A-2", "Backlog"), t("A-11", "Done")];
-  assert.deepEqual(keys(sortTasks(items, "status")), ["A-2", "A-3", "A-11", "A-12"]);
+  assert.deepEqual(keys(sortTasks(items, "status")), ["A-11", "A-12", "A-2", "A-3"]);
 });
 
 test("status mode: ties broken by ID", () => {
@@ -81,7 +86,7 @@ test("status order: unknown statuses last, sorted by id", () => {
 
 test("status order: empty or undefined list uses default order", () => {
   const items = [t("A-1", "Done"), t("A-2", "Backlog"), t("A-3", "Selected"), t("A-4", "InProgress"), t("A-5", "X", ["aiagent-merge-requested"])];
-  const expected = ["A-5", "A-4", "A-3", "A-2", "A-1"];
+  const expected = ["A-1", "A-5", "A-4", "A-3", "A-2"];
   for (const o of [[], undefined, null, ["", "  "]]) assert.deepEqual(keys(sortTasks(items, "status", undefined, o)), expected);
 });
 
