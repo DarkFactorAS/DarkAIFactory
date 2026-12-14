@@ -122,6 +122,25 @@ export function workingIssueKeys(agents, nowMs, pollMs = POLL_INTERVAL_MS) {
   return keys;
 }
 
+// Map from lower-cased issue key to the sorted, de-duplicated capabilities (raw casing kept) of the
+// agents working on it. Same filters and key normalisation as workingIssueKeys, but an agent
+// without a capability is skipped because it has none to list.
+export function workingCapabilitiesByKey(agents, nowMs, pollMs = POLL_INTERVAL_MS) {
+  const byKey = new Map();
+  for (const agent of agents ?? []) {
+    if (!isWorking(agent, nowMs, pollMs)) continue;
+    const { currentIssueKey, currentCapability } = agent.status;
+    if (!currentIssueKey || !currentCapability) continue;
+    if (!WORK_CAPABILITIES.includes(String(currentCapability).toLowerCase())) continue;
+    const key = String(currentIssueKey).toLowerCase();
+    const list = byKey.get(key) ?? [];
+    if (!list.includes(currentCapability)) list.push(currentCapability);
+    byKey.set(key, list);
+  }
+  for (const list of byKey.values()) list.sort();
+  return byKey;
+}
+
 // ---- DFAI-268: error icons ----
 
 // The last error of an agent that is enabled and online, otherwise null. The server already drops errors older than 24 h.
