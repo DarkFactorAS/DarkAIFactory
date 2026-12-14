@@ -12,7 +12,7 @@ public sealed class AgentTablesPatcherTests
         Assert.True(AgentTablesPatcher.Run(patcher));
 
         Assert.Equal("AgentTables", patcher.System);
-        Assert.Equal(23, patcher.Sql.Count);
+        Assert.Equal(24, patcher.Sql.Count);
         string[] tables =
         [
             "agent_definitions", "agent_capabilities", "agent_projects",
@@ -241,6 +241,21 @@ public sealed class AgentTablesPatcherTests
         var patcher = new RecordingPatcher(failingPatch);
         Assert.False(AgentTablesPatcher.Run(patcher));
         Assert.Equal(failingPatch, patcher.Sql.Count);
+    }
+
+    [Fact]
+    public void Patcher_AddsPollIntervalWithDefaultAndCheckIdempotently()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(AgentTablesPatcher.Run(patcher));
+
+        Assert.Equal(24, patcher.Numbers[23]);
+        var sql = patcher.Sql[23];
+        Assert.Contains("ALTER TABLE `agent_definitions`", sql);
+        Assert.Contains("ADD COLUMN IF NOT EXISTS `poll_interval_seconds` INT NOT NULL DEFAULT 30", sql);
+        Assert.Contains("ADD CONSTRAINT IF NOT EXISTS `ck_agent_definitions_poll_interval`", sql);
+        Assert.Contains("CHECK (`poll_interval_seconds` BETWEEN 5 AND 86400)", sql);
+        Assert.DoesNotContain("DROP", sql);
     }
 
     [Fact]

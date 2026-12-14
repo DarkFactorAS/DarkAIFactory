@@ -352,6 +352,14 @@ public static class AgentTablesPatcher
             """
             ALTER TABLE `agent_pull_requests`
                 ADD COLUMN IF NOT EXISTS `auto_merge_blocked` VARCHAR(300) NULL
+            """,
+            // DFAI-467: seconds between polls per agent. Existing rows and new rows get 30; the CHECK keeps it in 5..86400.
+            // Re-running is a no-op (IF NOT EXISTS on the column and the constraint).
+            """
+            ALTER TABLE `agent_definitions`
+                ADD COLUMN IF NOT EXISTS `poll_interval_seconds` INT NOT NULL DEFAULT 30,
+                ADD CONSTRAINT IF NOT EXISTS `ck_agent_definitions_poll_interval`
+                    CHECK (`poll_interval_seconds` BETWEEN 5 AND 86400)
             """
         ];
 
