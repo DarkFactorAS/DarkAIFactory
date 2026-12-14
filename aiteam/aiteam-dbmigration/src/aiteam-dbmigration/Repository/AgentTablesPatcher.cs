@@ -379,7 +379,7 @@ public static class AgentTablesPatcher
                 ADD CONSTRAINT `ck_agent_definitions_poll_interval`
                     CHECK (`poll_interval_seconds` BETWEEN 5 AND 86400)
             """,
-            // DFAI-508: manual display order of agents. NULL = not ordered (sorted after ordered agents by name, id).
+            // DFAI-506: manual display order of agents. NULL = not ordered (sorted after ordered agents by name, id).
             """
             ALTER TABLE `agent_definitions`
                 ADD COLUMN IF NOT EXISTS `sort_order` INT NULL
