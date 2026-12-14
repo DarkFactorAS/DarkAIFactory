@@ -274,6 +274,11 @@ public static class TaskTrackerPatcher
             """
             ALTER TABLE `agent_task_flags`
                 ADD COLUMN IF NOT EXISTS `blocker_managed` BOOLEAN NOT NULL DEFAULT FALSE
+            """,
+            // When a task started waiting. Nullable without a default, so already-waiting tasks stay NULL and show no duration.
+            """
+            ALTER TABLE `agent_tasks`
+                ADD COLUMN IF NOT EXISTS `waiting_since` DATETIME NULL
             """
         ];
 

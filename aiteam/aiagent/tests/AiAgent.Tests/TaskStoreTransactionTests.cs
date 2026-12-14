@@ -28,6 +28,8 @@ public sealed class TaskStoreTransactionTests
         Assert.Contains(connection.Commands, command => command.CommandText.Contains("INSERT INTO `agent_task_comments`"));
         Assert.Equal(1, connection.Transaction.CommitCount);
         Assert.Equal(0, database.FactoryCommandCalls);
+        // The plan could be approved before and neither state waits afterwards: waiting_since is cleared.
+        Assert.Contains(connection.Commands, command => command.CommandText.Contains("`waiting_since` = NULL"));
     }
 
     [Fact]
@@ -58,13 +60,14 @@ public sealed class TaskStoreTransactionTests
         new TaskStore(database).ReconcileJiraFlagsAndSync(task, ["needs-review"], "new-hash");
 
         var connection = Assert.Single(database.Connections);
-        Assert.Equal(4, connection.Commands.Count);
+        Assert.Equal(5, connection.Commands.Count);
         Assert.All(connection.Commands, command => Assert.Same(connection.Transaction, command.Transaction));
         Assert.Equal(1, connection.Transaction.CommitCount);
         Assert.Equal(0, connection.Transaction.RollbackCount);
         Assert.Equal(0, database.FactoryCommandCalls);
         Assert.Contains("INSERT IGNORE INTO `task_flags`", connection.Commands[1].CommandText);
         Assert.Contains("ON DUPLICATE KEY UPDATE `blocker_managed` = FALSE", connection.Commands[2].CommandText);
+        Assert.Contains("FROM `workflow_labels`", connection.Commands[3].CommandText);
         Assert.Contains("UPDATE `agent_tasks`", connection.Commands[^1].CommandText);
     }
 
@@ -252,7 +255,7 @@ public sealed class TaskStoreTransactionTests
         }
     }
 
-    private sealed class TransactionParameter : DbParameter
+    internal sealed class TransactionParameter : DbParameter
     {
         public override DbType DbType { get; set; }
         public override ParameterDirection Direction { get; set; } = ParameterDirection.Input;
@@ -265,7 +268,7 @@ public sealed class TaskStoreTransactionTests
         public override void ResetDbType() { }
     }
 
-    private sealed class TransactionParameterCollection : DbParameterCollection
+    internal sealed class TransactionParameterCollection : DbParameterCollection
     {
         private readonly List<DbParameter> _items = [];
         public override int Count => _items.Count;

@@ -5,7 +5,7 @@ namespace dbmigration.Tests;
 
 public sealed class AiDatabasePatcherTests
 {
-    private const int TaskTrackerPatchCount = 28;
+    private const int TaskTrackerPatchCount = 29;
 
     [Theory]
     [InlineData(true)]
@@ -103,7 +103,10 @@ public sealed class AiDatabasePatcherTests
                 "patch:ManagerProjectAutoMerge:1", "successful",
                 "init:TaskModeFlags",
                 "patch:TaskModeFlags:1", "successful",
-                "patch:TaskModeFlags:2", "successful"
+                "patch:TaskModeFlags:2", "successful",
+                "init:IntegrationSettingsWaitingAlert",
+                "patch:IntegrationSettingsWaitingAlert:1", "successful",
+                "patch:IntegrationSettingsWaitingAlert:2", "successful"
             ]);
         }
 

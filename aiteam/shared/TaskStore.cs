@@ -41,6 +41,31 @@ public static class SparringFlags
     public const string TechDiscussion = "aiagent-tech-discussion";
 }
 
+/// <summary>
+/// Whether a task waits for a person's input. Server-side equivalent of waitingForInput.js: the approval label, the
+/// "needs a closer look" label, or a sparring plan that can be approved (sparring.canApprove).
+/// </summary>
+public static class TaskWaiting
+{
+    public const string ApprovalFlag = "aiagent-awaiting-approval";
+    public const string NeedsCloserLookFlag = "aiagent-needs-closer-look";
+
+    public static bool IsWaiting(IEnumerable<string> flags, string approvalFlag = ApprovalFlag)
+    {
+        var set = new HashSet<string>(flags, StringComparer.OrdinalIgnoreCase);
+        var canApprove = set.Contains(SparringFlags.Sparring) && set.Contains(SparringFlags.Ready) &&
+                         !set.Contains(SparringFlags.TechDiscussion) && !set.Contains(SparringFlags.Approved);
+        return set.Contains(approvalFlag) || set.Contains(NeedsCloserLookFlag) || canApprove;
+    }
+
+    /// <summary>
+    /// The new waiting_since: cleared when not waiting, kept when the task was already waiting (also a NULL of an
+    /// existing row), and stamped with <paramref name="now"/> when the task starts waiting.
+    /// </summary>
+    public static DateTime? Next(bool wasWaiting, bool isWaiting, DateTime? current, DateTime now) =>
+        !isWaiting ? null : wasWaiting ? current : current ?? now;
+}
+
 public static class TaskIssueTypes
 {
     public const string Task = "Task";
@@ -86,6 +111,8 @@ public sealed record WorkTask(
     public IReadOnlyList<TaskBlocker> Blockers { get; init; } = [];
     public bool JiraLabelsSynced { get; init; } = true;
     public DateTime? CompletedAt { get; init; }
+    /// <summary>UTC time the task started waiting for a person (see <see cref="TaskWaiting"/>); null when it is not waiting.</summary>
+    public DateTime? WaitingSince { get; init; }
     public bool IsSubTask => IssueType == TaskIssueTypes.SubTask;
 }
 
@@ -224,7 +251,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
     private const string Columns =
         "t.`id`, t.`task_key`, t.`project_key`, t.`title`, t.`description`, t.`flow_step`, t.`issue_type`, " +
         "p.`task_key`, t.`priority`, t.`correlation_id`, t.`jira_key`, t.`jira_synced_hash`, t.`created`, t.`updated`, " +
-        "t.`jira_labels_synced`, t.`completed_at`";
+        "t.`jira_labels_synced`, t.`completed_at`, t.`waiting_since`";
 
     private const string From =
         "FROM `agent_tasks` t LEFT JOIN `agent_tasks` p ON p.`id` = t.`parent_task_id`";
@@ -482,7 +509,29 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
     public string MoveTo(string key, string step)
     {
         var stepKey = ResolveStep(step);
-        using var command = connectionFactory.CreateCommand(
+        using var connection = connectionFactory.CreateConnection();
+        if (connection.State != ConnectionState.Open)
+        {
+            connection.Open();
+        }
+
+        using var transaction = connection.BeginTransaction();
+        long taskId;
+        using (var read = CreateTransactionCommand(
+            "SELECT `id` FROM `agent_tasks` WHERE `task_key` = @key FOR UPDATE",
+            connection, transaction, ("@key", key.Trim())))
+        {
+            var id = read.ExecuteScalar();
+            if (id is null || id is DBNull)
+            {
+                throw new KeyNotFoundException($"Task {key} does not exist.");
+            }
+            taskId = Convert.ToInt64(id);
+        }
+
+        var approvalLabel = ReadApprovalLabel(connection, transaction);
+        var isWaiting = TaskWaiting.IsWaiting(ReadFlagsLocked(connection, transaction, taskId), approvalLabel);
+        using (var command = CreateTransactionCommand(
             """
             UPDATE `agent_tasks` t
             JOIN `task_flow_steps` target ON target.`step_key` = @step
@@ -494,15 +543,21 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                     WHEN target.`category` <> 'Done' THEN NULL
                     ELSE t.`completed_at`
                 END
-            WHERE t.`task_key` = @key
-            """);
-        command.AddParameter("@step", stepKey);
-        command.AddParameter("@key", key.Trim());
-        if (command.ExecuteNonQuery() == 0 && Find(key) is null)
+            WHERE t.`id` = @task
+            """,
+            connection, transaction, ("@step", stepKey), ("@task", taskId)))
         {
-            throw new KeyNotFoundException($"Task {key} does not exist.");
+            command.ExecuteNonQuery();
         }
 
+        if (!isWaiting)
+        {
+            using var waiting = CreateTransactionCommand(
+                WaitingSinceSql(false, "`id` = @task"), connection, transaction, ("@task", taskId));
+            waiting.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
         return stepKey;
     }
 
@@ -553,6 +608,10 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         }
 
         var flag = approve ? SparringFlags.Approved : SparringFlags.TechDiscussion;
+        var approvalLabel = ReadApprovalLabel(connection, transaction);
+        var wasWaiting = TaskWaiting.IsWaiting(flags, approvalLabel);
+        flags.Add(flag);
+        if (!approve) flags.Remove(SparringFlags.Ready);
         using (var register = CreateTransactionCommand(
             "INSERT IGNORE INTO `task_flags` (`flag_key`, `name`, `description`) VALUES (@flag, @flag, '')",
             connection, transaction, ("@flag", flag)))
@@ -603,6 +662,14 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 }
             }
         }
+        var isWaiting = TaskWaiting.IsWaiting(flags, approvalLabel);
+        if (!(isWaiting && wasWaiting))
+        {
+            using var waiting = CreateTransactionCommand(
+                WaitingSinceSql(isWaiting, "`id` = @task"), connection, transaction,
+                ("@task", taskId), ("@now", DateTime.UtcNow));
+            waiting.ExecuteNonQuery();
+        }
         using (var comment = CreateTransactionCommand(
             """
             INSERT INTO `agent_task_comments` (`task_id`, `author`, `body`, `author_type`, `reply_to_id`)
@@ -634,37 +701,25 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             throw new InvalidOperationException($"'{flag}' is not a valid flag key.");
         }
 
-        // Flags used by code but missing in task_flags (for example a renamed workflow label) are registered so the
-        // dashboard can list them; a human can give them a readable name later.
-        using (var register = connectionFactory.CreateCommand(
-            "INSERT IGNORE INTO `task_flags` (`flag_key`, `name`, `description`) VALUES (@flag, @flag, '')"))
+        var added = ChangeFlags(key, (connection, transaction, taskId) =>
         {
-            register.AddParameter("@flag", flag);
-            register.ExecuteNonQuery();
-        }
+            // Flags used by code but missing in task_flags (for example a renamed workflow label) are registered so
+            // the dashboard can list them; a human can give them a readable name later.
+            using (var register = CreateTransactionCommand(
+                "INSERT IGNORE INTO `task_flags` (`flag_key`, `name`, `description`) VALUES (@flag, @flag, '')",
+                connection, transaction, ("@flag", flag)))
+            {
+                register.ExecuteNonQuery();
+            }
 
-        using var command = connectionFactory.CreateCommand(blockerManaged
-            ? """
-              INSERT IGNORE INTO `agent_task_flags` (`task_id`, `flag_key`, `blocker_managed`)
-              SELECT `id`, @flag, TRUE FROM `agent_tasks` WHERE `task_key` = @key
-              """
-            : """
-              INSERT INTO `agent_task_flags` (`task_id`, `flag_key`, `blocker_managed`)
-              SELECT `id`, @flag, FALSE FROM `agent_tasks` WHERE `task_key` = @key
-              ON DUPLICATE KEY UPDATE `blocker_managed` = FALSE
-              """);
-        command.AddParameter("@flag", flag);
-        command.AddParameter("@key", key.Trim());
-        var added = command.ExecuteNonQuery() > 0;
-        if (added)
-        {
-            Touch(key);
-        }
-        else
-        {
-            RequireTask(key);
-        }
-
+            using var command = CreateTransactionCommand(
+                blockerManaged
+                    ? "INSERT IGNORE INTO `agent_task_flags` (`task_id`, `flag_key`, `blocker_managed`) VALUES (@task, @flag, TRUE)"
+                    : "INSERT INTO `agent_task_flags` (`task_id`, `flag_key`, `blocker_managed`) VALUES (@task, @flag, FALSE) " +
+                      "ON DUPLICATE KEY UPDATE `blocker_managed` = FALSE",
+                connection, transaction, ("@task", taskId), ("@flag", flag));
+            return command.ExecuteNonQuery();
+        }) > 0;
         return added;
     }
 
@@ -672,39 +727,99 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
 
     public bool RemoveBlockerFlag(string key, string flag) => RemoveFlagCore(key, flag, true);
 
-    private bool RemoveFlagCore(string key, string flag, bool blockerManaged)
-    {
-        using var command = connectionFactory.CreateCommand(
-            """
-            DELETE f FROM `agent_task_flags` f JOIN `agent_tasks` t ON t.`id` = f.`task_id`
-            WHERE t.`task_key` = @key AND f.`flag_key` = @flag
-            """ + (blockerManaged ? " AND f.`blocker_managed` = TRUE" : ""));
-        command.AddParameter("@flag", flag.Trim());
-        command.AddParameter("@key", key.Trim());
-        var removed = command.ExecuteNonQuery() > 0;
-        if (removed)
+    private bool RemoveFlagCore(string key, string flag, bool blockerManaged) =>
+        ChangeFlags(key, (connection, transaction, taskId) =>
         {
-            Touch(key);
+            using var command = CreateTransactionCommand(
+                "DELETE FROM `agent_task_flags` WHERE `task_id` = @task AND `flag_key` = @flag" +
+                (blockerManaged ? " AND `blocker_managed` = TRUE" : ""),
+                connection, transaction, ("@task", taskId), ("@flag", flag.Trim()));
+            return command.ExecuteNonQuery();
+        }) > 0;
+
+    public int ClearFlags(string key) =>
+        ChangeFlags(key, (connection, transaction, taskId) =>
+        {
+            using var command = CreateTransactionCommand(
+                "DELETE FROM `agent_task_flags` WHERE `task_id` = @task",
+                connection, transaction, ("@task", taskId));
+            return command.ExecuteNonQuery();
+        });
+
+    /// <summary>
+    /// Runs a flag mutation and the waiting_since transition in one transaction while the task and its flag rows are
+    /// locked, so concurrent flag changes cannot interleave and leave a waiting task without a timestamp.
+    /// </summary>
+    private int ChangeFlags(string key, Func<IDbConnection, IDbTransaction, long, int> mutate)
+    {
+        using var connection = connectionFactory.CreateConnection();
+        if (connection.State != ConnectionState.Open)
+        {
+            connection.Open();
         }
 
-        return removed;
+        using var transaction = connection.BeginTransaction();
+        long taskId;
+        using (var read = CreateTransactionCommand(
+            "SELECT `id` FROM `agent_tasks` WHERE `task_key` = @key FOR UPDATE",
+            connection, transaction, ("@key", key.Trim())))
+        {
+            var id = read.ExecuteScalar();
+            if (id is null || id is DBNull)
+            {
+                throw new KeyNotFoundException($"Task {key} does not exist.");
+            }
+            taskId = Convert.ToInt64(id);
+        }
+
+        var approvalLabel = ReadApprovalLabel(connection, transaction);
+        var wasWaiting = TaskWaiting.IsWaiting(ReadFlagsLocked(connection, transaction, taskId), approvalLabel);
+        var changed = mutate(connection, transaction, taskId);
+        if (changed > 0)
+        {
+            using (var touch = CreateTransactionCommand(
+                "UPDATE `agent_tasks` SET `updated` = CURRENT_TIMESTAMP WHERE `id` = @task",
+                connection, transaction, ("@task", taskId)))
+            {
+                touch.ExecuteNonQuery();
+            }
+
+            var isWaiting = TaskWaiting.IsWaiting(ReadFlagsLocked(connection, transaction, taskId), approvalLabel);
+            // Already waiting: the clock keeps running (also for an existing row whose waiting_since is NULL).
+            if (!(isWaiting && wasWaiting))
+            {
+                using var waiting = CreateTransactionCommand(
+                    WaitingSinceSql(isWaiting, "`id` = @task"), connection, transaction,
+                    ("@task", taskId), ("@now", DateTime.UtcNow));
+                waiting.ExecuteNonQuery();
+            }
+        }
+
+        transaction.Commit();
+        return changed;
     }
 
-    public int ClearFlags(string key)
+    /// <summary>The approval label configured in workflow_labels (it can be renamed), else the default.</summary>
+    private static string ReadApprovalLabel(IDbConnection connection, IDbTransaction transaction)
     {
-        using var command = connectionFactory.CreateCommand(
-            """
-            DELETE f FROM `agent_task_flags` f JOIN `agent_tasks` t ON t.`id` = f.`task_id`
-            WHERE t.`task_key` = @key
-            """);
-        command.AddParameter("@key", key.Trim());
-        var removed = command.ExecuteNonQuery();
-        if (removed > 0)
-        {
-            Touch(key);
-        }
+        using var read = CreateTransactionCommand(
+            "SELECT `label_name` FROM `workflow_labels` WHERE `code_key` = 'ApprovalLabel' AND `agent_name` = 'aiagent' " +
+            "LIMIT 1",
+            connection, transaction);
+        return read.ExecuteScalar() is string label && !string.IsNullOrWhiteSpace(label)
+            ? label.Trim()
+            : TaskWaiting.ApprovalFlag;
+    }
 
-        return removed;
+    private static List<string> ReadFlagsLocked(IDbConnection connection, IDbTransaction transaction, long taskId)
+    {
+        using var read = CreateTransactionCommand(
+            "SELECT `flag_key` FROM `agent_task_flags` WHERE `task_id` = @task FOR UPDATE",
+            connection, transaction, ("@task", taskId));
+        using var reader = read.ExecuteReader();
+        var flags = new List<string>();
+        while (reader.Read()) flags.Add(reader.GetString(0));
+        return flags;
     }
 
     public long AddComment(
@@ -931,15 +1046,25 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 }
             }
 
+            var approvalLabel = ReadApprovalLabel(connection, transaction);
+            var wasWaiting = TaskWaiting.IsWaiting(currentFlags, approvalLabel);
+            var isWaitingAfter = TaskWaiting.IsWaiting(currentFlags.Concat(flags), approvalLabel);
+
             using (var update = CreateTransactionCommand(
                 """
                 UPDATE `agent_tasks`
-                SET `jira_synced_hash` = @hash, `jira_labels_synced` = TRUE, `updated` = `updated`
+                SET `jira_synced_hash` = @hash, `jira_labels_synced` = TRUE, `updated` = `updated`,
+                    `waiting_since` = CASE WHEN @waiting = FALSE THEN NULL
+                        WHEN @wasWaiting = TRUE THEN `waiting_since`
+                        ELSE COALESCE(`waiting_since`, @now) END
                 WHERE `id` = @id AND `jira_labels_synced` = FALSE
                 """,
                 connection, transaction,
                 ("@hash", (object?)jiraSyncedHash ?? DBNull.Value),
-                ("@id", expectedTask.Id)))
+                ("@id", expectedTask.Id),
+                ("@now", DateTime.UtcNow),
+                ("@waiting", isWaitingAfter),
+                ("@wasWaiting", wasWaiting)))
             {
                 update.ExecuteNonQuery();
             }
@@ -1067,6 +1192,25 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             ?.Key ?? throw new InvalidOperationException($"Flow step '{step}' does not exist in task_flow_steps.");
     }
 
+    private List<string> ReadFlags(string key)
+    {
+        using var command = connectionFactory.CreateCommand(
+            """
+            SELECT f.`flag_key` FROM `agent_task_flags` f JOIN `agent_tasks` t ON t.`id` = f.`task_id`
+            WHERE t.`task_key` = @key
+            """);
+        command.AddParameter("@key", key.Trim());
+        using var reader = command.ExecuteReader();
+        var flags = new List<string>();
+        while (reader.Read()) flags.Add(reader.GetString(0));
+        return flags;
+    }
+
+    /// <summary>Applies <see cref="TaskWaiting.Next"/>: stamps @now where waiting_since is NULL, or clears it.</summary>
+    private static string WaitingSinceSql(bool isWaiting, string where) => isWaiting
+        ? $"UPDATE `agent_tasks` SET `waiting_since` = @now, `updated` = `updated` WHERE {where} AND `waiting_since` IS NULL"
+        : $"UPDATE `agent_tasks` SET `waiting_since` = NULL, `updated` = `updated` WHERE {where} AND `waiting_since` IS NOT NULL";
+
     private void Touch(string key)
     {
         using var command = connectionFactory.CreateCommand(
@@ -1096,7 +1240,8 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 NullableString(reader, 10), NullableString(reader, 11), reader.GetDateTime(12), reader.GetDateTime(13))
             {
                 JiraLabelsSynced = Convert.ToBoolean(reader.GetValue(14)),
-                CompletedAt = reader.IsDBNull(15) ? null : reader.GetDateTime(15)
+                CompletedAt = reader.IsDBNull(15) ? null : reader.GetDateTime(15),
+                WaitingSince = reader.IsDBNull(16) ? null : reader.GetDateTime(16)
             });
         }
 

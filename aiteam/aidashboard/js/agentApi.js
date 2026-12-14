@@ -224,6 +224,11 @@ export const getTeamName = () => request("/api/settings/team-name");
 export const saveTeamName = (teamName) =>
   request("/api/settings/team-name", { method: "PUT", body: JSON.stringify({ teamName }) });
 
+export const getWaitingAlertMinutes = () => request("/api/settings/waiting-alert-minutes");
+
+export const saveWaitingAlertMinutes = (waitingAlertMinutes) =>
+  request("/api/settings/waiting-alert-minutes", { method: "PUT", body: JSON.stringify({ waitingAlertMinutes }) });
+
 export const PROJECTS_CHANGED_EVENT = "aidashboard:projects-changed";
 
 export const getProjects = () => request("/api/settings/projects");
