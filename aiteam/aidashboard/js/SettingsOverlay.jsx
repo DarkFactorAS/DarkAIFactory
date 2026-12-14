@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./auth.jsx";
 import ProjectsEditor from "./ProjectsEditor.jsx";
-import { saveTeamName } from "./agentApi.js";
+import { getWaitingAlertMinutes, saveTeamName, saveWaitingAlertMinutes } from "./agentApi.js";
 import { MAX_TEAM_NAME_LENGTH, useTeamName } from "./useTeamName.jsx";
 
 // Settings overlay: a native <dialog> opened with showModal() (top layer, inert page, focus trap,
@@ -14,6 +14,9 @@ export default function SettingsOverlay({ onClose }) {
   const [value, setValue] = useState(teamName);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [minutes, setMinutes] = useState("60");
+  const [minutesError, setMinutesError] = useState(null);
+  const [minutesSaving, setMinutesSaving] = useState(false);
   const titleId = "settings-title";
   const syncedTeamName = useRef(teamName);
 
@@ -33,6 +36,35 @@ export default function SettingsOverlay({ onClose }) {
       if (dialog.open) dialog.close();
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    getWaitingAlertMinutes()
+      .then((body) => {
+        if (!cancelled && Number.isInteger(body?.waitingAlertMinutes)) setMinutes(String(body.waitingAlertMinutes));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const minutesValid = /^[0-9]+$/.test(minutes.trim()) && Number(minutes) >= 1;
+
+  async function handleSaveMinutes(event) {
+    event.preventDefault();
+    if (!canEdit || !minutesValid || minutesSaving) return;
+    setMinutesSaving(true);
+    setMinutesError(null);
+    try {
+      const saved = await saveWaitingAlertMinutes(Number(minutes));
+      if (Number.isInteger(saved?.waitingAlertMinutes)) setMinutes(String(saved.waitingAlertMinutes));
+    } catch (e) {
+      setMinutesError(e.message);
+    } finally {
+      setMinutesSaving(false);
+    }
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -122,6 +154,41 @@ export default function SettingsOverlay({ onClose }) {
               </button>
             )}
           </div>
+        </form>
+        <form onSubmit={handleSaveMinutes} className="mt-4 space-y-2 border-t border-slate-200 dark:border-slate-700 pt-3">
+          <label htmlFor="settings-waiting-alert-minutes" className="block text-sm font-semibold">
+            Waiting alert (minutes)
+          </label>
+          <input
+            id="settings-waiting-alert-minutes"
+            data-testid="settings-waiting-alert-minutes"
+            type="number"
+            min="1"
+            step="1"
+            value={minutes}
+            readOnly={!canEdit}
+            onChange={(e) => setMinutes(e.target.value)}
+            className="w-32 rounded border border-slate-300 dark:border-slate-600 dark:bg-slate-900 p-2 text-sm"
+          />
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            How long a task may wait before an alert is raised. Must be at least 1; the default is 60.
+          </p>
+          {minutesError && (
+            <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+              {minutesError}
+            </p>
+          )}
+          {canEdit && (
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={minutesSaving || !minutesValid}
+                className="rounded bg-slate-900 dark:bg-sky-700 px-3 py-1 text-sm font-semibold text-white disabled:opacity-50"
+              >
+                {minutesSaving ? "Saving..." : "Save"}
+              </button>
+            </div>
+          )}
         </form>
         <div className="mt-4 border-t border-slate-200 dark:border-slate-700 pt-3">
           <ProjectsEditor canEdit={canEdit} />

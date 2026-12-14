@@ -58,7 +58,8 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
                 AiLabels = ParseAiLabels(ReadClientOptional("Dashboard.AiLabels")),
                 ActiveStatuses = ParseStatuses(ReadClientOptional("Dashboard.ActiveStatuses")),
                 CardLabels = ParseAiLabels(ReadClientOptional("Dashboard.CardLabels")),
-                TeamName = ReadClientOptional("Dashboard.TeamName").Trim()
+                TeamName = ReadClientOptional("Dashboard.TeamName").Trim(),
+                WaitingAlertMinutes = ParseWaitingAlertMinutes(ReadClientOptional("Dashboard.WaitingAlertMinutes"))
             },
             Claude = new ClaudeSettings
             {
@@ -88,6 +89,13 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
+    // Absent, non-numeric or < 1 values fall back to the default of 60 minutes.
+    public static int ParseWaitingAlertMinutes(string value) =>
+        int.TryParse(value.Trim(), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var minutes) && minutes >= 1
+            ? minutes
+            : DashboardSettings.DefaultWaitingAlertMinutes;
+
     // Writes only settings[aidashboard, Dashboard.AiLabels]; no generic settings write is exposed.
     public void SaveDashboardAiLabels(IReadOnlyList<string> labels) =>
         SaveDashboardSetting("Dashboard.AiLabels", string.Join(",", NormalizeAiLabels(labels)));
@@ -103,6 +111,18 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
     // Writes only settings[aidashboard, Dashboard.TeamName].
     public void SaveDashboardTeamName(string teamName) =>
         SaveDashboardSetting("Dashboard.TeamName", teamName.Trim());
+
+    // Writes only settings[aidashboard, Dashboard.WaitingAlertMinutes]; rejects values below 1.
+    public void SaveDashboardWaitingAlertMinutes(int minutes)
+    {
+        if (minutes < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(minutes), "waitingAlertMinutes must be at least 1.");
+        }
+
+        SaveDashboardSetting("Dashboard.WaitingAlertMinutes",
+            minutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
 
     private void SaveDashboardSetting(string name, string value)
     {

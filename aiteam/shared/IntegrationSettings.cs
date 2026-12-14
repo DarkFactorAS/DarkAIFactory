@@ -81,4 +81,15 @@ public sealed class DashboardSettings
         get => _teamName;
         set => _teamName = value ?? "";
     }
+
+    public const int DefaultWaitingAlertMinutes = 60;
+
+    // Minutes a task may wait before the dashboard raises an alert. Always >= 1; defaults to 60.
+    private volatile int _waitingAlertMinutes = DefaultWaitingAlertMinutes;
+
+    public int WaitingAlertMinutes
+    {
+        get => _waitingAlertMinutes;
+        set => _waitingAlertMinutes = value < 1 ? DefaultWaitingAlertMinutes : value;
+    }
 }

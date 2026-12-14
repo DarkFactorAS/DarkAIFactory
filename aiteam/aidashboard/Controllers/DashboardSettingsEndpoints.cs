@@ -53,6 +53,18 @@ public sealed class TeamNameStore(IntegrationSettingsRepository repository) : IT
     public void Save(string teamName) => repository.SaveDashboardTeamName(teamName);
 }
 
+public sealed record WaitingAlertMinutesRequest(int? WaitingAlertMinutes);
+
+public interface IWaitingAlertMinutesStore
+{
+    void Save(int minutes);
+}
+
+public sealed class WaitingAlertMinutesStore(IntegrationSettingsRepository repository) : IWaitingAlertMinutesStore
+{
+    public void Save(int minutes) => repository.SaveDashboardWaitingAlertMinutes(minutes);
+}
+
 // Read/write of the single setting Dashboard.AiLabels (client 'aidashboard').
 public static class DashboardSettingsEndpoints
 {
@@ -70,6 +82,22 @@ public static class DashboardSettingsEndpoints
         app.MapPut("/api/settings/active-statuses", PutStatuses).RequireAuthorization();
         app.MapGet("/api/settings/card-labels", GetCardLabels);
         app.MapPut("/api/settings/card-labels", PutCardLabels).RequireAuthorization();
+        app.MapGet("/api/settings/waiting-alert-minutes", GetWaitingAlertMinutes);
+        app.MapPut("/api/settings/waiting-alert-minutes", async (HttpContext context, IntegrationSettings settings) =>
+        {
+            WaitingAlertMinutesRequest? request;
+            try
+            {
+                request = await context.Request.ReadFromJsonAsync<WaitingAlertMinutesRequest>();
+            }
+            catch (JsonException)
+            {
+                return Results.BadRequest(new { error = "waitingAlertMinutes must be a whole number of at least 1." });
+            }
+
+            var store = context.RequestServices.GetRequiredService<IWaitingAlertMinutesStore>();
+            return PutWaitingAlertMinutes(settings, store, request);
+        }).RequireAuthorization();
         app.MapGet("/api/settings/team-name", GetTeamName);
         app.MapPut("/api/settings/team-name", async (HttpContext context, IntegrationSettings settings) =>
         {
@@ -89,6 +117,36 @@ public static class DashboardSettingsEndpoints
     }
 
     public const int MaxTeamNameLength = 100;
+
+    public static IResult GetWaitingAlertMinutes(IntegrationSettings settings) =>
+        Results.Ok(new { waitingAlertMinutes = settings.Dashboard.WaitingAlertMinutes });
+
+    public static IResult PutWaitingAlertMinutes(
+        IntegrationSettings settings, IWaitingAlertMinutesStore store, WaitingAlertMinutesRequest? request)
+    {
+        if (request?.WaitingAlertMinutes is not { } minutes || minutes < 1)
+        {
+            return Results.BadRequest(new { error = "waitingAlertMinutes must be a whole number of at least 1." });
+        }
+
+        lock (SaveLock)
+        {
+            try
+            {
+                store.Save(minutes);
+            }
+            catch (Exception ex)
+            {
+                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving waitingAlertMinutes failed ({ex.GetType().Name}).");
+                return Results.Json(new { error = "Unable to save waitingAlertMinutes." },
+                    statusCode: StatusCodes.Status500InternalServerError);
+            }
+
+            settings.Dashboard.WaitingAlertMinutes = minutes;
+        }
+
+        return Results.Ok(new { waitingAlertMinutes = minutes });
+    }
 
     public static IResult GetTeamName(IntegrationSettings settings) =>
         Results.Ok(new { teamName = settings.Dashboard.TeamName });

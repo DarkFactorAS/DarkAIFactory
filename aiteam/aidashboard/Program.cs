@@ -49,6 +49,7 @@ builder.Services.AddScoped<IAiLabelsStore, AiLabelsStore>();
 builder.Services.AddScoped<IActiveStatusesStore, ActiveStatusesStore>();
 builder.Services.AddScoped<ICardLabelsStore, CardLabelsStore>();
 builder.Services.AddScoped<ITeamNameStore, TeamNameStore>();
+builder.Services.AddScoped<IWaitingAlertMinutesStore, WaitingAlertMinutesStore>();
 builder.Services.AddScoped<WorkflowLabelRepository>();
 builder.Services.AddScoped<IAgentDefinitionRepository, AgentDefinitionRepository>();
 builder.Services.AddScoped<IAgentMetricsRepository, AgentMetricsRepository>();

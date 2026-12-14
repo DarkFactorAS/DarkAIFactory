@@ -103,7 +103,10 @@ public sealed class AiDatabasePatcherTests
                 "patch:ManagerProjectAutoMerge:1", "successful",
                 "init:TaskModeFlags",
                 "patch:TaskModeFlags:1", "successful",
-                "patch:TaskModeFlags:2", "successful"
+                "patch:TaskModeFlags:2", "successful",
+                "init:IntegrationSettingsWaitingAlert",
+                "patch:IntegrationSettingsWaitingAlert:1", "successful",
+                "patch:IntegrationSettingsWaitingAlert:2", "successful"
             ]);
         }
 
