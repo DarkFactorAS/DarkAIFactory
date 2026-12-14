@@ -37,7 +37,6 @@ import FlowEditor from "./FlowEditor.jsx";
 import JiraIssuesPanel, { JiraLink, jiraProjectOf } from "./JiraIssues.jsx";
 import UsagePanel from "./UsagePanel.jsx";
 import SideMenu from "./SideMenu.jsx";
-import useAutoHideAgents from "./useAutoHideAgents.js";
 import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
 import { filterAgentsByProjects } from "./projectSelectionStore.js";
 import { ProjectSelectionProvider, useProjectSelection } from "./useProjectSelection.jsx";
@@ -733,7 +732,6 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
     error: null,
   }));
   const { isSelected } = useProjectSelection();
-  const { autoHide: autoHideAgents, toggleAutoHide: toggleAutoHideAgents } = useAutoHideAgents();
   const visibleAgents = useMemo(() => filterAgentsByProjects(agentState.agents, isSelected), [agentState.agents, isSelected]);
   const agentReloadRef = useRef(() => {});
   const reloadAgents = useCallback(() => agentReloadRef.current(), []);
@@ -800,7 +798,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   return (
     <>
     <div className="flex h-screen overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      <SideMenu activePage={activePage} onSelect={setActivePage} navRef={navRef} autoHideAgents={autoHideAgents} onToggleAutoHideAgents={toggleAutoHideAgents} />
+      <SideMenu activePage={activePage} onSelect={setActivePage} navRef={navRef} />
       <div className="flex min-w-0 flex-1 flex-col">
       <header ref={headerRef} className="shrink-0 bg-slate-900 px-6 py-4 shadow lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4">
         <div className="mb-2 flex justify-center lg:mb-0 lg:justify-start">
@@ -866,7 +864,6 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           <ProjectSelector />
           <AgentSlots
             agents={visibleAgents}
-            autoHide={autoHideAgents}
             nowMs={agentState.nowMs}
             error={agentState.error}
             reloadAgents={reloadAgents}

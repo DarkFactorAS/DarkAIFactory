@@ -3,7 +3,6 @@ import AgentEditorDialog from "./AgentEditorDialog.jsx";
 import { useAuth } from "./auth.jsx";
 import AgentMetrics from "./AgentMetrics.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
-import { shouldShowAgent } from "./autoHideAgents.js";
 import { AGENT_VIEWS, agentViewFields } from "./agentView.js";
 import useAgentView from "./useAgentView.js";
 import { POLL_INTERVAL_MS, activeCapability, agentLastError, errorLines, compareByContainer, isWorking, listAgentMetrics, statusLabel } from "./agentApi.js";
@@ -114,7 +113,7 @@ function AgentCard({ agent, metrics, view, nowMs, onEdit }) {
 
 // Agents are visible to everyone; logged-in users can also create and edit them.
 // The card detail level is a browser-only preference.
-export default function AgentSlots({ agents, nowMs, error, autoHide = false, reloadAgents }) {
+export default function AgentSlots({ agents, nowMs, error, reloadAgents }) {
   const { agentView, setAgentView } = useAgentView();
   const { canEdit } = useAuth();
   const [metrics, setMetrics] = useState({});
@@ -137,9 +136,7 @@ export default function AgentSlots({ agents, nowMs, error, autoHide = false, rel
     return () => clearInterval(timer);
   }, [loadMetrics]);
 
-  const statusHelpers = { isWorking, agentLastError };
-  const shownAgents = (agents ?? []).filter((a) => shouldShowAgent(a, autoHide, nowMs, statusHelpers));
-  const hiddenCount = (agents?.length ?? 0) - shownAgents.length;
+  const shownAgents = agents ?? [];
   return (
     <section data-testid="agent-slots" className="space-y-3 rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
       <div className="flex items-center justify-between gap-2">
@@ -168,11 +165,6 @@ export default function AgentSlots({ agents, nowMs, error, autoHide = false, rel
           {[...shownAgents].sort(compareByContainer).map((agent) => (
             <AgentCard key={agent.id} agent={agent} metrics={metrics[agent.id]} view={agentView} nowMs={nowMs} />
           ))}
-          {hiddenCount > 0 && shownAgents.length === 0 && (
-            <li data-testid="agents-all-hidden" className="text-sm text-slate-500 dark:text-slate-400">
-              No active agents ({hiddenCount} hidden)
-            </li>
-          )}
         </ul>
       )}
       <AgentEditorDialog open={editor.open} agent={editor.agent} onSave={closeAndReload} onCancel={closeEditor} onDeleted={closeAndReload} />
