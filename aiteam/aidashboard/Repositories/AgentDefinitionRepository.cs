@@ -336,7 +336,7 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
             command.CommandText = "SELECT LAST_INSERT_ID()";
             id = Convert.ToInt64(command.ExecuteScalar());
             ReplaceChildren(connection, transaction, id, agent);
-        });
+        }, SortOrderLock);
         return Find(id) ?? throw new InvalidOperationException("Could not read back the created agent.");
     }
 
@@ -417,7 +417,9 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
         return Task.CompletedTask;
     }
 
-    private void InTransaction(Action<IDbConnection, IDbTransaction> work)
+    private const string SortOrderLock = "agent_definitions_sort_order";
+
+    private void InTransaction(Action<IDbConnection, IDbTransaction> work, string? lockName = null)
     {
         using var connection = connectionFactory.CreateConnection();
         // DFCommonLib's MySQL connection is already open when created; opening it again throws.
@@ -426,16 +428,48 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
             connection.Open();
         }
 
-        using var transaction = connection.BeginTransaction();
+        // A named lock serializes work (e.g. sort_order allocation) across concurrent requests;
+        // it is held until after commit so the next caller sees the committed rows.
+        if (lockName is not null)
+        {
+            using var acquire = connection.CreateCommand();
+            acquire.CommandText = "SELECT GET_LOCK(@lock, 30)";
+            var parameter = acquire.CreateParameter();
+            parameter.ParameterName = "@lock";
+            parameter.Value = lockName;
+            acquire.Parameters.Add(parameter);
+            if (Convert.ToInt32(acquire.ExecuteScalar()) != 1)
+            {
+                throw new InvalidOperationException("Could not acquire the agent ordering lock.");
+            }
+        }
+
         try
         {
-            work(connection, transaction);
-            transaction.Commit();
+            using var transaction = connection.BeginTransaction();
+            try
+            {
+                work(connection, transaction);
+                transaction.Commit();
+            }
+            catch
+            {
+                transaction.Rollback();
+                throw;
+            }
         }
-        catch
+        finally
         {
-            transaction.Rollback();
-            throw;
+            if (lockName is not null)
+            {
+                using var release = connection.CreateCommand();
+                release.CommandText = "SELECT RELEASE_LOCK(@lock)";
+                var parameter = release.CreateParameter();
+                parameter.ParameterName = "@lock";
+                parameter.Value = lockName;
+                release.Parameters.Add(parameter);
+                release.ExecuteScalar();
+            }
         }
     }
 
