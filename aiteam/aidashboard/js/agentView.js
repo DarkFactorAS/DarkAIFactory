@@ -1,5 +1,5 @@
 export const AGENT_VIEW_STORAGE_KEY = "aidashboard.agentView";
-export const AGENT_VIEWS = ["full", "medium", "small"];
+export const AGENT_VIEWS = ["full", "medium", "small", "none"];
 export const DEFAULT_AGENT_VIEW = "small";
 
 export function normalizeAgentView(value) {
@@ -25,10 +25,11 @@ export function storeAgentView(value) {
 // Which card fields each view shows. The status badge is shown in every view.
 export function agentViewFields(view) {
   const v = normalizeAgentView(view);
+  const detailed = v === "full" || v === "medium";
   return {
-    role: v !== "small",
-    projects: v !== "small",
-    errorIcon: v !== "small",
+    role: detailed,
+    projects: detailed,
+    errorIcon: detailed,
     modelLine: v === "full",
     metrics: v === "full",
   };
