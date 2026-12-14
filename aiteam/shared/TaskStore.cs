@@ -1018,32 +1018,25 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 }
             }
 
+            var approvalLabel = ReadApprovalLabel(connection, transaction);
+            var wasWaiting = TaskWaiting.IsWaiting(currentFlags, approvalLabel);
+            var isWaitingAfter = TaskWaiting.IsWaiting(currentFlags.Concat(flags), approvalLabel);
+
             using (var update = CreateTransactionCommand(
                 """
                 UPDATE `agent_tasks`
                 SET `jira_synced_hash` = @hash, `jira_labels_synced` = TRUE, `updated` = `updated`,
-                    `waiting_since` = CASE WHEN `waiting_since` IS NULL AND (
-                        EXISTS (SELECT 1 FROM `agent_task_flags` f WHERE f.`task_id` = @id AND f.`flag_key` IN (
-                            COALESCE((SELECT w.`label_name` FROM `workflow_labels` w WHERE w.`code_key` = 'ApprovalLabel' AND w.`agent_name` = 'aiagent'
-                                LIMIT 1), @approval),
-                            @closer))
-                        OR (SELECT COUNT(*) FROM `agent_task_flags` f WHERE f.`task_id` = @id AND f.`flag_key` IN
-                            (@sparring, @ready)) = 2
-                        AND NOT EXISTS (SELECT 1 FROM `agent_task_flags` f WHERE f.`task_id` = @id AND f.`flag_key` IN
-                            (@discussion, @approved))
-                    ) THEN @now ELSE `waiting_since` END
+                    `waiting_since` = CASE WHEN @waiting = FALSE THEN NULL
+                        WHEN @wasWaiting = TRUE THEN `waiting_since`
+                        ELSE COALESCE(`waiting_since`, @now) END
                 WHERE `id` = @id AND `jira_labels_synced` = FALSE
                 """,
                 connection, transaction,
                 ("@hash", (object?)jiraSyncedHash ?? DBNull.Value),
                 ("@id", expectedTask.Id),
                 ("@now", DateTime.UtcNow),
-                ("@approval", TaskWaiting.ApprovalFlag),
-                ("@closer", TaskWaiting.NeedsCloserLookFlag),
-                ("@sparring", SparringFlags.Sparring),
-                ("@ready", SparringFlags.Ready),
-                ("@discussion", SparringFlags.TechDiscussion),
-                ("@approved", SparringFlags.Approved)))
+                ("@waiting", isWaitingAfter),
+                ("@wasWaiting", wasWaiting)))
             {
                 update.ExecuteNonQuery();
             }
