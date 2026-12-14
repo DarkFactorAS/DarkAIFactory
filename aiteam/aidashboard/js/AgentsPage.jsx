@@ -6,7 +6,7 @@ import { useAuth } from "./auth.jsx";
 import {
   POLL_INTERVAL_MS,
   agentLastError,
-  compareByContainer,
+  compareAgents,
   deleteAgent,
   errorLines,
   listAgentMetrics,
@@ -174,7 +174,7 @@ export default function AgentsPage({ agents, nowMs, error, reloadAgents }) {
       )}
       {agents && (
         <ul className="flex flex-col gap-3">
-          {[...agents].sort(compareByContainer).map((agent) => (
+          {[...agents].sort(compareAgents).map((agent) => (
             <AgentRow
               key={agent.id}
               agent={agent}
