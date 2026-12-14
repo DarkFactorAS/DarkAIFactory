@@ -135,6 +135,10 @@ public static class AgentEndpoints
             // The repository re-checks inside its transaction (agents may be deleted concurrently).
             return Results.BadRequest(new { error = ex.Message });
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
+        }
         catch (Exception ex)
         {
             DFLogger.LogOutput(DFLogLevel.ERROR, "Agents", $"Agent reorder failed ({ex.GetType().Name}): {ex.Message}");
