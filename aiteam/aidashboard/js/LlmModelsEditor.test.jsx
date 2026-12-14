@@ -1,0 +1,109 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import LlmModelsEditor from "./LlmModelsEditor.jsx";
+
+const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+let models;
+let calls;
+let override;
+
+beforeEach(() => {
+  window.localStorage.clear();
+  calls = [];
+  override = null;
+  models = [
+    { id: 1, provider: "Claude", name: "Sonnet", model: "claude-sonnet", isDefault: true, sortOrder: 10, status: "active", agents: [{ id: 5, name: "Steve" }], agentCount: 1 },
+    { id: 2, provider: "Claude", name: "Opus", model: "claude-opus", isDefault: false, sortOrder: 20, status: "paused", agents: [{ id: 6, name: "Anna" }], agentCount: 1 },
+    { id: 3, provider: "Copilot", name: "GPT", model: "gpt-x", isDefault: true, sortOrder: 10, status: "active", agents: [], agentCount: 0 },
+    { id: 4, provider: "Copilot", name: "Mini", model: "gpt-mini", isDefault: false, sortOrder: 20, status: "active", agents: [], agentCount: 0 },
+  ];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url, options = {}) => {
+      const method = options.method ?? "GET";
+      calls.push({ method, url, body: options.body ? JSON.parse(options.body) : null });
+      if (override && method !== "GET") return Promise.resolve(override);
+      if (method === "GET") return Promise.resolve(json(models));
+      if (method === "DELETE") return Promise.resolve(new Response(null, { status: 204 }));
+      return Promise.resolve(json({}));
+    }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const rowOf = async (name) => (await screen.findAllByTestId("llm-row")).find((r) => within(r).queryByText(name));
+const call = (method, url) => calls.find((c) => c.method === method && c.url === url);
+
+it("renders models grouped by provider with flags", async () => {
+  render(<LlmModelsEditor />);
+  const claude = await screen.findByTestId("llm-group-Claude");
+  expect(within(claude).getByText("Sonnet")).toBeTruthy();
+  expect(within(claude).getByText("Opus")).toBeTruthy();
+  expect(within(screen.getByTestId("llm-group-Copilot")).getByText("GPT")).toBeTruthy();
+  expect(within(claude).getByTestId("llm-inuse-flag")).toBeTruthy();
+  const sonnet = await rowOf("Sonnet");
+  expect(within(sonnet).getByText(/Default/)).toBeTruthy();
+  expect(within(sonnet).queryByRole("button", { name: "Delete" })).toBeNull();
+  expect(within(sonnet).queryByRole("button", { name: "Pause" })).toBeNull();
+});
+
+it("adds a model", async () => {
+  render(<LlmModelsEditor />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add model" }));
+  fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "Copilot" } });
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "New" } });
+  fireEvent.change(screen.getByLabelText("Model"), { target: { value: "new-model" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(call("POST", "/api/llm-models")).toBeTruthy());
+  expect(call("POST", "/api/llm-models").body).toMatchObject({ provider: "Copilot", name: "New", model: "new-model", status: "active", sortOrder: 30 });
+});
+
+it("edits a model", async () => {
+  render(<LlmModelsEditor />);
+  fireEvent.click(within(await rowOf("Mini")).getByRole("button", { name: "Edit" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mini2" } });
+  fireEvent.change(screen.getByLabelText("Status"), { target: { value: "inactive" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(call("PUT", "/api/llm-models/4")).toBeTruthy());
+  expect(call("PUT", "/api/llm-models/4").body).toMatchObject({ name: "Mini2", status: "inactive", model: "gpt-mini" });
+});
+
+it("deletes a model after confirmation", async () => {
+  render(<LlmModelsEditor />);
+  fireEvent.click(within(await rowOf("Mini")).getByRole("button", { name: "Delete" }));
+  expect(call("DELETE", "/api/llm-models/4")).toBeUndefined();
+  fireEvent.click(screen.getByTestId("llm-delete-confirm"));
+  await waitFor(() => expect(call("DELETE", "/api/llm-models/4")).toBeTruthy());
+});
+
+it("sets a model as default", async () => {
+  render(<LlmModelsEditor />);
+  fireEvent.click(within(await rowOf("Mini")).getByRole("button", { name: "Set as default" }));
+  await waitFor(() => expect(call("POST", "/api/llm-models/4/default")).toBeTruthy());
+});
+
+it("toggles status quickly", async () => {
+  render(<LlmModelsEditor />);
+  fireEvent.click(within(await rowOf("Mini")).getByRole("button", { name: "Pause" }));
+  await waitFor(() => expect(call("PUT", "/api/llm-models/4")).toBeTruthy());
+  expect(call("PUT", "/api/llm-models/4").body.status).toBe("paused");
+  fireEvent.click(within(await rowOf("Opus")).getByRole("button", { name: "Activate" }));
+  await waitFor(() => expect(call("PUT", "/api/llm-models/2")).toBeTruthy());
+  expect(call("PUT", "/api/llm-models/2").body.status).toBe("active");
+});
+
+it("shows a 409 message with the affected agents", async () => {
+  override = json({ error: "The model is used by 1 agent(s) and cannot be deleted.", agents: [{ id: 6, name: "Anna" }] }, 409);
+  render(<LlmModelsEditor />);
+  fireEvent.click(within(await rowOf("Opus")).getByRole("button", { name: "Delete" }));
+  fireEvent.click(screen.getByTestId("llm-delete-confirm"));
+  const error = await screen.findByTestId("llm-error");
+  expect(error.textContent).toContain("cannot be deleted");
+  expect(within(screen.getByTestId("llm-error-agents")).getByText("Anna")).toBeTruthy();
+});
