@@ -253,9 +253,10 @@ public sealed class AgentTablesPatcherTests
         var sql = patcher.Sql[23];
         Assert.Contains("ALTER TABLE `agent_definitions`", sql);
         Assert.Contains("ADD COLUMN IF NOT EXISTS `poll_interval_seconds` INT NOT NULL DEFAULT 30", sql);
-        Assert.Contains("ADD CONSTRAINT IF NOT EXISTS `ck_agent_definitions_poll_interval`", sql);
+        Assert.Contains("DROP CONSTRAINT IF EXISTS `ck_agent_definitions_poll_interval`", sql);
+        Assert.Contains("ADD CONSTRAINT `ck_agent_definitions_poll_interval`", sql);
         Assert.Contains("CHECK (`poll_interval_seconds` BETWEEN 5 AND 86400)", sql);
-        Assert.DoesNotContain("DROP", sql);
+        Assert.DoesNotContain("ADD CONSTRAINT IF NOT EXISTS", sql);
     }
 
     [Fact]
