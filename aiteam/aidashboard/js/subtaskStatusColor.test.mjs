@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass, hasStartedSubtask } from "./subtaskStatusColor.js";
+import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass, hasStartedSubtask, smallViewPctBadgeClass } from "./subtaskStatusColor.js";
 
 test("done is green", () => {
   assert.match(subtaskStatusClass({ status: "Done", done: true }), /green/);
@@ -102,4 +102,15 @@ test("hasStartedSubtask", () => {
   assert.equal(hasStartedSubtask([{ status: "Done", done: true }]), false);
   assert.equal(hasStartedSubtask(undefined), false);
   assert.equal(hasStartedSubtask([]), false);
+});
+
+test("smallViewPctBadgeClass", () => {
+  const ORANGE = "bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200";
+  const GREEN = subtaskBadgeClass(3, 3);
+  const GREY = subtaskBadgeClass(0, 3);
+  assert.equal(smallViewPctBadgeClass(0), GREY);
+  for (const v of [0.5, 1, 50, 99, 99.5]) assert.equal(smallViewPctBadgeClass(v), ORANGE);
+  assert.equal(smallViewPctBadgeClass(100), GREEN);
+  for (const v of [undefined, null, NaN, "abc", "", -5, {}]) assert.equal(smallViewPctBadgeClass(v), GREY);
+  for (const v of [0, 1, 50, 100, undefined]) assert.doesNotMatch(smallViewPctBadgeClass(v), /purple/);
 });
