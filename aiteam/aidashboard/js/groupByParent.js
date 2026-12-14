@@ -92,3 +92,37 @@ function hasWorkingDescendant(key, parentOf, working) {
   }
   return false;
 }
+
+// Returns the de-duplicated, sorted capabilities (raw casing kept) of the task itself plus all its descendants
+// (any depth). capsByKey is the Map from workingCapabilitiesByKey (lowercase issue key -> capabilities).
+// Uses the same parent map and key normalisation as ancestorsOfWorking; cycles are guarded with a visited set.
+export function descendantCapabilities(items, capsByKey, taskKey) {
+  if (taskKey == null || !capsByKey) return [];
+  const lower = (k) => String(k).toLowerCase();
+  const childrenOf = new Map();
+  const seenKeys = new Set();
+  for (const t of items ?? []) {
+    if (t?.key == null) continue;
+    const k = lower(t.key);
+    if (seenKeys.has(k)) continue; // first occurrence wins, as in ancestorsOfWorking
+    seenKeys.add(k);
+    if (!t.parentKey) continue;
+    const p = lower(t.parentKey);
+    if (!childrenOf.has(p)) childrenOf.set(p, []);
+    childrenOf.get(p).push(k);
+  }
+  const root = lower(taskKey);
+  const visited = new Set([root]);
+  const stack = [root];
+  const caps = new Set();
+  while (stack.length) {
+    const cur = stack.pop();
+    for (const c of capsByKey.get(cur) ?? []) caps.add(c);
+    for (const child of childrenOf.get(cur) ?? []) {
+      if (visited.has(child)) continue;
+      visited.add(child);
+      stack.push(child);
+    }
+  }
+  return [...caps].sort();
+}
