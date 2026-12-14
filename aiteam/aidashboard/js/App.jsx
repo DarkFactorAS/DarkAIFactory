@@ -327,10 +327,15 @@ const DEFAULT_APPROVAL_LABELS = {
 };
 
 function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, detailLevel, sortMode, backlogHost }) {
-  const state = useApiData("/api/tasks/active-ai", { pollMs: POLL_INTERVAL_MS });
+  const { projects, isSelected } = useProjectSelection();
+  // Hidden projects are excluded server-side so they cannot consume the endpoint's result cap.
+  const excluded = projects.filter((key) => !isSelected(key));
+  const activeUrl = excluded.length
+    ? `/api/tasks/active-ai?exclude=${encodeURIComponent(excluded.join(","))}`
+    : "/api/tasks/active-ai";
+  const state = useApiData(activeUrl, { pollMs: POLL_INTERVAL_MS });
   useReloadOn(labelsVersion, state.reload);
   useReloadOn(tasksVersion, state.reload);
-  const { isSelected } = useProjectSelection();
   const layout = detailLevelLayout(detailLevel);
   const [detailKey, setDetailKey] = useState(null);
   const [approvalLabels, setApprovalLabels] = useState(DEFAULT_APPROVAL_LABELS);
