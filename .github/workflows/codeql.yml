@@ -4,10 +4,8 @@ permissions:
   contents: read
 
 on:
-  push:
-    branches:
-      - master
   pull_request:
+    branches: [main, master]
   merge_group:
   schedule:
     - cron: "17 3 * * 1"
