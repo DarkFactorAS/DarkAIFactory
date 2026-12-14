@@ -293,7 +293,7 @@ export function NewTaskBar({ onCreated }) {
               ref={titleRef}
               aria-label="Title"
               placeholder="Title"
-              className={`${field} min-w-[12rem] flex-1 py-1`}
+              className={`${field} min-w-[12rem] w-full basis-full flex-1 py-1 xl:w-auto xl:basis-[0%]`}
               value={title}
               maxLength={255}
               onChange={(e) => setTitle(e.target.value)}
@@ -301,18 +301,18 @@ export function NewTaskBar({ onCreated }) {
               required
             />
           </div>
-          <div className="flex items-end gap-2">
+          <div className="flex flex-col items-stretch gap-2 xl:flex-row xl:items-end">
             <textarea
               aria-label="Description"
               placeholder={modeInfo.placeholder}
-              className={`${field} flex-1 resize-y`}
+              className={`${field} resize-y xl:flex-1`}
               rows={10}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               onKeyDown={onKeyDown}
               required
             />
-            <div className="flex flex-col items-end gap-1">
+            <div className="flex flex-col items-stretch gap-1 xl:items-end">
               <button
                 type="submit"
                 data-testid="create-task-button"
