@@ -28,6 +28,8 @@ public sealed class TaskStoreTransactionTests
         Assert.Contains(connection.Commands, command => command.CommandText.Contains("INSERT INTO `agent_task_comments`"));
         Assert.Equal(1, connection.Transaction.CommitCount);
         Assert.Equal(0, database.FactoryCommandCalls);
+        // The plan could be approved before and neither state waits afterwards: waiting_since is cleared.
+        Assert.Contains(connection.Commands, command => command.CommandText.Contains("`waiting_since` = NULL"));
     }
 
     [Fact]
@@ -252,7 +254,7 @@ public sealed class TaskStoreTransactionTests
         }
     }
 
-    private sealed class TransactionParameter : DbParameter
+    internal sealed class TransactionParameter : DbParameter
     {
         public override DbType DbType { get; set; }
         public override ParameterDirection Direction { get; set; } = ParameterDirection.Input;
@@ -265,7 +267,7 @@ public sealed class TaskStoreTransactionTests
         public override void ResetDbType() { }
     }
 
-    private sealed class TransactionParameterCollection : DbParameterCollection
+    internal sealed class TransactionParameterCollection : DbParameterCollection
     {
         private readonly List<DbParameter> _items = [];
         public override int Count => _items.Count;
