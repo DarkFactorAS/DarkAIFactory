@@ -52,3 +52,40 @@ test("invalid or missing mode falls back to id", () => {
   const items = [t("A-10", "InProgress"), t("A-9", "Done")];
   for (const mode of ["bogus", undefined, null, 5]) assert.deepEqual(keys(sortTasks(items, mode)), ["A-9", "A-10"]);
 });
+
+test("status order: custom order", () => {
+  const items = [t("A-1", "Backlog"), t("A-2", "Done"), t("A-3", "InProgress")];
+  assert.deepEqual(keys(sortTasks(items, "status", undefined, ["done", "backlog", "inprogress"])), ["A-2", "A-1", "A-3"]);
+});
+
+test("status order: merge-requested moved later (key constant and label both work)", () => {
+  const items = [t("A-1", "Backlog", ["aiagent-merge-requested"]), t("A-2", "InProgress"), t("A-3", "Done")];
+  assert.deepEqual(keys(sortTasks(items, "status", undefined, ["inprogress", "merge-requested", "backlog"])), ["A-2", "A-1", "A-3"]);
+  assert.deepEqual(keys(sortTasks(items, "status", undefined, ["inprogress", "aiagent-merge-requested", "backlog"])), ["A-2", "A-1", "A-3"]);
+});
+
+test("status order: merge-requested absent from list ranks by status key", () => {
+  const items = [t("A-1", "Backlog"), t("A-2", "InProgress", ["aiagent-merge-requested"])];
+  assert.deepEqual(keys(sortTasks(items, "status", undefined, ["backlog", "inprogress"])), ["A-1", "A-2"]);
+});
+
+test("status order: case-insensitive match", () => {
+  const items = [t("A-1", "InProgress"), t("A-2", "BACKLOG")];
+  assert.deepEqual(keys(sortTasks(items, "status", undefined, [" Backlog ", "INPROGRESS", ""])), ["A-2", "A-1"]);
+});
+
+test("status order: unknown statuses last, sorted by id", () => {
+  const items = [t("A-9", "Weird"), t("A-2", "Other"), t("A-5", "Done")];
+  assert.deepEqual(keys(sortTasks(items, "status", undefined, ["done"])), ["A-5", "A-2", "A-9"]);
+});
+
+test("status order: empty or undefined list uses default order", () => {
+  const items = [t("A-1", "Done"), t("A-2", "Backlog"), t("A-3", "Selected"), t("A-4", "InProgress"), t("A-5", "X", ["aiagent-merge-requested"])];
+  const expected = ["A-5", "A-4", "A-3", "A-2", "A-1"];
+  for (const o of [[], undefined, null, ["", "  "]]) assert.deepEqual(keys(sortTasks(items, "status", undefined, o)), expected);
+});
+
+test("status order: id mode unaffected", () => {
+  const items = [t("A-10", "Done"), t("A-9", "Backlog")];
+  assert.deepEqual(keys(sortTasks(items, "id", undefined, ["done", "backlog"])), ["A-9", "A-10"]);
+});

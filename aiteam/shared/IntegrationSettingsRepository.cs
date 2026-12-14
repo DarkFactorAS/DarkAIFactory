@@ -57,6 +57,7 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
             {
                 AiLabels = ParseAiLabels(ReadClientOptional("Dashboard.AiLabels")),
                 ActiveStatuses = ParseStatuses(ReadClientOptional("Dashboard.ActiveStatuses")),
+                StatusOrder = ParseStatuses(ReadClientOptional("Dashboard.StatusOrder")),
                 CardLabels = ParseAiLabels(ReadClientOptional("Dashboard.CardLabels")),
                 TeamName = ReadClientOptional("Dashboard.TeamName").Trim(),
                 WaitingAlertMinutes = ParseWaitingAlertMinutes(ReadClientOptional("Dashboard.WaitingAlertMinutes"))
@@ -103,6 +104,10 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
     // Writes only settings[aidashboard, Dashboard.ActiveStatuses].
     public void SaveDashboardActiveStatuses(IReadOnlyList<string> statuses) =>
         SaveDashboardSetting("Dashboard.ActiveStatuses", string.Join(",", NormalizeStatuses(statuses)));
+
+    // Writes only settings[aidashboard, Dashboard.StatusOrder].
+    public void SaveDashboardStatusOrder(IReadOnlyList<string> statuses) =>
+        SaveDashboardSetting("Dashboard.StatusOrder", string.Join(",", NormalizeStatuses(statuses)));
 
     // Writes only settings[aidashboard, Dashboard.CardLabels].
     public void SaveDashboardCardLabels(IReadOnlyList<string> labels) =>

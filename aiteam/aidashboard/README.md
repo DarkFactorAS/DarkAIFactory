@@ -229,6 +229,11 @@ only `settings[aidashboard, Dashboard.AiLabels]` and updates the running app imm
 list means: use the workflow pickup/analyzed labels. The "Edit AI labels" button in the "Tasks solved per project"
 panel on the Analytics page uses it and redraws the graph.
 
+Status order: `GET /api/settings/status-order` returns `{ statuses }` (the preferred display order of Jira status names,
+empty = default order); `PUT /api/settings/status-order` (login required) takes `{ "statuses": [...] }`, trims entries and drops empty ones
+(400 on null, entries over 255 characters or containing a comma, more than 50 entries, or case-insensitive duplicates; an empty list
+resets to the default), writes only `settings[aidashboard, Dashboard.StatusOrder]` and updates the running app without a restart.
+
 Active statuses: `GET /api/settings/active-statuses` returns `{ statuses }`; `PUT /api/settings/active-statuses`
 (`statuses`, login required, 401 otherwise) validates (max 20 statuses, 1-255 chars, no commas; spaces
 are allowed; 400 otherwise), writes only `settings[aidashboard, Dashboard.ActiveStatuses]` and updates the running app
