@@ -7,7 +7,6 @@ import {
   listLlmModels,
   listLlmProviders,
   setDefaultLlmModel,
-  setLlmProviderPaused,
   updateLlmModel,
 } from "./llmModelApi.js";
 
@@ -134,8 +133,6 @@ export default function LlmModelsEditor() {
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [busy, setBusy] = useState(false);
   const [pausedByProvider, setPausedByProvider] = useState({});
-  const [providerError, setProviderError] = useState(null);
-  const [providerBusy, setProviderBusy] = useState(null);
 
   const reload = useCallback(async () => {
     try {
@@ -174,19 +171,6 @@ export default function LlmModelsEditor() {
     await reload();
   };
 
-  const toggleProvider = async (provider, paused) => {
-    setProviderBusy(provider);
-    setProviderError(null);
-    try {
-      const updated = await setLlmProviderPaused(provider, paused);
-      setPausedByProvider((prev) => ({ ...prev, [provider]: Boolean(updated?.paused ?? paused) }));
-    } catch (err) {
-      setProviderError(err.message);
-    } finally {
-      setProviderBusy(null);
-    }
-  };
-
   const nextSortOrder = models.reduce((max, m) => Math.max(max, m.sortOrder), 0) + 10;
 
   return (
@@ -203,23 +187,12 @@ export default function LlmModelsEditor() {
       </div>
       <div data-testid="llm-providers" className="mb-4 rounded border border-slate-300 dark:border-slate-600 p-3">
         <h3 className="mb-2 text-sm font-semibold">Providers</h3>
-        {providerError && <p role="alert" data-testid="llm-provider-error" className="mb-2 text-sm text-red-600">{providerError}</p>}
         <div className="flex flex-col gap-2">
           {LLM_PROVIDERS.map((provider) => {
             const paused = Boolean(pausedByProvider[provider]);
             return (
               <div key={provider} data-testid={`llm-provider-${provider}`} className="flex items-center gap-3 text-sm">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    aria-label={`Pause ${provider}`}
-                    checked={paused}
-                    disabled={providerBusy === provider}
-                    onChange={(event) => toggleProvider(provider, event.target.checked)}
-                  />
-                  {provider}
-                </label>
+                <span>{provider}</span>
                 {paused && (
                   <span
                     data-testid={`llm-provider-paused-${provider}`}
