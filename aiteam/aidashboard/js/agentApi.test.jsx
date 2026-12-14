@@ -43,6 +43,15 @@ describe("compareAgents", () => {
     expect(sorted([{ id: "a", sort_order: 3 }, { id: "b", sort_order: 1 }, { id: "c", sort_order: 2 }])).toEqual(["b", "c", "a"]);
   });
 
+  test("camelCase sortOrder from the API is honored", () => {
+    expect(sorted([{ id: "a", sortOrder: 3 }, { id: "b", sortOrder: 1 }, { id: "c", sortOrder: 2 }])).toEqual(["b", "c", "a"]);
+  });
+
+  test("camelCase sortOrder: nulls go last", () => {
+    expect(sorted([{ id: "a", name: "A" }, { id: "b", name: "B", sortOrder: 5 }, { id: "c", name: "C", sortOrder: 0 }, { id: "d", name: "D", sortOrder: null }]))
+      .toEqual(["c", "b", "a", "d"]);
+  });
+
   test("all null falls back to name", () => {
     expect(sorted([{ id: "1", name: "Zed", sort_order: null }, { id: "2", name: "Amy" }])).toEqual(["2", "1"]);
   });
