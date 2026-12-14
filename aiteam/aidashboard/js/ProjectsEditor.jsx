@@ -11,9 +11,13 @@ const KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,254}$/;
 const MAX_URL_LENGTH = 2048;
 
 // Client-side check matching the server rules. Returns an error message or null.
-export function validateProject(key, url) {
+export function validateProject(key, jiraKey, url) {
   if (!KEY_PATTERN.test(key.trim().toUpperCase())) {
     return "The project key must start with a letter and contain only letters, digits and underscores.";
+  }
+  const jira = (jiraKey ?? "").trim();
+  if (jira !== "" && !KEY_PATTERN.test(jira.toUpperCase())) {
+    return "The Jira key must be empty or start with a letter and contain only letters, digits and underscores.";
   }
   const trimmed = url.trim();
   let parsed = null;
@@ -47,6 +51,7 @@ export default function ProjectsEditor({ canEdit }) {
   const [editingId, setEditingId] = useState(null);
   const [confirmingId, setConfirmingId] = useState(null);
   const [key, setKey] = useState("");
+  const [jiraKey, setJiraKey] = useState("");
   const [url, setUrl] = useState("");
   const [autoMerge, setAutoMerge] = useState(false);
 
@@ -78,19 +83,20 @@ export default function ProjectsEditor({ canEdit }) {
 
   async function submit(event) {
     event.preventDefault();
-    const problem = validateProject(key, url);
+    const problem = validateProject(key, jiraKey, url);
     if (problem) {
       setError(problem);
       return;
     }
     const wasEditing = editingId;
     const ok = await run(() =>
-      wasEditing === null ? createProject(key.trim(), url.trim(), autoMerge)
-        : updateProject(wasEditing, key.trim(), url.trim(), autoMerge),
+      wasEditing === null ? createProject(key.trim(), jiraKey.trim(), url.trim(), autoMerge)
+        : updateProject(wasEditing, key.trim(), jiraKey.trim(), url.trim(), autoMerge),
     );
     if (ok) {
       setEditingId(null);
       setKey("");
+      setJiraKey("");
       setUrl("");
       setAutoMerge(false);
     }
@@ -98,7 +104,8 @@ export default function ProjectsEditor({ canEdit }) {
 
   function startEdit(project) {
     setEditingId(project.id);
-    setKey(project.jiraProjectKey);
+    setKey(project.projectKey);
+    setJiraKey(project.jiraProjectKey ?? "");
     setUrl(project.targetRepositoryUrl);
     setAutoMerge(project.autoMerge === true);
     setConfirmingId(null);
@@ -108,6 +115,7 @@ export default function ProjectsEditor({ canEdit }) {
   function cancelEdit() {
     setEditingId(null);
     setKey("");
+    setJiraKey("");
     setUrl("");
     setAutoMerge(false);
     setError(null);
@@ -124,7 +132,10 @@ export default function ProjectsEditor({ canEdit }) {
             <li key={project.id} className="rounded border border-slate-200 dark:border-slate-700 p-2 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <span className="font-semibold">{project.jiraProjectKey}</span>
+                  <span className="font-semibold">{project.projectKey}</span>
+                  {project.jiraProjectKey && (
+                    <div className="text-xs text-slate-500 dark:text-slate-400">Jira key: {project.jiraProjectKey}</div>
+                  )}
                   <div className="break-all text-xs text-slate-500 dark:text-slate-400">
                     {project.targetRepositoryUrl}
                   </div>
@@ -136,7 +147,7 @@ export default function ProjectsEditor({ canEdit }) {
                   <div className="flex items-center gap-1">
                     {confirmingId === project.id ? (
                       <>
-                        <span className="text-xs">Remove {project.jiraProjectKey}?</span>
+                        <span className="text-xs">Remove {project.projectKey}? Its tasks and agents are deleted too.</span>
                         <button
                           type="button"
                           disabled={busy}
@@ -158,7 +169,7 @@ export default function ProjectsEditor({ canEdit }) {
                           type="button"
                           disabled={busy}
                           className={buttonClass}
-                          aria-label={`Edit ${project.jiraProjectKey}`}
+                          aria-label={`Edit ${project.projectKey}`}
                           onClick={() => startEdit(project)}
                         >
                           Edit
@@ -167,7 +178,7 @@ export default function ProjectsEditor({ canEdit }) {
                           type="button"
                           disabled={busy}
                           className={buttonClass}
-                          aria-label={`Remove ${project.jiraProjectKey}`}
+                          aria-label={`Remove ${project.projectKey}`}
                           onClick={() => {
                             setConfirmingId(project.id);
                             setError(null);
@@ -187,15 +198,27 @@ export default function ProjectsEditor({ canEdit }) {
       {canEdit && (
         <form onSubmit={submit} className="mt-2 space-y-1" data-testid="project-form">
           <label className="block text-xs font-semibold" htmlFor="project-key-input">
-            {editingId === null ? "New project key" : "Project key"}
+            Project key
           </label>
           <input
             id="project-key-input"
             value={key}
+            readOnly={editingId !== null}
             maxLength={255}
             onChange={(e) => setKey(e.target.value)}
             className={inputClass}
             placeholder="ABC"
+          />
+          <label className="block text-xs font-semibold" htmlFor="project-jira-key-input">
+            Jira key
+          </label>
+          <input
+            id="project-jira-key-input"
+            value={jiraKey}
+            maxLength={255}
+            onChange={(e) => setJiraKey(e.target.value)}
+            className={inputClass}
+            placeholder="Optional"
           />
           <label className="block text-xs font-semibold" htmlFor="project-url-input">
             Repository URL

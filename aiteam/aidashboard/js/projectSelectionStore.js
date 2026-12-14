@@ -35,7 +35,7 @@ export function saveHiddenProjects(storage, hidden) {
 // The project keys out of a /api/settings/projects response: sorted, unique, blanks dropped.
 export function projectKeysOf(rows) {
   if (!Array.isArray(rows)) return [];
-  const keys = rows.map((row) => (typeof row === "string" ? row : row?.jiraProjectKey));
+  const keys = rows.map((row) => (typeof row === "string" ? row : row?.projectKey));
   return cleanKeys(keys).sort();
 }
 

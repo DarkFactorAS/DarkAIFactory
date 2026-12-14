@@ -243,16 +243,16 @@ export const PROJECTS_CHANGED_EVENT = "aidashboard:projects-changed";
 
 export const getProjects = () => request("/api/settings/projects");
 
-export const createProject = (jiraProjectKey, targetRepositoryUrl, autoMerge = false) =>
+export const createProject = (projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge = false) =>
   request("/api/settings/projects", {
     method: "POST",
-    body: JSON.stringify({ jiraProjectKey, targetRepositoryUrl, autoMerge }),
+    body: JSON.stringify({ projectKey, jiraProjectKey: jiraProjectKey || null, targetRepositoryUrl, autoMerge }),
   });
 
-export const updateProject = (id, jiraProjectKey, targetRepositoryUrl, autoMerge = false) =>
+export const updateProject = (id, projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge = false) =>
   request(`/api/settings/projects/${id}`, {
     method: "PUT",
-    body: JSON.stringify({ jiraProjectKey, targetRepositoryUrl, autoMerge }),
+    body: JSON.stringify({ projectKey, jiraProjectKey: jiraProjectKey || null, targetRepositoryUrl, autoMerge }),
   });
 
 // DELETE answers 204 (no body), which the shared request() helper cannot parse.
