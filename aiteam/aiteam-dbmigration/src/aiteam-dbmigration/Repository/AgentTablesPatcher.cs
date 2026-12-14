@@ -378,6 +378,22 @@ public static class AgentTablesPatcher
                 DROP CONSTRAINT IF EXISTS `ck_agent_definitions_poll_interval`,
                 ADD CONSTRAINT `ck_agent_definitions_poll_interval`
                     CHECK (`poll_interval_seconds` BETWEEN 5 AND 86400)
+            """,
+            // DFAI-508: manual display order of agents. NULL = not ordered (sorted after ordered agents by name, id).
+            """
+            ALTER TABLE `agent_definitions`
+                ADD COLUMN IF NOT EXISTS `sort_order` INT NULL
+            """,
+            // Backfill from the current name, id order as 0, 1, 2, ... so existing agents keep their visible order.
+            // Only rows without a value are set, so re-running never overwrites a manual order. Empty table: no-op.
+            """
+            UPDATE `agent_definitions` AS `a`
+            JOIN (
+                SELECT `id`, ROW_NUMBER() OVER (ORDER BY `name`, `id`) - 1 AS `rn`
+                FROM `agent_definitions`
+            ) AS `r` ON `r`.`id` = `a`.`id`
+            SET `a`.`sort_order` = `r`.`rn`
+            WHERE `a`.`sort_order` IS NULL
             """
         ];
 
