@@ -18,10 +18,11 @@ import LoginPage from "./LoginPage.jsx";
 import { pageRequiresLogin } from "./navPages.js";
 import ErrorIcon from "./ErrorIcon.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
-import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, listAgents, mergeTask, workingIssueKeys } from "./agentApi.js";
+import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, getWaitingAlertMinutes, listAgents, mergeTask, workingIssueKeys } from "./agentApi.js";
 import { sparringState } from "./sparringState.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { waitingForInput as waitingForInputRule } from "./waitingForInput.js";
+import { waitingDuration, DEFAULT_WAITING_ALERT_MINUTES } from "./waitingDuration.js";
 import { ancestorsOfWorking, groupByParent } from "./groupByParent.js";
 import { isSubtasksOpen, subtaskPercent } from "./subtaskExpand.js";
 import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass } from "./subtaskStatusColor.js";
@@ -252,11 +253,43 @@ function hasLabelIgnoreCase(labels, label) {
 
 export const DEFAULT_CARD_BADGE_LABELS = ["ai-approved", "aiagent-needs-clarification", "aiagent-ready-to-merge"];
 
+// DFAI-447: person icon; the tooltip shows the wait and the colour turns red once it is over the threshold.
+function WaitingIcon({ waitingSince, nowMs, thresholdMinutes, testId = "ai-task-human-input-icon" }) {
+  const wait = waitingDuration(waitingSince, nowMs, thresholdMinutes);
+  const label = wait ? `Waiting for your input for ${wait.text}` : "Requires your input";
+  const color = wait?.overThreshold ? "text-red-600" : "text-amber-500 dark:text-amber-400";
+  return (
+    <span data-testid={testId} role="img" title={label} aria-label={label} className={`inline-flex shrink-0 items-center ${color}`}>
+      <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
+        <path d="M10 2a4 4 0 100 8 4 4 0 000-8zM3 17a7 7 0 0114 0v1H3v-1z" />
+      </svg>
+    </span>
+  );
+}
+
 function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
   const { canEdit } = useAuth();
   const { projects, isSelected } = useProjectSelection();
   // The task shown in the task dialog (edit + conversation); it stays open even if the task leaves the list.
   const [detailKey, setDetailKey] = useState(null);
+  // Re-render about once a minute so waiting tooltips and colours stay current; the threshold comes from settings.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 60000);
+    return () => clearInterval(id);
+  }, []);
+  const [waitingAlertMinutes, setWaitingAlertMinutes] = useState(DEFAULT_WAITING_ALERT_MINUTES);
+  useEffect(() => {
+    let cancelled = false;
+    getWaitingAlertMinutes()
+      .then((body) => {
+        if (!cancelled && Number.isInteger(body?.waitingAlertMinutes)) setWaitingAlertMinutes(body.waitingAlertMinutes);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [nowMs]);
   // Hidden projects are excluded server-side so the five-task limit applies after the project filter.
   const excluded = projects.filter((key) => !isSelected(key));
   const activeAiUrl = excluded.length
@@ -511,18 +544,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
               </span>
             ) : null;
             const humanInputIcon = layout.level === "small" && waitingForInput ? (
-              <span
-                data-testid="ai-task-human-input-icon"
-                role="img"
-                title="Requires your input"
-                aria-label="Requires your input"
-                className="inline-flex shrink-0 items-center text-amber-500 dark:text-amber-400"
-              >
-                <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
-                  <path d="M10 2a4 4 0 100 8 4 4 0 000-8zM3 17a7 7 0 0114 0v1H3v-1z" />
-                </svg>
-                <span className="sr-only">Requires your input</span>
-              </span>
+              <WaitingIcon waitingSince={task.waitingSince} nowMs={nowMs} thresholdMinutes={waitingAlertMinutes} />
             ) : null;
             const rightGroup = (
               <span data-testid="ai-task-right-group" className="ml-auto flex flex-wrap items-center justify-end min-w-0 gap-1">
@@ -673,6 +695,14 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState }) {
                       >
                         <span className="font-semibold">{sub.key}</span> {sub.summary}
                       </button>
+                      {sub.waitingSince && (
+                        <WaitingIcon
+                          waitingSince={sub.waitingSince}
+                          nowMs={nowMs}
+                          thresholdMinutes={waitingAlertMinutes}
+                          testId="ai-task-subtask-human-input-icon"
+                        />
+                      )}
                       <span className={"shrink-0 rounded px-2 py-0.5 " + subtaskStatusClass(sub)}>{subtaskStatusLabel(sub, approvalLabels.mergeRequestedLabel, mergeRequestedKeys)}</span>
                     </li>
                   ))}
