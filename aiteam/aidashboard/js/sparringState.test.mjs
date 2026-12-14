@@ -43,3 +43,15 @@ test("awaitingUser: tech-discussion flag or approved is not waiting", () => {
   assert.equal(sparringState([SPARRING_FLAG, SPARRING_READY_FLAG, SPARRING_APPROVED_FLAG]).awaitingUser, false);
   assert.equal(sparringState([SPARRING_FLAG, SPARRING_APPROVED_FLAG]).awaitingUser, false);
 });
+
+test("awaitingUser matches C# TaskWaiting for every flag combination", () => {
+  for (let m = 0; m < 16; m++) {
+    const flags = [];
+    if (m & 1) flags.push(SPARRING_FLAG);
+    if (m & 2) flags.push(TECH_DISCUSSION_FLAG);
+    if (m & 4) flags.push(SPARRING_APPROVED_FLAG);
+    if (m & 8) flags.push(SPARRING_READY_FLAG);
+    const expected = !!(m & 1) && !(m & 2) && !(m & 4);
+    assert.equal(sparringState(flags)?.awaitingUser ?? false, expected, flags.join(","));
+  }
+});
