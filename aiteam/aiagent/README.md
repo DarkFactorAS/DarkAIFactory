@@ -38,7 +38,8 @@ Locally, configuration is read from `aiteam/config/appsettings.<Environment>.jso
 
 ### Per-agent poll interval
 
-- Set on the dashboard agent config page with a value and a unit (seconds, minutes or hours).
+- Set through the agent API (the `pollIntervalSeconds` field) or directly in the database. The dashboard agent
+  config page (`AgentEditor`) does not yet expose this field.
 - Stored in seconds in `agent_definitions.poll_interval_seconds`.
 - Default is 30 s, set in the database by the migration (`aiteam-dbmigration`).
 - Limits: 5 s to 24 h (5-86400 s), also enforced by a database CHECK constraint.
