@@ -124,7 +124,7 @@ Shared settings are `Jira.JiraBaseUrl`, `Jira.JiraEmail`, `Jira.JiraApiToken`,
 `Jira.JiraInProgressStatus` (`In Progress`), `Jira.JiraInReviewStatus` (`In Review`), `GitHub.AgentGitHubToken` (the GitHub Copilot
 credential, not a repository token). The model for each agent is the `llm_model` column of `agent_definitions`, chosen from the `llm_models`
 table in the dashboard. When it is NULL the agent uses its provider's default row in `llm_models`; a default
-row with an empty model lets the CLI pick its own default. The Claude Code CLI runs `claude -p` with its own login (`claude auth login`, stored in a Docker
+row with an empty model lets the CLI pick its own default. Each `llm_models` row also has a `status` (`active`, `inactive` or `paused`, default `active`). The Claude Code CLI runs `claude -p` with its own login (`claude auth login`, stored in a Docker
 volume); `Claude.AnthropicApiKey` is an optional override.
 The obsolete `Jira.JiraJql` setting was removed (IntegrationSettings patch 12); JQL is always generated per project.
 The agent (`aiagent`, see [its README](../aiagent/README.md)) reads the same
