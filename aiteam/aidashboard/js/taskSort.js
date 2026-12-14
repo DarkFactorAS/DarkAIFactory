@@ -17,17 +17,20 @@ function compareIds(a, b) {
   return x.num < y.num ? -1 : 1;
 }
 
-function statusRank(item, mergeRequestedLabel) {
-  if (isMergeRequested(item, mergeRequestedLabel)) return 1;
-  const key = normalizeStatusKey(item?.statusKey);
-  if (key === "inprogress") return 2;
-  if (key === SELECTED_FOR_DEVELOPMENT_KEY) return 3;
-  if (key === "backlog") return 4;
-  return 5;
-}
-
 // Order-list entry that stands for merge-requested items, independent of the label value.
 export const MERGE_REQUESTED_ORDER_KEY = "merge-requested";
+
+// Default order, top to bottom; keys are the seeded workflow step keys (TaskTrackerPatcher), normalized.
+export const DEFAULT_STATUS_ORDER_KEYS = [
+  "done",
+  MERGE_REQUESTED_ORDER_KEY,
+  "inreview",
+  "codereview",
+  "inprogress",
+  "selected",
+  "todo",
+  "backlog",
+];
 
 function normalizeOrder(statusOrder) {
   const out = [];
@@ -58,15 +61,11 @@ function configuredRank(item, order, mergeKeys) {
 export function sortTasks(items, mode, mergeRequestedLabel = "aiagent-merge-requested", statusOrder = []) {
   const list = Array.isArray(items) ? items.slice() : [];
   if (mode === "status") {
-    const order = normalizeOrder(statusOrder);
-    let rank;
-    if (order.length > 0) {
-      const keys = new Set([normalizeStatusKey(MERGE_REQUESTED_ORDER_KEY), normalizeStatusKey(mergeRequestedLabel)]);
-      keys.label = mergeRequestedLabel;
-      rank = (t) => configuredRank(t, order, keys);
-    } else {
-      rank = (t) => statusRank(t, mergeRequestedLabel);
-    }
+    const stored = normalizeOrder(statusOrder);
+    const order = stored.length > 0 ? stored : normalizeOrder(DEFAULT_STATUS_ORDER_KEYS);
+    const keys = new Set([normalizeStatusKey(MERGE_REQUESTED_ORDER_KEY), normalizeStatusKey(mergeRequestedLabel)]);
+    keys.label = mergeRequestedLabel;
+    const rank = (t) => configuredRank(t, order, keys);
     const ranks = new Map(list.map((t) => [t, rank(t)]));
     return list.sort((a, b) => ranks.get(a) - ranks.get(b) || compareIds(a, b));
   }
