@@ -64,6 +64,15 @@ public sealed class DashboardSettings
         set => _activeStatuses = value.ToArray();
     }
 
+    // Preferred display order of Jira status names. Empty means: the dashboard's default order.
+    private volatile IReadOnlyList<string> _statusOrder = [];
+
+    public IReadOnlyList<string> StatusOrder
+    {
+        get => _statusOrder;
+        set => _statusOrder = value.ToArray();
+    }
+
     // Jira labels shown as badges on the AI task cards. Empty means: the dashboard's built-in defaults.
     private volatile IReadOnlyList<string> _cardLabels = [];
 

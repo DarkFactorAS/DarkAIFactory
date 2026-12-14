@@ -131,7 +131,8 @@ public sealed class IntegrationSettingsPatcherTests
             ("TaskTracker", 28), ("TaskTracker", 29),
             ("TaskCompletion", 1), ("TaskCompletion", 2),
             ("MergeCapability", 1), ("MergeCapability", 2), ("MergeCapability", 3), ("MergeCapability", 4), ("MergeCapability", 5), ("MergeCapability", 6), ("ManagerProjectAutoMerge", 1), ("TaskModeFlags", 1), ("TaskModeFlags", 2),
-            ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2)]);
+            ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),
+            ("IntegrationSettingsStatusOrder", 1)]);
 
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
         Assert.Empty(patcher.Executed);
@@ -292,7 +293,8 @@ public sealed class IntegrationSettingsPatcherTests
             ("TaskTracker", 28), ("TaskTracker", 29),
             ("TaskCompletion", 1), ("TaskCompletion", 2),
             ("MergeCapability", 1), ("MergeCapability", 2), ("MergeCapability", 3), ("MergeCapability", 4), ("MergeCapability", 5), ("MergeCapability", 6), ("ManagerProjectAutoMerge", 1), ("TaskModeFlags", 1), ("TaskModeFlags", 2),
-            ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2)], patcher.Executed);
+            ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),
+            ("IntegrationSettingsStatusOrder", 1)], patcher.Executed);
 
         patcher.Executed.Clear();
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
@@ -310,6 +312,17 @@ public sealed class IntegrationSettingsPatcherTests
         Assert.Contains("('aidashboard', 'Dashboard.WaitingAlertMinutes', '60')", patcher.Sql[1]);
         Assert.Contains("ON DUPLICATE KEY UPDATE `value` = `settings`.`value`", patcher.Sql[1]);
         Assert.False(IntegrationSettingsPatcher.RunWaitingAlertMinutes(new SettingsPatcherStub(1)));
+    }
+
+    [Fact]
+    public void StatusOrder_AllowsTheName()
+    {
+        var patcher = new SettingsPatcherStub(0);
+        Assert.True(IntegrationSettingsPatcher.RunStatusOrder(patcher));
+        Assert.Equal("IntegrationSettingsStatusOrder", patcher.System);
+        Assert.Single(patcher.Sql);
+        Assert.Contains("'Dashboard.StatusOrder'", patcher.Sql[0]);
+        Assert.False(IntegrationSettingsPatcher.RunStatusOrder(new SettingsPatcherStub(1)));
     }
 
     [Fact]
@@ -356,7 +369,8 @@ public sealed class IntegrationSettingsPatcherTests
             ("TaskTracker", 28), ("TaskTracker", 29),
             ("TaskCompletion", 1), ("TaskCompletion", 2),
             ("MergeCapability", 1), ("MergeCapability", 2), ("MergeCapability", 3), ("MergeCapability", 4), ("MergeCapability", 5), ("MergeCapability", 6), ("ManagerProjectAutoMerge", 1), ("TaskModeFlags", 1), ("TaskModeFlags", 2),
-            ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2)], patcher.Executed);
+            ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),
+            ("IntegrationSettingsStatusOrder", 1)], patcher.Executed);
         patcher.Executed.Clear();
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
         Assert.Empty(patcher.Executed);

@@ -47,6 +47,7 @@ builder.Services.AddSingleton(services =>
 
 builder.Services.AddScoped<IAiLabelsStore, AiLabelsStore>();
 builder.Services.AddScoped<IActiveStatusesStore, ActiveStatusesStore>();
+builder.Services.AddScoped<IStatusOrderStore, StatusOrderStore>();
 builder.Services.AddScoped<ICardLabelsStore, CardLabelsStore>();
 builder.Services.AddScoped<ITeamNameStore, TeamNameStore>();
 builder.Services.AddScoped<IWaitingAlertMinutesStore, WaitingAlertMinutesStore>();
