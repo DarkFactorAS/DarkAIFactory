@@ -11,7 +11,7 @@ public static partial class ManagerProjectEndpoints
 {
     public const int MaxUrlLength = 2048;
 
-    [GeneratedRegex("^[A-Z][A-Z0-9_]{0,254}$")]
+    [GeneratedRegex("^[A-Z][A-Z0-9_]{0,63}$")]
     private static partial Regex KeyPattern();
 
     public static void Map(IEndpointRouteBuilder app)
@@ -52,7 +52,7 @@ public static partial class ManagerProjectEndpoints
         {
             return Results.BadRequest(new
             {
-                error = "The project key must start with a letter and contain only letters, digits and underscores (max 255)."
+                error = "The project key must start with a letter and contain only letters, digits and underscores (max 64)."
             });
         }
 
@@ -60,7 +60,7 @@ public static partial class ManagerProjectEndpoints
         {
             return Results.BadRequest(new
             {
-                error = "The Jira project key must be empty or start with a letter and contain only letters, digits and underscores (max 255)."
+                error = "The Jira project key must be empty or start with a letter and contain only letters, digits and underscores (max 64)."
             });
         }
 
