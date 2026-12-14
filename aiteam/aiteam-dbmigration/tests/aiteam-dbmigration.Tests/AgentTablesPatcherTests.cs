@@ -28,7 +28,7 @@ public sealed class AgentTablesPatcherTests
         Assert.Contains("ENUM('Jira', 'Planning', 'Builder', 'Review')", patcher.Sql[1]);
         Assert.Contains("PRIMARY KEY (`agent_id`, `capability`)", patcher.Sql[1]);
         Assert.Contains("PRIMARY KEY (`agent_id`, `project_key`)", patcher.Sql[2]);
-        Assert.Contains("REFERENCES `manager_projects` (`jira_project_key`)", patcher.Sql[2]);
+        Assert.Contains("REFERENCES `manager_projects` (`project_key`) ON DELETE CASCADE", patcher.Sql[2]);
         foreach (var column in new[] { "`agent_id` BIGINT NOT NULL", "`plan` LONGTEXT NOT NULL",
             "`requirements_hash` CHAR(64) NULL", "`source_updated` VARCHAR(64) NULL" })
         {

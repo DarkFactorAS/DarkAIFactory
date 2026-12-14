@@ -59,6 +59,31 @@ public sealed class JiraMirrorTests
     }
 
     [Fact]
+    public async Task JiraCallsUseTheJiraProjectKeyAndProjectsWithoutOneAreSkipped()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1", TaskFlowSteps.Backlog);
+        var mirror = new FakeMirror();
+        var jiraKeys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["DFAI"] = "JP" };
+        await new JiraCapability(() => Config, _ => mirror, store, loadJiraProjectKeys: () => jiraKeys)
+            .RunCycleAsync(Context(), default);
+        Assert.StartsWith("create:JP:", mirror.Calls[0]);
+
+        var other = new FakeMirror();
+        await new JiraCapability(() => Config, _ => other, new InMemoryTaskStore(), loadJiraProjectKeys: () => new Dictionary<string, string>())
+            .RunCycleAsync(Context(), default);
+        Assert.Empty(other.Calls);
+
+        var skippedStore = new InMemoryTaskStore();
+        skippedStore.Add("DFAI-1", TaskFlowSteps.Backlog);
+        var skipped = new FakeMirror();
+        await new JiraCapability(() => Config, _ => skipped, skippedStore, loadJiraProjectKeys: () => new Dictionary<string, string>())
+            .RunCycleAsync(Context(), default);
+        Assert.Empty(skipped.Calls);
+        Assert.Null(skippedStore.Find("DFAI-1")!.JiraKey);
+    }
+
+    [Fact]
     public async Task ExistingJiraLabelsAreReconciledBeforeTheTaskIsEnabledAndMarkedSynced()
     {
         var store = new InMemoryTaskStore();

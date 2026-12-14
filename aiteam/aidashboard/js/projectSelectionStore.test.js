@@ -14,7 +14,7 @@ const memoryStorage = (initial = {}) => {
 
 test("defaults to all projects selected", () => {
   const store = createProjectSelectionStore(memoryStorage());
-  store.setProjects([{ jiraProjectKey: "B" }, { jiraProjectKey: "A" }]);
+  store.setProjects([{ projectKey: "B" }, { projectKey: "A" }]);
   const s = store.getSnapshot();
   assert.deepEqual(s.projects, ["A", "B"]);
   assert.deepEqual(s.selected, ["A", "B"]);
@@ -23,10 +23,10 @@ test("defaults to all projects selected", () => {
 test("selection survives a reload", () => {
   const storage = memoryStorage();
   const first = createProjectSelectionStore(storage);
-  first.setProjects([{ jiraProjectKey: "A" }, { jiraProjectKey: "B" }]);
+  first.setProjects([{ projectKey: "A" }, { projectKey: "B" }]);
   first.toggle("A");
   const second = createProjectSelectionStore(storage);
-  second.setProjects([{ jiraProjectKey: "A" }, { jiraProjectKey: "B" }, { jiraProjectKey: "C" }]);
+  second.setProjects([{ projectKey: "A" }, { projectKey: "B" }, { projectKey: "C" }]);
   assert.deepEqual(second.getSnapshot().selected, ["B", "C"]);
   second.toggle("A");
   assert.deepEqual(second.getSnapshot().selected, ["A", "B", "C"]);
@@ -35,7 +35,7 @@ test("selection survives a reload", () => {
 test("migrates the legacy hidden projects once", () => {
   const storage = memoryStorage({ [LEGACY]: JSON.stringify(["B", 3]) });
   const store = createProjectSelectionStore(storage);
-  store.setProjects([{ jiraProjectKey: "A" }, { jiraProjectKey: "B" }]);
+  store.setProjects([{ projectKey: "A" }, { projectKey: "B" }]);
   assert.deepEqual(store.getSnapshot().selected, ["A"]);
   assert.equal(storage.data.get(KEY), '["B"]');
   storage.setItem(LEGACY, '["A"]');
@@ -45,7 +45,7 @@ test("migrates the legacy hidden projects once", () => {
 test("ignores corrupt storage and works without storage", () => {
   assert.deepEqual(createProjectSelectionStore(memoryStorage({ [KEY]: "{oops" })).getSnapshot().hidden, []);
   const store = createProjectSelectionStore(null);
-  store.setProjects([{ jiraProjectKey: "A" }]);
+  store.setProjects([{ projectKey: "A" }]);
   store.toggle("A");
   assert.deepEqual(store.getSnapshot().selected, []);
 });
@@ -54,8 +54,8 @@ test("setSelected, selectAll and notifications", () => {
   const store = createProjectSelectionStore(memoryStorage());
   let calls = 0;
   const off = store.subscribe(() => calls++);
-  store.setProjects([{ jiraProjectKey: "A" }, { jiraProjectKey: "B" }]);
-  store.setProjects([{ jiraProjectKey: "A" }, { jiraProjectKey: "B" }]);
+  store.setProjects([{ projectKey: "A" }, { projectKey: "B" }]);
+  store.setProjects([{ projectKey: "A" }, { projectKey: "B" }]);
   assert.equal(calls, 1);
   store.setSelected(["B"]);
   assert.deepEqual(store.getSnapshot().selected, ["B"]);
@@ -69,7 +69,7 @@ test("setSelected, selectAll and notifications", () => {
 
 test("projectKeysOf tolerates bad input", () => {
   assert.deepEqual(projectKeysOf(null), []);
-  assert.deepEqual(projectKeysOf([{ jiraProjectKey: "A" }, {}, "A", null]), ["A"]);
+  assert.deepEqual(projectKeysOf([{ projectKey: "A" }, {}, "A", null]), ["A"]);
 });
 
 test("filterAgentsByProjects keeps unlinked agents and agents with a selected project", async () => {

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./auth.jsx";
-import ProjectsEditor from "./ProjectsEditor.jsx";
 import { getWaitingAlertMinutes, saveTeamName, saveWaitingAlertMinutes } from "./agentApi.js";
 import { MAX_TEAM_NAME_LENGTH, useTeamName } from "./useTeamName.jsx";
 
@@ -190,9 +189,6 @@ export default function SettingsOverlay({ onClose }) {
             </div>
           )}
         </form>
-        <div className="mt-4 border-t border-slate-200 dark:border-slate-700 pt-3">
-          <ProjectsEditor canEdit={canEdit} />
-        </div>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 dark:border-slate-700 pt-3">
           {canEdit ? (
             <>

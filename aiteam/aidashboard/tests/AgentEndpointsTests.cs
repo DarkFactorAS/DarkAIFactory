@@ -39,6 +39,7 @@ public sealed class AgentEndpointsTests
         public bool NameExists(string name, long? excludeId) =>
             List().Any(a => a.Name == name && a.Id != excludeId);
         public IReadOnlyList<string> ListProjectKeys() => Projects;
+        public IReadOnlyDictionary<string, string> ListJiraProjectKeys() => ListProjectKeys().ToDictionary(k => k, k => k);
         public IReadOnlyList<string> ListBuilderProjectKeys() => Projects;
         public IReadOnlyList<string> ExistingProjectKeys(IReadOnlyCollection<string> keys) =>
             Projects.Where(p => keys.Contains(p, StringComparer.OrdinalIgnoreCase)).ToList();
@@ -365,6 +366,7 @@ public sealed class AgentEndpointsTests
         public bool NameExists(string name, long? excludeId) => throw new InvalidOperationException("secret");
         public IReadOnlyList<string> ExistingProjectKeys(IReadOnlyCollection<string> keys) => [];
         public IReadOnlyList<string> ListProjectKeys() => [];
+        public IReadOnlyDictionary<string, string> ListJiraProjectKeys() => ListProjectKeys().ToDictionary(k => k, k => k);
         public IReadOnlyList<string> ListBuilderProjectKeys() => [];
         public AgentView Create(AgentWrite agent) => throw new InvalidOperationException("secret");
         public AgentView? Update(long id, AgentWrite agent) => throw new InvalidOperationException("secret");

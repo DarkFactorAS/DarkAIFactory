@@ -42,15 +42,32 @@ public static class AgentTablesPatcher
             )
             """,
             """
-            CREATE TABLE IF NOT EXISTS `agent_projects` (
-                `agent_id` BIGINT NOT NULL,
-                `project_key` VARCHAR(255) NOT NULL,
-                PRIMARY KEY (`agent_id`, `project_key`),
-                CONSTRAINT `fk_agent_projects_agent` FOREIGN KEY (`agent_id`)
-                    REFERENCES `agent_definitions` (`id`) ON DELETE CASCADE,
-                CONSTRAINT `fk_agent_projects_manager_project` FOREIGN KEY (`project_key`)
-                    REFERENCES `manager_projects` (`jira_project_key`)
-            )
+            BEGIN NOT ATOMIC
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.`COLUMNS`
+                    WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'manager_projects'
+                        AND `COLUMN_NAME` = 'project_key') THEN
+                    CREATE TABLE IF NOT EXISTS `agent_projects` (
+                        `agent_id` BIGINT NOT NULL,
+                        `project_key` VARCHAR(255) NOT NULL,
+                        PRIMARY KEY (`agent_id`, `project_key`),
+                        CONSTRAINT `fk_agent_projects_agent` FOREIGN KEY (`agent_id`)
+                            REFERENCES `agent_definitions` (`id`) ON DELETE CASCADE,
+                        CONSTRAINT `fk_agent_projects_manager_project` FOREIGN KEY (`project_key`)
+                            REFERENCES `manager_projects` (`project_key`) ON DELETE CASCADE
+                    );
+                ELSE
+                    CREATE TABLE IF NOT EXISTS `agent_projects` (
+                        `agent_id` BIGINT NOT NULL,
+                        `project_key` VARCHAR(255) NOT NULL,
+                        PRIMARY KEY (`agent_id`, `project_key`),
+                        CONSTRAINT `fk_agent_projects_agent` FOREIGN KEY (`agent_id`)
+                            REFERENCES `agent_definitions` (`id`) ON DELETE CASCADE,
+                        CONSTRAINT `fk_agent_projects_manager_project` FOREIGN KEY (`project_key`)
+                            REFERENCES `manager_projects` (`jira_project_key`) ON DELETE CASCADE
+                    );
+                END IF;
+            END
             """,
             // Same columns as manager_plans (including requirements_hash and source_updated) plus agent_id.
             """

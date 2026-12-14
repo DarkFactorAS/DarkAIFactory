@@ -132,7 +132,8 @@ public sealed class IntegrationSettingsPatcherTests
             ("TaskCompletion", 1), ("TaskCompletion", 2),
             ("MergeCapability", 1), ("MergeCapability", 2), ("MergeCapability", 3), ("MergeCapability", 4), ("MergeCapability", 5), ("MergeCapability", 6), ("ManagerProjectAutoMerge", 1), ("TaskModeFlags", 1), ("TaskModeFlags", 2),
             ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),
-            ("IntegrationSettingsStatusOrder", 1)]);
+            ("IntegrationSettingsStatusOrder", 1),
+            ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8)]);
 
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
         Assert.Empty(patcher.Executed);
@@ -294,7 +295,8 @@ public sealed class IntegrationSettingsPatcherTests
             ("TaskCompletion", 1), ("TaskCompletion", 2),
             ("MergeCapability", 1), ("MergeCapability", 2), ("MergeCapability", 3), ("MergeCapability", 4), ("MergeCapability", 5), ("MergeCapability", 6), ("ManagerProjectAutoMerge", 1), ("TaskModeFlags", 1), ("TaskModeFlags", 2),
             ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),
-            ("IntegrationSettingsStatusOrder", 1)], patcher.Executed);
+            ("IntegrationSettingsStatusOrder", 1),
+            ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8)], patcher.Executed);
 
         patcher.Executed.Clear();
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
@@ -370,7 +372,8 @@ public sealed class IntegrationSettingsPatcherTests
             ("TaskCompletion", 1), ("TaskCompletion", 2),
             ("MergeCapability", 1), ("MergeCapability", 2), ("MergeCapability", 3), ("MergeCapability", 4), ("MergeCapability", 5), ("MergeCapability", 6), ("ManagerProjectAutoMerge", 1), ("TaskModeFlags", 1), ("TaskModeFlags", 2),
             ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),
-            ("IntegrationSettingsStatusOrder", 1)], patcher.Executed);
+            ("IntegrationSettingsStatusOrder", 1),
+            ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8)], patcher.Executed);
         patcher.Executed.Clear();
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
         Assert.Empty(patcher.Executed);
