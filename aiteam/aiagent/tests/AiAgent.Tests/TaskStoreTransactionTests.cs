@@ -254,7 +254,7 @@ public sealed class TaskStoreTransactionTests
         }
     }
 
-    private sealed class TransactionParameter : DbParameter
+    internal sealed class TransactionParameter : DbParameter
     {
         public override DbType DbType { get; set; }
         public override ParameterDirection Direction { get; set; } = ParameterDirection.Input;
@@ -267,7 +267,7 @@ public sealed class TaskStoreTransactionTests
         public override void ResetDbType() { }
     }
 
-    private sealed class TransactionParameterCollection : DbParameterCollection
+    internal sealed class TransactionParameterCollection : DbParameterCollection
     {
         private readonly List<DbParameter> _items = [];
         public override int Count => _items.Count;

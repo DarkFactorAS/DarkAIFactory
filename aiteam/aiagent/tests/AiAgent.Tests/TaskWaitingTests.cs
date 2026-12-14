@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.Common;
 using AiTeam.Tasks;
 using DFCommonLib.DataAccess;
 
@@ -126,7 +127,7 @@ public sealed class TaskWaitingTests
         public List<string> Flags { get; } = [.. flags];
         public DateTime? WaitingSince { get; set; }
 
-        public IDbConnection CreateConnection() => throw new NotSupportedException();
+        public IDbConnection CreateConnection() => new FakeConnection(this);
 
         public IBluDbCommand CreateCommand(string commandText) => new FakeCommand(this, commandText);
         public IBluDbCommand CreateCommand(string commandText, IDbConnection connection) => new FakeCommand(this, commandText);
@@ -152,7 +153,7 @@ public sealed class TaskWaitingTests
                 Flags.Add(flag);
                 return 1;
             }
-            if (sql.StartsWith("DELETE f FROM `agent_task_flags`"))
+            if (sql.StartsWith("DELETE f FROM `agent_task_flags`") || sql.StartsWith("DELETE FROM `agent_task_flags`"))
             {
                 var removed = parameters.TryGetValue("@flag", out var flag)
                     ? Flags.RemoveAll(f => f == (string)flag)
@@ -179,6 +180,53 @@ public sealed class TaskWaitingTests
             foreach (var flag in Flags) table.Rows.Add(flag);
             return table.CreateDataReader();
         }
+    }
+
+    private sealed class FakeConnection(FakeTaskDatabase database) : DbConnection
+    {
+        private ConnectionState _state = ConnectionState.Closed;
+        public override string ConnectionString { get; set; } = string.Empty;
+        public override string Database => "test";
+        public override string DataSource => "test";
+        public override string ServerVersion => "1";
+        public override ConnectionState State => _state;
+        public override void Open() => _state = ConnectionState.Open;
+        public override void Close() => _state = ConnectionState.Closed;
+        public override void ChangeDatabase(string databaseName) { }
+        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => new FakeTransaction(this);
+        protected override DbCommand CreateDbCommand() => new FakeTransactionCommand(this, database);
+    }
+
+    private sealed class FakeTransaction(DbConnection connection) : DbTransaction
+    {
+        public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
+        protected override DbConnection DbConnection => connection;
+        public override void Commit() { }
+        public override void Rollback() { }
+    }
+
+    private sealed class FakeTransactionCommand(DbConnection connection, FakeTaskDatabase database) : DbCommand
+    {
+        private readonly TaskStoreTransactionTests.TransactionParameterCollection _parameters = new();
+        private DbConnection? _connection = connection;
+        private DbTransaction? _transaction;
+
+        public override string CommandText { get; set; } = string.Empty;
+        public override int CommandTimeout { get; set; }
+        public override CommandType CommandType { get; set; } = CommandType.Text;
+        public override bool DesignTimeVisible { get; set; }
+        public override UpdateRowSource UpdatedRowSource { get; set; }
+        protected override DbConnection? DbConnection { get => _connection; set => _connection = value; }
+        protected override DbParameterCollection DbParameterCollection => _parameters;
+        protected override DbTransaction? DbTransaction { get => _transaction; set => _transaction = value; }
+        public override void Cancel() { }
+        public override void Prepare() { }
+        public override object? ExecuteScalar() => CommandText.Contains("FROM `workflow_labels`") ? null : 1L;
+        public override int ExecuteNonQuery() => database.Execute(
+            CommandText, _parameters.Cast<DbParameter>().ToDictionary(p => p.ParameterName, p => p.Value!));
+        protected override DbParameter CreateDbParameter() => new TaskStoreTransactionTests.TransactionParameter();
+        protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) =>
+            (DbDataReader)database.Read(CommandText);
     }
 
     private sealed class FakeCommand(FakeTaskDatabase database, string commandText) : IBluDbCommand
