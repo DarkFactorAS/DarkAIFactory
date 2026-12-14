@@ -530,9 +530,6 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             throw new KeyNotFoundException($"Task {key} does not exist.");
         }
 
-        // A move does not change the flags, so the task is waiting before and after it.
-        var waiting = TaskWaiting.IsWaiting(ReadFlags(key));
-        UpdateWaitingSince(key, waiting, waiting);
         return stepKey;
     }
 
@@ -1192,20 +1189,6 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
     private static string WaitingSinceSql(bool isWaiting, string where) => isWaiting
         ? $"UPDATE `agent_tasks` SET `waiting_since` = @now, `updated` = `updated` WHERE {where} AND `waiting_since` IS NULL"
         : $"UPDATE `agent_tasks` SET `waiting_since` = NULL, `updated` = `updated` WHERE {where} AND `waiting_since` IS NOT NULL";
-
-    private void UpdateWaitingSince(string key, bool wasWaiting, bool isWaiting)
-    {
-        // Already waiting: the clock keeps running (also for an existing row whose waiting_since is NULL).
-        if (isWaiting && wasWaiting)
-        {
-            return;
-        }
-
-        using var command = connectionFactory.CreateCommand(WaitingSinceSql(isWaiting, "`task_key` = @key"));
-        command.AddParameter("@key", key.Trim());
-        if (isWaiting) command.AddParameter("@now", DateTime.UtcNow);
-        command.ExecuteNonQuery();
-    }
 
     private void Touch(string key)
     {
