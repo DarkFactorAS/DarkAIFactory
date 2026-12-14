@@ -4,7 +4,7 @@ The agents and dbmigration use the BotWebServer pattern: `IConfigurationHelper` 
 as `ConfigurationHelper<AgentSettings>` for the agents and
 `ConfigurationHelper<AppSettings>` for aidashboard and dbmigration, reading
 `Config/appsettings.<environment>.json`. JSON contains app/database settings and
-the agents' host-scan `PollIntervalSeconds` (integer, minimum 5; how often the agent host scans for new, enabled or deleted agents, not the per-agent poll interval), not Jira/GitHub settings.
+the agents' host-scan `PollIntervalSeconds` (integer, minimum 5; how often the agent host scans for new, enabled, deleted or changed agent definitions, including updated per-agent `poll_interval_seconds`; it is not the per-agent poll interval itself), not Jira/GitHub settings.
 All three clients load Jira/GitHub settings from the same MariaDB `settings`
 table at startup, using the same loader. All four programs use the same
 environment-specific JSON files directly in this `aiteam/config` directory.
