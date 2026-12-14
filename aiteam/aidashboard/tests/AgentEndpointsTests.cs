@@ -69,7 +69,7 @@ public sealed class AgentEndpointsTests
 
         private static AgentView ToView(long id, AgentWrite w) => new(
             id, w.Name, w.Role, w.Behavior, w.LlmProvider, w.LlmModel, w.Enabled, DateTime.UtcNow, DateTime.UtcNow,
-            w.Capabilities, w.Projects, null, w.Container);
+            w.Capabilities, w.Projects, null, w.Container, w.PollIntervalSeconds ?? 30);
     }
 
     private static int Status(IResult result) => ((IStatusCodeHttpResult)result).StatusCode!.Value;
@@ -153,6 +153,54 @@ public sealed class AgentEndpointsTests
 
         Assert.Equal("claude-opus-5-5", opus.LlmModel);
         Assert.Null(byDefaultValue.LlmModel);
+    }
+
+    [Fact]
+    public void Create_WithoutPollInterval_Succeeds_AndDefaultsTo30()
+    {
+        var repository = new FakeRepository();
+        var result = AgentEndpoints.Create(repository, Valid());
+        Assert.Equal(201, Status(result));
+        Assert.Equal(30, ((AgentView)Value(result)!).PollIntervalSeconds);
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(86400)]
+    public void CreateAndUpdate_AcceptPollIntervalBounds(int seconds)
+    {
+        var repository = new FakeRepository();
+        var created = AgentEndpoints.Create(repository, Valid("A") with { PollIntervalSeconds = seconds });
+        Assert.Equal(201, Status(created));
+        Assert.Equal(seconds, ((AgentView)Value(created)!).PollIntervalSeconds);
+        var updated = AgentEndpoints.Update(repository, 1, Valid("A") with { PollIntervalSeconds = seconds });
+        Assert.Equal(200, Status(updated));
+        Assert.Equal(seconds, ((AgentView)Value(updated)!).PollIntervalSeconds);
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(86401)]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void CreateAndUpdate_RejectPollIntervalOutOfRange(int seconds)
+    {
+        var repository = new FakeRepository();
+        var create = AgentEndpoints.Create(repository, Valid("A") with { PollIntervalSeconds = seconds });
+        Assert.Equal(400, Status(create));
+        Assert.Contains("pollIntervalSeconds", Error(create));
+        AgentEndpoints.Create(repository, Valid("A"));
+        Assert.Equal(400, Status(AgentEndpoints.Update(repository, 1, Valid("A") with { PollIntervalSeconds = seconds })));
+    }
+
+    [Fact]
+    public async Task Get_ReturnsPollIntervalSeconds()
+    {
+        var (app, client, repository) = await StartAsync();
+        await using var _ = app;
+        AgentEndpoints.Create(repository, Valid("A") with { PollIntervalSeconds = 120 });
+        var json = await client.GetStringAsync("/api/agents/1");
+        Assert.Contains("\"pollIntervalSeconds\":120", json);
     }
 
     [Fact]
