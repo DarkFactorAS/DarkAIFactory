@@ -7,7 +7,7 @@ test("the dropdown lists Task first and Sparring second", () => {
     NEW_TASK_MODES.map((m) => m.label),
     ["Task", "Sparring"],
   );
-  assert.equal(DEFAULT_NEW_TASK_MODE, TASK_MODE);
+  assert.equal(DEFAULT_NEW_TASK_MODE, SPARRING_MODE);
 });
 
 test("the request body carries the mode; unknown modes create a normal task", () => {
