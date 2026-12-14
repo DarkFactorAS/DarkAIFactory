@@ -9,6 +9,7 @@ const apiUrl = process.env.AIDASHBOARD_API_URL || "http://localhost:5000";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  test: { environment: "jsdom", include: ["js/**/*.test.jsx"] },
   build: { outDir: "dist", emptyOutDir: true },
   // strictPort: fail instead of silently moving to another port the browser is not opened on.
   server: { port: devPort, strictPort: true, proxy: { "/api": apiUrl } },
