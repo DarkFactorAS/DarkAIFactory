@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import CollapsibleSection from "./CollapsibleSection.jsx";
 
 afterEach(cleanup);
@@ -16,8 +16,10 @@ it("is closed by default and shows its title and children", () => {
 it("can be expanded and collapsed", () => {
   render(<CollapsibleSection title="T" testId="sec"><p>Body</p></CollapsibleSection>);
   const details = screen.getByTestId("sec");
-  details.open = true;
+  const summary = screen.getByText("T");
+  expect(details.open).toBe(false);
+  fireEvent.click(summary);
   expect(details.open).toBe(true);
-  details.open = false;
+  fireEvent.click(summary);
   expect(details.open).toBe(false);
 });
