@@ -109,7 +109,7 @@ public static class ProjectKeyPatcher
                         ON t.`TABLE_SCHEMA` = c.`TABLE_SCHEMA` AND t.`TABLE_NAME` = c.`TABLE_NAME`
                     WHERE c.`TABLE_SCHEMA` = DATABASE() AND c.`COLUMN_NAME` = 'project_key'
                         AND t.`TABLE_TYPE` = 'BASE TABLE'
-                        AND c.`TABLE_NAME` NOT IN ('manager_projects', 'project_key_migration_log')
+                        AND c.`TABLE_NAME` NOT IN ('manager_projects', 'project_key_migration_log', 'task_key_counters')
                         AND NOT EXISTS (
                             SELECT 1 FROM information_schema.`KEY_COLUMN_USAGE` k
                             JOIN information_schema.`REFERENTIAL_CONSTRAINTS` r
@@ -149,7 +149,7 @@ public static class ProjectKeyPatcher
                         ON t.`TABLE_SCHEMA` = c.`TABLE_SCHEMA` AND t.`TABLE_NAME` = c.`TABLE_NAME`
                     WHERE c.`TABLE_SCHEMA` = DATABASE() AND c.`COLUMN_NAME` = 'project_key'
                         AND t.`TABLE_TYPE` = 'BASE TABLE'
-                        AND c.`TABLE_NAME` NOT IN ('manager_projects', 'project_key_migration_log')
+                        AND c.`TABLE_NAME` NOT IN ('manager_projects', 'project_key_migration_log', 'task_key_counters')
                         AND NOT EXISTS (
                             SELECT 1 FROM information_schema.`KEY_COLUMN_USAGE` k
                             JOIN information_schema.`REFERENTIAL_CONSTRAINTS` r
