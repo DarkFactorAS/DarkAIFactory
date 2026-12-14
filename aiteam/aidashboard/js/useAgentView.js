@@ -5,7 +5,7 @@ import useIsNarrow from "./useIsNarrow.js";
 function readExplicitView() {
   try {
     const raw = window.localStorage.getItem(AGENT_VIEW_STORAGE_KEY);
-    return AGENT_VIEWS.includes(raw) ? raw : null;
+    return raw === null ? null : normalizeAgentView(raw);
   } catch {
     return null;
   }
