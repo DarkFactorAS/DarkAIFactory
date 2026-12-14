@@ -43,7 +43,8 @@ public static class SparringFlags
 
 /// <summary>
 /// Whether a task waits for a person's input. Server-side equivalent of waitingForInput.js: the approval label, the
-/// "needs a closer look" label, or a sparring plan that can be approved (sparring.canApprove).
+/// "needs a closer look" label, or a sparring task whose last comment is from the AI (sparring.awaitingUser): the task
+/// is waiting for the user, whether or not the plan is ready to approve.
 /// </summary>
 public static class TaskWaiting
 {
@@ -53,9 +54,9 @@ public static class TaskWaiting
     public static bool IsWaiting(IEnumerable<string> flags, string approvalFlag = ApprovalFlag)
     {
         var set = new HashSet<string>(flags, StringComparer.OrdinalIgnoreCase);
-        var canApprove = set.Contains(SparringFlags.Sparring) && set.Contains(SparringFlags.Ready) &&
-                         !set.Contains(SparringFlags.TechDiscussion) && !set.Contains(SparringFlags.Approved);
-        return set.Contains(approvalFlag) || set.Contains(NeedsCloserLookFlag) || canApprove;
+        var awaitingUser = set.Contains(SparringFlags.Sparring) &&
+                           !set.Contains(SparringFlags.TechDiscussion) && !set.Contains(SparringFlags.Approved);
+        return set.Contains(approvalFlag) || set.Contains(NeedsCloserLookFlag) || awaitingUser;
     }
 
     /// <summary>
@@ -773,7 +774,9 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         }
 
         var approvalLabel = ReadApprovalLabel(connection, transaction);
-        var wasWaiting = TaskWaiting.IsWaiting(ReadFlagsLocked(connection, transaction, taskId), approvalLabel);
+        var previousFlags = ReadFlagsLocked(connection, transaction, taskId);
+        var wasWaiting = TaskWaiting.IsWaiting(previousFlags, approvalLabel);
+        var wasWaitingBeforeSparringChange = WasWaitingBeforeSparringChange(previousFlags, approvalLabel);
         var changed = mutate(connection, transaction, taskId);
         if (changed > 0)
         {
@@ -785,8 +788,8 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             }
 
             var isWaiting = TaskWaiting.IsWaiting(ReadFlagsLocked(connection, transaction, taskId), approvalLabel);
-            // Already waiting: the clock keeps running (also for an existing row whose waiting_since is NULL).
-            if (!(isWaiting && wasWaiting))
+            // Reconcile newly waiting sparring rows without changing older waiting rows whose timestamp is unknown.
+            if (!(isWaiting && wasWaiting && wasWaitingBeforeSparringChange))
             {
                 using var waiting = CreateTransactionCommand(
                     WaitingSinceSql(isWaiting, "`id` = @task"), connection, transaction,
@@ -797,6 +800,14 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
 
         transaction.Commit();
         return changed;
+    }
+
+    private static bool WasWaitingBeforeSparringChange(IEnumerable<string> flags, string approvalLabel)
+    {
+        var set = new HashSet<string>(flags, StringComparer.OrdinalIgnoreCase);
+        return set.Contains(approvalLabel) || set.Contains(TaskWaiting.NeedsCloserLookFlag) ||
+               (set.Contains(SparringFlags.Sparring) && set.Contains(SparringFlags.Ready) &&
+                !set.Contains(SparringFlags.TechDiscussion) && !set.Contains(SparringFlags.Approved));
     }
 
     /// <summary>The approval label configured in workflow_labels (it can be renamed), else the default.</summary>
@@ -1048,6 +1059,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
 
             var approvalLabel = ReadApprovalLabel(connection, transaction);
             var wasWaiting = TaskWaiting.IsWaiting(currentFlags, approvalLabel);
+            var wasWaitingBeforeSparringChange = WasWaitingBeforeSparringChange(currentFlags, approvalLabel);
             var isWaitingAfter = TaskWaiting.IsWaiting(currentFlags.Concat(flags), approvalLabel);
 
             using (var update = CreateTransactionCommand(
@@ -1055,7 +1067,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 UPDATE `agent_tasks`
                 SET `jira_synced_hash` = @hash, `jira_labels_synced` = TRUE, `updated` = `updated`,
                     `waiting_since` = CASE WHEN @waiting = FALSE THEN NULL
-                        WHEN @wasWaiting = TRUE THEN `waiting_since`
+                        WHEN @wasWaiting = TRUE AND @wasWaitingBeforeSparringChange = TRUE THEN `waiting_since`
                         ELSE COALESCE(`waiting_since`, @now) END
                 WHERE `id` = @id AND `jira_labels_synced` = FALSE
                 """,
@@ -1064,7 +1076,8 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 ("@id", expectedTask.Id),
                 ("@now", DateTime.UtcNow),
                 ("@waiting", isWaitingAfter),
-                ("@wasWaiting", wasWaiting)))
+                ("@wasWaiting", wasWaiting),
+                ("@wasWaitingBeforeSparringChange", wasWaitingBeforeSparringChange)))
             {
                 update.ExecuteNonQuery();
             }
