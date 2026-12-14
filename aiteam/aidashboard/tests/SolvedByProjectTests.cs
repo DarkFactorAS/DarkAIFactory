@@ -29,6 +29,7 @@ public class SolvedByProjectTests
         public AgentView Create(AgentWrite agent) => throw new NotSupportedException();
         public AgentView? Update(long id, AgentWrite agent) => throw new NotSupportedException();
         public bool SetEnabled(long id, bool enabled) => false;
+        public Task ReorderAsync(IReadOnlyList<long> ids, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public bool SoftDelete(long id) => false;
     }
 
