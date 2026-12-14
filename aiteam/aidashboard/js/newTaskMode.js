@@ -14,7 +14,7 @@ export const NEW_TASK_MODES = [
   },
 ];
 
-export const DEFAULT_NEW_TASK_MODE = TASK_MODE;
+export const DEFAULT_NEW_TASK_MODE = SPARRING_MODE;
 
 /** The dropdown entry of a mode; unknown modes fall back to Task. */
 export function newTaskMode(mode) {
