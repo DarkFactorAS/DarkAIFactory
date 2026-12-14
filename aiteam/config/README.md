@@ -70,7 +70,7 @@ column. Names use the former JSON section/property notation, for example
 - `aiagent`: exactly `GitHub.GitHubRepositoryToken` and `Claude.AnthropicApiKey`
   (optional; empty uses the Claude Code CLI login). `Claude.*` names are never
   allowed on `shared`.
-- `aidashboard`: exactly `Dashboard.AiLabels`, `Dashboard.ActiveStatuses`, `Dashboard.CardLabels` and `Dashboard.TeamName`.
+- `aidashboard`: exactly `Dashboard.AiLabels`, `Dashboard.ActiveStatuses`, `Dashboard.CardLabels`, `Dashboard.TeamName` and `Dashboard.WaitingAlertMinutes` (integer minutes, default 60).
   Each client reads its own rows; no fallback to another client or shared
   row is allowed. Missing rows fail explicitly.
 
