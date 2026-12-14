@@ -134,7 +134,8 @@ export function workingCapabilitiesByKey(agents, nowMs, pollMs = POLL_INTERVAL_M
     if (!WORK_CAPABILITIES.includes(String(currentCapability).toLowerCase())) continue;
     const key = String(currentIssueKey).toLowerCase();
     const list = byKey.get(key) ?? [];
-    if (!list.includes(currentCapability)) list.push(currentCapability);
+    const normalized = String(currentCapability).toLowerCase();
+    if (!list.some((c) => String(c).toLowerCase() === normalized)) list.push(currentCapability);
     byKey.set(key, list);
   }
   for (const list of byKey.values()) list.sort();
