@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test js/completedTasksChart.test.js js/projectSelectionStore.test.js js/groupByParent.test.mjs js/ancestorsOfWorking.test.mjs js/needsCloserLookBadge.test.mjs js/subtaskStatusColor.test.mjs js/taskSort.test.mjs js/taskSortMode.test.mjs js/subtaskExpand.test.mjs js/subtaskLinks.test.mjs js/taskLabels.test.mjs js/autoHideAgents.test.mjs js/newTaskMode.test.mjs js/sparringState.test.mjs js/navPages.test.mjs js/versionBump.test.mjs js/cardDetailLevel.test.mjs js/jiraPanelVisibility.test.mjs js/usageExpand.test.mjs js/waitingForInput.test.mjs js/agentsPage.test.mjs"
+    "test": "node --test js/completedTasksChart.test.js js/projectSelectionStore.test.js js/groupByParent.test.mjs js/ancestorsOfWorking.test.mjs js/needsCloserLookBadge.test.mjs js/subtaskStatusColor.test.mjs js/taskSort.test.mjs js/taskSortMode.test.mjs js/subtaskExpand.test.mjs js/subtaskLinks.test.mjs js/taskLabels.test.mjs js/autoHideAgents.test.mjs js/newTaskMode.test.mjs js/sparringState.test.mjs js/navPages.test.mjs js/versionBump.test.mjs js/cardDetailLevel.test.mjs js/jiraPanelVisibility.test.mjs js/usageExpand.test.mjs js/waitingForInput.test.mjs js/agentsPage.test.mjs && npm run test:components",
+    "test:components": "vitest run"
   },
   "dependencies": {
     "react": "^18.3.1",
@@ -16,8 +17,12 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.4",
+    "@testing-library/dom": "^10.4.0",
+    "@testing-library/react": "^16.1.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^25.0.1",
     "tailwindcss": "4.3.4",
-    "vite": "^6.0.0"
+    "vite": "^6.0.0",
+    "vitest": "^3.0.0"
   }
 }
