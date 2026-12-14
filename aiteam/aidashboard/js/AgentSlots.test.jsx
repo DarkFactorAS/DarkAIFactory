@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import AgentSlots from "./AgentSlots.jsx";
+import { POLL_INTERVAL_MS } from "./agentApi.js";
 
 const agents = [
   { id: 1, name: "Steve", role: "Dev", llmProvider: "x", projects: [], capabilities: [{ capability: "Builder", enabled: true }] },
@@ -14,6 +15,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -33,4 +35,23 @@ it("selecting None renders zero agent cards", () => {
   expect(screen.getAllByTestId("agent-card")).toHaveLength(2);
   fireEvent.click(screen.getByRole("button", { name: "None" }));
   expect(screen.queryAllByTestId("agent-card")).toHaveLength(0);
+});
+
+it("selecting None stops metrics polling", async () => {
+  vi.useFakeTimers();
+  render(<AgentSlots agents={agents} nowMs={Date.now()} error={null} />);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  const fetchMock = globalThis.fetch;
+  expect(fetchMock.mock.calls.length).toBeGreaterThan(0);
+
+  fireEvent.click(screen.getByRole("button", { name: "None" }));
+  fetchMock.mockClear();
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
+  });
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
 });
