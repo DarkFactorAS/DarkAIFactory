@@ -190,7 +190,7 @@ are set. Without that, nothing below is shown and Jira is never called.
 - `GET /api/tasks/config` returns `jiraBaseUrl` (null when not configured). AI task cards (directly after the task key, on the same line)
   and completed task rows of tasks with a Jira issue show a **Jira KEY** link (`jira-link`) that opens the issue in a new tab; `/api/tasks/active-ai`
   and `/api/tasks/completed` return `jiraKey`.
-- `GET /api/jira/issues` (public): `{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task, projectKeys }] }`
+- `GET /api/jira/issues` (public): `{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task, projectKeys }] }`; optional `?hiddenProjects=KEY1,KEY2` (dashboard project keys, case-insensitive) leaves out Jira keys whose projects are all hidden before the 50-issue cap
   with the 50 most recently updated open issues (`statusCategory != Done`) of the configured projects that have a `jiraProjectKey`, read with the
   Jira API (read-only; projects without one are skipped). Issues connected to an AI task through `agent_tasks.jira_key` (case-insensitive, any step) are
   left out, so `task` is always null. `projectKeys` lists the dashboard projects (ordinal order, possibly several) the issue belongs to through the
