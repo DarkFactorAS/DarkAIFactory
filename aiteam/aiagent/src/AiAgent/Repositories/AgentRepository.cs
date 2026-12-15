@@ -13,14 +13,17 @@ public sealed class AgentRepository(IDbConnectionFactory connectionFactory) : IA
         "WHERE m.`llm_provider` = `agent_definitions`.`llm_provider` AND m.`is_default` = TRUE " +
         "ORDER BY m.`sort_order`, m.`id` LIMIT 1))";
 
-    // DFAI-477: status of the resolved model's llm_models row (active/paused/inactive). A model without a row
+    // DFAI-477: status of the resolved model's llm_models row (active/inactive). A model without a row
     // (custom name) counts as active.
     private const string Columns =
         "`id`, `name`, `role`, `behavior`, `llm_provider`, " + ResolvedModel + " AS `llm_model`, " +
         "`enabled`, `deleted_at`, `poll_interval_seconds`, " +
         "COALESCE((SELECT s.`status` FROM `llm_models` s " +
         "WHERE s.`llm_provider` = `agent_definitions`.`llm_provider` AND s.`model` = " + ResolvedModel + " " +
-        "ORDER BY s.`sort_order`, s.`id` LIMIT 1), 'active') AS `llm_model_status`";
+        "ORDER BY s.`sort_order`, s.`id` LIMIT 1), 'active') AS `llm_model_status`, " +
+        // A provider without a llm_providers row counts as not paused.
+        "COALESCE((SELECT p.`paused` FROM `llm_providers` p " +
+        "WHERE p.`provider` = `agent_definitions`.`llm_provider` LIMIT 1), FALSE) AS `provider_paused`";
 
     public IReadOnlyList<AgentDefinition> GetEnabledAgents()
     {
@@ -106,5 +109,7 @@ public sealed class AgentRepository(IDbConnectionFactory connectionFactory) : IA
             : Convert.ToInt32(reader.GetValue(reader.GetOrdinal("poll_interval_seconds"))),
         reader.IsDBNull(reader.GetOrdinal("llm_model_status"))
             ? AgentDefinition.StatusActive
-            : Convert.ToString(reader.GetValue(reader.GetOrdinal("llm_model_status"))));
+            : Convert.ToString(reader.GetValue(reader.GetOrdinal("llm_model_status"))),
+        !reader.IsDBNull(reader.GetOrdinal("provider_paused"))
+        && Convert.ToInt64(reader.GetValue(reader.GetOrdinal("provider_paused"))) != 0);
 }

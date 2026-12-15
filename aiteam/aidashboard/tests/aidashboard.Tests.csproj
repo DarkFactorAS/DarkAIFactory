@@ -16,6 +16,7 @@
     <Compile Include="WaitingAlertMinutesTests.cs" />
     <Compile Include="AgentTaskEndpointsTests.cs" />
     <Compile Include="AgentEndpointsTests.cs" />
+    <Compile Include="LlmProviderEndpointsTests.cs" />
     <Compile Include="TaskActionEndpointsTests.cs" />
     <Compile Include="TaskFlowEndpointsTests.cs" />
     <Compile Include="JiraBoardEndpointsTests.cs" />

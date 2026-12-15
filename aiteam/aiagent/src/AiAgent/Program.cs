@@ -28,6 +28,7 @@ var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddSingleton<IConfigurationHelper, ConfigurationHelper<AgentSettings>>();
 new DFServices(builder.Services).SetupLogger().SetupMySql().LogToConsole(DFLogLevel.INFO);
 builder.Services.AddScoped<IntegrationSettingsRepository>();
+builder.Services.AddScoped<ILlmProviderRepository, LlmProviderRepository>();
 builder.Services.AddSingleton<IAgentRunRepository>(services =>
     new AgentRunRepository(services.GetRequiredService<DFCommonLib.DataAccess.IDbConnectionFactory>()));
 builder.Services.AddSingleton<IAgentRunRecorder>(services =>

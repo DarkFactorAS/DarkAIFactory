@@ -305,7 +305,7 @@ Agent slots UI (`js/AgentSlots.jsx`, `js/AgentEditor.jsx`, `js/agentApi.js`) sit
 uses `/api/agents` plus the read-only
 `GET /api/agents/projects` (sorted `jira_project_key` values) and `GET /api/agents/models[?agentId=]` (`llm_models`
 rows: `llmProvider`, `name`, `model`, `isDefault`, `status`; only `active` models, plus, when `agentId` is given, the
-model that agent currently uses even if it is paused or inactive, so an existing agent can still be edited). The
+model that agent currently uses even if it is inactive, so an existing agent can still be edited). The
 editor's Model dropdown lists the models of the selected provider; the default row is selected for agents without a model and is saved as `llmModel: null`. Create and
 update reject a model not listed for the provider, except the agent's current model. It polls every 30 s (the aiAgent default poll
 interval). A card shows Disabled when not enabled (the card has no Enabled checkbox; enable or disable an agent via Edit -> Enabled -> Save), otherwise Offline when there is no status or the heartbeat is
@@ -589,15 +589,13 @@ bar-chart button or overlay; Agents shows the agents page; the title returns to 
 The left menu entry "LLM Models" (`js/LlmModelsEditor.jsx`, `js/llmModelApi.js`; login required, like Config and Agents)
 maintains the `llm_models` table (created by the `LlmModels` migration in aiteam-dbmigration): the models an agent can
 pick per provider (Claude, Copilot). The table is grouped by provider and shows name, model, status, default marker,
-sort order and the agents using the model. Actions: Create, Edit, Pause/Activate, Set as default and Delete (with a
-confirmation dialog). A paused or inactive model that agents still use is flagged "in use while paused/inactive".
+sort order and the agents using the model. Actions: Create, Edit, Activate/Deactivate, Set as default and Delete (with a
+confirmation dialog). A paused or inactive model that agents still use is flagged "in use while inactive".
+Each provider (Claude, Copilot) also has a Pause/Resume toggle at the top of the page (see Provider pause below).
 
 Status semantics (`status`, default `active`):
 
 - `active`: selectable in the agent editor and used normally by aiAgent.
-- `paused`: temporary. Not offered for new selections. aiAgent skips an agent whose model is paused: nothing is
-  claimed, a warning is logged, the agent shows Idle and the next poll retries, so the work resumes once the model is
-  active again. It is not recorded as a failure.
 - `inactive`: aiAgent does not start the run. The agent shows Error and each enabled capability reports "Model ... is
   inactive; the run was not started". Re-activate the model or change the agent's model.
 
@@ -608,12 +606,22 @@ API (all endpoints need login, `/api/llm-models`): `GET` lists the rows (`id`, `
 optional `sortOrder`, `status`; 201); `PUT /{id}` updates (a missing `status` or `sortOrder` keeps the current value);
 `DELETE /{id}` (204); `POST /{id}/default` makes the model its provider's default. Invalid input returns 400, an
 unknown id 404. `provider` must be Claude or Copilot; `name` and `model` are trimmed and at most 255 characters;
-`model` is required by the API. `status` must be active, inactive or paused.
+`model` is required by the API. `status` must be active or inactive.
+
+Provider pause: the `llm_providers` table (created by the `LlmProviders` migration in aiteam-dbmigration) has one row
+per provider (Claude, Copilot) with `paused` and `updated_at`. A paused provider makes aiAgent skip new agent cycles
+for every agent using that provider: nothing is claimed, an info line is logged, the agent shows Idle and the next
+poll retries, so work resumes once the provider is resumed. It is not a failure, a task already running is not
+interrupted, and it does not block model selection: the agent editor and the LLM Models page still offer the
+provider's active models. A provider without a row counts as not paused. Endpoints (login required):
+`GET /api/llm-providers` lists `{provider, paused, updated_at}`; `PUT /api/llm-providers/{provider}` with body
+`{"paused": true|false}` sets the state and returns the updated row (400 when `paused` is missing, 404 for an unknown
+provider).
 
 Default-row rules: each provider has one default row, which agents without a model (`llm_model` NULL) follow. The first
 active model created for a provider becomes its default; a non-active model never does. Only an `active` model can be
 made default (otherwise 409), and setting a default clears the previous one in the same transaction. The default
-row cannot be paused, deactivated, deleted, or have its provider or model changed (409); make another model the default
+row cannot be deactivated, deleted, or have its provider or model changed (409); make another model the default
 first. Its name and sort order can be edited. Saving an agent with the default model stores `llmModel: null`.
 
 409 Conflict rules:
@@ -621,7 +629,7 @@ first. Its name and sort order can be edited. Saving an agent with the default m
 - Delete: refused for the default model, and for a model used by any (not deleted) agent; the response lists the
   agents in `agents`.
 - Update: changing the provider or model value (a rename) is refused while any agent uses the model (`agents` lists
-  them). Changing only the name, sort order or status is allowed, so pausing or deactivating a model in use works.
+  them). Changing only the name, sort order or status is allowed, so deactivating a model in use works.
 - Create/Update: a duplicate provider+name or provider+model returns 409.
 - The repository repeats these checks inside a transaction and locks the model row. The reference count does not lock
   the referencing agent rows, so an agent update that commits at the same moment as a rename can still leave an agent
