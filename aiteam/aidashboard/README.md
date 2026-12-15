@@ -448,8 +448,8 @@ Without a session every read (`GET`/`HEAD`) works, and every write (`POST`, `PUT
 authorization policy in `Providers/DashboardAuthentication.cs`, so new write endpoints are protected by
 default.
 
-The page checks `/api/auth/me`. Without a session it shows the dashboard read-only: the header shows
-the account button only (a login icon that opens the sign-in form), and the editing controls are hidden
+The page checks `/api/auth/me`. Without a session it shows the dashboard read-only: the header's only
+account control is the account button (a login icon that opens the sign-in form), and the editing controls are hidden
 (the New task form, task Edit buttons, the AI task Edit button, the statuses cogwheel, Edit AI labels, and
 adding text to an AI task). Log in opens the sign-in form (`js/LoginPage.jsx`); Back to dashboard
 returns without logging in. Logged in, the account button opens a popover with the user and a Log out button. A write that
