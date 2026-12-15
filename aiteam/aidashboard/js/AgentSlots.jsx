@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import AgentMetrics from "./AgentMetrics.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
-import { AGENT_VIEWS, agentViewFields } from "./agentView.js";
+import { AGENT_VIEWS, agentViewFields, capabilityStrip, capabilityTooltip, stripProblems } from "./agentView.js";
 import useAgentView from "./useAgentView.js";
 import { POLL_INTERVAL_MS, activeCapability, agentLastError, errorLines, compareAgents, isWorking, listAgentMetrics, statusLabel } from "./agentApi.js";
 
@@ -104,6 +104,56 @@ function AgentCard({ agent, metrics, view, nowMs }) {
   );
 }
 
+function AgentCapabilityStrip({ agents, nowMs }) {
+  const entries = capabilityStrip(agents, nowMs);
+  const { offline, errors } = stripProblems(agents, nowMs);
+  const errorLinesAll = errors.flatMap((e, i) => (i === 0 ? [] : [null]).concat(errorLines(e.error, e.agent)));
+  return (
+    <div data-testid="agent-capability-strip" className="flex flex-wrap items-center gap-1">
+      {entries.length === 0 && <span className="text-xs text-slate-500 dark:text-slate-400">No capabilities</span>}
+      {entries.map((entry) => {
+        const text = entry.count > 1 ? `${entry.capability} ×${entry.count}` : entry.capability;
+        return entry.active ? (
+          <span
+            key={entry.capability}
+            data-testid="agent-strip-capability"
+            title={capabilityTooltip(entry)}
+            aria-current="true"
+            data-active="true"
+            className={"rounded px-2 py-0.5 text-xs " + ACTIVE_HIGHLIGHT}
+          >
+            {text}
+            <span className="sr-only"> (active)</span>
+          </span>
+        ) : (
+          <span
+            key={entry.capability}
+            data-testid="agent-strip-capability"
+            title={capabilityTooltip(entry)}
+            className="rounded bg-blue-100 dark:bg-blue-900 px-2 py-0.5 text-xs"
+          >
+            {text}
+          </span>
+        );
+      })}
+      {offline.length > 0 && (
+        <span
+          data-testid="agent-strip-offline"
+          title={offline.join(", ")}
+          className={"rounded px-2 py-0.5 text-xs " + statusBadgeColors("Offline", false)}
+        >
+          {offline.length} offline
+        </span>
+      )}
+      {errors.length > 0 && (
+        <span data-testid="agent-strip-error">
+          <ErrorIcon label="Agent errors" lines={errorLinesAll} />
+        </span>
+      )}
+    </div>
+  );
+}
+
 // Agents are visible to everyone.
 // The card detail level is a browser-only preference.
 export default function AgentSlots({ agents, nowMs, error }) {
@@ -116,7 +166,7 @@ export default function AgentSlots({ agents, nowMs, error }) {
   }, []);
 
   useEffect(() => {
-    if (agentView === "none") return undefined;
+    if (agentView !== "full") return undefined;
     loadMetrics();
     const timer = setInterval(loadMetrics, POLL_INTERVAL_MS);
     return () => clearInterval(timer);
@@ -138,7 +188,8 @@ export default function AgentSlots({ agents, nowMs, error }) {
           Unable to load agents: {error}
         </p>
       )}
-      {agents && agentView !== "none" && (
+      {agents && agentViewFields(agentView).strip && <AgentCapabilityStrip agents={agents} nowMs={nowMs} />}
+      {agents && agentViewFields(agentView).cards && (
         <ul className="flex flex-col gap-3">
           {[...(agents ?? [])].sort(compareAgents).map((agent) => (
             <AgentCard key={agent.id} agent={agent} metrics={metrics[agent.id]} view={agentView} nowMs={nowMs} />

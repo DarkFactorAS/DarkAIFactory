@@ -32,9 +32,9 @@ export function agentViewFields(view) {
   return {
     cards,
     strip: v === "small",
-    role: cards,
-    projects: cards,
-    errorIcon: cards,
+    role: full,
+    projects: full,
+    errorIcon: full,
     modelLine: full,
     metrics: full,
   };
