@@ -7,9 +7,52 @@ export default function VoiceOverlay({ busy, engineLabel, seconds, interim, onSt
   const stopRef = useRef(onStop);
   stopRef.current = onStop;
 
-  // Move focus off the mic button so a Space keyup cannot click it again.
+  // Move focus off the mic button so a Space keyup cannot click it again, keep Tab inside the
+  // dialog while it is open and restore focus to the opener when it closes.
   useEffect(() => {
-    cardRef.current?.focus();
+    const dialog = cardRef.current;
+    const previouslyFocused = document.activeElement;
+    dialog?.focus();
+    const focusable = () => Array.from(dialog?.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? []);
+    const onKey = (e) => {
+      if (e.key !== "Tab" || !dialog) return;
+      // Contain the tab sequence inside the dialog.
+      const items = focusable();
+      if (items.length === 0) { e.preventDefault(); dialog.focus(); return; }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (!dialog.contains(active) || active === dialog) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (!(previouslyFocused instanceof HTMLElement) || !previouslyFocused.isConnected) return;
+      // Swallow a pending Space keyup so restoring focus to the mic button cannot re-trigger it.
+      // A fresh (non-repeat) keydown means no stop keyup is pending, so stop swallowing.
+      const release = () => {
+        window.removeEventListener("keyup", swallowSpace, true);
+        window.removeEventListener("keydown", onFreshKey, true);
+      };
+      const swallowSpace = (e) => {
+        if (e.code === "Space" || e.key === " ") e.preventDefault();
+        release();
+      };
+      const onFreshKey = (e) => { if (!e.repeat) release(); };
+      window.addEventListener("keyup", swallowSpace, true);
+      window.addEventListener("keydown", onFreshKey, true);
+      previouslyFocused.focus();
+    };
   }, []);
 
   useEffect(() => {
