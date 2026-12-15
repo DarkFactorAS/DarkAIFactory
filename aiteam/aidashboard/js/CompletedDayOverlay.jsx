@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import useApiData from "./useApiData.js";
+import { apiFetch } from "./auth.jsx";
 import { formatCost, formatDuration } from "./AgentMetrics.jsx";
 import { groupCompletedDay } from "./completedDayGrouping.js";
 
@@ -11,6 +11,11 @@ function Metrics({ item }) {
   );
 }
 
+// Local HH:mm of an ISO timestamp (date omitted: the overlay covers a single day).
+function formatLocalTime(iso) {
+  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
 function MasterEntry({ master }) {
   const [open, setOpen] = useState(false);
   const count = master.subtasks.length;
@@ -19,6 +24,9 @@ function MasterEntry({ master }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="font-mono text-sm font-semibold">
           {master.key}{master.id ? <span className="ml-1 font-normal text-slate-500">(id {master.id})</span> : null}
+          {master.completedAt ? (
+            <time data-testid="completed-day-time" dateTime={master.completedAt} title={new Date(master.completedAt).toLocaleString()} className="ml-2 font-normal text-slate-500 dark:text-slate-400">{formatLocalTime(master.completedAt)}</time>
+          ) : null}
         </span>
         <Metrics item={master} />
       </div>
@@ -52,22 +60,72 @@ function MasterEntry({ master }) {
   );
 }
 
-// UTC instants [start, end) bounding the browser's local calendar `day` (yyyy-MM-dd). Using the real
-// boundaries (rather than one fixed offset) keeps DST-transition days matching the chart's local day.
-function localDayRangeParams(day) {
+// The local calendar `day` (yyyy-MM-dd) as actual UTC instants [start, end), using the browser's own
+// time-zone rules, plus every UTC offset (minutes east of UTC) in effect during that day. On a DST
+// transition day the offset changes, so a single fixed offset cannot describe the day.
+export function localDayWindow(day) {
   const [y, m, d] = String(day).split("-").map(Number);
   const start = new Date(y, m - 1, d);
   const end = new Date(y, m - 1, d + 1);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return "";
-  return `&startUtc=${encodeURIComponent(start.toISOString())}&endUtc=${encodeURIComponent(end.toISOString())}`;
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
+  const offsets = [...new Set([-start.getTimezoneOffset(), -new Date(end.getTime() - 1).getTimezoneOffset()])];
+  return { start: start.getTime(), end: end.getTime(), offsets };
+}
+
+// Merges the detail responses fetched for each offset of the day and keeps only masters completed within
+// the actual local day [start, end), newest first (undated masters last), matching the chart's bucket.
+export function mergeLocalDay(responses, bounds) {
+  const seen = new Map();
+  for (const list of responses) {
+    for (const m of Array.isArray(list) ? list : []) {
+      if (!m || typeof m !== "object" || seen.has(m.key)) continue;
+      const t = typeof m.completedAt === "string" ? Date.parse(m.completedAt) : NaN;
+      if (bounds && !Number.isNaN(t) && (t < bounds.start || t >= bounds.end)) continue;
+      seen.set(m.key, m);
+    }
+  }
+  const time = (m) => { const t = Date.parse(m.completedAt); return Number.isNaN(t) ? null : t; };
+  return [...seen.values()].sort((a, b) => {
+    const ta = time(a), tb = time(b);
+    if ((ta == null) !== (tb == null)) return ta == null ? 1 : -1;
+    if (ta !== tb) return tb - ta;
+    return String(a.key).localeCompare(String(b.key), undefined, { sensitivity: "base" });
+  });
+}
+
+// Fetches the detail for each offset in effect on the local day and merges them into that exact day.
+function useCompletedDay(day, projectsParam) {
+  const [state, setState] = useState({ data: null, loading: true, error: null });
+  useEffect(() => {
+    const bounds = localDayWindow(day);
+    const offsets = bounds ? bounds.offsets : [null];
+    const controller = new AbortController();
+    let cancelled = false;
+    setState({ data: null, loading: true, error: null });
+    Promise.all(offsets.map((offset) => {
+      const offsetParam = offset == null ? "" : `&utcOffsetMinutes=${offset}`;
+      return apiFetch(`/api/tasks/completed/detail?day=${encodeURIComponent(day)}${offsetParam}${projectsParam}`,
+        { signal: controller.signal })
+        .then((response) => {
+          if (!response.ok) throw new Error(`Request failed (${response.status})`);
+          return response.json();
+        });
+    }))
+      .then((responses) => { if (!cancelled) setState({ data: mergeLocalDay(responses, bounds), loading: false, error: null }); })
+      .catch((error) => {
+        if (cancelled || error.name === "AbortError") return;
+        setState({ data: null, loading: false, error: error.message });
+      });
+    return () => { cancelled = true; controller.abort(); };
+  }, [day, projectsParam]);
+  return state;
 }
 
 // Modal listing the master tasks completed on `day` (yyyy-MM-dd). Closes on Escape and backdrop click.
 // `projects` is the chart's selected project list; when non-empty the detail request is limited to it.
 export default function CompletedDayOverlay({ day, onClose, projects }) {
   const projectsParam = projects?.length ? `&projects=${encodeURIComponent(projects.join(","))}` : "";
-  const { data, loading, error } = useApiData(
-    `/api/tasks/completed/detail?day=${encodeURIComponent(day)}${localDayRangeParams(day)}${projectsParam}`);
+  const { data, loading, error } = useCompletedDay(day, projectsParam);
   const masters = useMemo(() => groupCompletedDay(data), [data]);
 
   // Keep the latest onClose in a ref so the Escape listener is registered only once.

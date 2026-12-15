@@ -453,4 +453,69 @@ public sealed class CompletedTasksTests
         Assert.Equal([subA.Key, subB.Key], result.Subtasks.Select(s => s.Key));
         Assert.Empty(none);
     }
+
+    private static DayMasterTask MasterAt(string key, DateTimeOffset? at) => new(key, key, "", [], at);
+
+    private static readonly DateTimeOffset Day = new(2026, 1, 2, 0, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task Detail_orders_masters_newest_completed_first()
+    {
+        var source = new FakeDay([
+            MasterAt("DFAI-A", Day.AddHours(9)), MasterAt("DFAI-B", Day.AddHours(15)), MasterAt("DFAI-C", Day.AddHours(12))]);
+
+        var list = Assert.IsType<Ok<List<CompletedDayMasterDto>>>(
+            await Detail(source, new FakeTasks(), "2026-01-02")).Value!;
+
+        Assert.Equal(["DFAI-B", "DFAI-C", "DFAI-A"], list.Select(m => m.Key));
+    }
+
+    [Fact]
+    public async Task Detail_ties_by_key_ignoring_case_and_missing_completion_last()
+    {
+        var source = new FakeDay([
+            MasterAt("DFAI-9", null), MasterAt("dfai-b", Day.AddHours(9)), MasterAt("DFAI-A", Day.AddHours(9)),
+            MasterAt("DFAI-1", null)]);
+
+        var list = Assert.IsType<Ok<List<CompletedDayMasterDto>>>(
+            await Detail(source, new FakeTasks(), "2026-01-02")).Value!;
+
+        Assert.Equal(["DFAI-A", "dfai-b", "DFAI-1", "DFAI-9"], list.Select(m => m.Key));
+    }
+
+    [Fact]
+    public async Task Detail_json_contains_completedAt_as_utc_instant()
+    {
+        var at = new DateTimeOffset(2026, 1, 2, 15, 30, 0, TimeSpan.Zero);
+        var source = new FakeDay([MasterAt("DFAI-1", at), MasterAt("DFAI-2", null)]);
+
+        var list = Assert.IsType<Ok<List<CompletedDayMasterDto>>>(
+            await Detail(source, new FakeTasks(), "2026-01-02")).Value!;
+        var json = System.Text.Json.JsonSerializer.Serialize(
+            list, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var first = doc.RootElement[0].GetProperty("completedAt").GetDateTimeOffset();
+        Assert.Equal(at, first);
+        Assert.Equal(TimeSpan.Zero, first.Offset);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, doc.RootElement[1].GetProperty("completedAt").ValueKind);
+    }
+
+    [Fact]
+    public async Task Done_source_fills_completedAt_as_utc()
+    {
+        var store = new InMemoryTaskStore();
+        var master = store.Create(new NewWorkTask("DFAI", "Master", "", TaskFlowSteps.InProgress));
+        store.MoveTo(master.Key, TaskFlowSteps.Done);
+        var stored = store.Find(master.Key)!.CompletedAt!.Value;
+        var day = DateOnly.FromDateTime(stored);
+
+        var masters = await new TaskDoneSource(store).GetMastersCompletedOnAsync(["DFAI"], day, CancellationToken.None);
+
+        var result = Assert.Single(masters);
+        Assert.NotNull(result.CompletedAt);
+        Assert.Equal(TimeSpan.Zero, result.CompletedAt!.Value.Offset);
+        Assert.Equal(new DateTimeOffset(DateTime.SpecifyKind(stored, stored.Kind == DateTimeKind.Local ? DateTimeKind.Local : DateTimeKind.Utc)).UtcDateTime,
+            result.CompletedAt.Value.UtcDateTime);
+    }
 }

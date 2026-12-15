@@ -39,3 +39,17 @@ test("no subtasks gives empty subtasks array and null totals", () => {
   assert.deepEqual(m.subtasks, []);
   assert.equal(m.costUsd, null);
 });
+
+test("valid completedAt is kept unchanged", () => {
+  const [m] = groupCompletedDay([{ key: "A-1", completedAt: "2026-12-15T10:30:00Z" }]);
+  assert.equal(m.completedAt, "2026-12-15T10:30:00Z");
+});
+
+test("missing, non-string or unparseable completedAt becomes null", () => {
+  const out = groupCompletedDay([{ key: "A" }, { key: "B", completedAt: 123 }, { key: "C", completedAt: "nope" }, { key: "D", completedAt: null }]);
+  assert.deepEqual(out.map((m) => m.completedAt), [null, null, null, null]);
+});
+
+test("master order matches input order", () => {
+  assert.deepEqual(groupCompletedDay([{ key: "B" }, { key: "A" }, { key: "C" }]).map((m) => m.key), ["B", "A", "C"]);
+});
