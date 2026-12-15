@@ -71,7 +71,8 @@ export function windowPace(m, now) {
   return { elapsed, diff, projected };
 }
 
-const PACE_UNIT = { monthly: "month", weekly: "week" };
+// five_hour shows only the marker (no projection text); "window" fits the "of the {unit} gone" tooltip.
+const PACE_UNIT = { monthly: "month", weekly: "week", five_hour: "window" };
 
 function PaceText({ pace, unit }) {
   const over = pace.diff > 0;
@@ -157,7 +158,7 @@ function MeterRow({ m, now }) {
           />
         )}
       </div>
-      {pace && <PaceText pace={pace} unit={unit} />}
+      {pace && m.window !== "five_hour" && <PaceText pace={pace} unit={unit} />}
       <div className="text-xs text-slate-500 dark:text-slate-400">
         {p == null ? usage : resetText(m, now) ?? usage}
       </div>

@@ -711,7 +711,8 @@ The "Usage" panel (right column, above Jira issues) polls `GET /api/usage` every
 
 The weekly Claude meter and the Copilot monthly meter also show an even-pace marker (how much of the window has
 passed) and a projection (`~N % by week end` / `~N % by month end`, hidden in the first 3 % of the window). The
-5-hour meter has no marker.
+5-hour meter also shows the marker (how far through the window the time has passed), but no projection text and no
+pace-based colouring. When the window is estimated rather than measured, the marker may be off by up to an hour.
 
 The panel is collapsible via its header button (`aria-expanded`) and collapsed by default. It auto-expands when any
 meter is >= 80 % (on initial load or a later poll) until the user toggles it; the user's choice then wins until
