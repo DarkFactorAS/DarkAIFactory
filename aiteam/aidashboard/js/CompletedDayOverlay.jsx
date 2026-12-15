@@ -11,6 +11,11 @@ function Metrics({ item }) {
   );
 }
 
+// Local HH:mm of an ISO timestamp (date omitted: the overlay covers a single day).
+function formatLocalTime(iso) {
+  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
 function MasterEntry({ master }) {
   const [open, setOpen] = useState(false);
   const count = master.subtasks.length;
@@ -19,6 +24,9 @@ function MasterEntry({ master }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="font-mono text-sm font-semibold">
           {master.key}{master.id ? <span className="ml-1 font-normal text-slate-500">(id {master.id})</span> : null}
+          {master.completedAt ? (
+            <time data-testid="completed-day-time" dateTime={master.completedAt} title={new Date(master.completedAt).toLocaleString()} className="ml-2 font-normal text-slate-500 dark:text-slate-400">{formatLocalTime(master.completedAt)}</time>
+          ) : null}
         </span>
         <Metrics item={master} />
       </div>
