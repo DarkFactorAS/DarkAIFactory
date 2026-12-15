@@ -563,6 +563,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             command.ExecuteNonQuery();
         }
 
+        // Entering a Done step always ends waiting, whatever flags remain (flags and labels stay untouched).
         var isWaiting = TaskWaiting.IsWaiting(
             moveFlags, approvalLabel, ReadIsDoneLocked(connection, transaction, taskId));
         if (!isWaiting)
