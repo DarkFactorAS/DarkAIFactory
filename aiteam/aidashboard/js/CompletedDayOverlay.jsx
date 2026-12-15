@@ -52,12 +52,14 @@ function MasterEntry({ master }) {
   );
 }
 
-// Minutes east of UTC at local midnight starting `day` (yyyy-MM-dd), so DST changes are honoured
-// and the day start matches the chart's local calendar day.
-function localUtcOffsetMinutes(day) {
+// UTC instants [start, end) bounding the browser's local calendar `day` (yyyy-MM-dd). Using the real
+// boundaries (rather than one fixed offset) keeps DST-transition days matching the chart's local day.
+function localDayRangeParams(day) {
   const [y, m, d] = String(day).split("-").map(Number);
-  const offset = -new Date(y, m - 1, d).getTimezoneOffset();
-  return Number.isFinite(offset) ? offset : 0;
+  const start = new Date(y, m - 1, d);
+  const end = new Date(y, m - 1, d + 1);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return "";
+  return `&startUtc=${encodeURIComponent(start.toISOString())}&endUtc=${encodeURIComponent(end.toISOString())}`;
 }
 
 // Modal listing the master tasks completed on `day` (yyyy-MM-dd). Closes on Escape and backdrop click.
@@ -65,7 +67,7 @@ function localUtcOffsetMinutes(day) {
 export default function CompletedDayOverlay({ day, onClose, projects }) {
   const projectsParam = projects?.length ? `&projects=${encodeURIComponent(projects.join(","))}` : "";
   const { data, loading, error } = useApiData(
-    `/api/tasks/completed/detail?day=${encodeURIComponent(day)}&utcOffsetMinutes=${localUtcOffsetMinutes(day)}${projectsParam}`);
+    `/api/tasks/completed/detail?day=${encodeURIComponent(day)}${localDayRangeParams(day)}${projectsParam}`);
   const masters = useMemo(() => groupCompletedDay(data), [data]);
 
   // Keep the latest onClose in a ref so the Escape listener is registered only once.
