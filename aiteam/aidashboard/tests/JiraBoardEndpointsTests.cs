@@ -1,4 +1,5 @@
 using System.Reflection;
+using AiDashboard.Agents;
 using System.Text.Json;
 using AiDashboard.Jira;
 using AiTeam.Configuration;
@@ -22,6 +23,38 @@ public sealed class JiraBoardEndpointsTests
 
         public Task<JiraIssue?> GetIssueAsync(string key, CancellationToken cancellationToken) =>
             Error is not null ? throw Error : Task.FromResult(issues.FirstOrDefault(i => i.Key == key));
+    }
+
+    private sealed class MappedProjects(Dictionary<string, string> map) : IAgentDefinitionRepository
+    {
+        public IReadOnlyList<string> ListProjectKeys() => map.Keys.ToList();
+        public IReadOnlyDictionary<string, string> ListJiraProjectKeys() => map;
+        public IReadOnlyList<AgentView> List() => [];
+        public IReadOnlyList<LlmModelView> ListModels(long? includeAgentId = null) => [];
+        public AgentView? Find(long id) => null;
+        public bool NameExists(string name, long? excludeId) => false;
+        public IReadOnlyList<string> ExistingProjectKeys(IReadOnlyCollection<string> k) => [];
+        public IReadOnlyList<string> ListBuilderProjectKeys() => map.Keys.ToList();
+        public AgentView Create(AgentWrite agent) => throw new NotSupportedException();
+        public AgentView? Update(long id, AgentWrite agent) => throw new NotSupportedException();
+        public bool SetEnabled(long id, bool enabled) => false;
+        public Task ReorderAsync(IReadOnlyList<long> ids, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public bool SoftDelete(long id) => false;
+    }
+
+    [Theory]
+    [InlineData("DW", new[] { "DFWEB" }, new[] { "DFWEB" })]
+    [InlineData("DW", new[] { "OTHER", "DFWEB" }, new[] { "DFWEB", "OTHER" })]
+    [InlineData("dw", new[] { "DFWEB" }, new[] { "DFWEB" })]
+    public async Task List_returns_the_dashboard_projects_of_the_issue(string jiraKey, string[] dashboardKeys, string[] expected)
+    {
+        var projects = new MappedProjects(dashboardKeys.ToDictionary(k => k, _ => jiraKey));
+
+        var json = Json(await JiraBoardEndpoints.ListAsync(
+            Configured(), new FakeJira(Issue("DW-1")), new InMemoryTaskStore(), projects, None));
+
+        var issue = Assert.Single(json.GetProperty("issues").EnumerateArray());
+        Assert.Equal(expected, issue.GetProperty("projectKeys").EnumerateArray().Select(e => e.GetString()).ToArray());
     }
 
     public class TrackingTaskStoreProxy : DispatchProxy
