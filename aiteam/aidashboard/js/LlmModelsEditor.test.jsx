@@ -121,11 +121,12 @@ it("toggles a provider pause on the server and in the UI", async () => {
   await waitFor(() => expect(call("PUT", "/api/llm-providers/Claude")).toBeTruthy());
   expect(call("PUT", "/api/llm-providers/Claude").body).toEqual({ paused: true });
   expect(await screen.findByTestId("llm-provider-paused-Claude")).toBeTruthy();
-  expect(screen.getByRole("switch", { name: "Pause Claude" }).getAttribute("aria-checked")).toBe("true");
-  await waitFor(() => expect(screen.getByRole("switch", { name: "Pause Copilot" }).disabled).toBe(false));
-  fireEvent.click(screen.getByRole("switch", { name: "Pause Copilot" }));
+  expect(screen.getByRole("switch", { name: "Resume Claude" }).getAttribute("aria-checked")).toBe("true");
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Resume Copilot" }).disabled).toBe(false));
+  fireEvent.click(screen.getByRole("switch", { name: "Resume Copilot" }));
   await waitFor(() => expect(screen.queryByTestId("llm-provider-paused-Copilot")).toBeNull());
   expect(call("PUT", "/api/llm-providers/Copilot").body).toEqual({ paused: false });
+  expect(screen.getByRole("switch", { name: "Pause Copilot" }).getAttribute("aria-checked")).toBe("false");
 });
 
 it("keeps the provider state and shows an error when pausing fails", async () => {
