@@ -8,6 +8,7 @@ import TaskDetail, { MergeButton, NeedsCloserLookBadge, hasFlag } from "./TaskDe
 import AgentSlots from "./AgentSlots.jsx";
 import AgentsPage from "./AgentsPage.jsx";
 import ProjectSelector from "./ProjectSelector.jsx";
+import FiltersSection from "./FiltersSection.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
 import CompletedTasks from "./CompletedTasks.jsx";
 import { bumpVersion } from "./versionBump.js";
@@ -37,7 +38,7 @@ import useTaskSortMode from "./useTaskSortMode.js";
 import { sortTasks } from "./taskSort.js";
 import { splitBacklog } from "./backlogSplit.js";
 import { createPortal } from "react-dom";
-import { CARD_DETAIL_LEVELS, detailLevelLayout, truncateTitle } from "./cardDetailLevel.js";
+import { detailLevelLayout, truncateTitle } from "./cardDetailLevel.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import ProjectsEditor from "./ProjectsEditor.jsx";
 import AccountMenu from "./AccountMenu.jsx";
@@ -287,35 +288,6 @@ function SolvedByProjectPanel({ labelsVersion, resolvedTheme }) {
         );
       }}
     </Panel>
-  );
-}
-
-function FiltersSection({ sortMode, setSortMode, detailLevel, setDetailLevel }) {
-  const selectClass = "rounded border border-slate-300 bg-white px-2 py-1 text-sm dark:border-slate-600 dark:bg-slate-900";
-  return (
-    <section data-testid="filters-section" className="rounded-lg bg-white p-4 shadow dark:bg-slate-800">
-      <h2 className="mb-3 text-lg font-semibold">Filters</h2>
-      <ProjectSelector />
-      <div className="mt-3 flex flex-wrap gap-4 text-sm">
-        <label className="flex items-center gap-2">
-          Sort
-          <select id="ai-task-sort" data-testid="ai-task-sort" value={sortMode} onChange={(e) => setSortMode(e.target.value)} className={selectClass}>
-            <option value="id">ID</option>
-            <option value="status">Status</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-2">
-          Detail
-          <select id="ai-card-detail-level" data-testid="ai-card-detail-level" value={detailLevel} onChange={(e) => setDetailLevel(e.target.value)} className={selectClass}>
-            {CARD_DETAIL_LEVELS.map((level) => (
-              <option key={level} value={level}>
-                {level.charAt(0).toUpperCase() + level.slice(1)}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-    </section>
   );
 }
 
