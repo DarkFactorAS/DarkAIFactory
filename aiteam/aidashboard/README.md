@@ -614,7 +614,7 @@ for every agent using that provider: nothing is claimed, an info line is logged,
 poll retries, so work resumes once the provider is resumed. It is not a failure, a task already running is not
 interrupted, and it does not block model selection: the agent editor and the LLM Models page still offer the
 provider's active models. A provider without a row counts as not paused. Endpoints (login required):
-`GET /api/llm-providers` lists `{provider, paused, updatedAt}`; `PUT /api/llm-providers/{provider}` with body
+`GET /api/llm-providers` lists `{provider, paused, updated_at}`; `PUT /api/llm-providers/{provider}` with body
 `{"paused": true|false}` sets the state and returns the updated row (400 when `paused` is missing, 404 for an unknown
 provider).
 
