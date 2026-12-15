@@ -174,6 +174,9 @@ export default function UsagePanel() {
   const expanded = isUsageExpanded(providers, userChoice);
   const max = maxPercent(providers);
 
+  // Disabled providers are left out by the backend; with none left there is nothing to show.
+  if (!loading && !error && providers.length === 0) return null;
+
   return (
     <section data-testid="usage-panel" className="rounded-lg bg-white p-4 shadow dark:bg-slate-800">
       <h2 className="mb-3 text-lg font-semibold">

@@ -2,7 +2,7 @@ using DFCommonLib.DataAccess;
 
 namespace AiAgent.Repositories;
 
-public sealed record LlmProviderState(string Provider, bool Paused, DateTime UpdatedAt);
+public sealed record LlmProviderState(string Provider, bool Paused, bool Disabled, DateTime UpdatedAt);
 
 public interface ILlmProviderRepository
 {
@@ -23,12 +23,13 @@ public sealed class LlmProviderRepository(IDbConnectionFactory connectionFactory
         {
             var result = new List<LlmProviderState>();
             using var command = connectionFactory.CreateCommand(
-                "SELECT `provider`, `paused`, `updated_at` FROM `llm_providers` ORDER BY `provider`");
+                "SELECT `provider`, `paused`, `disabled`, `updated_at` FROM `llm_providers` ORDER BY `provider`");
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
                 result.Add(new LlmProviderState(
-                    reader.GetString(0), Convert.ToInt64(reader.GetValue(1)) != 0, reader.GetDateTime(2)));
+                    reader.GetString(0), Convert.ToInt64(reader.GetValue(1)) != 0,
+                    Convert.ToInt64(reader.GetValue(2)) != 0, reader.GetDateTime(3)));
             }
 
             return result;

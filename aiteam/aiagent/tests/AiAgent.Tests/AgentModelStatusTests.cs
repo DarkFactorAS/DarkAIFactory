@@ -4,11 +4,11 @@ namespace AiAgent.Tests;
 
 public class AgentModelStatusTests
 {
-    private static (AgentLoop Loop, List<AgentCapabilityKind> Ran, FakeStatusWriter Writer) Build(string? status, bool providerPaused = false)
+    private static (AgentLoop Loop, List<AgentCapabilityKind> Ran, FakeStatusWriter Writer) Build(string? status, bool providerPaused = false, bool providerDisabled = false)
     {
         var repository = new FakeRepository
         {
-            Agent = new AgentDefinition(1, "a", "r", "b", "Claude", "m1", true, false, 30, status, providerPaused),
+            Agent = new AgentDefinition(1, "a", "r", "b", "Claude", "m1", true, false, 30, status, providerPaused, providerDisabled),
             Capabilities = [AgentCapabilityKind.Jira],
         };
         var ran = new List<AgentCapabilityKind>();
@@ -37,6 +37,27 @@ public class AgentModelStatusTests
         Assert.True(await loop.RunCycleAsync(CancellationToken.None));
         Assert.Empty(ran);
         Assert.Empty(writer.Errors);
+    }
+
+    [Theory]
+    [InlineData(false, "is disabled")]
+    [InlineData(true, "is disabled")]
+    public async Task DisabledProviderSkipsRunWithoutError(bool paused, string expected)
+    {
+        var (loop, ran, writer) = Build("active", providerPaused: paused, providerDisabled: true);
+        Assert.True(await loop.RunCycleAsync(CancellationToken.None));
+        Assert.Empty(ran);
+        Assert.Empty(writer.Errors);
+        var agent = new AgentDefinition(1, "a", "r", "b", "Claude", "m1", true, false, 30, "active", paused, true);
+        Assert.Contains(expected, AgentLoop.SkipReason(agent));
+    }
+
+    [Fact]
+    public async Task NeitherPausedNorDisabledRuns()
+    {
+        var (loop, ran, _) = Build("active", providerPaused: false, providerDisabled: false);
+        await loop.RunCycleAsync(CancellationToken.None);
+        Assert.Equal([AgentCapabilityKind.Jira], ran);
     }
 
     [Fact]

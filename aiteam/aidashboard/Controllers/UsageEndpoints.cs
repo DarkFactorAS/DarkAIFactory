@@ -1,4 +1,5 @@
 using System.Data.Common;
+using AiDashboard.Agents;
 using DFCommonLib.Logger;
 
 namespace AiDashboard.Usage;
@@ -7,7 +8,8 @@ namespace AiDashboard.Usage;
 /// <c>GET /api/usage</c>: quota meters for Claude (5-hour and weekly window) and Copilot (monthly premium requests).
 /// Claude: tokens from agent_runs, utilization from the rate_limit_event the runner reports (llm_rate_limits), with
 /// estimates in between from a budget calibrated against earlier measurements. Copilot: the premium-request quota
-/// GitHub reports for the agents' token.
+/// GitHub reports for the agents' token. Providers disabled in <c>llm_providers</c> are left out of the answer and
+/// their quota is not fetched; if all are disabled the array is empty.
 /// </summary>
 public static class UsageEndpoints
 {
@@ -19,15 +21,30 @@ public static class UsageEndpoints
     public static void Map(IEndpointRouteBuilder app) => app.MapGet("/api/usage", HandleAsync);
 
     public static async Task<IResult> HandleAsync(
-        ILlmUsageRepository repository, ICopilotQuotaSource copilot, CancellationToken cancellationToken)
+        ILlmUsageRepository repository, ICopilotQuotaSource copilot, ILlmProviderRepository providers,
+        CancellationToken cancellationToken)
     {
         try
         {
+            var disabled = providers.List()
+                .Where(p => p.Disabled)
+                .Select(p => p.Provider)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var now = DateTime.UtcNow;
-            var claude = ClaudeUsage(repository, now);
-            var quota = await copilot.GetAsync(cancellationToken);
-            var copilotRuns = repository.ListRuns(Copilot, now.AddDays(-32));
-            return Results.Ok(new[] { claude, CopilotUsage(copilotRuns, quota, now) });
+            var result = new List<ProviderUsage>();
+            if (!disabled.Contains(Claude))
+            {
+                result.Add(ClaudeUsage(repository, now));
+            }
+
+            if (!disabled.Contains(Copilot))
+            {
+                var quota = await copilot.GetAsync(cancellationToken);
+                var copilotRuns = repository.ListRuns(Copilot, now.AddDays(-32));
+                result.Add(CopilotUsage(copilotRuns, quota, now));
+            }
+
+            return Results.Ok(result.ToArray());
         }
         catch (Exception ex) when (ex is DbException or InvalidOperationException)
         {

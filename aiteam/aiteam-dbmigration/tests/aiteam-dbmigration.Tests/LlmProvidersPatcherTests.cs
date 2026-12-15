@@ -12,7 +12,7 @@ public sealed class LlmProvidersPatcherTests
         Assert.True(LlmProvidersPatcher.Run(patcher));
 
         Assert.Equal("LlmProviders", patcher.System);
-        Assert.Equal([1, 2], patcher.Numbers);
+        Assert.Equal([1, 2, 3], patcher.Numbers);
         Assert.Contains("CREATE TABLE IF NOT EXISTS `llm_providers`", patcher.Sql[0]);
         Assert.Contains("`provider` ENUM('Claude', 'Copilot') NOT NULL", patcher.Sql[0]);
         Assert.Contains("`paused` BOOLEAN NOT NULL DEFAULT FALSE", patcher.Sql[0]);
@@ -30,6 +30,40 @@ public sealed class LlmProvidersPatcherTests
         Assert.StartsWith("INSERT IGNORE INTO `llm_providers`", sql);
         Assert.Contains("('Claude', FALSE)", sql);
         Assert.Contains("('Copilot', FALSE)", sql);
+    }
+
+    [Fact]
+    public void Patcher_AppliesThreePatches()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(LlmProvidersPatcher.Run(patcher));
+
+        Assert.Equal(3, patcher.Sql.Count);
+    }
+
+    [Fact]
+    public void Patcher_AddsDisabledColumnIdempotently()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(LlmProvidersPatcher.Run(patcher));
+
+        var sql = patcher.Sql[2];
+        Assert.Equal(3, patcher.Numbers[2]);
+        Assert.Contains("ALTER TABLE `llm_providers`", sql);
+        Assert.Contains("ADD COLUMN IF NOT EXISTS `disabled` BOOLEAN NOT NULL DEFAULT FALSE", sql);
+    }
+
+    [Fact]
+    public void Patcher_KeepsPausedColumnAndSeedUnchanged()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(LlmProvidersPatcher.Run(patcher));
+
+        Assert.Contains("`paused` BOOLEAN NOT NULL DEFAULT FALSE", patcher.Sql[0]);
+        Assert.DoesNotContain("`disabled`", patcher.Sql[0]);
+        Assert.DoesNotContain("`disabled`", patcher.Sql[1]);
+        Assert.Contains("('Claude', FALSE)", patcher.Sql[1]);
+        Assert.Contains("('Copilot', FALSE)", patcher.Sql[1]);
     }
 
     [Fact]
@@ -52,6 +86,7 @@ public sealed class LlmProvidersPatcherTests
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
+    [InlineData(3)]
     public void Patcher_StopsAtFailingPatch(int failingPatch)
     {
         var patcher = new RecordingPatcher(failingPatch);

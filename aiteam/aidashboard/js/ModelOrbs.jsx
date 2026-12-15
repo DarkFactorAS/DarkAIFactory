@@ -34,7 +34,10 @@ export function modelState(agents, provider, nowMs, pollMs = POLL_INTERVAL_MS) {
   return { state: online.length > 0 ? "idle" : "off", running: 0 };
 }
 
-export default function ModelOrbs({ agents, nowMs, theme }) {
+export default function ModelOrbs({ agents, nowMs, theme, disabledProviders = [] }) {
+  const disabled = disabledProviders.map((p) => String(p).trim().toLowerCase());
+  const models = MODELS.filter((m) => !disabled.includes(m.provider.toLowerCase()));
+  if (models.length === 0) return null;
   return (
     <section
       data-testid="model-orbs"
@@ -42,7 +45,7 @@ export default function ModelOrbs({ agents, nowMs, theme }) {
       className="rounded-lg border border-slate-200 bg-slate-50 bg-[radial-gradient(circle_at_27%_42%,rgba(70,190,140,0.12),transparent_45%),radial-gradient(circle_at_73%_42%,rgba(90,120,255,0.12),transparent_45%)] px-2 pt-4 pb-4 text-slate-800 shadow dark:border-slate-800 dark:bg-[#0a0e10] dark:bg-[radial-gradient(circle_at_27%_42%,rgba(70,190,140,0.16),transparent_45%),radial-gradient(circle_at_73%_42%,rgba(90,120,255,0.16),transparent_45%)] dark:text-slate-200"
     >
       <div className="flex justify-around">
-        {MODELS.map((m) => {
+        {models.map((m) => {
           const { state, running } = modelState(agents, m.provider, nowMs);
           const text = `${STATE_TEXT[state]}${running > 1 ? ` (${running})` : ""}`;
           // Agents of this provider with a recorded error (also shown while the orb itself is working or idle).

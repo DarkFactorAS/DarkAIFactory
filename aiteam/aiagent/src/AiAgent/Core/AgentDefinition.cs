@@ -11,7 +11,8 @@ public sealed record AgentDefinition(
     bool Deleted,
     int PollIntervalSeconds = AgentDefinition.DefaultPollIntervalSeconds,
     string? LlmModelStatus = null,
-    bool ProviderPaused = false)
+    bool ProviderPaused = false,
+    bool ProviderDisabled = false)
 {
     public const string StatusActive = "active";
     public const string StatusInactive = "inactive";

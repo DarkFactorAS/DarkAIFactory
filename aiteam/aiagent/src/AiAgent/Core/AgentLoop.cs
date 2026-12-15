@@ -87,6 +87,12 @@ public sealed class AgentLoop(
         }
     }
 
+    /// <summary>Why a cycle is skipped; disabled takes priority over paused, then the legacy model pause.</summary>
+    internal static string SkipReason(AgentDefinition agent) =>
+        agent.ProviderDisabled ? $"provider '{agent.LlmProvider}' is disabled"
+        : agent.ProviderPaused ? $"provider '{agent.LlmProvider}' is paused"
+        : $"model '{agent.LlmModel}' is paused";
+
     /// <summary>Runs a single cycle. Returns false when the agent was idle (disabled or deleted).</summary>
     public async Task<bool> RunCycleAsync(CancellationToken cancellationToken)
     {
@@ -102,13 +108,11 @@ public sealed class AgentLoop(
         var enabled = repository.GetEnabledCapabilities(agentId);
         // Compatibility: legacy llm_models.status = 'paused' rows are still treated as paused until migrated.
         var legacyModelPaused = string.Equals(agent.LlmModelStatus?.Trim(), "paused", StringComparison.OrdinalIgnoreCase);
-        if (agent.ProviderPaused || legacyModelPaused)
+        if (agent.ProviderDisabled || agent.ProviderPaused || legacyModelPaused)
         {
             // Not a failure: nothing is claimed (fallback models included), so work resumes once the provider
             // or model is unpaused. Checked at the start of each cycle; a task already running is not interrupted.
-            var reason = agent.ProviderPaused
-                ? $"provider '{agent.LlmProvider}' is paused"
-                : $"model '{agent.LlmModel}' is paused";
+            var reason = SkipReason(agent);
             AgentLog.LogOutput(
                 DFLogLevel.INFO, "AgentLoop",
                 $"Agent '{agent.Name}' skipped: {reason}; will retry next cycle");

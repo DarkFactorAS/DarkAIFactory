@@ -330,7 +330,7 @@ brighter; `(n)` when several agents run) when an agent with that `llmProvider` i
 agent reports an error/failed state, waiting (amber) for another non-idle state, idle when at least one agent is
 enabled and online, otherwise offline (grey). Orbs always animate; `prefers-reduced-motion` draws a single still
 frame. The provider name is shown spaced above each orb with the error icon beside it. The state is not shown as
-text; it is exposed via the `data-state` attribute and the aria-label.
+text; it is exposed via the `data-state` attribute and the aria-label. Disabled providers (public `GET /api/llm-providers/disabled`, polled every 60 s) are hidden: no orb for them, and the whole section is absent when none is left. The Usage panel likewise shows only enabled providers and disappears when there are none.
 The agent editor (edit via Edit, create via `+`) opens as a centred modal overlay (native `<dialog>`) above a dimmed
 backdrop instead of below the agent list. Close it with the × button, a backdrop click, Escape or Cancel; all discard
 unsaved input. Save and Delete close it too, and the 30 s poll does not reset it.
@@ -636,10 +636,13 @@ per provider (Claude, Copilot) with `paused` and `updated_at`. A paused provider
 for every agent using that provider: nothing is claimed, an info line is logged, the agent shows Idle and the next
 poll retries, so work resumes once the provider is resumed. It is not a failure, a task already running is not
 interrupted, and it does not block model selection: the agent editor and the LLM Models page still offer the
-provider's active models. A provider without a row counts as not paused. Endpoints (login required):
-`GET /api/llm-providers` lists `{provider, paused, updated_at}`; `PUT /api/llm-providers/{provider}` with body
-`{"paused": true|false}` sets the state and returns the updated row (400 when `paused` is missing, 404 for an unknown
-provider).
+provider's active models. A provider without a row counts as not paused. The `disabled` column marks a provider as
+disabled (separate from `paused`). Endpoints (login required unless noted):
+`GET /api/llm-providers` lists `{provider, paused, disabled, updated_at}`; `PUT /api/llm-providers/{provider}` with
+body `{"paused": true|false, "disabled": true|false}` (either or both) sets the given fields and returns the updated
+row (400 when both are missing, 404 for an unknown provider). `GET /api/llm-providers/disabled` is public (the main
+dashboard is read-only and public) and returns a JSON array with only the names of disabled providers, e.g.
+`["Copilot"]`.
 
 Default-row rules: each provider has one default row, which agents without a model (`llm_model` NULL) follow. The first
 active model created for a provider becomes its default; a non-active model never does. Only an `active` model can be
@@ -719,6 +722,9 @@ The "Usage" panel (right column, above Jira issues) polls `GET /api/usage` every
   (`budget`/`calibrated_at`). Basis is `measured` (fresh), `estimate` or `none`.
 - **Copilot**: monthly premium requests from GitHub's undocumented `copilot_internal/user` endpoint, called with
   `GitHub.AgentGitHubToken` (cached 5 minutes). Without an answer it shows the number of Copilot runs this month.
+
+Providers disabled in `llm_providers` are omitted from `/api/usage` (their quota is not fetched); if all are
+disabled the response is an empty array.
 
 The weekly Claude meter and the Copilot monthly meter also show an even-pace marker (how much of the window has
 passed) and a projection (`~N % by week end` / `~N % by month end`, hidden in the first 3 % of the window). The
