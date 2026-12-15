@@ -102,6 +102,31 @@ public sealed class AgentTaskEndpointsTests
     }
 
     [Theory]
+    [InlineData("todo")]
+    [InlineData("ToDo")]
+    public void Create_with_the_todo_step_lands_in_the_backlog(string step)
+    {
+        var store = new InMemoryTaskStore();
+
+        var result = AgentTaskEndpoints.Create(store, Projects, new AgentTaskRequest("P", "t", "d", step));
+
+        Assert.Equal(201, Status(result));
+        Assert.Equal(TaskFlowSteps.Backlog, Prop(result, "step"));
+        Assert.Equal(TaskFlowSteps.Backlog, store.Find("P-1")!.StepKey);
+    }
+
+    [Fact]
+    public void Create_without_a_step_lands_in_the_initial_step()
+    {
+        var store = new InMemoryTaskStore();
+
+        var result = AgentTaskEndpoints.Create(store, Projects, new AgentTaskRequest("P", "t", "d"));
+
+        Assert.Equal(201, Status(result));
+        Assert.Equal(TaskFlowSteps.Selected, store.Find("P-1")!.StepKey);
+    }
+
+    [Theory]
     [InlineData(null, "t", "d")]
     [InlineData(" ", "t", "d")]
     [InlineData("NOPE", "t", "d")]
