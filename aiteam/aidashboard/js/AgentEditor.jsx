@@ -197,8 +197,8 @@ export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
           <div className="flex gap-2">
             <input
               type="number"
-              min={1}
-              step={1}
+              min={0}
+              step="any"
               className={field}
               value={poll.value}
               aria-invalid={pollError ? true : undefined}
