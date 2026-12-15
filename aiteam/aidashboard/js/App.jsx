@@ -650,7 +650,10 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         </div>
         <div className="space-y-6">
           <div className="hidden xl:block">
-            <ModelOrbs disabledProviders={Array.isArray(disabledProviders.data) ? disabledProviders.data : []} agents={agentState.agents} nowMs={agentState.nowMs} theme={resolvedTheme} />
+            {/* Fail closed: until the disabled-provider list is known, render no orbs so disabled providers are never exposed. */}
+            {Array.isArray(disabledProviders.data) && (
+              <ModelOrbs disabledProviders={disabledProviders.data} agents={agentState.agents} nowMs={agentState.nowMs} theme={resolvedTheme} />
+            )}
           </div>
           <UsagePanel />
           <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion(bumpVersion)} />
