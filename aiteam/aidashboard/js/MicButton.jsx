@@ -27,9 +27,19 @@ export default function MicButton({ onText, onStart }) {
       web.start();
       onStart?.();
     } else if (engine === "whisper") {
-      void Promise.resolve(whisper.start()).then(() => onStart?.());
+      void whisper.start();
     }
   };
+
+  // whisper.start() swallows microphone errors (e.g. permission denied), so only report onStart once
+  // recording has actually begun.
+  const onStartRef = useRef(onStart);
+  onStartRef.current = onStart;
+  const prevPhaseRef = useRef(whisper.phase);
+  useEffect(() => {
+    if (whisper.phase === "recording" && prevPhaseRef.current !== "recording") onStartRef.current?.();
+    prevPhaseRef.current = whisper.phase;
+  }, [whisper.phase]);
 
   useEffect(() => {
     const onKey = (e) => {
