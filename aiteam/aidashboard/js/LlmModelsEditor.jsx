@@ -197,7 +197,7 @@ export default function LlmModelsEditor() {
                 <button
                   type="button"
                   role="switch"
-                  aria-label={`Pause ${provider}`}
+                  aria-label={`${paused ? "Resume" : "Pause"} ${provider}`}
                   aria-checked={paused}
                   className={buttonClass}
                   disabled={busy || !(provider in pausedByProvider)}
