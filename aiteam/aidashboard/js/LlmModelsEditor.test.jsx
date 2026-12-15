@@ -33,9 +33,9 @@ beforeEach(() => {
       if (override && method !== "GET") return Promise.resolve(override);
       if (method === "PUT" && url.startsWith("/api/llm-providers/")) {
         const provider = url.split("/").pop();
-        const paused = JSON.parse(options.body).paused;
-        providers = providers.map((p) => p.provider === provider ? { ...p, paused } : p);
-        return Promise.resolve(json({ provider, paused }));
+        const updated = { ...providers.find((p) => p.provider === provider), ...JSON.parse(options.body) };
+        providers = providers.map((p) => p.provider === provider ? updated : p);
+        return Promise.resolve(json(updated));
       }
       if (method === "GET") return Promise.resolve(json(models));
       if (method === "DELETE") return Promise.resolve(new Response(null, { status: 204 }));
@@ -113,29 +113,62 @@ it("shows the paused badge only for paused providers", async () => {
   expect(screen.queryByTestId("llm-provider-paused-Claude")).toBeNull();
 });
 
-it("toggles a provider pause on the server and in the UI", async () => {
+const radio = (provider, name) => within(screen.getByRole("radiogroup", { name: `${provider} state` })).getByRole("radio", { name });
+
+it("changes a provider between Active and Paused on the server and in the UI", async () => {
   render(<LlmModelsEditor />);
   await screen.findByTestId("llm-provider-paused-Copilot");
-  expect(screen.getByRole("switch", { name: "Pause Claude" }).getAttribute("aria-checked")).toBe("false");
-  fireEvent.click(screen.getByRole("switch", { name: "Pause Claude" }));
+  expect(radio("Claude", "Active").getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(radio("Claude", "Paused"));
   await waitFor(() => expect(call("PUT", "/api/llm-providers/Claude")).toBeTruthy());
-  expect(call("PUT", "/api/llm-providers/Claude").body).toEqual({ paused: true });
+  expect(call("PUT", "/api/llm-providers/Claude").body).toEqual({ paused: true, disabled: false });
   expect(await screen.findByTestId("llm-provider-paused-Claude")).toBeTruthy();
-  expect(screen.getByRole("switch", { name: "Resume Claude" }).getAttribute("aria-checked")).toBe("true");
-  await waitFor(() => expect(screen.getByRole("switch", { name: "Resume Copilot" }).disabled).toBe(false));
-  fireEvent.click(screen.getByRole("switch", { name: "Resume Copilot" }));
+  expect(radio("Claude", "Paused").getAttribute("aria-checked")).toBe("true");
+  await waitFor(() => expect(radio("Copilot", "Active").disabled).toBe(false));
+  fireEvent.click(radio("Copilot", "Active"));
   await waitFor(() => expect(screen.queryByTestId("llm-provider-paused-Copilot")).toBeNull());
-  expect(call("PUT", "/api/llm-providers/Copilot").body).toEqual({ paused: false });
-  expect(screen.getByRole("switch", { name: "Pause Copilot" }).getAttribute("aria-checked")).toBe("false");
+  expect(call("PUT", "/api/llm-providers/Copilot").body).toEqual({ paused: false, disabled: false });
+  expect(radio("Copilot", "Active").getAttribute("aria-checked")).toBe("true");
 });
 
-it("keeps the provider state and shows an error when pausing fails", async () => {
+it("disables a provider with only {disabled:true} and shows the disabled badge", async () => {
+  render(<LlmModelsEditor />);
+  await screen.findByTestId("llm-provider-paused-Copilot");
+  fireEvent.click(radio("Claude", "Disabled"));
+  const badge = await screen.findByTestId("llm-provider-disabled-Claude");
+  expect(badge.textContent).toBe("Claude disabled");
+  expect(call("PUT", "/api/llm-providers/Claude").body).toEqual({ disabled: true });
+  expect(screen.queryByTestId("llm-provider-paused-Claude")).toBeNull();
+  expect(radio("Claude", "Disabled").getAttribute("aria-checked")).toBe("true");
+});
+
+it("choosing Active from Disabled sends paused:false and disabled:false", async () => {
+  providers = [{ provider: "Claude", paused: false, disabled: true }, { provider: "Copilot", paused: false, disabled: false }];
+  render(<LlmModelsEditor />);
+  await screen.findByTestId("llm-provider-disabled-Claude");
+  fireEvent.click(radio("Claude", "Active"));
+  await waitFor(() => expect(screen.queryByTestId("llm-provider-disabled-Claude")).toBeNull());
+  expect(call("PUT", "/api/llm-providers/Claude").body).toEqual({ paused: false, disabled: false });
+  expect(radio("Claude", "Active").getAttribute("aria-checked")).toBe("true");
+});
+
+it("reflects loaded data in the radio checked state", async () => {
+  providers = [{ provider: "Claude", paused: true, disabled: true }, { provider: "Copilot", paused: true, disabled: false }];
+  render(<LlmModelsEditor />);
+  await screen.findByTestId("llm-provider-disabled-Claude");
+  expect(radio("Claude", "Disabled").getAttribute("aria-checked")).toBe("true");
+  expect(radio("Claude", "Paused").getAttribute("aria-checked")).toBe("false");
+  expect(radio("Copilot", "Paused").getAttribute("aria-checked")).toBe("true");
+  expect(radio("Copilot", "Active").getAttribute("aria-checked")).toBe("false");
+});
+
+it("keeps the provider state and shows an error when changing state fails", async () => {
   override = json({ error: "Could not pause provider." }, 500);
   render(<LlmModelsEditor />);
   await screen.findByTestId("llm-provider-paused-Copilot");
-  fireEvent.click(screen.getByRole("switch", { name: "Pause Claude" }));
+  fireEvent.click(radio("Claude", "Paused"));
   expect((await screen.findByTestId("llm-error")).textContent).toContain("Could not pause provider.");
-  expect(screen.getByRole("switch", { name: "Pause Claude" }).getAttribute("aria-checked")).toBe("false");
+  expect(radio("Claude", "Active").getAttribute("aria-checked")).toBe("true");
   expect(screen.queryByTestId("llm-provider-paused-Claude")).toBeNull();
 });
 

@@ -7,7 +7,7 @@ import {
   listLlmModels,
   listLlmProviders,
   setDefaultLlmModel,
-  setLlmProviderPaused,
+  setLlmProviderState,
   updateLlmModel,
 } from "./llmModelApi.js";
 
@@ -133,13 +133,13 @@ export default function LlmModelsEditor() {
   const [form, setForm] = useState(null); // { mode: "add" } | { mode: "edit", item }
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [pausedByProvider, setPausedByProvider] = useState({});
+  const [stateByProvider, setStateByProvider] = useState({});
 
   const reload = useCallback(async () => {
     try {
       const [loaded, providers] = await Promise.all([listLlmModels(), listLlmProviders()]);
       setModels(loaded);
-      setPausedByProvider(Object.fromEntries((providers ?? []).map((p) => [p.provider, Boolean(p.paused)])));
+      setStateByProvider(Object.fromEntries((providers ?? []).map((p) => [p.provider, { paused: Boolean(p.paused), disabled: Boolean(p.disabled) }])));
       setLoadError(null);
     } catch (err) {
       setLoadError(err.message);
@@ -190,31 +190,54 @@ export default function LlmModelsEditor() {
         <h3 className="mb-2 text-sm font-semibold">Providers</h3>
         <div className="flex flex-col gap-2">
           {LLM_PROVIDERS.map((provider) => {
-            const paused = Boolean(pausedByProvider[provider]);
+            const loaded = provider in stateByProvider;
+            const { paused, disabled } = stateByProvider[provider] ?? { paused: false, disabled: false };
+            const current = disabled ? "Disabled" : paused ? "Paused" : "Active";
+            const options = [
+              ["Active", { paused: false, disabled: false }],
+              ["Paused", { paused: true, disabled: false }],
+              ["Disabled", { disabled: true }],
+            ];
             return (
               <div key={provider} data-testid={`llm-provider-${provider}`} className="flex items-center gap-3 text-sm">
                 <span>{provider}</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-label={`${paused ? "Resume" : "Pause"} ${provider}`}
-                  aria-checked={paused}
-                  className={buttonClass}
-                  disabled={busy || !(provider in pausedByProvider)}
-                  onClick={() => run(async () => {
-                    const updated = await setLlmProviderPaused(provider, !paused);
-                    setPausedByProvider((current) => ({ ...current, [provider]: updated.paused }));
-                  })}
-                >
-                  {paused ? "Resume" : "Pause"}
-                </button>
-                {paused && (
+                <div role="radiogroup" aria-label={`${provider} state`} className="inline-flex gap-1">
+                  {options.map(([label, body]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      role="radio"
+                      aria-checked={current === label}
+                      className={`${buttonClass}${current === label ? " font-bold ring-2 ring-slate-500" : ""}`}
+                      disabled={busy || !loaded}
+                      onClick={() => run(async () => {
+                        const updated = await setLlmProviderState(provider, body);
+                        setStateByProvider((cur) => ({
+                          ...cur,
+                          [provider]: { paused: Boolean(updated.paused), disabled: Boolean(updated.disabled) },
+                        }));
+                      })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {paused && !disabled && (
                   <span
                     data-testid={`llm-provider-paused-${provider}`}
                     role="status"
                     className="rounded bg-amber-500 px-2 py-0.5 text-xs font-bold uppercase text-white"
                   >
                     {provider} paused
+                  </span>
+                )}
+                {disabled && (
+                  <span
+                    data-testid={`llm-provider-disabled-${provider}`}
+                    role="status"
+                    className="rounded bg-slate-500 px-2 py-0.5 text-xs font-bold uppercase text-white"
+                  >
+                    {provider} disabled
                   </span>
                 )}
               </div>

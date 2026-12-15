@@ -38,5 +38,7 @@ export const setDefaultLlmModel = (id) => llmRequest(`/api/llm-models/${id}/defa
 
 export const listLlmProviders = () => llmRequest("/api/llm-providers");
 
-export const setLlmProviderPaused = (provider, paused) =>
-  llmRequest(`/api/llm-providers/${encodeURIComponent(provider)}`, { method: "PUT", body: JSON.stringify({ paused }) });
+export const setLlmProviderState = (provider, body) =>
+  llmRequest(`/api/llm-providers/${encodeURIComponent(provider)}`, { method: "PUT", body: JSON.stringify(body) });
+
+export const setLlmProviderPaused = (provider, paused) => setLlmProviderState(provider, { paused });
