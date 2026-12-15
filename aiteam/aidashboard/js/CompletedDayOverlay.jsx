@@ -61,9 +61,11 @@ function localUtcOffsetMinutes(day) {
 }
 
 // Modal listing the master tasks completed on `day` (yyyy-MM-dd). Closes on Escape and backdrop click.
-export default function CompletedDayOverlay({ day, onClose }) {
+// `projects` is the chart's selected project list; when non-empty the detail request is limited to it.
+export default function CompletedDayOverlay({ day, onClose, projects }) {
+  const projectsParam = projects?.length ? `&projects=${encodeURIComponent(projects.join(","))}` : "";
   const { data, loading, error } = useApiData(
-    `/api/tasks/completed/detail?day=${encodeURIComponent(day)}&utcOffsetMinutes=${localUtcOffsetMinutes(day)}`);
+    `/api/tasks/completed/detail?day=${encodeURIComponent(day)}&utcOffsetMinutes=${localUtcOffsetMinutes(day)}${projectsParam}`);
   const masters = useMemo(() => groupCompletedDay(data), [data]);
 
   // Keep the latest onClose in a ref so the Escape listener is registered only once.
