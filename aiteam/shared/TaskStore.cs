@@ -435,8 +435,9 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         var step = task.StepKey is null
             ? GetSteps().FirstOrDefault(candidate => candidate.IsInitial)?.Key
             : ResolveStep(task.StepKey);
-        // New tasks never start in ToDo: the Jira workflow has no 'To Do' status, so they go to Backlog.
-        if (string.Equals(step, TaskFlowSteps.ToDo, StringComparison.OrdinalIgnoreCase))
+        // Locally created tasks never start in ToDo; they go to Backlog. Jira imports keep the Jira-matched step so the
+        // stored state, the import response and the sync hash stay consistent with the Jira status.
+        if (jiraKey is null && string.Equals(step, TaskFlowSteps.ToDo, StringComparison.OrdinalIgnoreCase))
         {
             step = TaskFlowSteps.Backlog;
         }
