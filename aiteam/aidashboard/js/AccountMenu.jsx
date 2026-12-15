@@ -45,7 +45,6 @@ export default function AccountMenu() {
         ref={buttonRef}
         type="button"
         aria-label="Account"
-        aria-haspopup="true"
         aria-expanded={open}
         data-testid="account-button"
         onClick={() => setOpen((v) => !v)}
