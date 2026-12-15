@@ -48,16 +48,28 @@ export default function FiltersSection({ sortMode, setSortMode, detailLevel, set
               <option value="status">Status</option>
             </select>
           </label>
-          <label className="flex items-center gap-2">
-            Detail
-            <select id="ai-card-detail-level" data-testid="ai-card-detail-level" value={detailLevel} onChange={(e) => setDetailLevel(e.target.value)} className={selectClass}>
+          <div className="flex items-center gap-2">
+            <span id="ai-card-detail-level-label">Detail</span>
+            <div
+              role="group"
+              aria-labelledby="ai-card-detail-level-label"
+              data-testid="ai-card-detail-level"
+              className="inline-flex shrink-0 overflow-hidden rounded border border-slate-300 text-sm dark:border-slate-600"
+            >
               {CARD_DETAIL_LEVELS.map((level) => (
-                <option key={level} value={level}>
+                <button
+                  key={level}
+                  type="button"
+                  aria-pressed={detailLevel === level}
+                  data-testid={`ai-card-detail-level-${level}`}
+                  onClick={() => setDetailLevel(level)}
+                  className={`px-2 py-1 ${detailLevel === level ? "bg-blue-600 text-white" : "hover:bg-slate-100 dark:hover:bg-slate-700"}`}
+                >
                   {level.charAt(0).toUpperCase() + level.slice(1)}
-                </option>
+                </button>
               ))}
-            </select>
-          </label>
+            </div>
+          </div>
         </div>
       </div>
     </section>
