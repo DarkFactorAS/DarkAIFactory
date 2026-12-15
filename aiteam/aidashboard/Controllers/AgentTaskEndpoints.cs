@@ -1,4 +1,5 @@
 using AiDashboard.Agents;
+using AiTeam.Configuration;
 using AiTeam.Tasks;
 using DFCommonLib.Logger;
 
@@ -33,7 +34,8 @@ public static class AgentTaskEndpoints
         app.MapPatch("/api/agent-tasks/{key}", Edit).RequireAuthorization();
     }
 
-    public static IResult List(ITaskStore store, IAgentDefinitionRepository projects, string? step = null, string? project = null) =>
+    public static IResult List(ITaskStore store, IAgentDefinitionRepository projects, string? step = null, string? project = null,
+        IntegrationSettings? settings = null) =>
         Guard(() =>
         {
             var keys = projects.ListProjectKeys()
@@ -45,30 +47,48 @@ public static class AgentTaskEndpoints
                 Order = TaskOrder.UpdatedDescending,
                 Limit = MaxListCount
             });
-            return Results.Ok(tasks.Select(ToDto));
+            var stuck = StuckFor(store, projects, settings);
+            // Children are loaded unfiltered (not from the step-filtered, limited page) so stuck state is accurate.
+            var parentKeys = tasks.Select(task => task.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var children = parentKeys.Count == 0
+                ? Array.Empty<WorkTask>().ToLookup(child => string.Empty, StringComparer.OrdinalIgnoreCase)
+                : store.Search(new TaskQuery(keys))
+                    .Where(child => child.IsSubTask && child.ParentKey is { } parent && parentKeys.Contains(parent))
+                    .ToLookup(child => child.ParentKey!, StringComparer.OrdinalIgnoreCase);
+            return Results.Ok(tasks.Select(task => ToDto(task, stuck, children[task.Key].ToList())));
         });
 
-    public static IResult Get(ITaskStore store, IAgentDefinitionRepository projects, string key) =>
+    // Null without settings, so callers that do not know the threshold report nothing as stuck.
+    private static StuckContext? StuckFor(ITaskStore store, IAgentDefinitionRepository projects, IntegrationSettings? settings) =>
+        settings is null
+            ? null
+            : StuckContext.Create(settings, projects.List(), DateTime.UtcNow, store.GetSteps());
+
+    public static IResult Get(ITaskStore store, IAgentDefinitionRepository projects, string key,
+        IntegrationSettings? settings = null) =>
         Guard(() => TaskKeys.IsValid(key) && store.Find(key) is { } task && InScope(projects, task.ProjectKey)
-            ? Results.Ok(WithSubtasks(store, projects, task))
+            ? Results.Ok(WithSubtasks(store, projects, task, StuckFor(store, projects, settings)))
             : Results.NotFound());
 
     // The task DTO plus its subtasks (same shape as the board's ActiveAiSubtask), so the task dialog can link them.
-    private static object WithSubtasks(ITaskStore store, IAgentDefinitionRepository projects, WorkTask task)
+    private static object WithSubtasks(ITaskStore store, IAgentDefinitionRepository projects, WorkTask task,
+        StuckContext? stuck)
     {
         var steps = store.GetSteps();
         // Subtasks live in the parent's project, so only that project is searched instead of every configured one.
-        var subtasks = store.Search(TaskQuery.ForProject(task.ProjectKey))
+        var children = store.Search(TaskQuery.ForProject(task.ProjectKey))
                 .Where(child => child.IsSubTask && string.Equals(child.ParentKey, task.Key, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(child => child.Key, Comparer<string>.Create(ActiveAiTaskService.CompareKeys))
-                .Select(child => ActiveAiTaskService.ToSubtask(child, steps))
                 .ToList();
+        var subtasks = children.Select(child => ActiveAiTaskService.ToSubtask(child, steps, stuck)).ToList();
+        var stuckSince = stuck?.Since(task, children);
         return new
         {
             id = task.Id, key = task.Key, projectKey = task.ProjectKey, title = task.Title, description = task.Description,
             step = task.StepKey, issueType = task.IssueType, parentKey = task.ParentKey, flags = task.Flags,
             blockers = task.Blockers.Select(blocker => blocker.Key), jiraKey = task.JiraKey, created = task.Created,
-            updated = task.Updated, waitingSince = ActiveAiTaskService.FormatWaitingSince(task.WaitingSince), subtasks
+            updated = task.Updated, waitingSince = ActiveAiTaskService.FormatWaitingSince(task.WaitingSince),
+            stuck = stuckSince is not null, stuckSince = ActiveAiTaskService.FormatWaitingSince(stuckSince), subtasks
         };
     }
 
@@ -180,7 +200,9 @@ public static class AgentTaskEndpoints
         return null;
     }
 
-    private static object ToDto(WorkTask task) => new
+    private static object ToDto(WorkTask task) => ToDto(task, null, []);
+
+    private static object ToDto(WorkTask task, StuckContext? stuck, IReadOnlyCollection<WorkTask> subtasks) => new
     {
         id = task.Id,
         key = task.Key,
@@ -195,7 +217,9 @@ public static class AgentTaskEndpoints
         jiraKey = task.JiraKey,
         created = task.Created,
         updated = task.Updated,
-        waitingSince = ActiveAiTaskService.FormatWaitingSince(task.WaitingSince)
+        waitingSince = ActiveAiTaskService.FormatWaitingSince(task.WaitingSince),
+        stuck = stuck?.Since(task, subtasks) is not null,
+        stuckSince = ActiveAiTaskService.FormatWaitingSince(stuck?.Since(task, subtasks))
     };
 
     private static IResult Guard(Func<IResult> action)
