@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // Particle orb ported from ThorDashboard (web/src/components/Orb.tsx): a rotating network of
 // points and lines whose motion, glow and colour follow the model state.
@@ -97,8 +97,28 @@ function makeSprite(palette) {
   return c;
 }
 
+// Follows the page theme (the "dark" class that useTheme toggles on <html>).
+function usePageTheme() {
+  const read = () =>
+    typeof document !== "undefined" && !document.documentElement.classList.contains("dark") ? "light" : "dark";
+  const [pageTheme, setPageTheme] = useState(read);
+  useEffect(() => {
+    if (typeof MutationObserver === "undefined") {
+      return undefined;
+    }
+    const observer = new MutationObserver(() => setPageTheme(read()));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    setPageTheme(read());
+    return () => observer.disconnect();
+  }, []);
+  return pageTheme;
+}
+
 // With prefers-reduced-motion a single still frame is drawn.
-export default function Orb({ state, rgb, intensity = 1, size = 120, label, theme = "dark" }) {
+// An explicit `theme` prop wins; otherwise the page theme is used.
+export default function Orb({ state, rgb, intensity = 1, size = 120, label, theme: themeProp }) {
+  const pageTheme = usePageTheme();
+  const theme = themeProp ?? pageTheme;
   const ref = useRef(null);
   const live = useRef({ state, rgb, intensity, theme });
   live.current = { state, rgb, intensity, theme };
