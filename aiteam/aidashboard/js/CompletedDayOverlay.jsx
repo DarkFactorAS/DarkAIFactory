@@ -71,17 +71,47 @@ export default function CompletedDayOverlay({ day, onClose, projects }) {
   // Keep the latest onClose in a ref so the Escape listener is registered only once.
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const dialogRef = useRef(null);
   useEffect(() => {
-    const onKey = (e) => e.key === "Escape" && onCloseRef.current();
+    const dialog = dialogRef.current;
+    const previouslyFocused = document.activeElement;
+    // Move focus into the dialog when it opens.
+    dialog?.focus();
+    const focusable = () => Array.from(dialog?.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? []);
+    const onKey = (e) => {
+      if (e.key === "Escape") { onCloseRef.current(); return; }
+      if (e.key !== "Tab" || !dialog) return;
+      // Contain the tab sequence inside the dialog.
+      const items = focusable();
+      if (items.length === 0) { e.preventDefault(); dialog.focus(); return; }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (!dialog.contains(active) || active === dialog) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      // Restore focus to the element that opened the dialog.
+      if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
+    };
   }, []);
 
   return (
     <div data-testid="completed-day-overlay" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <section role="dialog" aria-modal="true" aria-label={`Tasks completed ${day}`}
-        className="w-full max-w-3xl rounded-lg bg-white p-4 shadow-xl dark:bg-slate-900 dark:text-slate-100">
+      <section ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Tasks completed ${day}`}
+        className="w-full max-w-3xl rounded-lg bg-white p-4 shadow-xl focus:outline-none dark:bg-slate-900 dark:text-slate-100">
         <header className="mb-3 flex items-center justify-between">
           <h2 className="text-lg font-semibold">Completed {day}</h2>
           <button type="button" aria-label="Close" onClick={onClose} className="rounded px-2 py-0.5 text-lg leading-none hover:bg-slate-200 dark:hover:bg-slate-700">×</button>
