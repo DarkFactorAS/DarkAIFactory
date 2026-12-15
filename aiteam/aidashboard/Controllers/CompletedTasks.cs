@@ -32,9 +32,14 @@ public sealed record DayMasterTask(string Key, string Title, string Description,
 
 public interface ICompletedDaySource
 {
-    // Master tasks (no parent) of the projects whose own completion falls on the UTC day, with all their subtasks.
+    // Master tasks (no parent) of the projects whose own completion falls on the day (UTC unless an offset is given), with all their subtasks.
     Task<IReadOnlyList<DayMasterTask>> GetMastersCompletedOnAsync(
         IReadOnlyCollection<string> projectKeys, DateOnly day, CancellationToken cancellationToken);
+
+    // Same, but the day is the calendar day at the given UTC offset (the chart's local day).
+    Task<IReadOnlyList<DayMasterTask>> GetMastersCompletedOnAsync(
+        IReadOnlyCollection<string> projectKeys, DateOnly day, TimeSpan utcOffset, CancellationToken cancellationToken) =>
+        GetMastersCompletedOnAsync(projectKeys, day, cancellationToken);
 }
 
 public sealed record CompletedDaySubtaskDto(string Key, string Title, decimal? CostUsd, long? AiDurationMs);
@@ -47,7 +52,11 @@ public sealed record CompletedDayMasterDto(
 public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null) : IDoneTaskSource, ICompletedDaySource
 {
     public Task<IReadOnlyList<DayMasterTask>> GetMastersCompletedOnAsync(
-        IReadOnlyCollection<string> projectKeys, DateOnly day, CancellationToken cancellationToken)
+        IReadOnlyCollection<string> projectKeys, DateOnly day, CancellationToken cancellationToken) =>
+        GetMastersCompletedOnAsync(projectKeys, day, TimeSpan.Zero, cancellationToken);
+
+    public Task<IReadOnlyList<DayMasterTask>> GetMastersCompletedOnAsync(
+        IReadOnlyCollection<string> projectKeys, DateOnly day, TimeSpan utcOffset, CancellationToken cancellationToken)
     {
         if (projectKeys.Count == 0)
         {
@@ -55,10 +64,10 @@ public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null)
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        var dayStart = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var dayStart = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), utcOffset);
         var masters = SearchDoneSince(projectKeys, dayStart, cancellationToken)
             .Where(task => task.CompletedAt is not null && !task.IsSubTask && task.ParentKey is null
-                && DateOnly.FromDateTime(ToUtc(task.CompletedAt.Value).UtcDateTime) == day)
+                && DateOnly.FromDateTime(ToUtc(task.CompletedAt.Value).ToOffset(utcOffset).DateTime) == day)
             .ToList();
         if (masters.Count == 0)
         {
@@ -259,16 +268,25 @@ public static class CompletedTasksEndpoint
         IAgentDefinitionRepository agents,
         ICompletedTaskRepository tasks,
         CancellationToken cancellationToken,
-        string? day = null)
+        string? day = null,
+        int? utcOffsetMinutes = null)
     {
         if (!DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
         {
             return Results.BadRequest(new { error = "day must be a date in the format yyyy-MM-dd." });
         }
 
+        // Minutes east of UTC, so the day matches the client's local calendar day.
+        if (utcOffsetMinutes is not (null or (>= -840 and <= 840)))
+        {
+            return Results.BadRequest(new { error = "utcOffsetMinutes must be between -840 and 840." });
+        }
+
+        var offset = TimeSpan.FromMinutes(utcOffsetMinutes ?? 0);
         try
         {
-            var masters = await source.GetMastersCompletedOnAsync(agents.ListBuilderProjectKeys(), date, cancellationToken);
+            var masters = await source.GetMastersCompletedOnAsync(
+                agents.ListBuilderProjectKeys(), date, offset, cancellationToken);
             var keys = masters.SelectMany(m => m.Subtasks.Select(s => s.Key).Prepend(m.Key)).ToList();
             var totals = new List<IssueRunTotals>();
             foreach (var batch in keys.Chunk(TotalsBatchSize))
