@@ -49,7 +49,9 @@ public sealed class StepEnteredAtTests
     public void StoreSqlSetsStepEnteredAtOnlyOnStepChange()
     {
         var source = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "../../../../../../shared/TaskStore.cs"));
-        Assert.Contains("t.`flow_step` <> @step", source);
+        Assert.Equal(2, source.Split("LEFT JOIN `task_flow_steps` source_step ON source_step.`step_key` = t.`flow_step`").Length - 1);
+        Assert.Equal(2, source.Split("CASE WHEN t.`step_entered_at` IS NULL OR source_step.`step_key` IS NULL OR source_step.`step_key` <> @step").Length - 1);
+        Assert.Equal(2, source.Split("THEN CURRENT_TIMESTAMP ELSE t.`step_entered_at` END").Length - 1);
         Assert.Contains("`completed_at`, `step_entered_at`)", source);
     }
 }
