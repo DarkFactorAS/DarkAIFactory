@@ -75,7 +75,7 @@ export default function VoiceOverlay({ busy, engineLabel, seconds, interim, onSt
         ref={cardRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Listening"
+        aria-label={busy ? "Transcribing" : "Listening"}
         data-testid="voice-overlay"
         tabIndex={-1}
         className="flex min-w-64 max-w-md flex-col items-center gap-3 rounded-lg bg-white p-6 text-center shadow-xl outline-none dark:bg-slate-800 dark:text-slate-100"
