@@ -24,9 +24,58 @@ public interface IDoneTaskSource
         TimeSpan? window = null);
 }
 
-/// <summary>Done tasks from the task store, ordered and filtered by when they entered a Done step.</summary>
-public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null) : IDoneTaskSource
+/// <summary>A subtask (any completion state) of a master task completed on the requested day.</summary>
+public sealed record DaySubtask(string Key, string Title);
+
+/// <summary>A master task completed on the requested day, with all of its subtasks.</summary>
+public sealed record DayMasterTask(string Key, string Title, string Description, IReadOnlyList<DaySubtask> Subtasks);
+
+public interface ICompletedDaySource
 {
+    // Master tasks (no parent) of the projects whose own completion falls on the UTC day, with all their subtasks.
+    Task<IReadOnlyList<DayMasterTask>> GetMastersCompletedOnAsync(
+        IReadOnlyCollection<string> projectKeys, DateOnly day, CancellationToken cancellationToken);
+}
+
+public sealed record CompletedDaySubtaskDto(string Key, string Title, decimal? CostUsd, long? AiDurationMs);
+
+public sealed record CompletedDayMasterDto(
+    string Key, string Title, string Description, decimal? CostUsd, long? AiDurationMs,
+    IReadOnlyList<CompletedDaySubtaskDto> Subtasks);
+
+/// <summary>Done tasks from the task store, ordered and filtered by when they entered a Done step.</summary>
+public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null) : IDoneTaskSource, ICompletedDaySource
+{
+    public Task<IReadOnlyList<DayMasterTask>> GetMastersCompletedOnAsync(
+        IReadOnlyCollection<string> projectKeys, DateOnly day, CancellationToken cancellationToken)
+    {
+        if (projectKeys.Count == 0)
+        {
+            return Task.FromResult<IReadOnlyList<DayMasterTask>>([]);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var masters = SearchDone(projectKeys, null)
+            .Where(task => task.CompletedAt is not null && !task.IsSubTask && task.ParentKey is null
+                && DateOnly.FromDateTime(ToUtc(task.CompletedAt.Value).UtcDateTime) == day)
+            .ToList();
+        if (masters.Count == 0)
+        {
+            return Task.FromResult<IReadOnlyList<DayMasterTask>>([]);
+        }
+
+        var wanted = masters.Select(master => master.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var subtasks = store.Search(new TaskQuery(projectKeys))
+            .Where(task => task.IsSubTask && task.ParentKey is { } parent && wanted.Contains(parent))
+            .ToLookup(task => task.ParentKey!, StringComparer.OrdinalIgnoreCase);
+        return Task.FromResult<IReadOnlyList<DayMasterTask>>(masters
+            .Select(master => new DayMasterTask(
+                master.Key, master.Title, master.Description,
+                subtasks[master.Key].OrderBy(sub => sub.Key, StringComparer.OrdinalIgnoreCase)
+                    .Select(sub => new DaySubtask(sub.Key, sub.Title)).ToList()))
+            .ToList());
+    }
+
     public Task<IReadOnlyList<DoneIssue>> GetRecentDoneIssuesAsync(
         IReadOnlyCollection<string> projectKeys, int? maxResults, CancellationToken cancellationToken,
         TimeSpan? window = null)
@@ -197,6 +246,66 @@ public static class CompletedTasksEndpoint
             .ToList();
         return Results.Ok(result);
     }
+
+    public static async Task<IResult> HandleDetailAsync(
+        ICompletedDaySource source,
+        IAgentDefinitionRepository agents,
+        ICompletedTaskRepository tasks,
+        CancellationToken cancellationToken,
+        string? day = null)
+    {
+        if (!DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+        {
+            return Results.BadRequest(new { error = "day must be a date in the format yyyy-MM-dd." });
+        }
+
+        try
+        {
+            var masters = await source.GetMastersCompletedOnAsync(agents.ListBuilderProjectKeys(), date, cancellationToken);
+            var keys = masters.SelectMany(m => m.Subtasks.Select(s => s.Key).Prepend(m.Key)).ToList();
+            var totals = new List<IssueRunTotals>();
+            foreach (var batch in keys.Chunk(TotalsBatchSize))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                totals.AddRange(tasks.ListIssueTotals(batch.ToList()));
+            }
+
+            var byKey = totals.GroupBy(total => total.IssueKey, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+            var result = masters
+                .OrderBy(master => master.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(master =>
+                {
+                    var subs = master.Subtasks
+                        .Select(sub => new CompletedDaySubtaskDto(
+                            sub.Key, sub.Title,
+                            byKey.GetValueOrDefault(sub.Key)?.CostUsd, byKey.GetValueOrDefault(sub.Key)?.LlmDurationMs))
+                        .ToList();
+                    var own = byKey.GetValueOrDefault(master.Key);
+                    return new CompletedDayMasterDto(
+                        master.Key, master.Title, master.Description,
+                        Sum(subs.Select(s => s.CostUsd).Prepend(own?.CostUsd)),
+                        Sum(subs.Select(s => s.AiDurationMs).Prepend(own?.LlmDurationMs)),
+                        subs);
+                })
+                .ToList();
+            return Results.Ok(result);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
+        }
+        catch (Exception ex)
+        {
+            return DatabaseFailure(ex);
+        }
+    }
+
+    private static decimal? Sum(IEnumerable<decimal?> values) =>
+        values.Any(v => v is not null) ? values.Sum(v => v ?? 0m) : null;
+
+    private static long? Sum(IEnumerable<long?> values) =>
+        values.Any(v => v is not null) ? values.Sum(v => v ?? 0L) : null;
 
     private static IResult DatabaseFailure(Exception ex)
     {
