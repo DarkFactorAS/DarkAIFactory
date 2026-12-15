@@ -316,28 +316,28 @@ export function NewTaskBar({ onCreated }) {
               required
             />
           </div>
-          <div className="flex flex-col items-stretch gap-2 xl:flex-row xl:items-end">
-            <textarea
-              aria-label="Description"
-              placeholder={modeInfo.placeholder}
-              className={`${field} resize-y xl:flex-1`}
-              rows={10}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              onKeyDown={onKeyDown}
-              required
-            />
-            <div className="flex flex-col items-stretch gap-1 xl:items-end">
-              <button
-                type="submit"
-                data-testid="create-task-button"
-                disabled={!canSubmit}
-                className="rounded bg-slate-900 px-3 py-2 text-white disabled:opacity-50 dark:bg-sky-600"
-              >
-                {saving ? "Creating..." : modeInfo.submitLabel}
-              </button>
-              <span className="text-xs text-slate-500 dark:text-slate-400">⌘↵ to create</span>
-            </div>
+          <textarea
+            aria-label="Description"
+            placeholder={modeInfo.placeholder}
+            className={`${field} w-full resize-y`}
+            rows={10}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            onKeyDown={onKeyDown}
+            required
+          />
+          <div data-testid="create-task-footer" className="flex items-center justify-between gap-2">
+            <span data-testid="create-task-hint" className="text-xs text-slate-500 dark:text-slate-400">
+              <kbd className="rounded border border-slate-300 px-1 font-mono dark:border-slate-600">⌘↵</kbd> to create
+            </span>
+            <button
+              type="submit"
+              data-testid="create-task-button"
+              disabled={!canSubmit}
+              className="ml-auto rounded bg-slate-900 px-3 py-2 text-white disabled:opacity-50 dark:bg-sky-600"
+            >
+              {saving ? "Creating..." : modeInfo.submitLabel}
+            </button>
           </div>
             </>
           )}
