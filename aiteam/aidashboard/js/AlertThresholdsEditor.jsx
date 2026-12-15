@@ -1,0 +1,103 @@
+import { useEffect, useState } from "react";
+import { getStuckTaskMinutes, getWaitingAlertMinutes, saveStuckTaskMinutes, saveWaitingAlertMinutes } from "./agentApi.js";
+
+const isValid = (v) => /^[0-9]+$/.test(v.trim()) && Number(v) >= 1;
+
+// One independent threshold form: loads its value on mount (a load failure keeps the default)
+// and saves it on submit.
+function ThresholdForm({ id, label, help, defaultValue, field, load, save, className }) {
+  const [value, setValue] = useState(defaultValue);
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    load()
+      .then((body) => {
+        if (!cancelled && Number.isInteger(body?.[field])) setValue(String(body[field]));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const valid = isValid(value);
+
+  async function handleSave(event) {
+    event.preventDefault();
+    if (!valid || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const saved = await save(Number(value));
+      if (Number.isInteger(saved?.[field])) setValue(String(saved[field]));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={handleSave} className={className}>
+      <label htmlFor={id} className="block text-sm font-semibold">
+        {label}
+      </label>
+      <input
+        id={id}
+        data-testid={id}
+        type="number"
+        min="1"
+        step="1"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        className="w-32 rounded border border-slate-300 dark:border-slate-600 dark:bg-slate-900 p-2 text-sm"
+      />
+      <p className="text-xs text-slate-500 dark:text-slate-400">{help}</p>
+      {error && (
+        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+          {error}
+        </p>
+      )}
+      <div className="flex justify-end">
+        <button
+          type="submit"
+          disabled={saving || !valid}
+          className="rounded bg-slate-900 dark:bg-sky-700 px-3 py-1 text-sm font-semibold text-white disabled:opacity-50"
+        >
+          {saving ? "Saving..." : "Save"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// Config-page editor for the waiting-alert and long-running-task thresholds (logged-in users only).
+export default function AlertThresholdsEditor() {
+  return (
+    <div className="space-y-4">
+      <ThresholdForm
+        id="settings-waiting-alert-minutes"
+        label="Waiting alert (minutes)"
+        help="How long a task may wait before an alert is raised. Must be at least 1; the default is 60."
+        defaultValue="60"
+        field="waitingAlertMinutes"
+        load={getWaitingAlertMinutes}
+        save={saveWaitingAlertMinutes}
+        className="space-y-2"
+      />
+      <ThresholdForm
+        id="settings-stuck-task-minutes"
+        label="Long-running task threshold (minutes)"
+        help="A task running longer than this is flagged as taking a long time. Must be at least 1; the default is 10."
+        defaultValue="10"
+        field="stuckTaskMinutes"
+        load={getStuckTaskMinutes}
+        save={saveStuckTaskMinutes}
+        className="space-y-2 border-t border-slate-200 dark:border-slate-700 pt-3"
+      />
+    </div>
+  );
+}
