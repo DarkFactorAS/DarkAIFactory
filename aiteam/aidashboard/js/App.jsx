@@ -342,6 +342,16 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, detailLev
   useReloadOn(labelsVersion, state.reload);
   useReloadOn(tasksVersion, state.reload);
   const layout = detailLevelLayout(detailLevel);
+  // DFAI-568: cards the user expanded from small to medium; in memory only, reset on detail-level change.
+  const [expandedKeys, setExpandedKeys] = useState(() => new Set());
+  const toggleExpanded = useCallback((key) => setExpandedKeys((prev) => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  }), []);
+  useEffect(() => {
+    setExpandedKeys(new Set());
+  }, [detailLevel]);
   const [detailKey, setDetailKey] = useState(null);
   const [approvalLabels, setApprovalLabels] = useState(DEFAULT_APPROVAL_LABELS);
   const [jiraBaseUrl, setJiraBaseUrl] = useState(null);
@@ -389,13 +399,17 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, detailLev
         // DFAI-505: Backlog parent tasks are shown in the left-column panel instead of the center list.
         const { backlog, center: items } = splitBacklog(visible);
         const childWorkingKeys = ancestorsOfWorking(allItems, workingKeys);
-        const renderCard = ({ task, depth }, list) => (
+        const renderCard = ({ task, depth }, list) => {
+          const expanded = layout.level === "small" && expandedKeys.has(task.key);
+          return (
           <TaskCard
             key={task.key}
             task={task}
             depth={depth}
             items={list}
-            layout={layout}
+            layout={expanded ? detailLevelLayout("medium") : layout}
+            expanded={expanded}
+            onToggleExpand={layout.level === "small" ? () => toggleExpanded(task.key) : undefined}
             working={workingKeys.has(String(task.key).toLowerCase())}
             childWorking={childWorkingKeys.has(String(task.key).toLowerCase())}
             approvalLabels={approvalLabels}
@@ -407,7 +421,8 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, detailLev
             waiting={waiting}
             onOpen={setDetailKey}
           />
-        );
+          );
+        };
         const ordered = (list) => groupByParent(sortTasks(list, sortMode, approvalLabels.mergeRequestedLabel, statusOrder), () => false);
         const backlogPanel = backlog.length > 0 && backlogHost
           ? createPortal(
