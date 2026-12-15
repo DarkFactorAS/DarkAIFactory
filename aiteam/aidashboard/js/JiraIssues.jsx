@@ -4,6 +4,9 @@ import { useAuth } from "./auth.jsx";
 import { POLL_INTERVAL_MS, connectJiraIssue, importJiraIssue, jiraIssueUrl } from "./agentApi.js";
 import { request } from "./TaskEditor.jsx";
 import { shouldHideJiraPanel } from "./jiraPanelVisibility.js";
+import { filterVisibleIssues, isConnectCandidate, jiraProjectOf } from "./jiraIssueFilter.js";
+
+export { jiraProjectOf };
 import { useProjectSelection } from "./useProjectSelection.jsx";
 
 export const JIRA_PANEL_COLLAPSED_STORAGE_KEY = "aidashboard.jiraIssuesCollapsed";
@@ -23,12 +26,6 @@ function storeCollapsed(collapsed) {
   } catch {
     // storage may be blocked; the collapse state then only lasts for this page
   }
-}
-
-export function jiraProjectOf(key) {
-  const text = String(key);
-  const dash = text.lastIndexOf("-");
-  return (dash > 0 ? text.slice(0, dash) : text).toUpperCase();
 }
 
 // The Jira site's base URL from /api/tasks/config, loaded once per page; null when Jira is not configured.
@@ -111,7 +108,7 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
   }, [enabled, canEdit, state.data]);
 
   const allIssues = state.data?.issues ?? [];
-  const issues = allIssues.filter((issue) => isSelected(jiraProjectOf(issue.key)));
+  const issues = filterVisibleIssues(allIssues, isSelected);
 
   // Hidden when Jira is off, or when nothing is left to show (no open issues, or all filtered out by the project selection).
   if (shouldHideJiraPanel(state.data, state.error, issues.length)) return null;
@@ -170,7 +167,7 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
       )}
       <ul className="space-y-2">
         {issues.map((issue) => {
-          const candidates = unlinkedTasks.filter((t) => t.projectKey?.toUpperCase() === jiraProjectOf(issue.key));
+          const candidates = unlinkedTasks.filter((t) => isConnectCandidate(t, issue));
           return (
             <li
               key={issue.key}
