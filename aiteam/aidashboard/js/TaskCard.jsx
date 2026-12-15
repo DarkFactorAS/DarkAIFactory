@@ -193,9 +193,16 @@ const capabilityChips = layout.level === "small"
       </span>
     ))
   : null;
-const waitingIconShown = layout.level === "small" && !task.done && (waitingForInput || task.waitingSince);
+// The server aggregates a parent's waitingSince from all subtasks; ignore a value that only comes from Done subtasks.
+const openSubWaits = (task.subtasks ?? []).filter((s) => !s.done && s.waitingSince).map((s) => s.waitingSince);
+const doneSubWaits = (task.subtasks ?? []).filter((s) => s.done && s.waitingSince).map((s) => s.waitingSince);
+const taskWaitingSince =
+  task.waitingSince && doneSubWaits.includes(task.waitingSince) && !openSubWaits.includes(task.waitingSince)
+    ? openSubWaits.sort()[0] ?? null
+    : task.waitingSince;
+const waitingIconShown = layout.level === "small" && !task.done && (waitingForInput || taskWaitingSince);
 const humanInputIcon = waitingIconShown ? (
-  <WaitingIcon waitingSince={task.waitingSince} nowMs={nowMs} thresholdMinutes={waitingAlertMinutes} />
+  <WaitingIcon waitingSince={taskWaitingSince} nowMs={nowMs} thresholdMinutes={waitingAlertMinutes} />
 ) : layout.level === "small" && showStuckIcon(task.stuck, waitingIconShown) ? (
   <WaitingIcon testId="ai-task-stuck-icon" tooltip={STUCK_TASK_TOOLTIP} />
 ) : null;
