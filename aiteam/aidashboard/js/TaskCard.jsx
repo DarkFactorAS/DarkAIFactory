@@ -60,7 +60,7 @@ export default function TaskCard({
   const subtask = depth > 0;
 const highlighted = working || childWorking;
 const sparring = sparringState(task.flags);
-const waitingForInput = waitingForInputRule(task.labels, approvalLabels, sparring?.canApprove);
+const waitingForInput = waitingForInputRule(task.labels, approvalLabels, sparring?.canApprove, task.done === true);
 // Backlog tasks are not started yet: a dotted border sets them apart (darker, so the dots stay visible).
 const backlog = task.statusKey === "Backlog";
 const keyButton = (
@@ -193,7 +193,7 @@ const capabilityChips = layout.level === "small"
       </span>
     ))
   : null;
-const waitingIconShown = layout.level === "small" && (waitingForInput || task.waitingSince);
+const waitingIconShown = layout.level === "small" && !task.done && (waitingForInput || task.waitingSince);
 const humanInputIcon = waitingIconShown ? (
   <WaitingIcon waitingSince={task.waitingSince} nowMs={nowMs} thresholdMinutes={waitingAlertMinutes} />
 ) : layout.level === "small" && showStuckIcon(task.stuck, waitingIconShown) ? (
@@ -349,7 +349,7 @@ const openProps = {
           >
             <span className="font-semibold">{sub.key}</span> {sub.summary}
           </button>
-          {(sub.waitingSince || waitingForInputRule(sub.flags, approvalLabels, false)) && (
+          {!sub.done && (sub.waitingSince || waitingForInputRule(sub.flags, approvalLabels, false)) && (
             <WaitingIcon
               waitingSince={sub.waitingSince}
               nowMs={nowMs}
