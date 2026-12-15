@@ -2,7 +2,12 @@ using DFCommonLib.DataAccess;
 
 namespace dbmigration.Repository;
 
-/// <summary>Tracks when a task entered its current flow step (<c>agent_tasks.step_entered_at</c>).</summary>
+/// <summary>
+/// Adds <c>agent_tasks.step_entered_at</c> (when a task entered its current flow step) and backfills existing rows once.
+/// Scope: schema and one-time backfill only. The application (task creation in <c>TaskStore.Create</c> and every
+/// <c>flow_step</c> transition such as <c>TaskStore.MoveTo</c> and the approval update) must set/reset this column in a
+/// coordinated application change; until then new tasks keep it NULL.
+/// </summary>
 public static class StepEnteredAtPatcher
 {
     private const string System = "StepEnteredAt";
