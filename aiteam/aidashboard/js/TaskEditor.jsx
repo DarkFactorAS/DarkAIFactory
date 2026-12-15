@@ -150,6 +150,8 @@ export function NewTaskBar({ onCreated }) {
   const [expanded, setExpanded] = useState(false);
   const [mode, setMode] = useState(DEFAULT_NEW_TASK_MODE);
   const titleRef = useRef(null);
+  // Set when the mic opens the form: the voice overlay owns focus then, so the Title input must not steal it.
+  const micExpandRef = useRef(false);
   // "Task" creates a task Planning triages; "Sparring" creates a task the Tech lead discusses until the plan is approved.
   const modeInfo = newTaskMode(mode);
 
@@ -188,9 +190,14 @@ export function NewTaskBar({ onCreated }) {
     return () => clearTimeout(timer);
   }, [created]);
 
-  // Focus the Title input whenever the form opens (bar click or chevron).
+  // Focus the Title input whenever the form opens (bar click or chevron), but not when the mic opened it.
   useEffect(() => {
-    if (expanded) titleRef.current?.focus();
+    if (!expanded) return;
+    if (micExpandRef.current) {
+      micExpandRef.current = false;
+      return;
+    }
+    titleRef.current?.focus();
   }, [expanded]);
 
   const canSubmit = !saving && title.trim() && description.trim() && projectKey;
@@ -247,7 +254,13 @@ export function NewTaskBar({ onCreated }) {
           {/* Speech: dictated text is appended to the description. */}
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
-              <MicButton onStart={() => setExpanded(true)} onText={(text) => setDescription((d) => (d.trim() ? `${d.trimEnd()} ${text}` : text))} />
+              <MicButton
+                onStart={() => {
+                  if (!expanded) micExpandRef.current = true;
+                  setExpanded(true);
+                }}
+                onText={(text) => setDescription((d) => (d.trim() ? `${d.trimEnd()} ${text}` : text))}
+              />
             </div>
             <button
               type="button"
