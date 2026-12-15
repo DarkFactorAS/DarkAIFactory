@@ -18,3 +18,14 @@ test("missing threshold defaults to 60", () => {
   assert.equal(waitingDuration(since, at(60), undefined).overThreshold, false);
   assert.equal(waitingDuration(since, at(61), undefined).overThreshold, true);
 });
+
+import { showStuckIcon, STUCK_TASK_TOOLTIP } from "./waitingDuration.js";
+
+test("stuck tooltip text is exact", () =>
+  assert.equal(STUCK_TASK_TOOLTIP, "This task has been taking a long time to finish, need investigation?"));
+test("stuck task without waiting icon shows stuck icon", () => assert.equal(showStuckIcon(true, false), true));
+test("stuck task already waiting shows no second icon", () => assert.equal(showStuckIcon(true, true), false));
+test("non-stuck task unchanged", () => {
+  assert.equal(showStuckIcon(false, false), false);
+  assert.equal(showStuckIcon(undefined, false), false);
+});
