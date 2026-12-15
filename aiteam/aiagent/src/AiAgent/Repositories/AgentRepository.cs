@@ -23,7 +23,9 @@ public sealed class AgentRepository(IDbConnectionFactory connectionFactory) : IA
         "ORDER BY s.`sort_order`, s.`id` LIMIT 1), 'active') AS `llm_model_status`, " +
         // A provider without a llm_providers row counts as not paused.
         "COALESCE((SELECT p.`paused` FROM `llm_providers` p " +
-        "WHERE p.`provider` = `agent_definitions`.`llm_provider` LIMIT 1), FALSE) AS `provider_paused`";
+        "WHERE p.`provider` = `agent_definitions`.`llm_provider` LIMIT 1), FALSE) AS `provider_paused`, " +
+        "COALESCE((SELECT p.`disabled` FROM `llm_providers` p " +
+        "WHERE p.`provider` = `agent_definitions`.`llm_provider` LIMIT 1), FALSE) AS `provider_disabled`";
 
     public IReadOnlyList<AgentDefinition> GetEnabledAgents()
     {
@@ -111,5 +113,7 @@ public sealed class AgentRepository(IDbConnectionFactory connectionFactory) : IA
             ? AgentDefinition.StatusActive
             : Convert.ToString(reader.GetValue(reader.GetOrdinal("llm_model_status"))),
         !reader.IsDBNull(reader.GetOrdinal("provider_paused"))
-        && Convert.ToInt64(reader.GetValue(reader.GetOrdinal("provider_paused"))) != 0);
+        && Convert.ToInt64(reader.GetValue(reader.GetOrdinal("provider_paused"))) != 0,
+        !reader.IsDBNull(reader.GetOrdinal("provider_disabled"))
+        && Convert.ToInt64(reader.GetValue(reader.GetOrdinal("provider_disabled"))) != 0);
 }
