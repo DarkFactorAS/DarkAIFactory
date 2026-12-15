@@ -1263,10 +1263,22 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         if (Volatile.Read(ref sparringBackfillDone) == 1) return;
         try
         {
+            // Done tasks never wait: clear stale waiting_since left on them.
+            using (var cleanup = connectionFactory.CreateCommand(
+                """
+                UPDATE `agent_tasks` t SET t.`waiting_since` = NULL, t.`updated` = t.`updated`
+                WHERE t.`waiting_since` IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM `task_flow_steps` s WHERE s.`step_key` = t.`flow_step` AND s.`category` = 'Done')
+                """))
+            {
+                cleanup.ExecuteNonQuery();
+            }
+
             using var command = connectionFactory.CreateCommand(
                 $"""
                 UPDATE `agent_tasks` t SET t.`waiting_since` = @now, t.`updated` = t.`updated`
                 WHERE t.`waiting_since` IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM `task_flow_steps` s WHERE s.`step_key` = t.`flow_step` AND s.`category` = 'Done')
                   AND EXISTS (SELECT 1 FROM `agent_task_flags` f WHERE f.`task_id` = t.`id` AND f.`flag_key` = @sparring)
                   AND NOT EXISTS (SELECT 1 FROM `agent_task_flags` f WHERE f.`task_id` = t.`id` AND f.`flag_key` IN
                       (@tech, @approved, @ready, @closer,
