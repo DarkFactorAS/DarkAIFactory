@@ -27,8 +27,10 @@ public interface IDoneTaskSource
 /// <summary>A subtask (any completion state) of a master task completed on the requested day.</summary>
 public sealed record DaySubtask(string Key, string Title);
 
-/// <summary>A master task completed on the requested day, with all of its subtasks.</summary>
-public sealed record DayMasterTask(string Key, string Title, string Description, IReadOnlyList<DaySubtask> Subtasks);
+/// <summary>A master task completed on the requested day, with all of its subtasks; CompletedAt holds its UTC completion time.</summary>
+public sealed record DayMasterTask(
+    string Key, string Title, string Description, IReadOnlyList<DaySubtask> Subtasks,
+    DateTimeOffset? CompletedAt = null);
 
 public interface ICompletedDaySource
 {
@@ -46,7 +48,7 @@ public sealed record CompletedDaySubtaskDto(string Key, string Title, decimal? C
 
 public sealed record CompletedDayMasterDto(
     string Key, string Title, string Description, decimal? CostUsd, long? AiDurationMs,
-    IReadOnlyList<CompletedDaySubtaskDto> Subtasks);
+    IReadOnlyList<CompletedDaySubtaskDto> Subtasks, DateTimeOffset? CompletedAt = null);
 
 /// <summary>Done tasks from the task store, ordered and filtered by when they entered a Done step.</summary>
 public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null) : IDoneTaskSource, ICompletedDaySource
@@ -82,7 +84,8 @@ public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null)
             .Select(master => new DayMasterTask(
                 master.Key, master.Title, master.Description,
                 subtasks[master.Key].OrderBy(sub => sub.Key, StringComparer.OrdinalIgnoreCase)
-                    .Select(sub => new DaySubtask(sub.Key, sub.Title)).ToList()))
+                    .Select(sub => new DaySubtask(sub.Key, sub.Title)).ToList(),
+                ToUtc(master.CompletedAt!.Value)))
             .ToList());
     }
 
@@ -313,7 +316,9 @@ public static class CompletedTasksEndpoint
             var byKey = totals.GroupBy(total => total.IssueKey, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
             var result = masters
-                .OrderBy(master => master.Key, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(master => master.CompletedAt is null)
+                .ThenByDescending(master => master.CompletedAt)
+                .ThenBy(master => master.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(master =>
                 {
                     var subs = master.Subtasks
@@ -326,7 +331,7 @@ public static class CompletedTasksEndpoint
                         master.Key, master.Title, master.Description,
                         Sum(subs.Select(s => s.CostUsd).Prepend(own?.CostUsd)),
                         Sum(subs.Select(s => s.AiDurationMs).Prepend(own?.LlmDurationMs)),
-                        subs);
+                        subs, master.CompletedAt);
                 })
                 .ToList();
             return Results.Ok(result);
