@@ -28,3 +28,8 @@ export function visibleMenuItems(items, canEdit) {
 export function pageRequiresLogin(page, canEdit) {
   return Boolean(page) && isProtectedPage(page) && !canEdit;
 }
+
+// A page hidden from logged-out users is replaced by the home dashboard (null) on logout.
+export function pageForAuthState(page, canEdit) {
+  return isHiddenWhenLoggedOut(page) && !canEdit ? null : page;
+}
