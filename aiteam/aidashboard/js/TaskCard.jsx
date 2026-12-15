@@ -10,7 +10,8 @@ import { waitingDuration, showStuckIcon, STUCK_TASK_TOOLTIP } from "./waitingDur
 import { descendantCapabilities } from "./groupByParent.js";
 import { isSubtasksOpen, subtaskPercent } from "./subtaskExpand.js";
 import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass, smallViewPctBadgeClass } from "./subtaskStatusColor.js";
-import { truncateTitle } from "./cardDetailLevel.js";
+import { useState } from "react";
+import { detailLevelLayout, truncateTitle } from "./cardDetailLevel.js";
 import { useAuth } from "./auth.jsx";
 
 function hasLabelIgnoreCase(labels, label) {
@@ -41,7 +42,7 @@ export default function TaskCard({
   task,
   depth = 0,
   items,
-  layout,
+  layout: baseLayout,
   working,
   childWorking,
   approvalLabels,
@@ -52,9 +53,17 @@ export default function TaskCard({
   actions,
   waiting,
   onOpen,
-  expanded = false,
-  onToggleExpand,
+  expanded: expandedProp,
+  onToggleExpand: onToggleExpandProp,
 }) {
+  // Controlled when the parent supplies onToggleExpand; otherwise the card keeps its own expansion state
+  // so the expand/collapse behaviour also works where the parent only passes onOpen.
+  const [localExpanded, setLocalExpanded] = useState(false);
+  const controlled = typeof onToggleExpandProp === "function";
+  const expanded = controlled ? expandedProp === true : localExpanded;
+  const onToggleExpand = controlled ? onToggleExpandProp : () => setLocalExpanded((v) => !v);
+  // Uncontrolled: an expanded card in small view is shown at medium detail (with the collapse chevron).
+  const layout = !controlled && expanded && baseLayout?.level === "small" ? detailLevelLayout("medium") : baseLayout;
   const { canEdit } = useAuth();
   const setDetailKey = onOpen;
   const { subtaskOverrides, toggleSubtasks, mergeRequestedKeys, mergeBusy, mergeError, requestMerge, approveBusy, approveError, requestApprove } = actions;
