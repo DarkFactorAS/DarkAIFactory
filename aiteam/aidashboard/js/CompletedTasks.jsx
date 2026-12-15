@@ -3,6 +3,7 @@ import useApiData from "./useApiData.js";
 import { POLL_INTERVAL_MS } from "./agentApi.js";
 import { formatCost, formatDuration } from "./AgentMetrics.jsx";
 import TaskDetail from "./TaskDetail.jsx";
+import CompletedDayOverlay from "./CompletedDayOverlay.jsx";
 import { jiraProjectOf } from "./JiraIssues.jsx";
 import { useProjectSelection } from "./useProjectSelection.jsx";
 import { bucketByLocalDay, truncateTitle } from "./completedTasksChart.js";
@@ -25,6 +26,7 @@ function barTooltip(bucket) {
 export default function CompletedTasks() {
   const [selectedDayKey, setSelectedDayKey] = useState(null);
   const [detailKey, setDetailKey] = useState(null);
+  const [overlayOpen, setOverlayOpen] = useState(false);
   const { isSelected, selected } = useProjectSelection();
   // Ask the server for the selected projects before loading completed tasks.
   const projectsParam = selected?.length ? `&projects=${encodeURIComponent(selected.join(","))}` : "";
@@ -102,6 +104,14 @@ export default function CompletedTasks() {
       )}
       {buckets && !error && selectedBucket && (
         <div data-testid="completed-day-panel" className="mt-4 border-t border-slate-200 pt-3 dark:border-slate-700">
+          <button
+            type="button"
+            data-testid="completed-day-all-tasks"
+            onClick={() => setOverlayOpen(true)}
+            className="mb-2 text-sm text-blue-600 underline hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
+          >
+            All tasks
+          </button>
           <div className="mb-2 flex items-center justify-between gap-2">
             <h3 className="text-sm font-semibold">{selectedBucket.label}</h3>
             <button
@@ -136,6 +146,9 @@ export default function CompletedTasks() {
             </ul>
           )}
         </div>
+      )}
+      {overlayOpen && selectedBucket && (
+        <CompletedDayOverlay day={selectedBucket.dateKey} projects={selected} onClose={() => setOverlayOpen(false)} />
       )}
       {detailKey && <TaskDetail taskKey={detailKey} readOnly onOpenTask={setDetailKey} onClose={() => setDetailKey(null)} />}
     </section>

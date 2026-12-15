@@ -84,6 +84,7 @@ builder.Services.AddScoped<ISolvedTaskSource>(services => new TaskSolvedSource(
     services.GetRequiredService<IntegrationSettings>().Dashboard,
     services.GetRequiredService<WorkflowLabelRepository>().Load));
 builder.Services.AddScoped<IDoneTaskSource>(services => new TaskDoneSource(services.GetRequiredService<ITaskStore>()));
+builder.Services.AddScoped<ICompletedDaySource>(services => new TaskDoneSource(services.GetRequiredService<ITaskStore>()));
 
 var app = builder.Build();
 // Static files (the SPA shell and its assets) are public; they hold no data. They must run
@@ -143,6 +144,7 @@ app.MapGet("/api/tasks/active-ai", async (
 
 app.MapGet("/api/stats/solved-by-project", SolvedByProjectEndpoint.HandleAsync);
 app.MapGet("/api/tasks/completed", CompletedTasksEndpoint.HandleAsync);
+app.MapGet("/api/tasks/completed/detail", CompletedTasksEndpoint.HandleDetailAsync);
 AgentTaskEndpoints.Map(app);
 AgentEndpoints.Map(app);
 LlmModelEndpoints.Map(app);

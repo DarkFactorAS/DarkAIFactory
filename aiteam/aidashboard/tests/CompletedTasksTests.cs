@@ -366,4 +366,91 @@ public sealed class CompletedTasksTests
         Assert.Contains("\"key\":\"DFAI-1\"", json);
         Assert.Equal(["DFAI"], done.LastProjectKeys);
     }
+
+    private sealed class FakeDay(IReadOnlyList<DayMasterTask> masters) : ICompletedDaySource
+    {
+        public Task<IReadOnlyList<DayMasterTask>> GetMastersCompletedOnAsync(
+            IReadOnlyCollection<string> projectKeys, DateOnly day, CancellationToken cancellationToken) =>
+            Task.FromResult(masters);
+    }
+
+    private static Task<IResult> Detail(ICompletedDaySource source, FakeTasks tasks, string? day) =>
+        CompletedTasksEndpoint.HandleDetailAsync(source, new FakeAgents("DFAI"), tasks, CancellationToken.None, day);
+
+    [Fact]
+    public async Task Detail_master_with_subtasks_done_other_days_rolls_up_totals()
+    {
+        var source = new FakeDay([new DayMasterTask("DFAI-1", "Master", "Desc",
+            [new DaySubtask("DFAI-2", "Sub A"), new DaySubtask("DFAI-3", "Sub B")])]);
+        var tasks = new FakeTasks([Totals("DFAI-1", 1m, 1000), Totals("DFAI-2", 2m, 2000), Totals("DFAI-3", 0.5m, 500)]);
+
+        var list = Assert.IsType<Ok<List<CompletedDayMasterDto>>>(await Detail(source, tasks, "2026-01-02")).Value!;
+
+        var master = Assert.Single(list);
+        Assert.Equal("Desc", master.Description);
+        Assert.Equal(3.5m, master.CostUsd);
+        Assert.Equal(3500, master.AiDurationMs);
+        Assert.Equal(["DFAI-2", "DFAI-3"], master.Subtasks.Select(s => s.Key));
+        Assert.Equal(2m, master.Subtasks[0].CostUsd);
+    }
+
+    [Fact]
+    public async Task Detail_master_without_subtasks_uses_own_totals()
+    {
+        var source = new FakeDay([new DayMasterTask("DFAI-1", "Solo", "d", [])]);
+
+        var list = Assert.IsType<Ok<List<CompletedDayMasterDto>>>(
+            await Detail(source, new FakeTasks([Totals("DFAI-1", 1.5m, 10)]), "2026-01-02")).Value!;
+
+        Assert.Equal(1.5m, list.Single().CostUsd);
+        Assert.Empty(list.Single().Subtasks);
+    }
+
+    [Fact]
+    public async Task Detail_sorts_masters_by_key()
+    {
+        var source = new FakeDay([new DayMasterTask("DFAI-B", "b", "", []), new DayMasterTask("DFAI-A", "a", "", [])]);
+
+        var list = Assert.IsType<Ok<List<CompletedDayMasterDto>>>(
+            await Detail(source, new FakeTasks(), "2026-01-02")).Value!;
+
+        Assert.Equal(["DFAI-A", "DFAI-B"], list.Select(m => m.Key));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("2026-13-01")]
+    [InlineData("02/01/2026")]
+    public async Task Detail_invalid_day_returns_400(string? day)
+    {
+        var result = await Detail(new FakeDay([]), new FakeTasks(), day);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
+    }
+
+    [Fact]
+    public async Task Done_source_day_detail_excludes_subtask_only_days_and_includes_all_subtasks()
+    {
+        var store = new InMemoryTaskStore();
+        var master = store.Create(new NewWorkTask("DFAI", "Master", "Master desc", TaskFlowSteps.InProgress));
+        var subA = store.Create(new NewWorkTask("DFAI", "A", "", TaskFlowSteps.InProgress, TaskIssueTypes.SubTask, master.Key));
+        var subB = store.Create(new NewWorkTask("DFAI", "B", "", TaskFlowSteps.Selected, TaskIssueTypes.SubTask, master.Key));
+        var onlySubsMaster = store.Create(new NewWorkTask("DFAI", "Other", "", TaskFlowSteps.InProgress));
+        var orphanSub = store.Create(new NewWorkTask("DFAI", "C", "", TaskFlowSteps.InProgress, TaskIssueTypes.SubTask, onlySubsMaster.Key));
+        store.MoveTo(subA.Key, TaskFlowSteps.Done);
+        store.MoveTo(orphanSub.Key, TaskFlowSteps.Done);
+        store.MoveTo(master.Key, TaskFlowSteps.Done);
+        var today = DateOnly.FromDateTime(store.Find(master.Key)!.CompletedAt!.Value);
+        var source = new TaskDoneSource(store);
+
+        var masters = await source.GetMastersCompletedOnAsync(["DFAI"], today, CancellationToken.None);
+        var none = await source.GetMastersCompletedOnAsync(["DFAI"], today.AddDays(-5), CancellationToken.None);
+
+        var result = Assert.Single(masters);
+        Assert.Equal(master.Key, result.Key);
+        Assert.Equal("Master desc", result.Description);
+        Assert.Equal([subA.Key, subB.Key], result.Subtasks.Select(s => s.Key));
+        Assert.Empty(none);
+    }
 }

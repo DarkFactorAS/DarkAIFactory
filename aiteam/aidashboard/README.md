@@ -534,6 +534,13 @@ with "×". Clicking a key opens the read-only task details dialog (`js/TaskDetai
 and conversation. No Edit, Move to, Start, merge/approve, comment input or other mutating control is shown, even when logged in; it only calls GET endpoints. Esc, ×, or a backdrop click closes it.
 The "Completed tasks" section sits in the right column (below the Jira issues panel) and refreshes on the 30 s poll.
 
+`GET /api/tasks/completed/detail?day=yyyy-MM-dd` (public read, no login; DFAI-522) returns the master tasks completed on that day,
+each with all of its subtasks: `[{"key", "title", "description", "costUsd", "aiDurationMs", "subtasks": [{"key", "title", "costUsd", "aiDurationMs"}]}]`,
+ordered by master key. Only masters completed on that day are returned, and every one of their subtasks is included, whatever the subtask's own status or
+completion day. A master's `costUsd` and `aiDurationMs` are rolled up: the sum of its own runs and all its subtasks' values (`null` when none reported one;
+a subtask without runs has `null`). Optional `utcOffsetMinutes` (-840..840, minutes east of UTC) selects the client's local calendar day.
+An invalid or missing `day` (not `yyyy-MM-dd`) or an out-of-range `utcOffsetMinutes` returns 400 with `{"error": ...}`; failures return 500 with a generic message.
+
 Selection and field semantics:
 
 - A completed task is one in a flow step of the Done category, in the builder projects (the same project set as
