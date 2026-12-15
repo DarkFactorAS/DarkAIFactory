@@ -53,8 +53,11 @@ public static class TaskWaiting
     public const string NeedsCloserLookFlag = "aiagent-needs-closer-look";
     public const string ReviewStuckFlag = "aiagent-review-stuck";
 
-    public static bool IsWaiting(IEnumerable<string> flags, string approvalFlag = ApprovalFlag)
+    public static bool IsWaiting(
+        IEnumerable<string> flags, string approvalFlag = ApprovalFlag, bool isDone = false)
     {
+        // A task in a Done flow step never waits for anybody, whatever flags or labels it still carries.
+        if (isDone) return false;
         var set = new HashSet<string>(flags, StringComparer.OrdinalIgnoreCase);
         var awaitingUser = set.Contains(SparringFlags.Sparring) &&
                            !set.Contains(SparringFlags.TechDiscussion) && !set.Contains(SparringFlags.Approved);
@@ -538,7 +541,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         }
 
         var approvalLabel = ReadApprovalLabel(connection, transaction);
-        var isWaiting = TaskWaiting.IsWaiting(ReadFlagsLocked(connection, transaction, taskId), approvalLabel);
+        var moveFlags = ReadFlagsLocked(connection, transaction, taskId);
         using (var command = CreateTransactionCommand(
             """
             UPDATE `agent_tasks` t
@@ -560,6 +563,9 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             command.ExecuteNonQuery();
         }
 
+        // Entering a Done step always ends waiting, whatever flags remain (flags and labels stay untouched).
+        var isWaiting = TaskWaiting.IsWaiting(
+            moveFlags, approvalLabel, ReadIsDoneLocked(connection, transaction, taskId));
         if (!isWaiting)
         {
             using var waiting = CreateTransactionCommand(
@@ -619,7 +625,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
 
         var flag = approve ? SparringFlags.Approved : SparringFlags.TechDiscussion;
         var approvalLabel = ReadApprovalLabel(connection, transaction);
-        var wasWaiting = TaskWaiting.IsWaiting(flags, approvalLabel);
+        var wasWaiting = TaskWaiting.IsWaiting(flags, approvalLabel, ReadIsDoneLocked(connection, transaction, taskId));
         flags.Add(flag);
         if (!approve) flags.Remove(SparringFlags.Ready);
         using (var register = CreateTransactionCommand(
@@ -674,7 +680,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 }
             }
         }
-        var isWaiting = TaskWaiting.IsWaiting(flags, approvalLabel);
+        var isWaiting = TaskWaiting.IsWaiting(flags, approvalLabel, ReadIsDoneLocked(connection, transaction, taskId));
         if (!(isWaiting && wasWaiting))
         {
             using var waiting = CreateTransactionCommand(
@@ -786,7 +792,8 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
 
         var approvalLabel = ReadApprovalLabel(connection, transaction);
         var previousFlags = ReadFlagsLocked(connection, transaction, taskId);
-        var wasWaiting = TaskWaiting.IsWaiting(previousFlags, approvalLabel);
+        var wasWaiting = TaskWaiting.IsWaiting(
+            previousFlags, approvalLabel, ReadIsDoneLocked(connection, transaction, taskId));
         var wasWaitingBeforeSparringChange = WasWaitingBeforeSparringChange(previousFlags, approvalLabel);
         var changed = mutate(connection, transaction, taskId);
         if (changed > 0)
@@ -798,7 +805,9 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 touch.ExecuteNonQuery();
             }
 
-            var isWaiting = TaskWaiting.IsWaiting(ReadFlagsLocked(connection, transaction, taskId), approvalLabel);
+            var isWaiting = TaskWaiting.IsWaiting(
+                ReadFlagsLocked(connection, transaction, taskId), approvalLabel,
+                ReadIsDoneLocked(connection, transaction, taskId));
             // Reconcile newly waiting sparring rows without changing older waiting rows whose timestamp is unknown.
             if (!(isWaiting && wasWaiting && wasWaitingBeforeSparringChange))
             {
@@ -832,6 +841,17 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         return read.ExecuteScalar() is string label && !string.IsNullOrWhiteSpace(label)
             ? label.Trim()
             : TaskWaiting.ApprovalFlag;
+    }
+
+    /// <summary>Whether the task's current flow step has category Done (only that category counts as done).</summary>
+    private static bool ReadIsDoneLocked(IDbConnection connection, IDbTransaction transaction, long taskId)
+    {
+        using var read = CreateTransactionCommand(
+            "SELECT s.`category` FROM `agent_tasks` t JOIN `task_flow_steps` s ON s.`step_key` = t.`flow_step` " +
+            "WHERE t.`id` = @task",
+            connection, transaction, ("@task", taskId));
+        return read.ExecuteScalar() is string category &&
+               string.Equals(category, nameof(TaskStepCategory.Done), StringComparison.OrdinalIgnoreCase);
     }
 
     private static List<string> ReadFlagsLocked(IDbConnection connection, IDbTransaction transaction, long taskId)
@@ -1070,9 +1090,10 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             }
 
             var approvalLabel = ReadApprovalLabel(connection, transaction);
-            var wasWaiting = TaskWaiting.IsWaiting(currentFlags, approvalLabel);
+            var isDone = ReadIsDoneLocked(connection, transaction, expectedTask.Id);
+            var wasWaiting = TaskWaiting.IsWaiting(currentFlags, approvalLabel, isDone);
             var wasWaitingBeforeSparringChange = WasWaitingBeforeSparringChange(currentFlags, approvalLabel);
-            var isWaitingAfter = TaskWaiting.IsWaiting(currentFlags.Concat(flags), approvalLabel);
+            var isWaitingAfter = TaskWaiting.IsWaiting(currentFlags.Concat(flags), approvalLabel, isDone);
 
             using (var update = CreateTransactionCommand(
                 """
@@ -1243,10 +1264,22 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         if (Volatile.Read(ref sparringBackfillDone) == 1) return;
         try
         {
+            // Done tasks never wait: clear stale waiting_since left on them.
+            using (var cleanup = connectionFactory.CreateCommand(
+                """
+                UPDATE `agent_tasks` t SET t.`waiting_since` = NULL, t.`updated` = t.`updated`
+                WHERE t.`waiting_since` IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM `task_flow_steps` s WHERE s.`step_key` = t.`flow_step` AND s.`category` = 'Done')
+                """))
+            {
+                cleanup.ExecuteNonQuery();
+            }
+
             using var command = connectionFactory.CreateCommand(
                 $"""
                 UPDATE `agent_tasks` t SET t.`waiting_since` = @now, t.`updated` = t.`updated`
                 WHERE t.`waiting_since` IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM `task_flow_steps` s WHERE s.`step_key` = t.`flow_step` AND s.`category` = 'Done')
                   AND EXISTS (SELECT 1 FROM `agent_task_flags` f WHERE f.`task_id` = t.`id` AND f.`flag_key` = @sparring)
                   AND NOT EXISTS (SELECT 1 FROM `agent_task_flags` f WHERE f.`task_id` = t.`id` AND f.`flag_key` IN
                       (@tech, @approved, @ready, @closer,

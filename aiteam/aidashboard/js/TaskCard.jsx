@@ -60,7 +60,7 @@ export default function TaskCard({
   const subtask = depth > 0;
 const highlighted = working || childWorking;
 const sparring = sparringState(task.flags);
-const waitingForInput = waitingForInputRule(task.labels, approvalLabels, sparring?.canApprove);
+const waitingForInput = waitingForInputRule(task.labels, approvalLabels, sparring?.canApprove, task.done === true);
 // Backlog tasks are not started yet: a dotted border sets them apart (darker, so the dots stay visible).
 const backlog = task.statusKey === "Backlog";
 const keyButton = (
@@ -193,9 +193,17 @@ const capabilityChips = layout.level === "small"
       </span>
     ))
   : null;
-const waitingIconShown = layout.level === "small" && (waitingForInput || task.waitingSince);
+// The server aggregates a parent's waitingSince from all subtasks; ignore a value that only comes from Done subtasks,
+// unless the parent itself is waiting (its own timestamp was replaced server-side, so keep the closest available one).
+const openSubWaits = (task.subtasks ?? []).filter((s) => !s.done && s.waitingSince).map((s) => s.waitingSince);
+const doneSubWaits = (task.subtasks ?? []).filter((s) => s.done && s.waitingSince).map((s) => s.waitingSince);
+const taskWaitingSince =
+  task.waitingSince && doneSubWaits.includes(task.waitingSince) && !openSubWaits.includes(task.waitingSince)
+    ? openSubWaits.sort()[0] ?? (waitingForInput ? task.waitingSince : null)
+    : task.waitingSince;
+const waitingIconShown = layout.level === "small" && !task.done && (waitingForInput || taskWaitingSince);
 const humanInputIcon = waitingIconShown ? (
-  <WaitingIcon waitingSince={task.waitingSince} nowMs={nowMs} thresholdMinutes={waitingAlertMinutes} />
+  <WaitingIcon waitingSince={taskWaitingSince} nowMs={nowMs} thresholdMinutes={waitingAlertMinutes} />
 ) : layout.level === "small" && showStuckIcon(task.stuck, waitingIconShown) ? (
   <WaitingIcon testId="ai-task-stuck-icon" tooltip={STUCK_TASK_TOOLTIP} />
 ) : null;
@@ -349,7 +357,7 @@ const openProps = {
           >
             <span className="font-semibold">{sub.key}</span> {sub.summary}
           </button>
-          {(sub.waitingSince || waitingForInputRule(sub.flags, approvalLabels, false)) && (
+          {!sub.done && (sub.waitingSince || waitingForInputRule(sub.flags, approvalLabels, false)) && (
             <WaitingIcon
               waitingSince={sub.waitingSince}
               nowMs={nowMs}

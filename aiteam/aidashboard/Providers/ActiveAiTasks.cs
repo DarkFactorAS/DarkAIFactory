@@ -13,6 +13,9 @@ public sealed record ActiveAiTask(string Key, string Summary, string Status, str
     public IReadOnlyList<string> Flags => Labels;
 
     public string StatusKey { get; init; } = string.Empty;
+
+    /// <summary>True when the task's flow step is in the Done category.</summary>
+    public bool Done { get; init; }
     public IReadOnlyList<string> FlagNames { get; init; } = [];
     public string? JiraKey { get; init; }
     public string? ParentKey { get; init; }
@@ -317,6 +320,7 @@ public sealed class ActiveAiTaskService(
             task.Description, task.Flags)
         {
             StatusKey = task.StepKey,
+            Done = steps.FirstOrDefault(step => step.Key == task.StepKey)?.Category == TaskStepCategory.Done,
             FlagNames = task.Flags.Select(flag => flagNames.GetValueOrDefault(flag, flag)).ToList(),
             JiraKey = task.JiraKey,
             ParentKey = task.ParentKey,
