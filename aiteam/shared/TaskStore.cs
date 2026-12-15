@@ -544,7 +544,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             UPDATE `agent_tasks` t
             JOIN `task_flow_steps` target ON target.`step_key` = @step
             LEFT JOIN `task_flow_steps` source_step ON source_step.`step_key` = t.`flow_step`
-            SET t.`step_entered_at` = CASE WHEN t.`step_entered_at` IS NULL OR t.`flow_step` <> @step
+            SET t.`step_entered_at` = CASE WHEN t.`step_entered_at` IS NULL OR source_step.`step_key` IS NULL OR source_step.`step_key` <> @step
                     THEN CURRENT_TIMESTAMP ELSE t.`step_entered_at` END,
                 t.`flow_step` = @step, t.`updated` = CURRENT_TIMESTAMP,
                 t.`completed_at` = CASE
@@ -649,7 +649,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                   UPDATE `agent_tasks` t
                   JOIN `task_flow_steps` target ON target.`step_key` = @step
                   LEFT JOIN `task_flow_steps` source_step ON source_step.`step_key` = t.`flow_step`
-                  SET t.`step_entered_at` = CASE WHEN t.`step_entered_at` IS NULL OR t.`flow_step` <> @step
+                  SET t.`step_entered_at` = CASE WHEN t.`step_entered_at` IS NULL OR source_step.`step_key` IS NULL OR source_step.`step_key` <> @step
                           THEN CURRENT_TIMESTAMP ELSE t.`step_entered_at` END,
                       t.`flow_step` = @step, t.`updated` = CURRENT_TIMESTAMP,
                       t.`completed_at` = CASE
