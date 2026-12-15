@@ -4,9 +4,9 @@ namespace dbmigration.Repository;
 
 /// <summary>
 /// Adds <c>agent_tasks.step_entered_at</c> (when a task entered its current flow step) and backfills existing rows once.
-/// Scope: schema and one-time backfill only. The application (task creation in <c>TaskStore.Create</c> and every
-/// <c>flow_step</c> transition such as <c>TaskStore.MoveTo</c> and the approval update) must set/reset this column in a
-/// coordinated application change; until then new tasks keep it NULL.
+/// Scope: schema and one-time backfill only. The application maintains the column afterwards: task creation
+/// (<c>TaskStore.CreateCore</c>) sets it, and every <c>flow_step</c> transition (<c>TaskStore.MoveTo</c> and the
+/// approval update) resets it.
 /// </summary>
 public static class StepEnteredAtPatcher
 {
