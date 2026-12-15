@@ -188,6 +188,11 @@ export function NewTaskBar({ onCreated }) {
     return () => clearTimeout(timer);
   }, [created]);
 
+  // Focus the Title input whenever the form opens (bar click or chevron).
+  useEffect(() => {
+    if (expanded) titleRef.current?.focus();
+  }, [expanded]);
+
   const canSubmit = !saving && title.trim() && description.trim() && projectKey;
 
   async function submit(event) {
@@ -219,13 +224,23 @@ export function NewTaskBar({ onCreated }) {
     }
   };
 
+  // A click anywhere on the collapsed bar opens it; the mic, engine select and chevron keep their own behaviour.
+  const onBarClick = (e) => {
+    if (!canEdit || expanded) return;
+    if (e.target.closest('[data-testid="mic-button"], [data-testid="speech-engine-select"], [data-testid="description-expand-toggle"]')) return;
+    setExpanded(true);
+  };
+
   const field = "rounded border border-slate-300 bg-white p-2 dark:border-slate-600 dark:bg-slate-900";
 
   return (
     <section
       data-testid="new-task-bar"
       aria-label="New task"
-      className="rounded-lg border border-slate-200 bg-white p-4 shadow-md dark:border-slate-700 dark:bg-slate-800"
+      onClick={onBarClick}
+      className={`rounded-lg border border-slate-200 bg-white p-4 shadow-md dark:border-slate-700 dark:bg-slate-800${
+        canEdit && !expanded ? " cursor-pointer hover:border-sky-400" : ""
+      }`}
     >
       {canEdit ? (
         <form onSubmit={submit} className="flex flex-col gap-2">
