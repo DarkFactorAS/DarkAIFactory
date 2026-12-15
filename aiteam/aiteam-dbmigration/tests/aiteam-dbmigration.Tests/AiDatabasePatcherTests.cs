@@ -125,7 +125,9 @@ public sealed class AiDatabasePatcherTests
             expectedCalls.AddRange([
                 "init:StepEnteredAt",
                 "patch:StepEnteredAt:1", "successful",
-                "patch:StepEnteredAt:2", "successful"
+                "patch:StepEnteredAt:2", "successful",
+                "init:DoneTaskWaitingSince",
+                "patch:DoneTaskWaitingSince:1", "successful"
             ]);
         }
 
