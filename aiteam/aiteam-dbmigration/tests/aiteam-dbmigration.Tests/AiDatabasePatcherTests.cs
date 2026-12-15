@@ -115,10 +115,18 @@ public sealed class AiDatabasePatcherTests
                 "patch:IntegrationSettingsWaitingAlert:2", "successful",
                 "init:IntegrationSettingsStatusOrder",
                 "patch:IntegrationSettingsStatusOrder:1", "successful",
+                "init:IntegrationSettingsStuckTask",
+                "patch:IntegrationSettingsStuckTask:1", "successful",
+                "patch:IntegrationSettingsStuckTask:2", "successful",
                 "init:ProjectKey"
             ]);
             expectedCalls.AddRange(Enumerable.Range(1, 8)
                 .SelectMany(number => new[] { $"patch:ProjectKey:{number}", "successful" }));
+            expectedCalls.AddRange([
+                "init:StepEnteredAt",
+                "patch:StepEnteredAt:1", "successful",
+                "patch:StepEnteredAt:2", "successful"
+            ]);
         }
 
         Assert.Equal(expectedCalls, dbPatcher.Calls);

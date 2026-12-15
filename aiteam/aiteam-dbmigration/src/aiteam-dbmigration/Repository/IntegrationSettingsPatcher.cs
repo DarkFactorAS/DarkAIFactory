@@ -254,4 +254,44 @@ public static class IntegrationSettingsPatcher
             """);
         return patcher.Successful();
     }
+
+    // DFAI-535: Dashboard.StuckTaskMinutes (minutes before a running task is flagged as taking a long time; default 10).
+    // Runs after RunStatusOrder, which owns the previous ck_settings_scope constraint.
+    public static bool RunStuckTaskMinutes(IDBPatcher patcher)
+    {
+        const string system = "IntegrationSettingsStuckTask";
+        patcher.Init(system);
+        patcher.Patch(system, 1,
+            """
+            ALTER TABLE `settings`
+                DROP CONSTRAINT `ck_settings_scope`,
+                ADD CONSTRAINT `ck_settings_scope` CHECK (
+                    (`client` = 'shared' AND `name` NOT IN
+                        ('GitHub.GitHubRepositoryToken', 'Claude.AnthropicApiKey', 'Claude.AgentModel',
+                         'GitHub.AgentModel', 'Jira.JiraPickupLabel', 'Jira.JiraAnalyzedLabel',
+                         'Dashboard.AiLabels', 'Dashboard.ActiveStatuses', 'Dashboard.CardLabels', 'Dashboard.TeamName',
+                         'Dashboard.WaitingAlertMinutes', 'Dashboard.StatusOrder', 'Dashboard.StuckTaskMinutes'))
+                    OR
+                    (`client` = 'aidashboard' AND `name` IN
+                        ('Dashboard.AiLabels', 'Dashboard.ActiveStatuses', 'Dashboard.CardLabels',
+                         'Dashboard.TeamName', 'Dashboard.WaitingAlertMinutes', 'Dashboard.StatusOrder',
+                         'Dashboard.StuckTaskMinutes'))
+                    OR
+                    (`client` = 'aiagent' AND `name` IN
+                        ('GitHub.GitHubRepositoryToken', 'Claude.AnthropicApiKey'))
+                )
+            """);
+        if (!patcher.Successful())
+        {
+            return false;
+        }
+
+        patcher.Patch(system, 2,
+            """
+            INSERT INTO `settings` (`client`, `name`, `value`) VALUES
+                ('aidashboard', 'Dashboard.StuckTaskMinutes', '10')
+            ON DUPLICATE KEY UPDATE `value` = `settings`.`value`
+            """);
+        return patcher.Successful();
+    }
 }

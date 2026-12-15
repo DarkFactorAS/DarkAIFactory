@@ -17,3 +17,10 @@ export function waitingDuration(waitingSince, now, thresholdMinutes) {
   const text = days > 0 ? `${days}d ${hours}h` : hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
   return { text, overThreshold: minutes > threshold };
 }
+
+export const STUCK_TASK_TOOLTIP = "This task has been taking a long time to finish, need investigation?";
+
+// DFAI-537: the stuck icon is shown only for stuck tasks that do not already show the normal waiting icon.
+export function showStuckIcon(stuck, waitingShown) {
+  return stuck === true && !waitingShown;
+}

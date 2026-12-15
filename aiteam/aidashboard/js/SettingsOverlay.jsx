@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./auth.jsx";
-import { getWaitingAlertMinutes, saveTeamName, saveWaitingAlertMinutes } from "./agentApi.js";
+import { getStuckTaskMinutes, getWaitingAlertMinutes, saveStuckTaskMinutes, saveTeamName, saveWaitingAlertMinutes } from "./agentApi.js";
 import { MAX_TEAM_NAME_LENGTH, useTeamName } from "./useTeamName.jsx";
 
 // Settings overlay: a native <dialog> opened with showModal() (top layer, inert page, focus trap,
@@ -16,6 +16,9 @@ export default function SettingsOverlay({ onClose }) {
   const [minutes, setMinutes] = useState("60");
   const [minutesError, setMinutesError] = useState(null);
   const [minutesSaving, setMinutesSaving] = useState(false);
+  const [stuckMinutes, setStuckMinutes] = useState("10");
+  const [stuckError, setStuckError] = useState(null);
+  const [stuckSaving, setStuckSaving] = useState(false);
   const titleId = "settings-title";
   const syncedTeamName = useRef(teamName);
 
@@ -47,6 +50,35 @@ export default function SettingsOverlay({ onClose }) {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    getStuckTaskMinutes()
+      .then((body) => {
+        if (!cancelled && Number.isInteger(body?.stuckTaskMinutes)) setStuckMinutes(String(body.stuckTaskMinutes));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const stuckValid = /^[0-9]+$/.test(stuckMinutes.trim()) && Number(stuckMinutes) >= 1;
+
+  async function handleSaveStuck(event) {
+    event.preventDefault();
+    if (!canEdit || !stuckValid || stuckSaving) return;
+    setStuckSaving(true);
+    setStuckError(null);
+    try {
+      const saved = await saveStuckTaskMinutes(Number(stuckMinutes));
+      if (Number.isInteger(saved?.stuckTaskMinutes)) setStuckMinutes(String(saved.stuckTaskMinutes));
+    } catch (e) {
+      setStuckError(e.message);
+    } finally {
+      setStuckSaving(false);
+    }
+  }
 
   const minutesValid = /^[0-9]+$/.test(minutes.trim()) && Number(minutes) >= 1;
 
@@ -185,6 +217,41 @@ export default function SettingsOverlay({ onClose }) {
                 className="rounded bg-slate-900 dark:bg-sky-700 px-3 py-1 text-sm font-semibold text-white disabled:opacity-50"
               >
                 {minutesSaving ? "Saving..." : "Save"}
+              </button>
+            </div>
+          )}
+        </form>
+        <form onSubmit={handleSaveStuck} className="mt-4 space-y-2 border-t border-slate-200 dark:border-slate-700 pt-3">
+          <label htmlFor="settings-stuck-task-minutes" className="block text-sm font-semibold">
+            Long-running task threshold (minutes)
+          </label>
+          <input
+            id="settings-stuck-task-minutes"
+            data-testid="settings-stuck-task-minutes"
+            type="number"
+            min="1"
+            step="1"
+            value={stuckMinutes}
+            readOnly={!canEdit}
+            onChange={(e) => setStuckMinutes(e.target.value)}
+            className="w-32 rounded border border-slate-300 dark:border-slate-600 dark:bg-slate-900 p-2 text-sm"
+          />
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            A task running longer than this is flagged as taking a long time. Must be at least 1; the default is 10.
+          </p>
+          {stuckError && (
+            <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+              {stuckError}
+            </p>
+          )}
+          {canEdit && (
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={stuckSaving || !stuckValid}
+                className="rounded bg-slate-900 dark:bg-sky-700 px-3 py-1 text-sm font-semibold text-white disabled:opacity-50"
+              >
+                {stuckSaving ? "Saving..." : "Save"}
               </button>
             </div>
           )}

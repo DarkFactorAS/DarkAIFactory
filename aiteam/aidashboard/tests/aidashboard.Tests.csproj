@@ -14,6 +14,7 @@
     <Compile Include="DashboardSettingsEndpointsTests.cs" />
     <Compile Include="TeamNameEndpointsTests.cs" />
     <Compile Include="WaitingAlertMinutesTests.cs" />
+    <Compile Include="StuckTaskMinutesTests.cs" />
     <Compile Include="AgentTaskEndpointsTests.cs" />
     <Compile Include="AgentEndpointsTests.cs" />
     <Compile Include="LlmProviderEndpointsTests.cs" />

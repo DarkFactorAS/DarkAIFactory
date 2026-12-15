@@ -1,3 +1,4 @@
+using AiDashboard.Agents;
 using AiTeam.Configuration;
 using AiTeam.Tasks;
 
@@ -19,6 +20,12 @@ public sealed record ActiveAiTask(string Key, string Summary, string Status, str
     /// <summary>UTC ISO 8601 time since which the task waits for a human, or null. For a mastertask: the oldest
     /// waiting subtask's value, falling back to its own.</summary>
     public string? WaitingSince { get; init; }
+
+    /// <summary>True when the task (for a mastertask: any subtask) is stuck; see <see cref="StuckContext"/>.</summary>
+    public bool Stuck { get; init; }
+
+    /// <summary>UTC ISO 8601 time since which the task is stuck, or null. For a mastertask: the oldest stuck subtask's value.</summary>
+    public string? StuckSince { get; init; }
 
     /// <summary>Why the ready pull request is not merged automatically (agent_pull_requests.auto_merge_blocked).</summary>
     public string? AutoMergeBlocked { get; init; }
@@ -42,6 +49,81 @@ public sealed record ActiveAiSubtask(string Key, string Summary, string Status, 
 
     /// <summary>UTC ISO 8601 time since which the subtask waits for a human, or null.</summary>
     public string? WaitingSince { get; init; }
+
+    /// <summary>True when the subtask is stuck; see <see cref="StuckContext"/>.</summary>
+    public bool Stuck { get; init; }
+
+    /// <summary>UTC ISO 8601 time since which the subtask is stuck, or null.</summary>
+    public string? StuckSince { get; init; }
+}
+
+/// <summary>
+/// Decides which tasks are stuck: not Backlog or Done, not waiting for a human (<c>WaitingSince</c> is set), not
+/// claimed by a working agent (the task itself or its mastertask) and in the step for longer than the threshold
+/// (<c>Dashboard.StuckTaskMinutes</c>, counted from <c>StepEnteredAt</c>, else <c>Updated</c>).
+/// </summary>
+public sealed class StuckContext(
+    IReadOnlySet<string> claimedKeys, DateTime now, TimeSpan threshold, IReadOnlyList<TaskFlowStep> steps)
+{
+    // Same rule as the client's isStale (STALE_AFTER_POLLS * POLL_INTERVAL_MS).
+    private static readonly TimeSpan HeartbeatTimeout = TimeSpan.FromSeconds(90);
+    private static readonly string[] WorkCapabilities = ["planning", "builder", "review"];
+
+    public static StuckContext Create(
+        IntegrationSettings settings, IEnumerable<AgentView> agents, DateTime now, IReadOnlyList<TaskFlowStep> steps) =>
+        new(ClaimedKeys(agents, now), now, TimeSpan.FromMinutes(settings.Dashboard.StuckTaskMinutes), steps);
+
+    /// <summary>Lower-cased issue keys of enabled, online, running agents (same signal as the client's workingIssueKeys).</summary>
+    public static HashSet<string> ClaimedKeys(IEnumerable<AgentView> agents, DateTime now)
+    {
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var agent in agents)
+        {
+            if (agent.Status is not { } status || !agent.Enabled || status.State != "Running" ||
+                string.IsNullOrEmpty(status.CurrentIssueKey) || status.HeartbeatAt is not { } heartbeat ||
+                now - DateTime.SpecifyKind(heartbeat, DateTimeKind.Utc) > HeartbeatTimeout)
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrEmpty(status.CurrentCapability) &&
+                !WorkCapabilities.Contains(status.CurrentCapability.ToLowerInvariant()))
+            {
+                continue;
+            }
+
+            keys.Add(status.CurrentIssueKey);
+        }
+
+        return keys;
+    }
+
+    /// <summary>The time the task has been stuck since, or null when it is not stuck by its own state.</summary>
+    public DateTime? OwnSince(WorkTask task)
+    {
+        var category = steps.FirstOrDefault(step => step.Key == task.StepKey)?.Category;
+        if (task.StepKey == TaskFlowSteps.Backlog || category is null or TaskStepCategory.Done ||
+            task.WaitingSince is not null || claimedKeys.Contains(task.Key) ||
+            (task.ParentKey is { } parent && claimedKeys.Contains(parent)))
+        {
+            return null;
+        }
+
+        var since = task.StepEnteredAt ?? task.Updated;
+        return now - since > threshold ? since : null;
+    }
+
+    /// <summary>For a task with subtasks the oldest stuck subtask's time; otherwise <see cref="OwnSince"/>.</summary>
+    public DateTime? Since(WorkTask task, IReadOnlyCollection<WorkTask> subtasks)
+    {
+        if (subtasks.Count == 0)
+        {
+            return OwnSince(task);
+        }
+
+        var stuck = subtasks.Select(OwnSince).Where(since => since is not null).ToList();
+        return stuck.Count == 0 ? null : stuck.Min();
+    }
 }
 
 public interface IActiveAiTaskService
@@ -66,8 +148,11 @@ public interface IActiveAiTaskService
 // recently updated tasks are chosen, then shown in a stable order by task key (project key, then the number, so
 // DFAI-9 comes before DFAI-10).
 public sealed class ActiveAiTaskService(
-    ITaskStore store, IntegrationSettings settings, Func<IReadOnlyList<string>> projectKeys) : IActiveAiTaskService
+    ITaskStore store, IntegrationSettings settings, Func<IReadOnlyList<string>> projectKeys,
+    Func<IReadOnlyList<AgentView>>? agents = null, TimeProvider? clock = null) : IActiveAiTaskService
 {
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
     public const int MaxTasks = 50;
 
     public Task<IReadOnlyList<ActiveAiTask>> GetActiveAsync(
@@ -82,8 +167,9 @@ public sealed class ActiveAiTaskService(
 
         var steps = store.GetSteps();
         var flags = FlagNames();
-        var children = SubtasksOf(tasks, keys, steps);
-        var ordered = tasks.Select(task => WithSubtasks(Map(task, steps, flags), children)).ToList();
+        var stuck = Stuck(steps);
+        var children = SubtasksOf(tasks, keys, steps, stuck);
+        var ordered = tasks.Select(task => WithSubtasks(Map(task, steps, flags, stuck), children)).ToList();
         ordered.Sort(CompareByKey);
         return Task.FromResult<IReadOnlyList<ActiveAiTask>>(ordered);
     }
@@ -91,6 +177,9 @@ public sealed class ActiveAiTaskService(
     public Task<int> CountActiveAsync(
         CancellationToken cancellationToken, IReadOnlyCollection<string>? excludedProjects = null) =>
         Task.FromResult(Query(ProjectKeys(excludedProjects), null).Count);
+
+    private StuckContext Stuck(IReadOnlyList<TaskFlowStep> steps) =>
+        StuckContext.Create(settings, agents?.Invoke() ?? [], _clock.GetUtcNow().UtcDateTime, steps);
 
     private IReadOnlyList<string> ProjectKeys(IReadOnlyCollection<string>? excludedProjects) =>
         projectKeys()
@@ -155,24 +244,26 @@ public sealed class ActiveAiTaskService(
         }
 
         var steps = store.GetSteps();
-        var children = SubtasksOf([task], projectKeys(), steps);
-        return Task.FromResult<ActiveAiTask?>(WithSubtasks(Map(task, steps, FlagNames()), children));
+        var stuck = Stuck(steps);
+        var children = SubtasksOf([task], projectKeys(), steps, stuck);
+        return Task.FromResult<ActiveAiTask?>(WithSubtasks(Map(task, steps, FlagNames(), stuck), children));
     }
 
     // Subtasks come from the store (not the visible cards), so Done subtasks count too. Only in-scope projects.
     private ILookup<string, ActiveAiSubtask> SubtasksOf(
-        IReadOnlyList<WorkTask> parents, IReadOnlyList<string> scope, IReadOnlyList<TaskFlowStep> steps)
+        IReadOnlyList<WorkTask> parents, IReadOnlyList<string> scope, IReadOnlyList<TaskFlowStep> steps,
+        StuckContext? stuck)
     {
         if (parents.Count == 0 || scope.Count == 0)
         {
-            return Array.Empty<WorkTask>().ToLookup(t => string.Empty, t => ToSubtask(t, steps));
+            return Array.Empty<WorkTask>().ToLookup(t => string.Empty, t => ToSubtask(t, steps, stuck));
         }
 
         var parentKeys = parents.Select(parent => parent.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return store.Search(new TaskQuery(scope))
             .Where(child => child.IsSubTask && child.ParentKey is { } parent && parentKeys.Contains(parent))
             .OrderBy(child => child.Key, Comparer<string>.Create((a, b) => CompareKeys(a, b)))
-            .ToLookup(child => child.ParentKey!, child => ToSubtask(child, steps), StringComparer.OrdinalIgnoreCase);
+            .ToLookup(child => child.ParentKey!, child => ToSubtask(child, steps, stuck), StringComparer.OrdinalIgnoreCase);
     }
 
     internal static int CompareKeys(string left, string right)
@@ -184,12 +275,15 @@ public sealed class ActiveAiTaskService(
             : string.CompareOrdinal(left, right);
     }
 
-    internal static ActiveAiSubtask ToSubtask(WorkTask task, IReadOnlyList<TaskFlowStep> steps)
+    internal static ActiveAiSubtask ToSubtask(
+        WorkTask task, IReadOnlyList<TaskFlowStep> steps, StuckContext? stuck = null)
     {
+        var stuckSince = stuck?.OwnSince(task);
         var step = steps.FirstOrDefault(s => s.Key == task.StepKey);
         return new ActiveAiSubtask(task.Key, task.Title, step?.Name ?? task.StepKey, task.StepKey,
             step?.Category == TaskStepCategory.Done, task.Flags.ToList())
-            { Category = step?.Category, WaitingSince = FormatWaitingSince(task.WaitingSince) };
+            { Category = step?.Category, WaitingSince = FormatWaitingSince(task.WaitingSince),
+              Stuck = stuckSince is not null, StuckSince = FormatWaitingSince(stuckSince) };
     }
 
     /// <summary>Formats a stored timestamp (UTC) as an ISO 8601 string with a Z suffix; null stays null.</summary>
@@ -205,6 +299,9 @@ public sealed class ActiveAiTaskService(
             ? task
             : task with { WaitingSince = subtasks.Where(s => s.WaitingSince is not null).Select(s => s.WaitingSince)
                     .Min(StringComparer.Ordinal) ?? task.WaitingSince,
+                Stuck = subtasks.Any(s => s.Stuck),
+                StuckSince = subtasks.Where(s => s.StuckSince is not null).Select(s => s.StuckSince)
+                    .Min(StringComparer.Ordinal),
                 Subtasks = subtasks, SubtaskTotal = subtasks.Count, SubtaskDone = subtasks.Count(s => s.Done),
                 SubtaskPercent = SubtaskProgress.Calculate(subtasks) };
     }
@@ -213,7 +310,8 @@ public sealed class ActiveAiTaskService(
         store.GetFlags().ToDictionary(flag => flag.Key, flag => flag.Name, StringComparer.Ordinal);
 
     internal static ActiveAiTask Map(
-        WorkTask task, IReadOnlyList<TaskFlowStep> steps, IReadOnlyDictionary<string, string> flagNames) =>
+        WorkTask task, IReadOnlyList<TaskFlowStep> steps, IReadOnlyDictionary<string, string> flagNames,
+        StuckContext? stuck = null) =>
         new(task.Key, task.Title,
             steps.FirstOrDefault(step => step.Key == task.StepKey)?.Name ?? task.StepKey,
             task.Description, task.Flags)
@@ -222,6 +320,8 @@ public sealed class ActiveAiTaskService(
             FlagNames = task.Flags.Select(flag => flagNames.GetValueOrDefault(flag, flag)).ToList(),
             JiraKey = task.JiraKey,
             ParentKey = task.ParentKey,
-            WaitingSince = FormatWaitingSince(task.WaitingSince)
+            WaitingSince = FormatWaitingSince(task.WaitingSince),
+            Stuck = stuck?.OwnSince(task) is not null,
+            StuckSince = FormatWaitingSince(stuck?.OwnSince(task))
         };
 }

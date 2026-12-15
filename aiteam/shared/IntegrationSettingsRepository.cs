@@ -60,7 +60,8 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
                 StatusOrder = ParseStatuses(ReadClientOptional("Dashboard.StatusOrder")),
                 CardLabels = ParseAiLabels(ReadClientOptional("Dashboard.CardLabels")),
                 TeamName = ReadClientOptional("Dashboard.TeamName").Trim(),
-                WaitingAlertMinutes = ParseWaitingAlertMinutes(ReadClientOptional("Dashboard.WaitingAlertMinutes"))
+                WaitingAlertMinutes = ParseWaitingAlertMinutes(ReadClientOptional("Dashboard.WaitingAlertMinutes")),
+                StuckTaskMinutes = ParseStuckTaskMinutes(ReadClientOptional("Dashboard.StuckTaskMinutes"))
             },
             Claude = new ClaudeSettings
             {
@@ -97,6 +98,13 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
             ? minutes
             : DashboardSettings.DefaultWaitingAlertMinutes;
 
+    // Absent, non-numeric or < 1 values fall back to the default of 10 minutes.
+    public static int ParseStuckTaskMinutes(string value) =>
+        int.TryParse(value.Trim(), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var minutes) && minutes >= 1
+            ? minutes
+            : DashboardSettings.DefaultStuckTaskMinutes;
+
     // Writes only settings[aidashboard, Dashboard.AiLabels]; no generic settings write is exposed.
     public void SaveDashboardAiLabels(IReadOnlyList<string> labels) =>
         SaveDashboardSetting("Dashboard.AiLabels", string.Join(",", NormalizeAiLabels(labels)));
@@ -126,6 +134,18 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
         }
 
         SaveDashboardSetting("Dashboard.WaitingAlertMinutes",
+            minutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    // Writes only settings[aidashboard, Dashboard.StuckTaskMinutes]; rejects values below 1.
+    public void SaveDashboardStuckTaskMinutes(int minutes)
+    {
+        if (minutes < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(minutes), "stuckTaskMinutes must be at least 1.");
+        }
+
+        SaveDashboardSetting("Dashboard.StuckTaskMinutes",
             minutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 

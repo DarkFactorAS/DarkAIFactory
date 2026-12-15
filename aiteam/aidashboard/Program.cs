@@ -51,6 +51,7 @@ builder.Services.AddScoped<IStatusOrderStore, StatusOrderStore>();
 builder.Services.AddScoped<ICardLabelsStore, CardLabelsStore>();
 builder.Services.AddScoped<ITeamNameStore, TeamNameStore>();
 builder.Services.AddScoped<IWaitingAlertMinutesStore, WaitingAlertMinutesStore>();
+builder.Services.AddScoped<IStuckTaskMinutesStore, StuckTaskMinutesStore>();
 builder.Services.AddScoped<WorkflowLabelRepository>();
 builder.Services.AddScoped<IAgentDefinitionRepository, AgentDefinitionRepository>();
 builder.Services.AddScoped<IAgentMetricsRepository, AgentMetricsRepository>();
@@ -69,7 +70,8 @@ builder.Services.AddScoped<ITaskStore, TaskStore>();
 builder.Services.AddScoped<IActiveAiTaskService>(services => new ActiveAiTaskService(
     services.GetRequiredService<ITaskStore>(),
     services.GetRequiredService<IntegrationSettings>(),
-    services.GetRequiredService<IAgentDefinitionRepository>().ListProjectKeys));
+    services.GetRequiredService<IAgentDefinitionRepository>().ListProjectKeys,
+    services.GetRequiredService<IAgentDefinitionRepository>().List));
 builder.Services.AddScoped<IApprovalLabelSource, WorkflowApprovalLabelSource>();
 // Jira is optional: the board shows Jira issues only when the shared Jira settings are complete.
 builder.Services.AddScoped<IJiraBoardClient>(services =>

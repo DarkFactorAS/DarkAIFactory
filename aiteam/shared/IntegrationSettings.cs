@@ -101,4 +101,18 @@ public sealed class DashboardSettings
         get => _waitingAlertMinutes;
         set => _waitingAlertMinutes = value < 1 ? DefaultWaitingAlertMinutes : value;
     }
+
+    public const int DefaultStuckTaskMinutes = 10;
+
+    // Intended threshold (minutes) after which a running task is flagged as taking a long time.
+    // Always >= 1; defaults to 10. Persisted and exposed via the settings API/UI, and consumed by the
+    // StuckContext and TaskCard logic to flag long-running tasks. (The dashboard's reviewStuck path is
+    // separate and uses the aiagent-review-stuck label.)
+    private volatile int _stuckTaskMinutes = DefaultStuckTaskMinutes;
+
+    public int StuckTaskMinutes
+    {
+        get => _stuckTaskMinutes;
+        set => _stuckTaskMinutes = value < 1 ? DefaultStuckTaskMinutes : value;
+    }
 }

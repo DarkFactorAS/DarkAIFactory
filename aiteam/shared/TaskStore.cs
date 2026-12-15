@@ -115,6 +115,8 @@ public sealed record WorkTask(
     public IReadOnlyList<TaskBlocker> Blockers { get; init; } = [];
     public bool JiraLabelsSynced { get; init; } = true;
     public DateTime? CompletedAt { get; init; }
+    /// <summary>UTC time the task entered its current flow step; null for rows not yet backfilled.</summary>
+    public DateTime? StepEnteredAt { get; init; }
     /// <summary>UTC time the task started waiting for a person (see <see cref="TaskWaiting"/>); null when it is not waiting.</summary>
     public DateTime? WaitingSince { get; init; }
     public bool IsSubTask => IssueType == TaskIssueTypes.SubTask;
@@ -255,7 +257,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
     private const string Columns =
         "t.`id`, t.`task_key`, t.`project_key`, t.`title`, t.`description`, t.`flow_step`, t.`issue_type`, " +
         "p.`task_key`, t.`priority`, t.`correlation_id`, t.`jira_key`, t.`jira_synced_hash`, t.`created`, t.`updated`, " +
-        "t.`jira_labels_synced`, t.`completed_at`, t.`waiting_since`";
+        "t.`jira_labels_synced`, t.`completed_at`, t.`waiting_since`, t.`step_entered_at`";
 
     private const string From =
         "FROM `agent_tasks` t LEFT JOIN `agent_tasks` p ON p.`id` = t.`parent_task_id`";
@@ -450,13 +452,14 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 ON DUPLICATE KEY UPDATE `last_number` = `last_number` + 1;
             INSERT INTO `agent_tasks` (`task_key`, `project_key`, `title`, `description`, `status`, `flow_step`,
                 `issue_type`, `parent_task_id`, `priority`, `correlation_id`, `jira_key`, `jira_synced_hash`,
-                `jira_labels_synced`, `completed_at`)
+                `jira_labels_synced`, `completed_at`, `step_entered_at`)
             SELECT CONCAT(@project, '-', c.`last_number`), @project, @title, @description, 'Created',
                 COALESCE(@step, (SELECT `step_key` FROM `task_flow_steps` WHERE `is_initial` = TRUE
                     ORDER BY `sort_order` LIMIT 1), 'Selected'),
                 @issue_type, @parent, @priority, @correlation, @jira, @jira_hash,
                 CASE WHEN @jira IS NULL THEN TRUE ELSE FALSE END,
-                CASE WHEN selected_step.`category` = 'Done' THEN CURRENT_TIMESTAMP ELSE NULL END
+                CASE WHEN selected_step.`category` = 'Done' THEN CURRENT_TIMESTAMP ELSE NULL END,
+                CURRENT_TIMESTAMP
             FROM `task_key_counters` c
             LEFT JOIN `task_flow_steps` selected_step
                 ON selected_step.`step_key` = COALESCE(@step, (
@@ -541,7 +544,9 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             UPDATE `agent_tasks` t
             JOIN `task_flow_steps` target ON target.`step_key` = @step
             LEFT JOIN `task_flow_steps` source_step ON source_step.`step_key` = t.`flow_step`
-            SET t.`flow_step` = @step, t.`updated` = CURRENT_TIMESTAMP,
+            SET t.`step_entered_at` = CASE WHEN t.`step_entered_at` IS NULL OR source_step.`step_key` IS NULL OR source_step.`step_key` <> @step
+                    THEN CURRENT_TIMESTAMP ELSE t.`step_entered_at` END,
+                t.`flow_step` = @step, t.`updated` = CURRENT_TIMESTAMP,
                 t.`completed_at` = CASE
                     WHEN target.`category` = 'Done' AND COALESCE(source_step.`category`, 'ToDo') <> 'Done'
                         THEN CURRENT_TIMESTAMP
@@ -644,7 +649,9 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                   UPDATE `agent_tasks` t
                   JOIN `task_flow_steps` target ON target.`step_key` = @step
                   LEFT JOIN `task_flow_steps` source_step ON source_step.`step_key` = t.`flow_step`
-                  SET t.`flow_step` = @step, t.`updated` = CURRENT_TIMESTAMP,
+                  SET t.`step_entered_at` = CASE WHEN t.`step_entered_at` IS NULL OR source_step.`step_key` IS NULL OR source_step.`step_key` <> @step
+                          THEN CURRENT_TIMESTAMP ELSE t.`step_entered_at` END,
+                      t.`flow_step` = @step, t.`updated` = CURRENT_TIMESTAMP,
                       t.`completed_at` = CASE
                           WHEN target.`category` = 'Done' AND COALESCE(source_step.`category`, 'ToDo') <> 'Done'
                               THEN CURRENT_TIMESTAMP
@@ -1297,7 +1304,8 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             {
                 JiraLabelsSynced = Convert.ToBoolean(reader.GetValue(14)),
                 CompletedAt = reader.IsDBNull(15) ? null : reader.GetDateTime(15),
-                WaitingSince = reader.IsDBNull(16) ? null : reader.GetDateTime(16)
+                WaitingSince = reader.IsDBNull(16) ? null : reader.GetDateTime(16),
+                StepEnteredAt = reader.IsDBNull(17) ? null : reader.GetDateTime(17)
             });
         }
 

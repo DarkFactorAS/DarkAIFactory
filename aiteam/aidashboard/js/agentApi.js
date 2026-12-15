@@ -262,6 +262,11 @@ export const getWaitingAlertMinutes = () => request("/api/settings/waiting-alert
 export const saveWaitingAlertMinutes = (waitingAlertMinutes) =>
   request("/api/settings/waiting-alert-minutes", { method: "PUT", body: JSON.stringify({ waitingAlertMinutes }) });
 
+export const getStuckTaskMinutes = () => request("/api/settings/stuck-task-minutes");
+
+export const saveStuckTaskMinutes = (stuckTaskMinutes) =>
+  request("/api/settings/stuck-task-minutes", { method: "PUT", body: JSON.stringify({ stuckTaskMinutes }) });
+
 export const PROJECTS_CHANGED_EVENT = "aidashboard:projects-changed";
 
 export const getProjects = () => request("/api/settings/projects");
