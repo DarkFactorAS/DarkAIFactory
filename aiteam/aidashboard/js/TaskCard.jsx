@@ -6,7 +6,7 @@ import { agentLastError, agentsWithErrorForIssue, errorLines } from "./agentApi.
 import { sparringState } from "./sparringState.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { waitingForInput as waitingForInputRule } from "./waitingForInput.js";
-import { waitingDuration } from "./waitingDuration.js";
+import { waitingDuration, showStuckIcon, STUCK_TASK_TOOLTIP } from "./waitingDuration.js";
 import { descendantCapabilities } from "./groupByParent.js";
 import { isSubtasksOpen, subtaskPercent } from "./subtaskExpand.js";
 import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass, smallViewPctBadgeClass } from "./subtaskStatusColor.js";
@@ -20,9 +20,9 @@ function hasLabelIgnoreCase(labels, label) {
 }
 
 // DFAI-447: person icon; the tooltip shows the wait and the colour turns red once it is over the threshold.
-export function WaitingIcon({ waitingSince, nowMs, thresholdMinutes, testId = "ai-task-human-input-icon" }) {
+export function WaitingIcon({ waitingSince, nowMs, thresholdMinutes, testId = "ai-task-human-input-icon", tooltip }) {
   const wait = waitingDuration(waitingSince, nowMs, thresholdMinutes);
-  const label = wait ? `Waiting for your input for ${wait.text}` : "Requires your input";
+  const label = tooltip ?? (wait ? `Waiting for your input for ${wait.text}` : "Requires your input");
   const color = wait?.overThreshold ? "text-red-600" : "text-amber-500 dark:text-amber-400";
   return (
     <span data-testid={testId} role="img" title={label} aria-label={label} className={`inline-flex shrink-0 items-center ${color}`}>
@@ -193,8 +193,11 @@ const capabilityChips = layout.level === "small"
       </span>
     ))
   : null;
-const humanInputIcon = layout.level === "small" && (waitingForInput || task.waitingSince) ? (
+const waitingIconShown = layout.level === "small" && (waitingForInput || task.waitingSince);
+const humanInputIcon = waitingIconShown ? (
   <WaitingIcon waitingSince={task.waitingSince} nowMs={nowMs} thresholdMinutes={waitingAlertMinutes} />
+) : layout.level === "small" && showStuckIcon(task.stuck, waitingIconShown) ? (
+  <WaitingIcon testId="ai-task-stuck-icon" tooltip={STUCK_TASK_TOOLTIP} />
 ) : null;
 const rightGroup = (
   <span data-testid="ai-task-right-group" className="ml-auto flex flex-wrap items-center justify-end min-w-0 gap-1">
