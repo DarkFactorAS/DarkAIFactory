@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // Particle orb ported from ThorDashboard (web/src/components/Orb.tsx): a rotating network of
 // points and lines whose motion, glow and colour follow the model state.
@@ -12,11 +12,41 @@ const TARGET = {
   waiting: { speed: 0.15, jitter: 0.01, pulse: 0.08, glow: 0.9, alpha: 1, flicker: 0.3 },
   error: { speed: 0.3, jitter: 0.08, pulse: 0.05, glow: 0.9, alpha: 1, flicker: 0.5 },
 };
-const STATE_RGB = {
-  waiting: [240, 184, 72],
-  error: [240, 96, 96],
-  off: [130, 138, 150],
+
+// Colours and blending per theme. Dark keeps the original additive ("lighter") look; light uses
+// darker, more saturated colours with normal blending so the orb reads on white / slate-50.
+const DARK_PALETTE = {
+  theme: "dark",
+  stateRgb: { waiting: [240, 184, 72], error: [240, 96, 96], off: [130, 138, 150] },
+  // Maps the provider colour passed in via the `rgb` prop (dark: used as-is).
+  accent: (rgb) => rgb,
+  composite: "lighter",
+  dotBrighten: 60,
+  alphaBoost: 1,
+  halo: [0.22, 0.06],
+  spriteStops: [1, 0.55, 0],
+  spriteColor: "255,255,255",
 };
+const LIGHT_PALETTE = {
+  theme: "light",
+  stateRgb: { waiting: [200, 120, 0], error: [210, 50, 50], off: [100, 110, 125] },
+  accent: (rgb) => {
+    const [r, g, b] = rgb;
+    if (g > r && g > b) return [16, 150, 100];
+    if (b > r && b > g) return [50, 90, 220];
+    return rgb.map((v) => Math.round(v * 0.6));
+  },
+  composite: "source-over",
+  dotBrighten: 0,
+  alphaBoost: 1.25,
+  halo: [0.3, 0.1],
+  spriteStops: [0.7, 0.4, 0],
+  spriteColor: "120,130,150",
+};
+
+export function getPalette(theme = "dark") {
+  return theme === "light" ? LIGHT_PALETTE : DARK_PALETTE;
+}
 
 const N = 250;
 // Max neighbours per point in the network.
@@ -52,24 +82,46 @@ function makeLinks(nodes) {
 }
 
 // Pre-rendered glow sprite (faster than shadowBlur).
-function makeSprite() {
+function makeSprite(palette) {
+  const [a0, a1, a2] = palette.spriteStops;
+  const rgbStr = palette.spriteColor;
   const c = document.createElement("canvas");
   c.width = c.height = 32;
   const g = c.getContext("2d");
   const grad = g.createRadialGradient(16, 16, 0, 16, 16, 16);
-  grad.addColorStop(0, "rgba(255,255,255,1)");
-  grad.addColorStop(0.25, "rgba(255,255,255,0.55)");
-  grad.addColorStop(1, "rgba(255,255,255,0)");
+  grad.addColorStop(0, `rgba(${rgbStr},${a0})`);
+  grad.addColorStop(0.25, `rgba(${rgbStr},${a1})`);
+  grad.addColorStop(1, `rgba(${rgbStr},${a2})`);
   g.fillStyle = grad;
   g.fillRect(0, 0, 32, 32);
   return c;
 }
 
+// Follows the page theme (the "dark" class that useTheme toggles on <html>).
+function usePageTheme() {
+  const read = () =>
+    typeof document !== "undefined" && !document.documentElement.classList.contains("dark") ? "light" : "dark";
+  const [pageTheme, setPageTheme] = useState(read);
+  useEffect(() => {
+    if (typeof MutationObserver === "undefined") {
+      return undefined;
+    }
+    const observer = new MutationObserver(() => setPageTheme(read()));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    setPageTheme(read());
+    return () => observer.disconnect();
+  }, []);
+  return pageTheme;
+}
+
 // With prefers-reduced-motion a single still frame is drawn.
-export default function Orb({ state, rgb, intensity = 1, size = 120, label }) {
+// An explicit `theme` prop wins; otherwise the page theme is used.
+export default function Orb({ state, rgb, intensity = 1, size = 120, label, theme: themeProp }) {
+  const pageTheme = usePageTheme();
+  const theme = themeProp ?? pageTheme;
   const ref = useRef(null);
-  const live = useRef({ state, rgb, intensity });
-  live.current = { state, rgb, intensity };
+  const live = useRef({ state, rgb, intensity, theme });
+  live.current = { state, rgb, intensity, theme };
   const redraw = useRef(() => {});
 
   useEffect(() => {
@@ -84,7 +136,8 @@ export default function Orb({ state, rgb, intensity = 1, size = 120, label }) {
 
     const nodes = makeNodes();
     const links = makeLinks(nodes);
-    const sprite = makeSprite();
+    let sprite = makeSprite(getPalette(live.current.theme));
+    let spriteTheme = getPalette(live.current.theme).theme;
     // The tinted sprite is rebuilt when the colour changes noticeably.
     const tinted = document.createElement("canvas");
     tinted.width = tinted.height = 32;
@@ -102,7 +155,11 @@ export default function Orb({ state, rgb, intensity = 1, size = 120, label }) {
       t.fillRect(0, 0, 32, 32);
     };
 
-    const cur = { ...TARGET[live.current.state], col: [...(STATE_RGB[live.current.state] ?? live.current.rgb)] };
+    const colorFor = (st, rgbProp, pal) => pal.stateRgb[st] ?? pal.accent(rgbProp);
+    const cur = {
+      ...TARGET[live.current.state],
+      col: [...colorFor(live.current.state, live.current.rgb, getPalette(live.current.theme))],
+    };
     let rotY = Math.random() * Math.PI * 2;
     let t = 0;
     let last = performance.now();
@@ -111,9 +168,17 @@ export default function Orb({ state, rgb, intensity = 1, size = 120, label }) {
     const proj = new Float32Array(N * 3); // x, y, depth 0-1
 
     const draw = () => {
-      const { state, rgb, intensity } = live.current;
+      const { state, rgb, intensity, theme } = live.current;
+      const pal = getPalette(theme);
+      // Rebuild only the sprite on a theme change; particles and animation state are untouched.
+      if (pal.theme !== spriteTheme) {
+        sprite = makeSprite(pal);
+        spriteTheme = pal.theme;
+        tintKey = "";
+      }
+      const ab = pal.alphaBoost;
       const tgt = TARGET[state];
-      const col = STATE_RGB[state] ?? rgb;
+      const col = colorFor(state, rgb, pal);
       const k = 0.05;
       const boost = state === "working" ? Math.min(1.8, 0.85 + 0.2 * intensity) : 1;
       cur.speed += (tgt.speed * boost - cur.speed) * k;
@@ -132,8 +197,8 @@ export default function Orb({ state, rgb, intensity = 1, size = 120, label }) {
 
       // Faint glow behind the orb.
       const halo = ctx.createRadialGradient(c, c, 0, c, c, size * 0.5);
-      halo.addColorStop(0, `rgba(${r},${g},${b},${0.22 * cur.glow})`);
-      halo.addColorStop(0.6, `rgba(${r},${g},${b},${0.06 * cur.glow})`);
+      halo.addColorStop(0, `rgba(${r},${g},${b},${pal.halo[0] * cur.glow})`);
+      halo.addColorStop(0.6, `rgba(${r},${g},${b},${pal.halo[1] * cur.glow})`);
       halo.addColorStop(1, `rgba(${r},${g},${b},0)`);
       ctx.fillStyle = halo;
       ctx.fillRect(0, 0, size, size);
@@ -156,7 +221,7 @@ export default function Orb({ state, rgb, intensity = 1, size = 120, label }) {
         proj[i * 3 + 2] = (z2 + 1.2) / 2.4;
       }
 
-      ctx.globalCompositeOperation = "lighter";
+      ctx.globalCompositeOperation = pal.composite;
 
       // Lines between neighbours: fainter at the back and the longer they are.
       ctx.lineWidth = 0.75 * (size / 136);
@@ -164,7 +229,7 @@ export default function Orb({ state, rgb, intensity = 1, size = 120, label }) {
         const [a, bIdx, d] = links[e];
         const depth = (proj[a * 3 + 2] + proj[bIdx * 3 + 2]) / 2;
         const flick = cur.flicker ? 1 - cur.flicker * 0.5 + cur.flicker * 0.5 * Math.sin(t * 6 + e * 1.7) : 1;
-        const alpha = (1 - (d / LINK_DIST) * 0.7) * (0.12 + 0.6 * depth * depth) * cur.alpha * flick;
+        const alpha = (1 - (d / LINK_DIST) * 0.7) * (0.12 + 0.6 * depth * depth) * cur.alpha * flick * ab;
         if (alpha < 0.01) continue;
         ctx.strokeStyle = `rgba(${r},${g},${b},${alpha})`;
         ctx.beginPath();
@@ -178,7 +243,7 @@ export default function Orb({ state, rgb, intensity = 1, size = 120, label }) {
       for (let i = 0; i < N; i++) {
         const x = proj[i * 3], y = proj[i * 3 + 1], depth = proj[i * 3 + 2];
         const p = nodes[i];
-        const a = (0.25 + 0.75 * depth) * cur.alpha;
+        const a = Math.min(1, (0.25 + 0.75 * depth) * cur.alpha * ab);
         if (p.hub) {
           const twinkle = 0.75 + 0.25 * Math.sin(t * 2 + p.seed);
           const s = (5 + depth * 6) * scale * (0.7 + 0.3 * cur.glow);
@@ -187,7 +252,7 @@ export default function Orb({ state, rgb, intensity = 1, size = 120, label }) {
           ctx.globalAlpha = 1;
         }
         const dot = (0.4 + depth * 0.8) * scale * (p.hub ? 1.5 : 1);
-        ctx.fillStyle = `rgba(${Math.min(255, r + 60)},${Math.min(255, g + 60)},${Math.min(255, b + 60)},${a})`;
+        ctx.fillStyle = `rgba(${Math.min(255, r + pal.dotBrighten)},${Math.min(255, g + pal.dotBrighten)},${Math.min(255, b + pal.dotBrighten)},${a})`;
         ctx.beginPath();
         ctx.arc(x, y, dot, 0, Math.PI * 2);
         ctx.fill();
@@ -212,7 +277,7 @@ export default function Orb({ state, rgb, intensity = 1, size = 120, label }) {
       if (reduced.matches) {
         // Still frame: jump straight to the target state.
         Object.assign(cur, TARGET[live.current.state]);
-        cur.col = [...(STATE_RGB[live.current.state] ?? live.current.rgb)];
+        cur.col = [...colorFor(live.current.state, live.current.rgb, getPalette(live.current.theme))];
         draw();
       } else if (!raf) {
         last = performance.now();
@@ -231,7 +296,7 @@ export default function Orb({ state, rgb, intensity = 1, size = 120, label }) {
   }, [size]);
 
   // Redraw / restart the animation when state changes.
-  useEffect(() => redraw.current(), [state, intensity, rgb]);
+  useEffect(() => redraw.current(), [state, intensity, rgb, theme]);
 
   return <canvas ref={ref} style={{ width: size, height: size, display: "block" }} role="img" aria-label={label} />;
 }

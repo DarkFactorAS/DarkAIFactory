@@ -649,7 +649,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         </div>
         <div className="space-y-6">
           <div className="hidden xl:block">
-            <ModelOrbs agents={agentState.agents} nowMs={agentState.nowMs} />
+            <ModelOrbs agents={agentState.agents} nowMs={agentState.nowMs} theme={resolvedTheme} />
           </div>
           <UsagePanel />
           <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion(bumpVersion)} />
