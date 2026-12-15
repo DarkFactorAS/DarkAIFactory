@@ -204,6 +204,7 @@ public sealed class TaskWaitingTests
         public List<string> Flags { get; } = [.. flags];
         public DateTime? WaitingSince { get; set; }
         public string? DoneStep { get; set; }
+        public string? CurrentStep { get; private set; }
 
         public IDbConnection CreateConnection() => new FakeConnection(this);
 
@@ -212,6 +213,11 @@ public sealed class TaskWaitingTests
 
         public int Execute(string sql, Dictionary<string, object> parameters)
         {
+            if (sql.StartsWith("UPDATE `agent_tasks` t") && parameters.TryGetValue("@step", out var step))
+            {
+                CurrentStep = (string)step;
+                return 1;
+            }
             if (sql.Contains("`waiting_since` = NULL"))
             {
                 var had = WaitingSince is not null;
@@ -301,8 +307,8 @@ public sealed class TaskWaitingTests
         public override void Prepare() { }
         public override object? ExecuteScalar() =>
             CommandText.Contains("FROM `workflow_labels`") ? null
-            : CommandText.StartsWith("SELECT `category` FROM `task_flow_steps`")
-                ? (database.DoneStep is not null && (string)_parameters["@step"].Value! == database.DoneStep ? "Done" : "ToDo")
+            : CommandText.StartsWith("SELECT s.`category` FROM `agent_tasks`")
+                ? (database.DoneStep is not null && database.CurrentStep == database.DoneStep ? "Done" : "ToDo")
             : 1L;
         public override int ExecuteNonQuery() => database.Execute(
             CommandText, _parameters.Cast<DbParameter>().ToDictionary(p => p.ParameterName, p => p.Value!));
