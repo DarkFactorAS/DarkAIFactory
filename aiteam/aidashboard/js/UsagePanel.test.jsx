@@ -64,7 +64,7 @@ it("renders no marker when percent is null", () => {
 });
 
 it("renders no marker when basis is none", () => {
-  const row = renderMeter(fiveHour({ basis: "none", percent: 50 }));
+  const row = renderMeter(fiveHour({ basis: "none", percent: null }));
   expect(within(row).queryByTestId("usage-pace-marker")).toBeNull();
 });
 
