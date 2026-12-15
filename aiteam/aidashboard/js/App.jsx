@@ -18,7 +18,7 @@ import CardLabelsEditor from "./CardLabelsEditor.jsx";
 import AiLabelsEditor from "./AiLabelsEditor.jsx";
 import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
-import { pageRequiresLogin } from "./navPages.js";
+import { pageForAuthState, pageRequiresLogin } from "./navPages.js";
 import ErrorIcon from "./ErrorIcon.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
 import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, getStatusOrder, getWaitingAlertMinutes, listAgents, listFlowSteps, mergeTask, workingCapabilitiesByKey, workingIssueKeys } from "./agentApi.js";
@@ -488,6 +488,9 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   }, [activePage]);
   const { canEdit: canEditPages } = useAuth();
   useEffect(() => {
+    if (pageForAuthState(activePage, canEditPages) !== activePage) setActivePage(null);
+  }, [activePage, canEditPages]);
+  useEffect(() => {
     let cancelled = false;
     let inFlight = false;
     let reloadPending = false;
@@ -576,13 +579,6 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
       {activePage &&pageRequiresLogin(activePage, canEditPages) ? (
         <main data-testid={`page-${activePage}`} className="p-6">
           <LoginPage theme={theme} onThemeChange={setTheme} />
-          {activePage === "config" && (
-            <div className="mt-6">
-              <CollapsibleSection title="Projects" testId="config-section-projects">
-                <ProjectsEditor canEdit={false} />
-              </CollapsibleSection>
-            </div>
-          )}
         </main>
       ) : activePage ? (
         <main ref={mainRef} data-testid={`page-${activePage}`} className="p-6">
