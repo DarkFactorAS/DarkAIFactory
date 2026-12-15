@@ -200,25 +200,52 @@ export default function LlmModelsEditor() {
               // the provider until the agent provider-state check reads the disabled flag.
               ["Disabled", { paused: true, disabled: true }],
             ];
+            // Ignore activation while a request is in flight; buttons stay focusable (aria-disabled)
+            // so keyboard focus is not lost when an arrow key triggers a state change.
+            const select = (body) => !busy && run(async () => {
+              const updated = await setLlmProviderState(provider, body);
+              setStateByProvider((cur) => ({
+                ...cur,
+                [provider]: { paused: Boolean(updated.paused), disabled: Boolean(updated.disabled) },
+              }));
+            });
             return (
               <div key={provider} data-testid={`llm-provider-${provider}`} className="flex items-center gap-3 text-sm">
                 <span>{provider}</span>
-                <div role="radiogroup" aria-label={`${provider} state`} className="inline-flex gap-1">
+                <div
+                  role="radiogroup"
+                  aria-label={`${provider} state`}
+                  className="inline-flex gap-1"
+                  onKeyDown={(e) => {
+                    const idx = options.findIndex(([label]) => label === e.target.dataset?.option);
+                    if (idx < 0) return;
+                    const last = options.length - 1;
+                    const next = {
+                      ArrowRight: idx === last ? 0 : idx + 1,
+                      ArrowDown: idx === last ? 0 : idx + 1,
+                      ArrowLeft: idx === 0 ? last : idx - 1,
+                      ArrowUp: idx === 0 ? last : idx - 1,
+                      Home: 0,
+                      End: last,
+                    }[e.key];
+                    if (next === undefined) return;
+                    e.preventDefault();
+                    e.currentTarget.querySelectorAll('[role="radio"]')[next]?.focus();
+                    if (options[next][0] !== current) select(options[next][1]);
+                  }}
+                >
                   {options.map(([label, body]) => (
                     <button
                       key={label}
                       type="button"
                       role="radio"
+                      data-option={label}
                       aria-checked={current === label}
+                      tabIndex={current === label ? 0 : -1}
                       className={`${buttonClass}${current === label ? " font-bold ring-2 ring-slate-500" : ""}`}
-                      disabled={busy || !loaded}
-                      onClick={() => run(async () => {
-                        const updated = await setLlmProviderState(provider, body);
-                        setStateByProvider((cur) => ({
-                          ...cur,
-                          [provider]: { paused: Boolean(updated.paused), disabled: Boolean(updated.disabled) },
-                        }));
-                      })}
+                      disabled={!loaded}
+                      aria-disabled={busy || undefined}
+                      onClick={() => select(body)}
                     >
                       {label}
                     </button>
