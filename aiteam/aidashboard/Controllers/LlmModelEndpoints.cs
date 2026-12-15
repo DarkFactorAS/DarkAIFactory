@@ -163,11 +163,22 @@ public static class LlmModelEndpoints
                 : $"model is required and must be at most {MaxLength} characters.");
         }
 
+        // Legacy rows may still hold the retired 'paused' status; normalize them to 'active' on save.
         var status = existing?.Status ?? "active";
+        if (string.Equals(status, "paused", StringComparison.OrdinalIgnoreCase))
+        {
+            status = "active";
+        }
+
         if (request.Status is not null)
         {
-            var match = Statuses.FirstOrDefault(
-                s => string.Equals(s, request.Status.Trim(), StringComparison.OrdinalIgnoreCase));
+            var requested = request.Status.Trim();
+            var legacyPaused = existing is not null &&
+                string.Equals(requested, "paused", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(existing.Status, "paused", StringComparison.OrdinalIgnoreCase);
+            var match = legacyPaused
+                ? "active"
+                : Statuses.FirstOrDefault(s => string.Equals(s, requested, StringComparison.OrdinalIgnoreCase));
             if (match is null)
             {
                 return (null, "status must be active or inactive.");
