@@ -143,6 +143,27 @@ public sealed class TaskWaitingTests
     }
 
     [Fact]
+    public void MoveToDoneClearsWaitingSinceAndKeepsStaleFlags()
+    {
+        var db = new FakeTaskDatabase(TaskWaiting.ApprovalFlag, TaskWaiting.NeedsCloserLookFlag)
+        {
+            WaitingSince = Earlier,
+            DoneStep = TaskFlowSteps.Selected,
+        };
+        new TaskStore(db).MoveTo("DFAI-1", TaskFlowSteps.Selected);
+        Assert.Null(db.WaitingSince);
+        Assert.Equal([TaskWaiting.ApprovalFlag, TaskWaiting.NeedsCloserLookFlag], db.Flags);
+    }
+
+    [Fact]
+    public void MoveToNonDoneStepKeepsWaitingSinceWhileFlagsStillWait()
+    {
+        var db = new FakeTaskDatabase(TaskWaiting.ApprovalFlag) { WaitingSince = Earlier, DoneStep = "other" };
+        new TaskStore(db).MoveTo("DFAI-1", TaskFlowSteps.Selected);
+        Assert.Equal(Earlier, db.WaitingSince);
+    }
+
+    [Fact]
     public void ExistingWaitingRowWithNullStaysNullUntilItReentersWaiting()
     {
         var db = new FakeTaskDatabase(TaskWaiting.ApprovalFlag);
@@ -182,6 +203,7 @@ public sealed class TaskWaitingTests
     {
         public List<string> Flags { get; } = [.. flags];
         public DateTime? WaitingSince { get; set; }
+        public string? DoneStep { get; set; }
 
         public IDbConnection CreateConnection() => new FakeConnection(this);
 
@@ -277,7 +299,11 @@ public sealed class TaskWaitingTests
         protected override DbTransaction? DbTransaction { get => _transaction; set => _transaction = value; }
         public override void Cancel() { }
         public override void Prepare() { }
-        public override object? ExecuteScalar() => CommandText.Contains("FROM `workflow_labels`") ? null : 1L;
+        public override object? ExecuteScalar() =>
+            CommandText.Contains("FROM `workflow_labels`") ? null
+            : CommandText.StartsWith("SELECT `category` FROM `task_flow_steps`")
+                ? (database.DoneStep is not null && (string)_parameters["@step"].Value! == database.DoneStep ? "Done" : "ToDo")
+            : 1L;
         public override int ExecuteNonQuery() => database.Execute(
             CommandText, _parameters.Cast<DbParameter>().ToDictionary(p => p.ParameterName, p => p.Value!));
         protected override DbParameter CreateDbParameter() => new TaskStoreTransactionTests.TransactionParameter();
