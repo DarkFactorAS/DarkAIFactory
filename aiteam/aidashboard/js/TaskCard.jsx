@@ -240,7 +240,7 @@ const openProps = {
   onClick: () => setDetailKey(task.key),
 };
 const canCollapse = expanded && typeof onToggleExpand === "function";
-const ignoreSmall = "button, a, input, select, textarea";
+const ignoreSmall = 'button, a, input, select, textarea, [data-testid="ai-task-right-group"]';
 const ignoreMedium = 'button, a, input, select, textarea, [data-testid="ai-task-right-group"], [data-testid="ai-task-jira"]';
 const smallOpenProps = onToggleExpand
   ? {
