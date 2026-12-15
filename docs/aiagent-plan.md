@@ -307,7 +307,7 @@ NULL means "not available" (Copilot), which the dashboard shows as N/A.
 - **Claude:** `claude -p`. The model comes from the agent row; when it is NULL, the provider's default row in `llm_models` is used, and an empty model means no `--model` flag (the Claude Code CLI uses its own default). The permission flags are copied from `ClaudeRunner.cs`.
 - **Copilot:** `copilot -p`. The model comes from the agent row; when it is NULL, the provider's default row in `llm_models` is used, and an empty model means no `--model` flag (the Copilot CLI uses its own default). The permission flags are copied from `CopilotRunner.cs`.
 - The provider is chosen per agent from `agent_definitions.llm_provider`.
-- `llm_models.status` (`active`, `paused`, `inactive`, added by DFAI-474) is read with the agent. A paused model makes the agent skip the cycle (nothing claimed, status Idle, retried next poll). An inactive model stops the run and reports an error. A model without a row counts as active.
+- `llm_models.status` (`active` or `inactive`) is read with the agent. `llm_providers.paused` (one row per provider, Claude and Copilot) is read with the agent too: a paused provider makes the agent skip the cycle (nothing claimed, status Idle, retried next poll) but does not block model selection. An inactive model stops the run and reports an error. A model without a row counts as active.
 
 ### 4.3 Coexistence with the old agents
 

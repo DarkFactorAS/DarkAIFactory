@@ -12,7 +12,7 @@ public static class LlmModelEndpoints
     public const int MaxLength = 255;
     private const int MySqlDuplicateKeyError = 1062;
     public static readonly string[] Providers = ["Claude", "Copilot"];
-    public static readonly string[] Statuses = ["active", "paused", "inactive"];
+    public static readonly string[] Statuses = ["active", "inactive"];
 
     public static void Map(IEndpointRouteBuilder app)
     {
@@ -68,7 +68,7 @@ public static class LlmModelEndpoints
             {
                 return Results.Conflict(new
                 {
-                    error = "The default model cannot be paused or deactivated. Make another model the default first."
+                    error = "The default model cannot be deactivated. Make another model the default first."
                 });
             }
 
