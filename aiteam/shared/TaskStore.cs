@@ -431,7 +431,17 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             parentId = (Find(parentKey) ?? throw new KeyNotFoundException($"Parent task {parentKey} does not exist.")).Id;
         }
 
-        var step = task.StepKey is null ? null : ResolveStep(task.StepKey);
+        // Resolve the configured initial step here (rather than in SQL) so it goes through the same ToDo check below.
+        var step = task.StepKey is null
+            ? GetSteps().FirstOrDefault(candidate => candidate.IsInitial)?.Key
+            : ResolveStep(task.StepKey);
+        // Locally created tasks never start in ToDo; they go to Backlog. Jira imports keep the Jira-matched step so the
+        // stored state, the import response and the sync hash stay consistent with the Jira status.
+        if (jiraKey is null && string.Equals(step, TaskFlowSteps.ToDo, StringComparison.OrdinalIgnoreCase))
+        {
+            step = TaskFlowSteps.Backlog;
+        }
+
         var title = task.Title.Trim();
         var description = task.Description.Trim();
         string? jiraSyncedHash = null;

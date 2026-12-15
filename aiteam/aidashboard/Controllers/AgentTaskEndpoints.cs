@@ -115,6 +115,7 @@ public static class AgentTaskEndpoints
                 return Results.BadRequest(new { error = "step must be one of the flow steps." });
             }
 
+            // The store redirects a ToDo step to Backlog on creation, so step=ToDo still returns 201.
             var task = store.Create(new NewWorkTask(
                 projectKey, request.Title!.Trim(), request.Description!.Trim(),
                 sparring ? TaskFlowSteps.Backlog : string.IsNullOrWhiteSpace(requestedStep) ? null : requestedStep));
