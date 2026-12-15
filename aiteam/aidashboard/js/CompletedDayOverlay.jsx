@@ -1,0 +1,85 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import useApiData from "./useApiData.js";
+import { formatCost, formatDuration } from "./AgentMetrics.jsx";
+import { groupCompletedDay } from "./completedDayGrouping.js";
+
+function Metrics({ item }) {
+  return (
+    <span className="text-xs text-slate-500 dark:text-slate-400">
+      AI time: {formatDuration(item.aiDurationMs)} · Cost: {formatCost(item.costUsd)}
+    </span>
+  );
+}
+
+function MasterEntry({ master }) {
+  const [open, setOpen] = useState(false);
+  const count = master.subtasks.length;
+  return (
+    <li data-testid="completed-day-master" className="rounded border border-slate-200 p-3 dark:border-slate-700">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="font-mono text-sm font-semibold">
+          {master.key}{master.id ? <span className="ml-1 font-normal text-slate-500">(id {master.id})</span> : null}
+        </span>
+        <Metrics item={master} />
+      </div>
+      <div className="mt-1 font-medium">{master.title}</div>
+      {master.description && (
+        <div data-testid="completed-day-description" className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-300">
+          {master.description}
+        </div>
+      )}
+      {count > 0 && (
+        <div className="mt-2">
+          <button type="button" data-testid="completed-day-subtasks-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+            className="text-sm text-blue-600 hover:underline dark:text-blue-400">
+            {open ? "Hide" : "Show"} {count} {count === 1 ? "subtask" : "subtasks"}
+          </button>
+          {open && (
+            <ul className="mt-1 space-y-1 border-l border-slate-300 pl-3 dark:border-slate-600">
+              {master.subtasks.map((s) => (
+                <li key={s.key} data-testid="completed-day-subtask" className="text-sm">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span><span className="font-mono">{s.key}</span> {s.title}</span>
+                    <Metrics item={s} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+// Modal listing the master tasks completed on `day` (yyyy-MM-dd). Closes on Escape and backdrop click.
+export default function CompletedDayOverlay({ day, onClose }) {
+  const { data, loading, error } = useApiData(`/api/tasks/completed/detail?day=${encodeURIComponent(day)}`);
+  const masters = useMemo(() => groupCompletedDay(data), [data]);
+
+  // Keep the latest onClose in a ref so the Escape listener is registered only once.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onCloseRef.current();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <div data-testid="completed-day-overlay" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <section role="dialog" aria-modal="true" aria-label={`Tasks completed ${day}`}
+        className="w-full max-w-3xl rounded-lg bg-white p-4 shadow-xl dark:bg-slate-900 dark:text-slate-100">
+        <header className="mb-3 flex items-center justify-between">
+          <h2 className="text-lg font-semibold">Completed {day}</h2>
+          <button type="button" aria-label="Close" onClick={onClose} className="rounded px-2 py-0.5 text-lg leading-none hover:bg-slate-200 dark:hover:bg-slate-700">×</button>
+        </header>
+        {loading ? <p>Loading...</p>
+          : error ? <p role="alert" className="text-red-600 dark:text-red-400">Failed to load: {error}</p>
+          : masters.length === 0 ? <p>No master tasks completed</p>
+          : <ul className="space-y-3">{masters.map((m) => <MasterEntry key={m.key} master={m} />)}</ul>}
+      </section>
+    </div>
+  );
+}
