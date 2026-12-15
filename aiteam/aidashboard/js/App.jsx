@@ -40,7 +40,7 @@ import { createPortal } from "react-dom";
 import { CARD_DETAIL_LEVELS, detailLevelLayout, truncateTitle } from "./cardDetailLevel.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import ProjectsEditor from "./ProjectsEditor.jsx";
-import SettingsOverlay from "./SettingsOverlay.jsx";
+import AccountMenu from "./AccountMenu.jsx";
 import RulesEditor from "./RulesEditor.jsx";
 import LlmModelsEditor from "./LlmModelsEditor.jsx";
 import FlowEditor from "./FlowEditor.jsx";
@@ -457,7 +457,6 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const [tasksVersion, setTasksVersion] = useState(0);
   const [backlogHost, setBacklogHost] = useState(null);
   const { title } = useTeamName();
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [agentState, setAgentState] = useState(() => ({
     agents: null,
     nowMs: Date.now(),
@@ -560,22 +559,9 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         </h1>
         <div className="mt-2 flex flex-wrap items-center justify-center gap-3 lg:mt-0 lg:justify-end">
           <ThemeToggle theme={theme} onChange={setTheme} />
-          <button
-            type="button"
-            aria-label="Settings"
-            aria-haspopup="dialog"
-            data-testid="settings-button"
-            onClick={() => setSettingsOpen(true)}
-            className="rounded p-2 text-slate-700 hover:bg-slate-200 dark:text-white dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-400"
-          >
-            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-          </button>
+          <AccountMenu />
         </div>
       </header>
-      {settingsOpen && <SettingsOverlay onClose={() => setSettingsOpen(false)} />}
       <div data-testid="dashboard-scroll" className="min-h-0 flex-1 overflow-y-auto">
       <ErrorBoundary key={activePage ?? "home"}>
       {activePage &&pageRequiresLogin(activePage, canEditPages) ? (
