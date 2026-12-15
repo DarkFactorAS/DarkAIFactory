@@ -59,6 +59,21 @@ it("saves pollIntervalSeconds in seconds", async () => {
   expect(updateAgent.mock.calls[0][1].pollIntervalSeconds).toBe(10800);
 });
 
+it("creates a new agent with pollIntervalSeconds converted from the selected unit", async () => {
+  const onSaved = vi.fn();
+  render(<AgentEditor agent={null} onSaved={onSaved} onCancel={() => {}} />);
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Newbie" } });
+  fireEvent.change(screen.getByLabelText("Role"), { target: { value: "Dev" } });
+  fireEvent.change(screen.getByLabelText("Behavior"), { target: { value: "Build" } });
+  fireEvent.change(pollInput(), { target: { value: "5" } });
+  fireEvent.change(unitSelect(), { target: { value: "minutes" } });
+  save();
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(createAgent).toHaveBeenCalledTimes(1);
+  expect(updateAgent).not.toHaveBeenCalled();
+  expect(createAgent.mock.calls[0][0].pollIntervalSeconds).toBe(300);
+});
+
 it("saves unchanged 2 minutes as 120 seconds", async () => {
   const onSaved = vi.fn();
   render(<AgentEditor agent={agent} onSaved={onSaved} onCancel={() => {}} />);
