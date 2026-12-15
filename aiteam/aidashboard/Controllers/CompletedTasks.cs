@@ -24,9 +24,68 @@ public interface IDoneTaskSource
         TimeSpan? window = null);
 }
 
-/// <summary>Done tasks from the task store, ordered and filtered by when they entered a Done step.</summary>
-public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null) : IDoneTaskSource
+/// <summary>A subtask (any completion state) of a master task completed on the requested day.</summary>
+public sealed record DaySubtask(string Key, string Title);
+
+/// <summary>A master task completed on the requested day, with all of its subtasks.</summary>
+public sealed record DayMasterTask(string Key, string Title, string Description, IReadOnlyList<DaySubtask> Subtasks);
+
+public interface ICompletedDaySource
 {
+    // Master tasks (no parent) of the projects whose own completion falls on the day (UTC unless an offset is given), with all their subtasks.
+    Task<IReadOnlyList<DayMasterTask>> GetMastersCompletedOnAsync(
+        IReadOnlyCollection<string> projectKeys, DateOnly day, CancellationToken cancellationToken);
+
+    // Same, but the day is the calendar day at the given UTC offset (the chart's local day).
+    Task<IReadOnlyList<DayMasterTask>> GetMastersCompletedOnAsync(
+        IReadOnlyCollection<string> projectKeys, DateOnly day, TimeSpan utcOffset, CancellationToken cancellationToken) =>
+        GetMastersCompletedOnAsync(projectKeys, day, cancellationToken);
+}
+
+public sealed record CompletedDaySubtaskDto(string Key, string Title, decimal? CostUsd, long? AiDurationMs);
+
+public sealed record CompletedDayMasterDto(
+    string Key, string Title, string Description, decimal? CostUsd, long? AiDurationMs,
+    IReadOnlyList<CompletedDaySubtaskDto> Subtasks);
+
+/// <summary>Done tasks from the task store, ordered and filtered by when they entered a Done step.</summary>
+public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null) : IDoneTaskSource, ICompletedDaySource
+{
+    public Task<IReadOnlyList<DayMasterTask>> GetMastersCompletedOnAsync(
+        IReadOnlyCollection<string> projectKeys, DateOnly day, CancellationToken cancellationToken) =>
+        GetMastersCompletedOnAsync(projectKeys, day, TimeSpan.Zero, cancellationToken);
+
+    public Task<IReadOnlyList<DayMasterTask>> GetMastersCompletedOnAsync(
+        IReadOnlyCollection<string> projectKeys, DateOnly day, TimeSpan utcOffset, CancellationToken cancellationToken)
+    {
+        if (projectKeys.Count == 0)
+        {
+            return Task.FromResult<IReadOnlyList<DayMasterTask>>([]);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var dayStart = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), utcOffset);
+        var masters = SearchDoneSince(projectKeys, dayStart, cancellationToken)
+            .Where(task => task.CompletedAt is not null && !task.IsSubTask && task.ParentKey is null
+                && DateOnly.FromDateTime(ToUtc(task.CompletedAt.Value).ToOffset(utcOffset).DateTime) == day)
+            .ToList();
+        if (masters.Count == 0)
+        {
+            return Task.FromResult<IReadOnlyList<DayMasterTask>>([]);
+        }
+
+        var wanted = masters.Select(master => master.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var subtasks = store.Search(new TaskQuery(projectKeys))
+            .Where(task => task.IsSubTask && task.ParentKey is { } parent && wanted.Contains(parent))
+            .ToLookup(task => task.ParentKey!, StringComparer.OrdinalIgnoreCase);
+        return Task.FromResult<IReadOnlyList<DayMasterTask>>(masters
+            .Select(master => new DayMasterTask(
+                master.Key, master.Title, master.Description,
+                subtasks[master.Key].OrderBy(sub => sub.Key, StringComparer.OrdinalIgnoreCase)
+                    .Select(sub => new DaySubtask(sub.Key, sub.Title)).ToList()))
+            .ToList());
+    }
+
     public Task<IReadOnlyList<DoneIssue>> GetRecentDoneIssuesAsync(
         IReadOnlyCollection<string> projectKeys, int? maxResults, CancellationToken cancellationToken,
         TimeSpan? window = null)
@@ -41,23 +100,7 @@ public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null)
         IReadOnlyList<WorkTask> tasks;
         if (maxResults is null && window is not null)
         {
-            // The store has no completion-time predicate: read newest-first in growing
-            // limits and stop once a row older than the window appears, so only the
-            // requested window (plus at most one doubling) is ever loaded.
-            var limit = InitialWindowBatch;
-            while (true)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                tasks = SearchDone(projectKeys, limit);
-                var reachedOlder = tasks.Any(task => task.CompletedAt is null
-                    || ToUtc(task.CompletedAt.Value) < since);
-                if (tasks.Count < limit || reachedOlder)
-                {
-                    break;
-                }
-
-                limit *= 2;
-            }
+            tasks = SearchDoneSince(projectKeys, since, cancellationToken);
         }
         else
         {
@@ -78,6 +121,28 @@ public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null)
 
     private static DateTimeOffset ToUtc(DateTime value) =>
         new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+    // The store has no completion-time predicate: read newest-first in growing
+    // limits and stop once a row older than `since` appears, so only the
+    // requested period (plus at most one doubling) is ever loaded.
+    private IReadOnlyList<WorkTask> SearchDoneSince(
+        IReadOnlyCollection<string> projectKeys, DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        var limit = InitialWindowBatch;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var tasks = SearchDone(projectKeys, limit);
+            var reachedOlder = tasks.Any(task => task.CompletedAt is null
+                || ToUtc(task.CompletedAt.Value) < since);
+            if (tasks.Count < limit || reachedOlder)
+            {
+                return tasks;
+            }
+
+            limit *= 2;
+        }
+    }
 
     private IReadOnlyList<WorkTask> SearchDone(IReadOnlyCollection<string> projectKeys, int? limit) =>
         store.Search(new TaskQuery(projectKeys)
@@ -197,6 +262,90 @@ public static class CompletedTasksEndpoint
             .ToList();
         return Results.Ok(result);
     }
+
+    public static async Task<IResult> HandleDetailAsync(
+        ICompletedDaySource source,
+        IAgentDefinitionRepository agents,
+        ICompletedTaskRepository tasks,
+        CancellationToken cancellationToken,
+        string? day = null,
+        int? utcOffsetMinutes = null,
+        string? projects = null)
+    {
+        if (!DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+        {
+            return Results.BadRequest(new { error = "day must be a date in the format yyyy-MM-dd." });
+        }
+
+        // Minutes east of UTC, so the day matches the client's local calendar day.
+        if (utcOffsetMinutes is not (null or (>= -840 and <= 840)))
+        {
+            return Results.BadRequest(new { error = "utcOffsetMinutes must be between -840 and 840." });
+        }
+
+        var offset = TimeSpan.FromMinutes(utcOffsetMinutes ?? 0);
+        try
+        {
+            IReadOnlyList<string> projectKeys = agents.ListBuilderProjectKeys();
+            if (projects is not null)
+            {
+                var requested = projects.Split(',', StringSplitOptions.TrimEntries);
+                var configured = agents.ListProjectKeys().ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (requested.Any(key => !configured.Contains(key)))
+                {
+                    return Results.BadRequest(new { error = "projects must contain only configured project keys." });
+                }
+
+                var selected = requested.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                projectKeys = projectKeys.Where(selected.Contains).ToList();
+            }
+
+            var masters = await source.GetMastersCompletedOnAsync(
+                projectKeys, date, offset, cancellationToken);
+            var keys = masters.SelectMany(m => m.Subtasks.Select(s => s.Key).Prepend(m.Key)).ToList();
+            var totals = new List<IssueRunTotals>();
+            foreach (var batch in keys.Chunk(TotalsBatchSize))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                totals.AddRange(tasks.ListIssueTotals(batch.ToList()));
+            }
+
+            var byKey = totals.GroupBy(total => total.IssueKey, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+            var result = masters
+                .OrderBy(master => master.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(master =>
+                {
+                    var subs = master.Subtasks
+                        .Select(sub => new CompletedDaySubtaskDto(
+                            sub.Key, sub.Title,
+                            byKey.GetValueOrDefault(sub.Key)?.CostUsd, byKey.GetValueOrDefault(sub.Key)?.LlmDurationMs))
+                        .ToList();
+                    var own = byKey.GetValueOrDefault(master.Key);
+                    return new CompletedDayMasterDto(
+                        master.Key, master.Title, master.Description,
+                        Sum(subs.Select(s => s.CostUsd).Prepend(own?.CostUsd)),
+                        Sum(subs.Select(s => s.AiDurationMs).Prepend(own?.LlmDurationMs)),
+                        subs);
+                })
+                .ToList();
+            return Results.Ok(result);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
+        }
+        catch (Exception ex)
+        {
+            return DatabaseFailure(ex);
+        }
+    }
+
+    private static decimal? Sum(IEnumerable<decimal?> values) =>
+        values.Any(v => v is not null) ? values.Sum(v => v ?? 0m) : null;
+
+    private static long? Sum(IEnumerable<long?> values) =>
+        values.Any(v => v is not null) ? values.Sum(v => v ?? 0L) : null;
 
     private static IResult DatabaseFailure(Exception ex)
     {
