@@ -9,6 +9,22 @@ import {
   listProjects,
   updateAgent,
 } from "./agentApi.js";
+import {
+  MAX_POLL_INTERVAL_SECONDS,
+  MIN_POLL_INTERVAL_SECONDS,
+  POLL_INTERVAL_UNITS,
+  pollIntervalToSeconds,
+  secondsToPollInterval,
+  validatePollInterval,
+} from "./pollInterval.js";
+
+function formatSeconds(seconds) {
+  if (seconds % 3600 === 0) return `${seconds / 3600} h`;
+  if (seconds % 60 === 0) return `${seconds / 60} min`;
+  return `${seconds} s`;
+}
+
+const POLL_INTERVAL_HINT = `${formatSeconds(MIN_POLL_INTERVAL_SECONDS)} – ${formatSeconds(MAX_POLL_INTERVAL_SECONDS)}`;
 
 // Create/edit form for an agent definition. `agent` is null in create mode.
 export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
@@ -19,6 +35,8 @@ export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
   const [model, setModel] = useState(agent?.llmModel ?? "");
   const [container, setContainer] = useState(agent?.container ?? "");
   const [enabled, setEnabled] = useState(agent?.enabled ?? false);
+  const [poll, setPoll] = useState(() => secondsToPollInterval(agent?.pollIntervalSeconds));
+  const [pollError, setPollError] = useState(null);
   const [capabilities, setCapabilities] = useState(
     () => new Set((agent?.capabilities ?? []).filter((c) => c.enabled).map((c) => c.capability)),
   );
@@ -63,6 +81,12 @@ export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
   async function handleSubmit(event) {
     event.preventDefault();
     if (inFlight.current) return;
+    const pollValidation = validatePollInterval(poll.value, poll.unit);
+    if (pollValidation) {
+      setPollError(pollValidation);
+      return;
+    }
+    setPollError(null);
     inFlight.current = true;
     setSaving(true);
     setError(null);
@@ -73,6 +97,7 @@ export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
       llmProvider: provider,
       llmModel: selectedModel || null,
       container: container || null,
+      pollIntervalSeconds: pollIntervalToSeconds(poll.value, poll.unit),
       enabled,
       capabilities: CAPABILITIES.map((c) => ({ capability: c, enabled: capabilities.has(c) })),
       projects: [...projects],
@@ -166,6 +191,46 @@ export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
           ))}
         </select>
       </label>
+      <div>
+        <label className={label}>
+          Poll interval
+          <div className="flex gap-2">
+            <input
+              type="number"
+              min={0}
+              step="any"
+              className={field}
+              value={poll.value}
+              aria-invalid={pollError ? true : undefined}
+              onChange={(e) => {
+                setPoll({ ...poll, value: e.target.value });
+                setPollError(null);
+              }}
+            />
+            <select
+              className={field}
+              aria-label="Poll interval unit"
+              value={poll.unit}
+              onChange={(e) => {
+                setPoll({ ...poll, unit: e.target.value });
+                setPollError(null);
+              }}
+            >
+              {POLL_INTERVAL_UNITS.map((u) => (
+                <option key={u.key} value={u.key}>
+                  {u.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </label>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{POLL_INTERVAL_HINT}</p>
+        {pollError && (
+          <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+            {pollError}
+          </p>
+        )}
+      </div>
       <label className="flex items-center gap-1 text-sm font-medium">
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
         Enabled
