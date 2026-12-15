@@ -52,9 +52,18 @@ function MasterEntry({ master }) {
   );
 }
 
+// Minutes east of UTC at local midnight starting `day` (yyyy-MM-dd), so DST changes are honoured
+// and the day start matches the chart's local calendar day.
+function localUtcOffsetMinutes(day) {
+  const [y, m, d] = String(day).split("-").map(Number);
+  const offset = -new Date(y, m - 1, d).getTimezoneOffset();
+  return Number.isFinite(offset) ? offset : 0;
+}
+
 // Modal listing the master tasks completed on `day` (yyyy-MM-dd). Closes on Escape and backdrop click.
 export default function CompletedDayOverlay({ day, onClose }) {
-  const { data, loading, error } = useApiData(`/api/tasks/completed/detail?day=${encodeURIComponent(day)}`);
+  const { data, loading, error } = useApiData(
+    `/api/tasks/completed/detail?day=${encodeURIComponent(day)}&utcOffsetMinutes=${localUtcOffsetMinutes(day)}`);
   const masters = useMemo(() => groupCompletedDay(data), [data]);
 
   // Keep the latest onClose in a ref so the Escape listener is registered only once.
