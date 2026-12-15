@@ -77,6 +77,18 @@ public sealed class WaitingAlertMinutesStore(IntegrationSettingsRepository repos
     public void Save(int minutes) => repository.SaveDashboardWaitingAlertMinutes(minutes);
 }
 
+public sealed record StuckTaskMinutesRequest(int? StuckTaskMinutes);
+
+public interface IStuckTaskMinutesStore
+{
+    void Save(int minutes);
+}
+
+public sealed class StuckTaskMinutesStore(IntegrationSettingsRepository repository) : IStuckTaskMinutesStore
+{
+    public void Save(int minutes) => repository.SaveDashboardStuckTaskMinutes(minutes);
+}
+
 // Read/write of the single setting Dashboard.AiLabels (client 'aidashboard').
 public static class DashboardSettingsEndpoints
 {
@@ -126,6 +138,22 @@ public static class DashboardSettingsEndpoints
             var store = context.RequestServices.GetRequiredService<IWaitingAlertMinutesStore>();
             return PutWaitingAlertMinutes(settings, store, request);
         }).RequireAuthorization();
+        app.MapGet("/api/settings/stuck-task-minutes", GetStuckTaskMinutes);
+        app.MapPut("/api/settings/stuck-task-minutes", async (HttpContext context, IntegrationSettings settings) =>
+        {
+            StuckTaskMinutesRequest? request;
+            try
+            {
+                request = await context.Request.ReadFromJsonAsync<StuckTaskMinutesRequest>();
+            }
+            catch (JsonException)
+            {
+                return Results.BadRequest(new { error = "stuckTaskMinutes must be a whole number of at least 1." });
+            }
+
+            var store = context.RequestServices.GetRequiredService<IStuckTaskMinutesStore>();
+            return PutStuckTaskMinutes(settings, store, request);
+        }).RequireAuthorization();
         app.MapGet("/api/settings/team-name", GetTeamName);
         app.MapPut("/api/settings/team-name", async (HttpContext context, IntegrationSettings settings) =>
         {
@@ -174,6 +202,36 @@ public static class DashboardSettingsEndpoints
         }
 
         return Results.Ok(new { waitingAlertMinutes = minutes });
+    }
+
+    public static IResult GetStuckTaskMinutes(IntegrationSettings settings) =>
+        Results.Ok(new { stuckTaskMinutes = settings.Dashboard.StuckTaskMinutes });
+
+    public static IResult PutStuckTaskMinutes(
+        IntegrationSettings settings, IStuckTaskMinutesStore store, StuckTaskMinutesRequest? request)
+    {
+        if (request?.StuckTaskMinutes is not { } minutes || minutes < 1)
+        {
+            return Results.BadRequest(new { error = "stuckTaskMinutes must be a whole number of at least 1." });
+        }
+
+        lock (SaveLock)
+        {
+            try
+            {
+                store.Save(minutes);
+            }
+            catch (Exception ex)
+            {
+                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving stuckTaskMinutes failed ({ex.GetType().Name}).");
+                return Results.Json(new { error = "Unable to save stuckTaskMinutes." },
+                    statusCode: StatusCodes.Status500InternalServerError);
+            }
+
+            settings.Dashboard.StuckTaskMinutes = minutes;
+        }
+
+        return Results.Ok(new { stuckTaskMinutes = minutes });
     }
 
     public static IResult GetTeamName(IntegrationSettings settings) =>
