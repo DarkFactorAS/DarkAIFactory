@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Text;
 using AiAgent.Capabilities.Jira;
 using AiAgent.Core;
+using AiAgent.Providers;
 
 namespace AiAgent.Tests;
 
@@ -56,6 +57,23 @@ public sealed class JiraMirrorTests
             Calls.Add($"status:{issueKey}:{statusName}");
             return Task.CompletedTask;
         }
+    }
+
+    [Fact]
+    public async Task PlanningSubtaskStartsInBacklogAndMirrorsToTheBacklogJiraStatus()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1", TaskFlowSteps.Selected);
+        var key = await new PlanningTaskTracker(store).CreateSubtaskAsync("DFAI-1", "sub", "desc", default);
+
+        Assert.Equal(TaskFlowSteps.Backlog, store.Find(key)!.StepKey);
+
+        var mirror = new FakeMirror();
+        await new JiraCapability(() => Config, _ => mirror, store).RunCycleAsync(Context(), default);
+
+        var status = Assert.Single(mirror.Calls, c => c.StartsWith("status:") && c.EndsWith(":Backlog"));
+        Assert.DoesNotContain(mirror.Calls, c => c.Contains("To Do"));
+        Assert.NotNull(status);
     }
 
     [Fact]

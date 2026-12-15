@@ -29,8 +29,8 @@ internal interface IPlanningTasks
 /// <summary><see cref="IPlanningTasks"/> over the task store.</summary>
 internal sealed class PlanningTaskTracker(ITaskStore store) : IPlanningTasks
 {
-    /// <summary>Step of the sub-tasks Planning creates; it moves them to Selected itself once they are ready.</summary>
-    public const string SubtaskStep = TaskFlowSteps.ToDo;
+    /// <summary>Step of the sub-tasks Planning creates (Backlog); it moves them to Selected itself once they are ready.</summary>
+    public const string SubtaskStep = TaskFlowSteps.Backlog;
 
     /// <summary>Step of the tasks created for <c>create_tasks</c>; a human moves them on.</summary>
     public const string CreatedTaskStep = TaskFlowSteps.Backlog;
