@@ -1,16 +1,23 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { apiFetch } from "./auth.jsx";
 import { NewTaskBar } from "./TaskEditor.jsx";
 
 const speech = vi.hoisted(() => ({ stop: vi.fn(), start: vi.fn() }));
+// Response of POST /api/agent-tasks; each test sets its own.
+const api = vi.hoisted(() => ({ postResponse: { ok: true, status: 201, json: async () => ({}) } }));
 
 vi.mock("./auth.jsx", () => ({
   useAuth: () => ({ canEdit: true, openLogin: vi.fn() }),
-  apiFetch: vi.fn(async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({ projectKeys: ["DFAI"], projectKey: "DFAI" }),
-  })),
+  apiFetch: vi.fn(async (url) =>
+    url === "/api/agent-tasks"
+      ? api.postResponse
+      : {
+          ok: true,
+          status: 200,
+          json: async () => ({ projectKeys: ["DFAI", "OPS"], projectKey: "DFAI" }),
+        },
+  ),
 }));
 vi.mock("./useProjectSelection.jsx", () => ({ useProjectSelection: () => ({ selected: [] }) }));
 vi.mock("./speech.js", async () => {
@@ -44,6 +51,8 @@ vi.mock("./speech.js", async () => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  window.localStorage.clear();
+  api.postResponse = { ok: true, status: 201, json: async () => ({}) };
 });
 
 const open = () => fireEvent.click(screen.getByTestId("new-task-bar"));
@@ -103,4 +112,74 @@ it("lays out the footer with the hint before the create button", () => {
   expect(footer.contains(hint) && footer.contains(button)).toBe(true);
   expect(hint.textContent).toBe("⌘↵ to create");
   expect(hint.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+const postCalls = () => apiFetch.mock.calls.filter(([url]) => url === "/api/agent-tasks");
+
+async function fillForm({ mode = "task", project = "OPS" } = {}) {
+  open();
+  await screen.findByTestId("task-project-select");
+  fireEvent.change(screen.getByTestId("new-task-mode"), { target: { value: mode } });
+  fireEvent.change(screen.getByTestId("task-project-select"), { target: { value: project } });
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "  Fix login  " } });
+  fireEvent.change(screen.getByLabelText("Description"), { target: { value: "The login page crashes" } });
+}
+
+it("posts the selected mode and project on submit and shows the success state", async () => {
+  const onCreated = vi.fn();
+  render(<NewTaskBar onCreated={onCreated} />);
+  await fillForm({ mode: "task", project: "OPS" });
+  fireEvent.click(screen.getByTestId("create-task-button"));
+
+  expect(await screen.findByRole("status")).toHaveProperty("textContent", "Created “Fix login”.");
+  expect(postCalls()).toHaveLength(1);
+  const [, options] = postCalls()[0];
+  expect(options.method).toBe("POST");
+  expect(JSON.parse(options.body)).toEqual({
+    projectKey: "OPS",
+    title: "  Fix login  ",
+    description: "The login page crashes",
+    mode: "task",
+  });
+  expect(onCreated).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText("Title").value).toBe("");
+  expect(screen.getByLabelText("Description").value).toBe("");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it.each([
+  ["Ctrl", { ctrlKey: true }],
+  ["Cmd", { metaKey: true }],
+])("submits a sparring task on %s+Enter", async (_, modifier) => {
+  render(<NewTaskBar />);
+  await fillForm({ mode: "sparring", project: "DFAI" });
+  fireEvent.keyDown(screen.getByLabelText("Description"), { key: "Enter", ...modifier });
+
+  const status = await screen.findByRole("status");
+  expect(status.textContent).toContain("Started sparring on “Fix login”.");
+  expect(JSON.parse(postCalls()[0][1].body)).toMatchObject({ projectKey: "DFAI", mode: "sparring" });
+});
+
+it("does not submit on a plain Enter", async () => {
+  render(<NewTaskBar />);
+  await fillForm();
+  fireEvent.keyDown(screen.getByLabelText("Title"), { key: "Enter" });
+  await waitFor(() => expect(apiFetch).toHaveBeenCalled());
+  expect(postCalls()).toHaveLength(0);
+});
+
+it("shows the server error and keeps the input when the request fails", async () => {
+  api.postResponse = { ok: false, status: 400, json: async () => ({ error: "Unknown project" }) };
+  const onCreated = vi.fn();
+  render(<NewTaskBar onCreated={onCreated} />);
+  await fillForm();
+  fireEvent.click(screen.getByTestId("create-task-button"));
+
+  expect((await screen.findByRole("alert")).textContent).toBe("Unknown project");
+  expect(postCalls()).toHaveLength(1);
+  expect(onCreated).not.toHaveBeenCalled();
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.getByLabelText("Title").value).toBe("  Fix login  ");
+  expect(screen.getByLabelText("Description").value).toBe("The login page crashes");
+  expect(screen.getByTestId("create-task-button").disabled).toBe(false);
 });
