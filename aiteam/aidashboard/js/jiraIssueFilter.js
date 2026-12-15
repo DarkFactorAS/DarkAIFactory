@@ -25,3 +25,10 @@ export function isConnectCandidate(task, issue) {
   const keys = issueProjectKeys(issue);
   return !!taskKey && keys.length === 1 && String(keys[0]).toUpperCase() === taskKey;
 }
+
+// URL of the Jira issues endpoint; hidden dashboard project keys are excluded server-side before the issue cap.
+export function jiraIssuesUrl(hiddenKeys) {
+  return hiddenKeys.length === 0
+    ? "/api/jira/issues"
+    : `/api/jira/issues?hiddenProjects=${encodeURIComponent(hiddenKeys.join(","))}`;
+}

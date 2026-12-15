@@ -4,7 +4,7 @@ import { useAuth } from "./auth.jsx";
 import { POLL_INTERVAL_MS, connectJiraIssue, importJiraIssue, jiraIssueUrl } from "./agentApi.js";
 import { request } from "./TaskEditor.jsx";
 import { shouldHideJiraPanel } from "./jiraPanelVisibility.js";
-import { filterVisibleIssues, isConnectCandidate, jiraProjectOf } from "./jiraIssueFilter.js";
+import { filterVisibleIssues, isConnectCandidate, jiraIssuesUrl, jiraProjectOf } from "./jiraIssueFilter.js";
 
 export { jiraProjectOf };
 import { useProjectSelection } from "./useProjectSelection.jsx";
@@ -76,14 +76,15 @@ export function JiraLink({ baseUrl, jiraKey, className = "" }) {
 // existing AI task that has no Jira issue yet.
 export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
   const { canEdit } = useAuth();
-  const state = useApiData("/api/jira/issues", { pollMs: POLL_INTERVAL_MS });
+  const { projects, isSelected } = useProjectSelection();
+  const hidden = projects.filter((k) => !isSelected(k));
+  const state = useApiData(jiraIssuesUrl(hidden), { pollMs: POLL_INTERVAL_MS });
   const [unlinkedTasks, setUnlinkedTasks] = useState([]);
   const [busy, setBusy] = useState(null);
   const [errors, setErrors] = useState({});
   const [choice, setChoice] = useState({});
   // The list is hidden rather than unmounted, so a chosen "Connect to" task survives a collapse.
   const [collapsed, setCollapsed] = useState(readStoredCollapsed);
-  const { isSelected } = useProjectSelection();
   const toggleCollapsed = () => {
     const next = !collapsed;
     setCollapsed(next);
