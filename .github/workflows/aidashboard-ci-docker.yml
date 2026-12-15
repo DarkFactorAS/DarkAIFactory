@@ -4,18 +4,23 @@ permissions:
   contents: read
 
 on:
-  pull_request:
-    types: [closed]
-    branches: [master]
+  push:
+    branches: [main]
     paths:
       - ".github/workflows/aidashboard-ci-docker.yml"
       - "aiteam/aidashboard/**"
       - "aiteam/shared/**"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/aidashboard-ci-docker.yml"
+      - "aiteam/aidashboard/**"
+      - "aiteam/shared/**"
+  merge_group:
 
 jobs:
   build:
     name: Build Docker Image
-    if: github.event.pull_request.merged == true
     uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-ci.yml@v1.8
     with:
       project_path: "aiteam/aidashboard"
