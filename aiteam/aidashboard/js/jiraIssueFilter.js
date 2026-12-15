@@ -19,7 +19,9 @@ export function filterVisibleIssues(issues, isSelected) {
   return issues.filter((issue) => isIssueVisible(issue, isSelected));
 }
 
+// Only unambiguous issues can be connected: the connect endpoint rejects (409) issues mapped to several projects.
 export function isConnectCandidate(task, issue) {
   const taskKey = task?.projectKey?.toUpperCase();
-  return !!taskKey && issueProjectKeys(issue).some((key) => String(key).toUpperCase() === taskKey);
+  const keys = issueProjectKeys(issue);
+  return !!taskKey && keys.length === 1 && String(keys[0]).toUpperCase() === taskKey;
 }
