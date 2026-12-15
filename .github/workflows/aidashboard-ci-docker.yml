@@ -5,13 +5,13 @@ permissions:
 
 on:
   push:
-    branches:
-      - master
+    branches: [master]
     paths:
       - ".github/workflows/aidashboard-ci-docker.yml"
       - "aiteam/aidashboard/**"
       - "aiteam/shared/**"
   pull_request:
+    branches: [master]
     paths:
       - ".github/workflows/aidashboard-ci-docker.yml"
       - "aiteam/aidashboard/**"
