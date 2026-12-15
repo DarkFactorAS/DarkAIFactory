@@ -196,9 +196,9 @@ export default function LlmModelsEditor() {
             const options = [
               ["Active", { paused: false, disabled: false }],
               ["Paused", { paused: true, disabled: false }],
-              // Agents only honour `paused` (AgentRepository/AgentLoop), so Disabled must also pause
-              // the provider until the agent provider-state check reads the disabled flag.
-              ["Disabled", { paused: true, disabled: true }],
+              // `disabled` is an independent flag (AgentLoop checks ProviderDisabled directly), so
+              // disabling leaves the existing pause state untouched.
+              ["Disabled", { disabled: true }],
             ];
             // Ignore activation while a request is in flight; buttons stay focusable (aria-disabled)
             // so keyboard focus is not lost when an arrow key triggers a state change.
