@@ -45,6 +45,7 @@ public sealed class InMemoryTaskStore : ITaskStore
                 _rows.Count + 1, key, project, "s", "d", step, TaskIssueTypes.Task, null, 0, null, null, null, created, updated)
             {
                 JiraLabelsSynced = true,
+                StepEnteredAt = updated,
                 CompletedAt = Steps.FirstOrDefault(candidate => candidate.Key == step)?.Category == TaskStepCategory.Done
                     ? updated
                     : null
@@ -115,6 +116,7 @@ public sealed class InMemoryTaskStore : ITaskStore
                 task.IssueType, null, task.Priority, task.CorrelationId, jiraKey, null, created, updated)
             {
                 JiraLabelsSynced = jiraKey is null,
+                StepEnteredAt = updated,
                 CompletedAt = Steps.FirstOrDefault(candidate => candidate.Key == step)?.Category == TaskStepCategory.Done
                     ? updated
                     : null
@@ -151,6 +153,7 @@ public sealed class InMemoryTaskStore : ITaskStore
         {
             StepKey = stepKey,
             Updated = updated,
+            StepEnteredAt = row.Task.StepKey != stepKey || row.Task.StepEnteredAt is null ? updated : row.Task.StepEnteredAt,
             CompletedAt = !isDone ? null : wasDone ? row.Task.CompletedAt : updated
         };
         Moves.Add((key, stepKey));
