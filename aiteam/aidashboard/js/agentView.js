@@ -28,12 +28,13 @@ export function storeAgentView(value) {
 export function agentViewFields(view) {
   const v = normalizeAgentView(view);
   const full = v === "full";
+  const cards = full || v === "medium";
   return {
-    cards: full || v === "medium",
+    cards,
     strip: v === "small",
-    role: full,
-    projects: full,
-    errorIcon: full,
+    role: cards,
+    projects: cards,
+    errorIcon: cards,
     modelLine: full,
     metrics: full,
   };
