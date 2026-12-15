@@ -717,6 +717,9 @@ The "Usage" panel (right column, above Jira issues) polls `GET /api/usage` every
 - **Copilot**: monthly premium requests from GitHub's undocumented `copilot_internal/user` endpoint, called with
   `GitHub.AgentGitHubToken` (cached 5 minutes). Without an answer it shows the number of Copilot runs this month.
 
+Providers disabled in `llm_providers` are omitted from `/api/usage` (their quota is not fetched); if all are
+disabled the response is an empty array.
+
 The weekly Claude meter and the Copilot monthly meter also show an even-pace marker (how much of the window has
 passed) and a projection (`~N % by week end` / `~N % by month end`, hidden in the first 3 % of the window). The
 5-hour meter also shows the marker (how far through the window the time has passed), but no projection text and no
