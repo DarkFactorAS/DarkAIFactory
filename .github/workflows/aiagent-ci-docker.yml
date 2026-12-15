@@ -6,7 +6,7 @@ permissions:
 on:
   pull_request:
     types: [closed]
-    branches: [main]
+    branches: [master]
     paths:
       - ".github/workflows/aiagent-ci-docker.yml"
       - "aiteam/aiagent/**"
