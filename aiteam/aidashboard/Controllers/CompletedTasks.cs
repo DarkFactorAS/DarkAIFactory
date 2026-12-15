@@ -55,7 +55,8 @@ public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null)
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        var masters = SearchDone(projectKeys, null)
+        var dayStart = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var masters = SearchDoneSince(projectKeys, dayStart, cancellationToken)
             .Where(task => task.CompletedAt is not null && !task.IsSubTask && task.ParentKey is null
                 && DateOnly.FromDateTime(ToUtc(task.CompletedAt.Value).UtcDateTime) == day)
             .ToList();
@@ -90,23 +91,7 @@ public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null)
         IReadOnlyList<WorkTask> tasks;
         if (maxResults is null && window is not null)
         {
-            // The store has no completion-time predicate: read newest-first in growing
-            // limits and stop once a row older than the window appears, so only the
-            // requested window (plus at most one doubling) is ever loaded.
-            var limit = InitialWindowBatch;
-            while (true)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                tasks = SearchDone(projectKeys, limit);
-                var reachedOlder = tasks.Any(task => task.CompletedAt is null
-                    || ToUtc(task.CompletedAt.Value) < since);
-                if (tasks.Count < limit || reachedOlder)
-                {
-                    break;
-                }
-
-                limit *= 2;
-            }
+            tasks = SearchDoneSince(projectKeys, since, cancellationToken);
         }
         else
         {
@@ -127,6 +112,28 @@ public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null)
 
     private static DateTimeOffset ToUtc(DateTime value) =>
         new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+    // The store has no completion-time predicate: read newest-first in growing
+    // limits and stop once a row older than `since` appears, so only the
+    // requested period (plus at most one doubling) is ever loaded.
+    private IReadOnlyList<WorkTask> SearchDoneSince(
+        IReadOnlyCollection<string> projectKeys, DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        var limit = InitialWindowBatch;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var tasks = SearchDone(projectKeys, limit);
+            var reachedOlder = tasks.Any(task => task.CompletedAt is null
+                || ToUtc(task.CompletedAt.Value) < since);
+            if (tasks.Count < limit || reachedOlder)
+            {
+                return tasks;
+            }
+
+            limit *= 2;
+        }
+    }
 
     private IReadOnlyList<WorkTask> SearchDone(IReadOnlyCollection<string> projectKeys, int? limit) =>
         store.Search(new TaskQuery(projectKeys)
