@@ -87,13 +87,13 @@ public sealed class AgentLoop(
         }
     }
 
-    /// <summary>Runs a single cycle. Returns false when the agent was idle (disabled or deleted).</summary>
     /// <summary>Why a cycle is skipped; disabled takes priority over paused, then the legacy model pause.</summary>
     internal static string SkipReason(AgentDefinition agent) =>
         agent.ProviderDisabled ? $"provider '{agent.LlmProvider}' is disabled"
         : agent.ProviderPaused ? $"provider '{agent.LlmProvider}' is paused"
         : $"model '{agent.LlmModel}' is paused";
 
+    /// <summary>Runs a single cycle. Returns false when the agent was idle (disabled or deleted).</summary>
     public async Task<bool> RunCycleAsync(CancellationToken cancellationToken)
     {
         var agent = repository.GetAgent(agentId);
