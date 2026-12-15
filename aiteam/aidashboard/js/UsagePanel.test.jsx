@@ -79,3 +79,18 @@ it.each([
   const row = renderMeter(fiveHour({ percent }));
   expect(barClass(row)).toContain(cls);
 });
+
+it("renders nothing when no provider is returned", () => {
+  mockData = [];
+  render(<UsagePanel />);
+  expect(screen.queryByTestId("usage-panel")).toBeNull();
+});
+
+it("shows only Claude when only Claude is returned", () => {
+  mockData = [{ provider: "Claude", meters: [fiveHour()] }];
+  render(<UsagePanel />);
+  const toggle = screen.getByRole("button", { name: /usage/i });
+  if (toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
+  expect(screen.getByText("Claude")).toBeTruthy();
+  expect(screen.queryByText("Copilot")).toBeNull();
+});

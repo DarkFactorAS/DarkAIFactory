@@ -324,7 +324,7 @@ brighter; `(n)` when several agents run) when an agent with that `llmProvider` i
 agent reports an error/failed state, waiting (amber) for another non-idle state, idle when at least one agent is
 enabled and online, otherwise offline (grey). Orbs always animate; `prefers-reduced-motion` draws a single still
 frame. The provider name is shown spaced above each orb with the error icon beside it. The state is not shown as
-text; it is exposed via the `data-state` attribute and the aria-label.
+text; it is exposed via the `data-state` attribute and the aria-label. Disabled providers (public `GET /api/llm-providers/disabled`, polled every 60 s) are hidden: no orb for them, and the whole section is absent when none is left. The Usage panel likewise shows only enabled providers and disappears when there are none.
 The agent editor (edit via Edit, create via `+`) opens as a centred modal overlay (native `<dialog>`) above a dimmed
 backdrop instead of below the agent list. Close it with the × button, a backdrop click, Escape or Cancel; all discard
 unsaved input. Save and Delete close it too, and the 30 s poll does not reset it.

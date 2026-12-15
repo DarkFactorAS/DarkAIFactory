@@ -33,3 +33,20 @@ it("styles the panel with light classes plus dark: variants", () => {
   expect(classes).toContain("dark:border-slate-800");
   expect(classes).toContain("dark:text-slate-200");
 });
+
+it("renders both orbs without disabledProviders", () => {
+  render(<ModelOrbs agents={[]} nowMs={Date.now()} theme="light" />);
+  expect(screen.getAllByTestId("model-orb")).toHaveLength(2);
+});
+
+it("hides a disabled provider case-insensitively", () => {
+  render(<ModelOrbs agents={[]} nowMs={Date.now()} theme="light" disabledProviders={["copilot"]} />);
+  const orbs = screen.getAllByTestId("model-orb");
+  expect(orbs).toHaveLength(1);
+  expect(orbs[0].textContent).toMatch(/Claude/);
+});
+
+it("renders nothing when all providers are disabled", () => {
+  render(<ModelOrbs agents={[]} nowMs={Date.now()} theme="light" disabledProviders={["Claude", "Copilot"]} />);
+  expect(screen.queryByTestId("model-orbs")).toBeNull();
+});
