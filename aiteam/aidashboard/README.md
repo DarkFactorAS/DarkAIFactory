@@ -630,10 +630,13 @@ per provider (Claude, Copilot) with `paused` and `updated_at`. A paused provider
 for every agent using that provider: nothing is claimed, an info line is logged, the agent shows Idle and the next
 poll retries, so work resumes once the provider is resumed. It is not a failure, a task already running is not
 interrupted, and it does not block model selection: the agent editor and the LLM Models page still offer the
-provider's active models. A provider without a row counts as not paused. Endpoints (login required):
-`GET /api/llm-providers` lists `{provider, paused, updated_at}`; `PUT /api/llm-providers/{provider}` with body
-`{"paused": true|false}` sets the state and returns the updated row (400 when `paused` is missing, 404 for an unknown
-provider).
+provider's active models. A provider without a row counts as not paused. The `disabled` column marks a provider as
+disabled (separate from `paused`). Endpoints (login required unless noted):
+`GET /api/llm-providers` lists `{provider, paused, disabled, updated_at}`; `PUT /api/llm-providers/{provider}` with
+body `{"paused": true|false, "disabled": true|false}` (either or both) sets the given fields and returns the updated
+row (400 when both are missing, 404 for an unknown provider). `GET /api/llm-providers/disabled` is public (the main
+dashboard is read-only and public) and returns a JSON array with only the names of disabled providers, e.g.
+`["Copilot"]`.
 
 Default-row rules: each provider has one default row, which agents without a model (`llm_model` NULL) follow. The first
 active model created for a provider becomes its default; a non-active model never does. Only an `active` model can be

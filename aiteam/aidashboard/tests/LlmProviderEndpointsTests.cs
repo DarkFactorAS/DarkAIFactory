@@ -18,8 +18,8 @@ public sealed class LlmProviderEndpointsTests
     {
         public List<LlmProviderItem> Rows { get; } =
         [
-            new("Claude", false, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)),
-            new("Copilot", false, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)),
+            new("Claude", false, false, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)),
+            new("Copilot", false, false, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)),
         ];
 
         public IReadOnlyList<LlmProviderItem> List() => Rows.ToList();
@@ -30,6 +30,14 @@ public sealed class LlmProviderEndpointsTests
             var i = Rows.FindIndex(r => r.Provider == provider);
             if (i < 0) return null;
             Rows[i] = Rows[i] with { Paused = paused, UpdatedAt = new DateTime(2026, 2, 2, 0, 0, 0, DateTimeKind.Utc) };
+            return Rows[i];
+        }
+
+        public LlmProviderItem? SetDisabled(string provider, bool disabled)
+        {
+            var i = Rows.FindIndex(r => r.Provider == provider);
+            if (i < 0) return null;
+            Rows[i] = Rows[i] with { Disabled = disabled, UpdatedAt = new DateTime(2026, 2, 2, 0, 0, 0, DateTimeKind.Utc) };
             return Rows[i];
         }
     }
@@ -114,7 +122,7 @@ public sealed class LlmProviderEndpointsTests
 
     [Theory]
     [InlineData("{}")]
-    [InlineData("{\"paused\":null}")]
+    [InlineData("{\"paused\":null,\"disabled\":null}")]
     [InlineData("{\"paused\":\"yes\"}")]
     [InlineData("not json")]
     [InlineData("")]
@@ -126,5 +134,71 @@ public sealed class LlmProviderEndpointsTests
         var response = await client.SendAsync(Send(HttpMethod.Put, "/api/llm-providers/Claude", body));
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.False(repo.Rows[0].Paused);
+    }
+
+    [Fact]
+    public async Task DisabledOnlyLeavesPausedUnchanged()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        repo.SetPaused("Claude", true);
+        var response = await client.SendAsync(Send(HttpMethod.Put, "/api/llm-providers/Claude", "{\"disabled\":true}"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(json.GetProperty("disabled").GetBoolean());
+        Assert.True(json.GetProperty("paused").GetBoolean());
+    }
+
+    [Fact]
+    public async Task PausedOnlyLeavesDisabledUnchanged()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        repo.SetDisabled("Claude", true);
+        var response = await client.SendAsync(Send(HttpMethod.Put, "/api/llm-providers/Claude", "{\"paused\":true}"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(json.GetProperty("paused").GetBoolean());
+        Assert.True(json.GetProperty("disabled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task BothFieldsAreApplied()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Put, "/api/llm-providers/Copilot", "{\"paused\":true,\"disabled\":true}"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(repo.Rows[1].Paused);
+        Assert.True(repo.Rows[1].Disabled);
+    }
+
+    [Fact]
+    public async Task ListIncludesDisabled()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        repo.SetDisabled("Copilot", true);
+        var response = await client.SendAsync(Send(HttpMethod.Get, "/api/llm-providers"));
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(json[0].GetProperty("disabled").GetBoolean());
+        Assert.True(json[1].GetProperty("disabled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task DisabledListIsPublicAndOnlyNames()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        repo.SetDisabled("Copilot", true);
+        var response = await client.SendAsync(Send(HttpMethod.Get, "/api/llm-providers/disabled", auth: false));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<string[]>();
+        Assert.Equal(["Copilot"], json);
     }
 }
