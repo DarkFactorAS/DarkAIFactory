@@ -432,6 +432,12 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         }
 
         var step = task.StepKey is null ? null : ResolveStep(task.StepKey);
+        // New tasks never start in ToDo: the Jira workflow has no 'To Do' status, so they go to Backlog.
+        if (string.Equals(step, TaskFlowSteps.ToDo, StringComparison.OrdinalIgnoreCase))
+        {
+            step = TaskFlowSteps.Backlog;
+        }
+
         var title = task.Title.Trim();
         var description = task.Description.Trim();
         string? jiraSyncedHash = null;
