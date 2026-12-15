@@ -196,7 +196,9 @@ export default function LlmModelsEditor() {
             const options = [
               ["Active", { paused: false, disabled: false }],
               ["Paused", { paused: true, disabled: false }],
-              ["Disabled", { disabled: true }],
+              // Agents only honour `paused` (AgentRepository/AgentLoop), so Disabled must also pause
+              // the provider until the agent provider-state check reads the disabled flag.
+              ["Disabled", { paused: true, disabled: true }],
             ];
             return (
               <div key={provider} data-testid={`llm-provider-${provider}`} className="flex items-center gap-3 text-sm">
