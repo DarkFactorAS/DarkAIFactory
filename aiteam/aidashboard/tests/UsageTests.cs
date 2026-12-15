@@ -1,4 +1,6 @@
+using AiDashboard.Agents;
 using AiDashboard.Usage;
+using Microsoft.AspNetCore.Http;
 
 namespace AiDashboard.Tests;
 
@@ -110,4 +112,71 @@ public sealed class UsageTests
     [Fact]
     public void CopilotQuota_MissingSnapshot_IsNull() =>
         Assert.Null(CopilotQuotaSource.Parse("{\"login\":\"x\"}", Now));
+
+    private sealed class FakeUsage : ILlmUsageRepository
+    {
+        public IReadOnlyList<UsageEntry> ListRuns(string provider, DateTime since) => [];
+        public IReadOnlyList<StoredRateLimit> ListRateLimits(string provider) => [];
+        public void SaveBudget(string provider, string window, double budget, DateTime calibratedAt) { }
+    }
+
+    private sealed class FakeQuota : ICopilotQuotaSource
+    {
+        public int Calls;
+
+        public Task<CopilotQuota?> GetAsync(CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.FromResult<CopilotQuota?>(null);
+        }
+    }
+
+    private sealed class FakeProviders(params string[] disabled) : ILlmProviderRepository
+    {
+        public IReadOnlyList<LlmProviderItem> List() =>
+            [new("claude", false, disabled.Contains("claude"), Now), new("copilot", false, disabled.Contains("copilot"), Now)];
+
+        public LlmProviderItem? Find(string provider) => null;
+        public LlmProviderItem? SetPaused(string provider, bool paused) => null;
+        public LlmProviderItem? SetDisabled(string provider, bool disabled) => null;
+    }
+
+    private static async Task<(string[] Names, FakeQuota Quota)> Call(params string[] disabled)
+    {
+        var quota = new FakeQuota();
+        var result = await UsageEndpoints.HandleAsync(new FakeUsage(), quota, new FakeProviders(disabled), CancellationToken.None);
+        var value = Assert.IsAssignableFrom<IValueHttpResult>(result).Value;
+        return (Assert.IsType<ProviderUsage[]>(value).Select(p => p.Provider).ToArray(), quota);
+    }
+
+    [Fact]
+    public async Task Usage_NoneDisabled_ReturnsBoth()
+    {
+        var (names, quota) = await Call();
+        Assert.Equal(["Claude", "Copilot"], names);
+        Assert.Equal(1, quota.Calls);
+    }
+
+    [Fact]
+    public async Task Usage_CopilotDisabled_OnlyClaudeAndQuotaNotFetched()
+    {
+        var (names, quota) = await Call("copilot");
+        Assert.Equal(["Claude"], names);
+        Assert.Equal(0, quota.Calls);
+    }
+
+    [Fact]
+    public async Task Usage_ClaudeDisabled_OnlyCopilot()
+    {
+        var (names, _) = await Call("claude");
+        Assert.Equal(["Copilot"], names);
+    }
+
+    [Fact]
+    public async Task Usage_BothDisabled_Empty()
+    {
+        var (names, quota) = await Call("claude", "copilot");
+        Assert.Empty(names);
+        Assert.Equal(0, quota.Calls);
+    }
 }
