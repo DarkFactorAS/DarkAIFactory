@@ -92,6 +92,7 @@ public class AiDatabasePatcher : StartupDatabasePatcher
             && TaskModeFlagsPatcher.Run(_dbPatcher)
             && IntegrationSettingsPatcher.RunWaitingAlertMinutes(_dbPatcher)
             && IntegrationSettingsPatcher.RunStatusOrder(_dbPatcher)
+            && IntegrationSettingsPatcher.RunStuckTaskMinutes(_dbPatcher)
             && ProjectKeyPatcher.Run(_dbPatcher);
     }
 }

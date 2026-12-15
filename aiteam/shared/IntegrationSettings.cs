@@ -101,4 +101,15 @@ public sealed class DashboardSettings
         get => _waitingAlertMinutes;
         set => _waitingAlertMinutes = value < 1 ? DefaultWaitingAlertMinutes : value;
     }
+
+    public const int DefaultStuckTaskMinutes = 10;
+
+    // Minutes after which a running task is flagged as taking a long time. Always >= 1; defaults to 10.
+    private volatile int _stuckTaskMinutes = DefaultStuckTaskMinutes;
+
+    public int StuckTaskMinutes
+    {
+        get => _stuckTaskMinutes;
+        set => _stuckTaskMinutes = value < 1 ? DefaultStuckTaskMinutes : value;
+    }
 }
