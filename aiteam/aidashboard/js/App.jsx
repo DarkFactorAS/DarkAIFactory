@@ -456,6 +456,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const [backlogHost, setBacklogHost] = useState(null);
   const { title } = useTeamName();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const disabledProviders = useApiData("/api/llm-providers/disabled", { pollMs: 60000 });
   const [agentState, setAgentState] = useState(() => ({
     agents: null,
     nowMs: Date.now(),
@@ -649,7 +650,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         </div>
         <div className="space-y-6">
           <div className="hidden xl:block">
-            <ModelOrbs agents={agentState.agents} nowMs={agentState.nowMs} theme={resolvedTheme} />
+            <ModelOrbs disabledProviders={Array.isArray(disabledProviders.data) ? disabledProviders.data : []} agents={agentState.agents} nowMs={agentState.nowMs} theme={resolvedTheme} />
           </div>
           <UsagePanel />
           <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion(bumpVersion)} />
