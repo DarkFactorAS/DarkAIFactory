@@ -431,7 +431,10 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             parentId = (Find(parentKey) ?? throw new KeyNotFoundException($"Parent task {parentKey} does not exist.")).Id;
         }
 
-        var step = task.StepKey is null ? null : ResolveStep(task.StepKey);
+        // Resolve the configured initial step here (rather than in SQL) so it goes through the same ToDo check below.
+        var step = task.StepKey is null
+            ? GetSteps().FirstOrDefault(candidate => candidate.IsInitial)?.Key
+            : ResolveStep(task.StepKey);
         // New tasks never start in ToDo: the Jira workflow has no 'To Do' status, so they go to Backlog.
         if (string.Equals(step, TaskFlowSteps.ToDo, StringComparison.OrdinalIgnoreCase))
         {
