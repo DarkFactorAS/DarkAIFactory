@@ -48,9 +48,14 @@ public static class AgentTaskEndpoints
                 Limit = MaxListCount
             });
             var stuck = StuckFor(store, projects, settings);
-            return Results.Ok(tasks.Select(task => ToDto(task, stuck,
-                tasks.Where(child => child.IsSubTask &&
-                    string.Equals(child.ParentKey, task.Key, StringComparison.OrdinalIgnoreCase)).ToList())));
+            // Children are loaded unfiltered (not from the step-filtered, limited page) so stuck state is accurate.
+            var parentKeys = tasks.Select(task => task.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var children = parentKeys.Count == 0
+                ? Array.Empty<WorkTask>().ToLookup(child => string.Empty, StringComparer.OrdinalIgnoreCase)
+                : store.Search(new TaskQuery(keys))
+                    .Where(child => child.IsSubTask && child.ParentKey is { } parent && parentKeys.Contains(parent))
+                    .ToLookup(child => child.ParentKey!, StringComparer.OrdinalIgnoreCase);
+            return Results.Ok(tasks.Select(task => ToDto(task, stuck, children[task.Key].ToList())));
         });
 
     // Null without settings, so callers that do not know the threshold report nothing as stuck.
