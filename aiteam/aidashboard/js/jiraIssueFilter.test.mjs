@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filterVisibleIssues, isConnectCandidate, isIssueVisible } from "./jiraIssueFilter.js";
+import { filterVisibleIssues, isConnectCandidate, isIssueVisible, jiraIssuesUrl } from "./jiraIssueFilter.js";
 
 const dw = { key: "DW-1", projectKeys: ["DFWEB"] };
 
@@ -25,3 +25,6 @@ test("connect candidates match project keys ignoring case", () => {
   assert.equal(isConnectCandidate({ projectKey: "dfweb" }, dw), true);
   assert.equal(isConnectCandidate({ projectKey: "DW" }, dw), false);
 });
+test("jiraIssuesUrl has no query without hidden projects", () => assert.equal(jiraIssuesUrl([]), "/api/jira/issues"));
+test("jiraIssuesUrl encodes hidden projects", () =>
+  assert.equal(jiraIssuesUrl(["DFWEB", "FOO"]), "/api/jira/issues?hiddenProjects=DFWEB%2CFOO"));
