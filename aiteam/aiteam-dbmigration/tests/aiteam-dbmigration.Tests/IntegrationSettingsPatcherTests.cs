@@ -131,7 +131,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("TaskTracker", 1), ("TaskTracker", 2), ("TaskTracker", 3), ("TaskTracker", 4), ("TaskTracker", 5), ("TaskTracker", 6), ("TaskTracker", 7), ("TaskTracker", 8), ("TaskTracker", 9), ("TaskTracker", 10), ("TaskTracker", 11), ("TaskTracker", 12), ("TaskTracker", 13), ("TaskTracker", 14), ("TaskTracker", 15), ("TaskTracker", 16), ("TaskTracker", 17), ("TaskTracker", 18), ("TaskTracker", 19), ("TaskTracker", 20), ("TaskTracker", 21), ("TaskTracker", 22), ("TaskTracker", 23), ("TaskTracker", 24), ("TaskTracker", 25), ("TaskTracker", 26), ("TaskTracker", 27),
             ("TaskTracker", 28), ("TaskTracker", 29),
             ("TaskCompletion", 1), ("TaskCompletion", 2),
-            ("MergeCapability", 1), ("MergeCapability", 2), ("MergeCapability", 3), ("MergeCapability", 4), ("MergeCapability", 5), ("MergeCapability", 6), ("ManagerProjectAutoMerge", 1), ("TaskModeFlags", 1), ("TaskModeFlags", 2),
+            ("MergeCapability", 1), ("MergeCapability", 2), ("MergeCapability", 3), ("MergeCapability", 4), ("MergeCapability", 5), ("MergeCapability", 6), ("ManagerProjectAutoMerge", 1), ("TaskModeFlags", 1), ("TaskModeFlags", 2), ("TaskModeFlags", 3),
             ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),
             ("IntegrationSettingsStatusOrder", 1),
             ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8)]);
@@ -295,7 +295,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("TaskTracker", 1), ("TaskTracker", 2), ("TaskTracker", 3), ("TaskTracker", 4), ("TaskTracker", 5), ("TaskTracker", 6), ("TaskTracker", 7), ("TaskTracker", 8), ("TaskTracker", 9), ("TaskTracker", 10), ("TaskTracker", 11), ("TaskTracker", 12), ("TaskTracker", 13), ("TaskTracker", 14), ("TaskTracker", 15), ("TaskTracker", 16), ("TaskTracker", 17), ("TaskTracker", 18), ("TaskTracker", 19), ("TaskTracker", 20), ("TaskTracker", 21), ("TaskTracker", 22), ("TaskTracker", 23), ("TaskTracker", 24), ("TaskTracker", 25), ("TaskTracker", 26), ("TaskTracker", 27),
             ("TaskTracker", 28), ("TaskTracker", 29),
             ("TaskCompletion", 1), ("TaskCompletion", 2),
-            ("MergeCapability", 1), ("MergeCapability", 2), ("MergeCapability", 3), ("MergeCapability", 4), ("MergeCapability", 5), ("MergeCapability", 6), ("ManagerProjectAutoMerge", 1), ("TaskModeFlags", 1), ("TaskModeFlags", 2),
+            ("MergeCapability", 1), ("MergeCapability", 2), ("MergeCapability", 3), ("MergeCapability", 4), ("MergeCapability", 5), ("MergeCapability", 6), ("ManagerProjectAutoMerge", 1), ("TaskModeFlags", 1), ("TaskModeFlags", 2), ("TaskModeFlags", 3),
             ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),
             ("IntegrationSettingsStatusOrder", 1),
             ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8)], patcher.Executed);
@@ -373,7 +373,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("TaskTracker", 1), ("TaskTracker", 2), ("TaskTracker", 3), ("TaskTracker", 4), ("TaskTracker", 5), ("TaskTracker", 6), ("TaskTracker", 7), ("TaskTracker", 8), ("TaskTracker", 9), ("TaskTracker", 10), ("TaskTracker", 11), ("TaskTracker", 12), ("TaskTracker", 13), ("TaskTracker", 14), ("TaskTracker", 15), ("TaskTracker", 16), ("TaskTracker", 17), ("TaskTracker", 18), ("TaskTracker", 19), ("TaskTracker", 20), ("TaskTracker", 21), ("TaskTracker", 22), ("TaskTracker", 23), ("TaskTracker", 24), ("TaskTracker", 25), ("TaskTracker", 26), ("TaskTracker", 27),
             ("TaskTracker", 28), ("TaskTracker", 29),
             ("TaskCompletion", 1), ("TaskCompletion", 2),
-            ("MergeCapability", 1), ("MergeCapability", 2), ("MergeCapability", 3), ("MergeCapability", 4), ("MergeCapability", 5), ("MergeCapability", 6), ("ManagerProjectAutoMerge", 1), ("TaskModeFlags", 1), ("TaskModeFlags", 2),
+            ("MergeCapability", 1), ("MergeCapability", 2), ("MergeCapability", 3), ("MergeCapability", 4), ("MergeCapability", 5), ("MergeCapability", 6), ("ManagerProjectAutoMerge", 1), ("TaskModeFlags", 1), ("TaskModeFlags", 2), ("TaskModeFlags", 3),
             ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),
             ("IntegrationSettingsStatusOrder", 1),
             ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8)], patcher.Executed);

@@ -13,6 +13,7 @@ public sealed class TaskWaitingTests
     [Theory]
     [InlineData(TaskWaiting.ApprovalFlag)]
     [InlineData(TaskWaiting.NeedsCloserLookFlag)]
+    [InlineData(TaskWaiting.ReviewStuckFlag)]
     public void LabelTriggersMakeATaskWaiting(string flag) => Assert.True(TaskWaiting.IsWaiting([flag]));
 
     [Fact]

@@ -31,6 +31,7 @@ public sealed class ReviewCapability(
     internal const string ReadyToMergeLabel = "aiagent-ready-to-merge";
     internal const string NeedsCloserLookLabel = "aiagent-needs-closer-look";
     internal const string AutoMergeEnqueuedLabel = "aiagent-auto-merge-enqueued";
+    internal const string ReviewStuckLabel = AiTeam.Tasks.TaskWaiting.ReviewStuckFlag;
 
     public AgentCapabilityKind Kind => AgentCapabilityKind.Review;
 
@@ -69,6 +70,7 @@ public sealed class ReviewCapability(
         // One GitHub call per open row, as before; the state it reports also marks rows that are now terminal.
         var states = await client.ListPullRequestStatesAsync(tracked, cancellationToken);
         var open = new List<StoredAgentPullRequest>();
+        var closedNow = new List<StoredAgentPullRequest>();
         foreach (var pullRequest in tracked)
         {
             var githubState = states[pullRequest.Id];
@@ -76,13 +78,41 @@ public sealed class ReviewCapability(
             {
                 open.Add(pullRequest);
             }
-            else if (TerminalStateOf(githubState) is { } terminal)
+            else if (TerminalStateOf(githubState) is not null)
             {
-                pullRequests.MarkState(pullRequest.Id, terminal);
-                Log($"PR #{pullRequest.PullRequest.PullRequestNumber}: {pullRequest.PullRequest.JiraKey} is {githubState.ToLowerInvariant()}; no longer polled.");
+                closedNow.Add(pullRequest);
             }
         }
 
+        // Review-stuck state per task key, collected over the cycle and applied once at the end, so a task with
+        // several pull requests is judged on all of them together.
+        var stuckScans = new Dictionary<string, ReviewStuckScan>(StringComparer.OrdinalIgnoreCase);
+        var scannedPullRequests = new HashSet<long>();
+        try
+        {
+            await ReviewOpenPullRequestsAsync(context, client, open, stuckScans, scannedPullRequests, cancellationToken);
+        }
+        finally
+        {
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                var synchronized = await SyncReviewStuckLabelsAsync(open, closedNow, stuckScans, scannedPullRequests, cancellationToken);
+                foreach (var closed in closedNow.Where(pr => synchronized.Contains(pr.PullRequest.JiraKey)))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var githubState = states[closed.Id];
+                    pullRequests.MarkState(closed.Id, TerminalStateOf(githubState)!.Value);
+                    Log($"PR #{closed.PullRequest.PullRequestNumber}: {closed.PullRequest.JiraKey} is {githubState.ToLowerInvariant()}; no longer polled.");
+                }
+            }
+        }
+    }
+
+    private async Task ReviewOpenPullRequestsAsync(
+        AgentContext context, ReviewGitHubClient client, IReadOnlyList<StoredAgentPullRequest> open,
+        Dictionary<string, ReviewStuckScan> stuckScans, HashSet<long> scannedPullRequests,
+        CancellationToken cancellationToken)
+    {
         foreach (var pullRequest in open)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -96,6 +126,10 @@ public sealed class ReviewCapability(
             await TrySyncCloserLookLabelAsync(client, pullRequest, cancellationToken);
             var scan = await client.ScanCommentsAsync(pullRequest, cancellationToken);
             LogScan(pullRequest, scan);
+            stuckScans[pullRequest.PullRequest.JiraKey] = stuckScans.TryGetValue(pullRequest.PullRequest.JiraKey, out var seen)
+                ? seen.Add(pullRequest.PullRequest, scan.FailedComments)
+                : ReviewStuckScan.Empty.Add(pullRequest.PullRequest, scan.FailedComments);
+            scannedPullRequests.Add(pullRequest.Id);
             if (scan.Actionable.Count == 0)
             {
                 await LogIfReadyToMergeAsync(client, pullRequest, 0, cancellationToken);
@@ -651,6 +685,157 @@ public sealed class ReviewCapability(
         else if (!needsCloserLook && hasLabel)
         {
             await jira.RemoveLabelAsync(issueKey, NeedsCloserLookLabel, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Applies the review-stuck flag for every task scanned this cycle, and clears it for tasks whose pull request was
+    /// merged or closed (unless the task still has another open pull request). Tasks claimed elsewhere are left alone.
+    /// </summary>
+    private async Task<HashSet<string>> SyncReviewStuckLabelsAsync(
+        IReadOnlyList<StoredAgentPullRequest> open, IReadOnlyList<StoredAgentPullRequest> closedNow,
+        Dictionary<string, ReviewStuckScan> stuckScans, HashSet<long> scannedPullRequests,
+        CancellationToken cancellationToken)
+    {
+        var synchronized = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (createTaskTracker is null)
+        {
+            synchronized.UnionWith(closedNow.Select(pr => pr.PullRequest.JiraKey));
+            return synchronized;
+        }
+
+        var openKeys = new HashSet<string>(open.Select(pr => pr.PullRequest.JiraKey), StringComparer.OrdinalIgnoreCase);
+        var incompleteKeys = new HashSet<string>(
+            open.Where(pr => !scannedPullRequests.Contains(pr.Id)).Select(pr => pr.PullRequest.JiraKey),
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var closed in closedNow.Where(pr => !openKeys.Contains(pr.PullRequest.JiraKey)))
+        {
+            stuckScans.TryAdd(closed.PullRequest.JiraKey, ReviewStuckScan.Empty);
+        }
+
+        foreach (var (issueKey, scan) in stuckScans)
+        {
+            if (incompleteKeys.Contains(issueKey))
+            {
+                continue;
+            }
+
+            try
+            {
+                var jira = createTaskTracker();
+                try
+                {
+                    await SyncReviewStuckLabelAsync(jira, issueKey, scan, openKeys.Contains, cancellationToken, stuckScans);
+                }
+                finally
+                {
+                    (jira as IDisposable)?.Dispose();
+                }
+                synchronized.Add(issueKey);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                    $"{issueKey}: could not update the review-stuck flag: {exception.Message}");
+            }
+        }
+
+        return synchronized;
+    }
+
+    /// <summary>
+    /// Sets the review-stuck flag on a task while one of its pull requests has review comments the agent gave up on
+    /// (<see cref="ReviewCommentScan.FailedComments"/>: unresolved, and failed or out of attempts) or while one of its
+    /// sub-tasks has the flag; clears it otherwise. The parent of a sub-task is flagged while any of its sub-tasks is.
+    /// A parent with an open pull request of its own is only cleared by its own scan, which also counts its sub-tasks.
+    /// When a flag is newly added, a comment says why, so the dashboard shows the task as waiting for the user.
+    /// </summary>
+    internal static async Task SyncReviewStuckLabelAsync(
+        ITaskTracker tracker, string issueKey, ReviewStuckScan scan, Func<string, bool> hasOpenPullRequest,
+        CancellationToken cancellationToken, IReadOnlyDictionary<string, ReviewStuckScan>? scans = null)
+    {
+        await SyncReviewStuckLabelCoreAsync(
+            tracker, issueKey, scan, hasOpenPullRequest, scans, new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            cancellationToken);
+    }
+
+    private static async Task SyncReviewStuckLabelCoreAsync(
+        ITaskTracker tracker, string issueKey, ReviewStuckScan scan, Func<string, bool> hasOpenPullRequest,
+        IReadOnlyDictionary<string, ReviewStuckScan>? scans, HashSet<string> visited, CancellationToken cancellationToken)
+    {
+        if (!visited.Add(issueKey))
+        {
+            return;
+        }
+
+        var issue = await tracker.GetIssueAsync(issueKey, cancellationToken);
+        var ownStuck = scan.FailedComments > 0;
+        var stuck = ownStuck || await HasStuckSubTaskAsync(tracker, issue, exceptKey: null, cancellationToken);
+        await SetReviewStuckLabelAsync(tracker, issue, stuck, ownStuck
+            ? $"Review stuck: the Review agent gave up on {scan.FailedComments} review comment(s) on " +
+              $"{string.Join(", ", scan.StuckPullRequests.Select(Describe))}. A fix either kept failing " +
+              "(attempts used up) or needed changes outside the commented file. Fix the comment(s) " +
+              "by hand or resolve the review thread(s) on GitHub; this flag is removed automatically once no " +
+              "given-up comment is left unresolved. The reason per comment is in agent_review_attempts.last_error."
+            : "Review stuck: a sub-task has review comments the Review agent could not fix; see the sub-tasks " +
+              "flagged as review stuck. This flag is removed automatically once no sub-task is stuck.",
+            cancellationToken);
+
+        if (string.IsNullOrWhiteSpace(issue.ParentKey))
+        {
+            return;
+        }
+
+        if (!stuck && hasOpenPullRequest(issue.ParentKey))
+        {
+            if (scans is not null && scans.TryGetValue(issue.ParentKey, out var parentScan))
+            {
+                await SyncReviewStuckLabelCoreAsync(
+                    tracker, issue.ParentKey, parentScan, hasOpenPullRequest, scans, visited, cancellationToken);
+            }
+            return;
+        }
+
+        var parent = await tracker.GetIssueAsync(issue.ParentKey, cancellationToken);
+        var parentStuck = stuck || await HasStuckSubTaskAsync(tracker, parent, exceptKey: issue.Key, cancellationToken);
+        await SetReviewStuckLabelAsync(tracker, parent, parentStuck,
+            $"Review stuck: sub-task {issue.Key} has review comments the Review agent could not fix" +
+            (scan.StuckPullRequests.Count > 0
+                ? $" ({string.Join(", ", scan.StuckPullRequests.Select(Describe))})"
+                : string.Empty) +
+            ". This flag is removed automatically once no sub-task is stuck.",
+            cancellationToken);
+
+        static string Describe(AgentPullRequestRecord pr) =>
+            string.IsNullOrWhiteSpace(pr.PullRequestUrl)
+                ? $"PR #{pr.PullRequestNumber}"
+                : $"PR #{pr.PullRequestNumber} ({pr.PullRequestUrl})";
+    }
+
+    private static async Task<bool> HasStuckSubTaskAsync(
+        ITaskTracker tracker, TrackedIssue parent, string? exceptKey, CancellationToken cancellationToken)
+    {
+        var flagged = await tracker.SearchAsync(
+            new TaskQuery([parent.ProjectKey]) { RequiredFlags = [ReviewStuckLabel] }, cancellationToken);
+        return flagged.Any(task =>
+            string.Equals(task.ParentKey, parent.Key, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(task.Key, exceptKey, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static async Task SetReviewStuckLabelAsync(
+        ITaskTracker tracker, TrackedIssue issue, bool stuck, string reason, CancellationToken cancellationToken)
+    {
+        var hasLabel = issue.Labels.Contains(ReviewStuckLabel, StringComparer.OrdinalIgnoreCase);
+        if (stuck && !hasLabel)
+        {
+            await tracker.AddLabelAsync(issue.Key, ReviewStuckLabel, cancellationToken);
+            await tracker.AddCommentAsync(issue.Key, reason, cancellationToken);
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category, $"{issue.Key}: {reason}");
+        }
+        else if (!stuck && hasLabel)
+        {
+            await tracker.RemoveLabelAsync(issue.Key, ReviewStuckLabel, cancellationToken);
+            AgentLog.LogOutput(DFLogLevel.INFO, Category, $"{issue.Key}: review is no longer stuck; flag removed.");
         }
     }
 

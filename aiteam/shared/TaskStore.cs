@@ -43,20 +43,23 @@ public static class SparringFlags
 
 /// <summary>
 /// Whether a task waits for a person's input. Server-side equivalent of waitingForInput.js: the approval label, the
-/// "needs a closer look" label, or a sparring task whose last comment is from the AI (sparring.awaitingUser): the task
-/// is waiting for the user, whether or not the plan is ready to approve.
+/// "needs a closer look" label, the "review stuck" label (the Review agent gave up on a review comment), or a sparring
+/// task whose last comment is from the AI (sparring.awaitingUser): the task is waiting for the user, whether or not the
+/// plan is ready to approve.
 /// </summary>
 public static class TaskWaiting
 {
     public const string ApprovalFlag = "aiagent-awaiting-approval";
     public const string NeedsCloserLookFlag = "aiagent-needs-closer-look";
+    public const string ReviewStuckFlag = "aiagent-review-stuck";
 
     public static bool IsWaiting(IEnumerable<string> flags, string approvalFlag = ApprovalFlag)
     {
         var set = new HashSet<string>(flags, StringComparer.OrdinalIgnoreCase);
         var awaitingUser = set.Contains(SparringFlags.Sparring) &&
                            !set.Contains(SparringFlags.TechDiscussion) && !set.Contains(SparringFlags.Approved);
-        return set.Contains(approvalFlag) || set.Contains(NeedsCloserLookFlag) || awaitingUser;
+        return set.Contains(approvalFlag) || set.Contains(NeedsCloserLookFlag) || set.Contains(ReviewStuckFlag) ||
+               awaitingUser;
     }
 
     /// <summary>
@@ -807,6 +810,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
     {
         var set = new HashSet<string>(flags, StringComparer.OrdinalIgnoreCase);
         return set.Contains(approvalLabel) || set.Contains(TaskWaiting.NeedsCloserLookFlag) ||
+               set.Contains(TaskWaiting.ReviewStuckFlag) ||
                (set.Contains(SparringFlags.Sparring) && set.Contains(SparringFlags.Ready) &&
                 !set.Contains(SparringFlags.TechDiscussion) && !set.Contains(SparringFlags.Approved));
     }
