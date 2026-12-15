@@ -12,7 +12,7 @@ function sumReported(values) {
 }
 
 // Normalises the /api/tasks/completed/detail response. A master's own cost/duration is kept when reported;
-// otherwise it is rolled up from its subtasks. Order of the input (sorted by key) is preserved.
+// otherwise it is rolled up from its subtasks. Order of the input (newest completion first, as returned by the server) is preserved.
 export function groupCompletedDay(masters) {
   if (!Array.isArray(masters)) return [];
   return masters.filter((m) => m && typeof m === "object").map((m) => {
@@ -24,6 +24,7 @@ export function groupCompletedDay(masters) {
       description: str(m.description),
       costUsd: num(m.costUsd) ?? sumReported(subtasks.map((s) => s.costUsd)),
       aiDurationMs: num(m.aiDurationMs) ?? sumReported(subtasks.map((s) => s.aiDurationMs)),
+      completedAt: typeof m.completedAt === "string" && !Number.isNaN(Date.parse(m.completedAt)) ? m.completedAt : null,
       subtasks,
     };
   });

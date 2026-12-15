@@ -11,6 +11,11 @@ function Metrics({ item }) {
   );
 }
 
+// Local HH:mm of an ISO timestamp (date omitted: the overlay covers a single day).
+function formatLocalTime(iso) {
+  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
 function MasterEntry({ master }) {
   const [open, setOpen] = useState(false);
   const count = master.subtasks.length;
@@ -19,6 +24,9 @@ function MasterEntry({ master }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="font-mono text-sm font-semibold">
           {master.key}{master.id ? <span className="ml-1 font-normal text-slate-500">(id {master.id})</span> : null}
+          {master.completedAt ? (
+            <time data-testid="completed-day-time" dateTime={master.completedAt} title={new Date(master.completedAt).toLocaleString()} className="ml-2 font-normal text-slate-500 dark:text-slate-400">{formatLocalTime(master.completedAt)}</time>
+          ) : null}
         </span>
         <Metrics item={master} />
       </div>
@@ -52,14 +60,13 @@ function MasterEntry({ master }) {
   );
 }
 
-// UTC instants [start, end) bounding the browser's local calendar `day` (yyyy-MM-dd). Using the real
-// boundaries (rather than one fixed offset) keeps DST-transition days matching the chart's local day.
-function localDayRangeParams(day) {
+// The browser's UTC offset (minutes east of UTC) at the start of the local calendar `day` (yyyy-MM-dd),
+// sent as `utcOffsetMinutes` so the detail endpoint selects the same local day the chart shows.
+function localDayOffsetParam(day) {
   const [y, m, d] = String(day).split("-").map(Number);
   const start = new Date(y, m - 1, d);
-  const end = new Date(y, m - 1, d + 1);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return "";
-  return `&startUtc=${encodeURIComponent(start.toISOString())}&endUtc=${encodeURIComponent(end.toISOString())}`;
+  if (Number.isNaN(start.getTime())) return "";
+  return `&utcOffsetMinutes=${-start.getTimezoneOffset()}`;
 }
 
 // Modal listing the master tasks completed on `day` (yyyy-MM-dd). Closes on Escape and backdrop click.
@@ -67,7 +74,7 @@ function localDayRangeParams(day) {
 export default function CompletedDayOverlay({ day, onClose, projects }) {
   const projectsParam = projects?.length ? `&projects=${encodeURIComponent(projects.join(","))}` : "";
   const { data, loading, error } = useApiData(
-    `/api/tasks/completed/detail?day=${encodeURIComponent(day)}${localDayRangeParams(day)}${projectsParam}`);
+    `/api/tasks/completed/detail?day=${encodeURIComponent(day)}${localDayOffsetParam(day)}${projectsParam}`);
   const masters = useMemo(() => groupCompletedDay(data), [data]);
 
   // Keep the latest onClose in a ref so the Escape listener is registered only once.
