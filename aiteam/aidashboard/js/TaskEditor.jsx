@@ -247,7 +247,7 @@ export function NewTaskBar({ onCreated }) {
           {/* Speech: dictated text is appended to the description. */}
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
-              <MicButton onText={(text) => setDescription((d) => (d.trim() ? `${d.trimEnd()} ${text}` : text))} />
+              <MicButton onStart={() => setExpanded(true)} onText={(text) => setDescription((d) => (d.trim() ? `${d.trimEnd()} ${text}` : text))} />
             </div>
             <button
               type="button"

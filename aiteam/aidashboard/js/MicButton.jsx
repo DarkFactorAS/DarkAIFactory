@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import VoiceOverlay from "./VoiceOverlay.jsx";
 import { loadSpeechPref, pickEngine, saveSpeechPref, useWebSpeech, useWhisper, webSpeechLang, webSpeechSupported } from "./speech.js";
 
 const LABEL = { web: "Web Speech", whisper: "whisper.cpp" };
@@ -6,7 +7,7 @@ const LABEL = { web: "Web Speech", whisper: "whisper.cpp" };
 // Microphone with a speech-engine dropdown (same as the prompt bar in ThorDashboard). "Auto" uses whisper.cpp when the
 // server has it ready, otherwise the browser's Web Speech API. Finished text is passed to onText.
 // Shortcut: Cmd/Ctrl+Shift+M starts and stops.
-export default function MicButton({ onText }) {
+export default function MicButton({ onText, onStart }) {
   const [pref, setPref] = useState(loadSpeechPref);
   const whisper = useWhisper(onText);
   const web = useWebSpeech(onText, webSpeechLang(whisper.status?.language));
@@ -22,8 +23,12 @@ export default function MicButton({ onText }) {
     if (active) {
       if (web.listening) web.stop();
       else void whisper.stop();
-    } else if (engine === "web") web.start();
-    else if (engine === "whisper") void whisper.start();
+    } else if (engine === "web") {
+      web.start();
+      onStart?.();
+    } else if (engine === "whisper") {
+      void Promise.resolve(whisper.start()).then(() => onStart?.());
+    }
   };
 
   useEffect(() => {
@@ -92,6 +97,15 @@ export default function MicButton({ onText }) {
         </option>
       </select>
       {web.interim && <span className="truncate text-xs italic text-slate-500 dark:text-slate-400">{web.interim}</span>}
+      {(active || busy) && (
+        <VoiceOverlay
+          busy={busy}
+          engineLabel={LABEL[engine]}
+          seconds={whisper.phase === "recording" ? whisper.seconds : null}
+          interim={web.interim}
+          onStop={() => toggleRef.current()}
+        />
+      )}
       {error && <span className="text-xs text-red-600 dark:text-red-400">{error}</span>}
     </div>
   );
