@@ -193,12 +193,13 @@ const capabilityChips = layout.level === "small"
       </span>
     ))
   : null;
-// The server aggregates a parent's waitingSince from all subtasks; ignore a value that only comes from Done subtasks.
+// The server aggregates a parent's waitingSince from all subtasks; ignore a value that only comes from Done subtasks,
+// unless the parent itself is waiting (its own timestamp was replaced server-side, so keep the closest available one).
 const openSubWaits = (task.subtasks ?? []).filter((s) => !s.done && s.waitingSince).map((s) => s.waitingSince);
 const doneSubWaits = (task.subtasks ?? []).filter((s) => s.done && s.waitingSince).map((s) => s.waitingSince);
 const taskWaitingSince =
   task.waitingSince && doneSubWaits.includes(task.waitingSince) && !openSubWaits.includes(task.waitingSince)
-    ? openSubWaits.sort()[0] ?? null
+    ? openSubWaits.sort()[0] ?? (waitingForInput ? task.waitingSince : null)
     : task.waitingSince;
 const waitingIconShown = layout.level === "small" && !task.done && (waitingForInput || taskWaitingSince);
 const humanInputIcon = waitingIconShown ? (
