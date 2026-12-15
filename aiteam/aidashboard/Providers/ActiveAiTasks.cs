@@ -114,10 +114,16 @@ public sealed class StuckContext(
     }
 
     /// <summary>For a task with subtasks the oldest stuck subtask's time; otherwise <see cref="OwnSince"/>.</summary>
-    public DateTime? Since(WorkTask task, IReadOnlyCollection<WorkTask> subtasks) =>
-        subtasks.Count == 0
-            ? OwnSince(task)
-            : subtasks.Select(OwnSince).Where(since => since is not null).Min();
+    public DateTime? Since(WorkTask task, IReadOnlyCollection<WorkTask> subtasks)
+    {
+        if (subtasks.Count == 0)
+        {
+            return OwnSince(task);
+        }
+
+        var stuck = subtasks.Select(OwnSince).Where(since => since is not null).ToList();
+        return stuck.Count == 0 ? null : stuck.Min();
+    }
 }
 
 public interface IActiveAiTaskService
