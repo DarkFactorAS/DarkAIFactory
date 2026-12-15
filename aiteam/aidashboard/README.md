@@ -472,8 +472,12 @@ default. The chevron toggle next to the heading expands and collapses them; the 
 
 ## New task bar
 
-The create-task form (`NewTaskBar` in `js/TaskEditor.jsx`: project, title, description) is an always-visible bar on the dashboard; there is no
-overlay, backdrop, Esc, × or Cancel flow. After a task is created successfully the fields are cleared, the title field is
+The create-task form (`NewTaskBar` in `js/TaskEditor.jsx`: project, title, description) is an always-visible bar on the dashboard; the task form
+itself has no overlay, backdrop, Esc, × or Cancel flow. It starts collapsed: clicking anywhere on the collapsed bar
+(except the mic and the speech-engine select) opens the inline form and focuses Title; the chevron collapses it again.
+The mic opens a centred voice overlay (`js/VoiceOverlay.jsx`) with a pulsing graphic and also opens the form; Space
+(or Esc, or the Stop button) ends the speech session. The footer row has the “⌘↵ to create” hint at the left and the
+submit button at the bottom right. After a task is created successfully the fields are cleared, the title field is
 focused again, a short confirmation is shown and the task list refreshes (Ctrl/Cmd+Enter also submits). If creation
 fails, the entered text is kept and the error is shown. Logged out, the bar shows a login hint with a Log in button.
 

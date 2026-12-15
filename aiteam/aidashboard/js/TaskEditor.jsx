@@ -150,6 +150,8 @@ export function NewTaskBar({ onCreated }) {
   const [expanded, setExpanded] = useState(false);
   const [mode, setMode] = useState(DEFAULT_NEW_TASK_MODE);
   const titleRef = useRef(null);
+  // Set when the mic opens the form: the voice overlay owns focus then, so the Title input must not steal it.
+  const micExpandRef = useRef(false);
   // "Task" creates a task Planning triages; "Sparring" creates a task the Tech lead discusses until the plan is approved.
   const modeInfo = newTaskMode(mode);
 
@@ -188,6 +190,16 @@ export function NewTaskBar({ onCreated }) {
     return () => clearTimeout(timer);
   }, [created]);
 
+  // Focus the Title input whenever the form opens (bar click or chevron), but not when the mic opened it.
+  useEffect(() => {
+    if (!expanded) return;
+    if (micExpandRef.current) {
+      micExpandRef.current = false;
+      return;
+    }
+    titleRef.current?.focus();
+  }, [expanded]);
+
   const canSubmit = !saving && title.trim() && description.trim() && projectKey;
 
   async function submit(event) {
@@ -219,20 +231,36 @@ export function NewTaskBar({ onCreated }) {
     }
   };
 
+  // A click anywhere on the collapsed bar opens it; the mic, engine select and chevron keep their own behaviour.
+  const onBarClick = (e) => {
+    if (!canEdit || expanded) return;
+    if (e.target.closest('[data-testid="mic-button"], [data-testid="speech-engine-select"], [data-testid="description-expand-toggle"]')) return;
+    setExpanded(true);
+  };
+
   const field = "rounded border border-slate-300 bg-white p-2 dark:border-slate-600 dark:bg-slate-900";
 
   return (
     <section
       data-testid="new-task-bar"
       aria-label="New task"
-      className="rounded-lg border border-slate-200 bg-white p-4 shadow-md dark:border-slate-700 dark:bg-slate-800"
+      onClick={onBarClick}
+      className={`rounded-lg border border-slate-200 bg-white p-4 shadow-md dark:border-slate-700 dark:bg-slate-800${
+        canEdit && !expanded ? " cursor-pointer hover:border-sky-400" : ""
+      }`}
     >
       {canEdit ? (
         <form onSubmit={submit} className="flex flex-col gap-2">
           {/* Speech: dictated text is appended to the description. */}
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
-              <MicButton onText={(text) => setDescription((d) => (d.trim() ? `${d.trimEnd()} ${text}` : text))} />
+              <MicButton
+                onStart={() => {
+                  if (!expanded) micExpandRef.current = true;
+                  setExpanded(true);
+                }}
+                onText={(text) => setDescription((d) => (d.trim() ? `${d.trimEnd()} ${text}` : text))}
+              />
             </div>
             <button
               type="button"
@@ -301,28 +329,28 @@ export function NewTaskBar({ onCreated }) {
               required
             />
           </div>
-          <div className="flex flex-col items-stretch gap-2 xl:flex-row xl:items-end">
-            <textarea
-              aria-label="Description"
-              placeholder={modeInfo.placeholder}
-              className={`${field} resize-y xl:flex-1`}
-              rows={10}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              onKeyDown={onKeyDown}
-              required
-            />
-            <div className="flex flex-col items-stretch gap-1 xl:items-end">
-              <button
-                type="submit"
-                data-testid="create-task-button"
-                disabled={!canSubmit}
-                className="rounded bg-slate-900 px-3 py-2 text-white disabled:opacity-50 dark:bg-sky-600"
-              >
-                {saving ? "Creating..." : modeInfo.submitLabel}
-              </button>
-              <span className="text-xs text-slate-500 dark:text-slate-400">⌘↵ to create</span>
-            </div>
+          <textarea
+            aria-label="Description"
+            placeholder={modeInfo.placeholder}
+            className={`${field} w-full resize-y`}
+            rows={10}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            onKeyDown={onKeyDown}
+            required
+          />
+          <div data-testid="create-task-footer" className="flex items-center justify-between gap-2">
+            <span data-testid="create-task-hint" className="text-xs text-slate-500 dark:text-slate-400">
+              <kbd className="rounded border border-slate-300 px-1 font-mono dark:border-slate-600">⌘↵</kbd> to create
+            </span>
+            <button
+              type="submit"
+              data-testid="create-task-button"
+              disabled={!canSubmit}
+              className="ml-auto rounded bg-slate-900 px-3 py-2 text-white disabled:opacity-50 dark:bg-sky-600"
+            >
+              {saving ? "Creating..." : modeInfo.submitLabel}
+            </button>
           </div>
             </>
           )}
