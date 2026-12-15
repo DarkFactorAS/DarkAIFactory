@@ -4,7 +4,9 @@ namespace dbmigration.Repository;
 
 /// <summary>
 /// Per-provider pause storage (<c>llm_providers</c>). A paused provider makes aiAgent skip new agent cycles;
-/// model status is only <c>active</c> or <c>inactive</c>. Every patch is idempotent.
+/// model status is only <c>active</c> or <c>inactive</c>. A disabled provider (<c>disabled</c> column, stored next to
+/// <c>paused</c>) is treated as paused by aiAgent and is hidden on the dashboard (usage panel and model orbs).
+/// Every patch is idempotent.
 /// </summary>
 public static class LlmProvidersPatcher
 {
@@ -28,6 +30,10 @@ public static class LlmProvidersPatcher
             INSERT IGNORE INTO `llm_providers` (`provider`, `paused`) VALUES
                 ('Claude', FALSE),
                 ('Copilot', FALSE)
+            """,
+            // Disabled is a separate flag next to paused (does not replace it).
+            """
+            ALTER TABLE `llm_providers` ADD COLUMN IF NOT EXISTS `disabled` BOOLEAN NOT NULL DEFAULT FALSE
             """
         ];
 
