@@ -30,7 +30,8 @@ public static class JiraBoardEndpoints
     }
 
     /// <summary>
-    /// <c>{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task }] }</c>; only issues without
+    /// <c>{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task, projectKeys }] }</c>; <c>projectKeys</c> lists the dashboard
+    /// projects (ordinal order) whose Jira key matches the issue's Jira project, ignoring case; only issues without
     /// a connected AI task are listed, so <c>task</c> is always null (kept for the JSON shape).
     /// </summary>
     public static async Task<IResult> ListAsync(
@@ -74,7 +75,8 @@ public static class JiraBoardEndpoints
                     issueType = issue.IssueType,
                     url = BrowseUrl(baseUrl, issue.Key),
                     updated = issue.Updated,
-                    task = (object?)null
+                    task = (object?)null,
+                    projectKeys = DashboardProjectKeys(jiraKeys, issue.Key)
                 })
             });
         }
@@ -88,6 +90,18 @@ public static class JiraBoardEndpoints
             DFLogger.LogOutput(DFLogLevel.ERROR, "JiraBoard", $"Failed to load Jira issues ({ex.GetType().Name}).");
             return Results.Json(new { error = "Unable to load the Jira issues." }, statusCode: StatusCodes.Status502BadGateway);
         }
+    }
+
+    /// <summary>Dashboard project keys mapped to the Jira project of the issue key (the part before the last '-'), sorted ordinally.</summary>
+    private static string[] DashboardProjectKeys(IReadOnlyDictionary<string, string> jiraKeys, string issueKey)
+    {
+        var dash = issueKey.LastIndexOf('-');
+        var prefix = dash < 0 ? issueKey : issueKey[..dash];
+        return jiraKeys
+            .Where(pair => string.Equals(pair.Value, prefix, StringComparison.OrdinalIgnoreCase))
+            .Select(pair => pair.Key)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
     }
 
     /// <summary>Creates an AI task from a Jira issue (title, description, the flow step whose Jira status matches).</summary>
