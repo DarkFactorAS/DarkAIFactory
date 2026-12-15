@@ -269,7 +269,8 @@ public static class CompletedTasksEndpoint
         ICompletedTaskRepository tasks,
         CancellationToken cancellationToken,
         string? day = null,
-        int? utcOffsetMinutes = null)
+        int? utcOffsetMinutes = null,
+        string? projects = null)
     {
         if (!DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
         {
@@ -285,8 +286,22 @@ public static class CompletedTasksEndpoint
         var offset = TimeSpan.FromMinutes(utcOffsetMinutes ?? 0);
         try
         {
+            IReadOnlyList<string> projectKeys = agents.ListBuilderProjectKeys();
+            if (projects is not null)
+            {
+                var requested = projects.Split(',', StringSplitOptions.TrimEntries);
+                var configured = agents.ListProjectKeys().ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (requested.Any(key => !configured.Contains(key)))
+                {
+                    return Results.BadRequest(new { error = "projects must contain only configured project keys." });
+                }
+
+                var selected = requested.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                projectKeys = projectKeys.Where(selected.Contains).ToList();
+            }
+
             var masters = await source.GetMastersCompletedOnAsync(
-                agents.ListBuilderProjectKeys(), date, offset, cancellationToken);
+                projectKeys, date, offset, cancellationToken);
             var keys = masters.SelectMany(m => m.Subtasks.Select(s => s.Key).Prepend(m.Key)).ToList();
             var totals = new List<IssueRunTotals>();
             foreach (var batch in keys.Chunk(TotalsBatchSize))
