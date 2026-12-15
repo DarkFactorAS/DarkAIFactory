@@ -258,25 +258,31 @@ The Config page editor also has a "Labels to show on cards" field. An empty list
 Team name (DFAI-251): `GET /api/settings/team-name` (public) returns `{ teamName }`; `PUT /api/settings/team-name`
 (`teamName`, login required, 401 otherwise) trims the value and accepts 0-100 characters without control
 characters (400 with a generic error otherwise), writes only `settings[aidashboard, Dashboard.TeamName]` and updates
-the running app immediately (500 with a generic error if saving fails). The cogwheel at the top right of the header
-(`data-testid="settings-button"`) opens the settings overlay (`js/SettingsOverlay.jsx`, a modal `<dialog>`; close with
-the × button, Cancel/Close, Escape or a click on the backdrop). The name replaces "AI Team workflow" in the header,
+the running app immediately (500 with a generic error if saving fails). The name is edited in the "Team name" section at the
+top of the Config page (`js/TeamNameEditor.jsx`, `data-testid="config-section-team-name"`), which is only available when
+logged in. The name replaces "AI Team workflow" in the header,
 the browser tab title and the login page heading, without a reload (`js/useTeamName.jsx`); an empty name restores the
-default. It is always rendered as text. Logged out the overlay shows the name read-only. Requires dbmigration
+default. It is always rendered as text. Requires dbmigration
 `AgentTables` 18 (`ck_settings_scope`) to run before the new app is deployed.
+
+Header account button (`js/AccountMenu.jsx`, `data-testid="account-button"`): logged out, it shows a login icon that
+opens the login form. Logged in, it opens a popover with "Signed in as X" and Log out, which closes on Escape or an
+outside click. The Config page is hidden from logged-out users, and logging out while on Config returns to the dashboard.
 
 ### Waiting alert minutes
 
 `GET /api/settings/waiting-alert-minutes` returns `{ "waitingAlertMinutes": n }` (default 60). `PUT` (authenticated) takes
 `{ "waitingAlertMinutes": n }`, rejects values below 1 or non-integers with 400, and writes only
-`settings[aidashboard, Dashboard.WaitingAlertMinutes]`. The Settings overlay has a field to view and edit it.
+`settings[aidashboard, Dashboard.WaitingAlertMinutes]`. The field lives in the "Alerts" section of the Config page (`js/AlertThresholdsEditor.jsx`,
+`data-testid="config-section-alerts"`), logged in only.
 
 `GET /api/settings/stuck-task-minutes` returns `{ "stuckTaskMinutes": n }` (default 10). `PUT` (authenticated) takes
 `{ "stuckTaskMinutes": n }`, rejects values below 1 or non-integers with 400, and writes only
 `settings[aidashboard, Dashboard.StuckTaskMinutes]`. It is the threshold for flagging a task as taking a long time;
-the Settings overlay has a field to view and edit it.
+the field lives in the same "Alerts" section of the Config page (`js/AlertThresholdsEditor.jsx`,
+`data-testid="config-section-alerts"`), logged in only.
 
-Projects (DFAI-252): the settings overlay has a "Projects" section (`js/ProjectsEditor.jsx`) that lists, adds, edits and
+Projects (DFAI-252): the Config page has a "Projects" section (`js/ProjectsEditor.jsx`) that lists, adds, edits and
 removes `manager_projects` rows. `GET /api/settings/projects` (public) returns `[{ id, projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge }]` (`projectKey` is the identity, `jiraProjectKey` is optional and `null` when empty);
 `POST` and `PUT` also accept `autoMerge` (boolean, default false; the Auto merge checkbox of the Projects editor): the Review capability merges pull requests automatically only for projects where it is on (sub-task pull requests into a parent branch are always merged automatically once ready). `POST /api/settings/projects`, `PUT /api/settings/projects/{id}` and `DELETE /api/settings/projects/{id}` need a login (401
 otherwise). Both keys are trimmed and uppercased and must match `^[A-Z][A-Z0-9_]{0,254}$`; an empty `jiraProjectKey` is
@@ -286,10 +292,10 @@ accepted (the project is then skipped by the Jira board and the Jira mirror); th
 the URL and `autoMerge` can. Removing a project relies on the database cascade of the `project_key` foreign keys (agent
 projects, tasks, ...) and is only refused with 409 while `agent_plans` rows reference it. 404 for an unknown id. No
 restart is needed: aiagent reloads the table every polling cycle and the New task selector refreshes after a change.
-Manual check: logged out the list is read-only; logged in, add a project and see it in the New task selector and the agent
+Manual check: logged out the Config page (and thus Projects) is not reachable; logged in, add a project and see it in the New task selector and the agent
 editor, edit its URL, try removing a project an agent uses (409 message in the alert), remove an unused one.
 
-Manual check (team name): logged out, the cogwheel opens the overlay with a read-only name and Log in; logged in, save
+Manual check (team name): logged out, the Config page is not reachable; logged in, open the "Team name" section on the Config page and save
 `Alpha` and the header and tab show "DF-AIFactory - Alpha" without a reload, also after a reload; an empty name
 restores "AI Team workflow"; 101 characters shows an error; check light and dark themes.
 
@@ -442,11 +448,11 @@ Without a session every read (`GET`/`HEAD`) works, and every write (`POST`, `PUT
 authorization policy in `Providers/DashboardAuthentication.cs`, so new write endpoints are protected by
 default.
 
-The page checks `/api/auth/me`. Without a session it shows the dashboard read-only: the header shows
-the cogwheel only (the "Read-only" status and the Log in button are in the settings overlay), and the editing controls are hidden
+The page checks `/api/auth/me`. Without a session it shows the dashboard read-only: the header's only
+account control is the account button (a login icon that opens the sign-in form), and the editing controls are hidden
 (the New task form, task Edit buttons, the AI task Edit button, the statuses cogwheel, Edit AI labels, and
 adding text to an AI task). Log in opens the sign-in form (`js/LoginPage.jsx`); Back to dashboard
-returns without logging in. Logged in, the settings overlay shows the user and a Log out button. A write that
+returns without logging in. Logged in, the account button opens a popover with the user and a Log out button. A write that
 returns 401 (for example an expired session) switches to read-only and opens the sign-in form with a
 "session has expired" note (`js/auth.jsx`). The password and the account token are never stored or logged.
 The earlier shared write token (`Dashboard__WriteToken`, `dashboard_write_token` cookie) was removed.
@@ -454,10 +460,10 @@ The earlier shared write token (`Dashboard__WriteToken`, `dashboard_write_token`
 Session cookies are protected with ASP.NET Core Data Protection keys kept in the container, so a
 restart or redeploy signs everyone out, including remembered 7-day logins.
 
-Manual check: open the dashboard logged out and see all panels with data, the cogwheel in the
-header, and no editing controls; the cogwheel shows "Read-only" and Log in, and Log in opens the form, Back to dashboard returns; a wrong password
+Manual check: open the dashboard logged out and see all panels with data, the login icon in the
+header, and no editing controls and no Config page; the login icon opens the form, Back to dashboard returns; a wrong password
 shows the error and clears the password field; a valid account returns to the dashboard with the editing controls and the user
-name and Log out in the settings overlay; reload keeps the session; Log out returns to read-only, and a
+name and Log out in the account popover (closes on Escape or an outside click); reload keeps the session; Log out returns to read-only, and a
 `POST /api/agent-tasks` then returns 401; with "Remember me for 7 days" checked the cookie expires in about 7 days, unchecked about 12 hours; check light and dark themes. With two or more `manager_projects` rows the New task form lists every project and preselects the last chosen one (kept across reloads and server restarts; the default is used when the stored key is missing or unknown); creating a task in the second shows that key as the badge and stores it as `project_key`; with one project no dropdown appears and the key is shown as text.
 
 The connection is read from the standard DarkFactor `AppSettings` configuration (`DatabaseConnection`).
