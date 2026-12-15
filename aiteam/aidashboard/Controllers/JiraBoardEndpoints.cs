@@ -30,11 +30,16 @@ public static class JiraBoardEndpoints
     }
 
     /// <summary>
-    /// <c>{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task }] }</c>; only issues without
-    /// a connected AI task are listed, so <c>task</c> is always null (kept for the JSON shape).
+    /// <c>{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task, projectKeys }] }</c>; <c>projectKeys</c> lists the dashboard
+    /// projects (ordinal order) whose Jira key matches the issue's Jira project, ignoring case; only issues without
+    /// a connected AI task are listed, so <c>task</c> is always null (kept for the JSON shape). The optional
+    /// <c>hiddenProjects</c> query parameter (comma-separated dashboard project keys, case-insensitive) leaves out the Jira
+    /// keys whose mapped projects are all hidden before the <see cref="MaxIssues"/> cap; <c>projectKeys</c> and the linked-task lookup
+    /// still use the full mapping.
     /// </summary>
     public static async Task<IResult> ListAsync(
         IntegrationSettings settings, IJiraBoardClient jira, ITaskStore store, IAgentDefinitionRepository projects,
+        [Microsoft.AspNetCore.Mvc.FromQuery(Name = "hiddenProjects")] string? hiddenProjects,
         CancellationToken cancellationToken)
     {
         if (!settings.Jira.IsConfigured)
@@ -46,7 +51,19 @@ public static class JiraBoardEndpoints
         {
             // Projects without a Jira key are skipped: there is nothing to fetch for them.
             var jiraKeys = projects.ListJiraProjectKeys();
-            var jiraProjectKeys = jiraKeys.Values.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var hidden = (hiddenProjects ?? "")
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var jiraProjectKeys = jiraKeys
+                .Where(pair => !hidden.Contains(pair.Key))
+                .Select(pair => pair.Value)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (jiraProjectKeys.Count == 0)
+            {
+                return Results.Ok(new { enabled = true, baseUrl = settings.Jira.PublicBaseUrl!, issues = Array.Empty<object>() });
+            }
+
             var linked = LinkedTasks(store, jiraKeys.Keys.ToList());
             // Connected issues are hidden, so fetch extra to still fill the list up to MaxIssues. The request size grows
             // stepwise but stays bounded (Jira caps a page at 100), however many tasks were ever linked.
@@ -74,7 +91,8 @@ public static class JiraBoardEndpoints
                     issueType = issue.IssueType,
                     url = BrowseUrl(baseUrl, issue.Key),
                     updated = issue.Updated,
-                    task = (object?)null
+                    task = (object?)null,
+                    projectKeys = DashboardProjectKeys(jiraKeys, issue.Key)
                 })
             });
         }
@@ -88,6 +106,18 @@ public static class JiraBoardEndpoints
             DFLogger.LogOutput(DFLogLevel.ERROR, "JiraBoard", $"Failed to load Jira issues ({ex.GetType().Name}).");
             return Results.Json(new { error = "Unable to load the Jira issues." }, statusCode: StatusCodes.Status502BadGateway);
         }
+    }
+
+    /// <summary>Dashboard project keys mapped to the Jira project of the issue key (the part before the last '-'), sorted ordinally.</summary>
+    private static string[] DashboardProjectKeys(IReadOnlyDictionary<string, string> jiraKeys, string issueKey)
+    {
+        var dash = issueKey.LastIndexOf('-');
+        var prefix = dash < 0 ? issueKey : issueKey[..dash];
+        return jiraKeys
+            .Where(pair => string.Equals(pair.Value, prefix, StringComparison.OrdinalIgnoreCase))
+            .Select(pair => pair.Key)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
     }
 
     /// <summary>Creates an AI task from a Jira issue (title, description, the flow step whose Jira status matches).</summary>

@@ -190,10 +190,11 @@ are set. Without that, nothing below is shown and Jira is never called.
 - `GET /api/tasks/config` returns `jiraBaseUrl` (null when not configured). AI task cards (directly after the task key, on the same line)
   and completed task rows of tasks with a Jira issue show a **Jira KEY** link (`jira-link`) that opens the issue in a new tab; `/api/tasks/active-ai`
   and `/api/tasks/completed` return `jiraKey`.
-- `GET /api/jira/issues` (public): `{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task }] }`
+- `GET /api/jira/issues` (public): `{ enabled, baseUrl, issues: [{ key, summary, status, issueType, url, updated, task, projectKeys }] }`; optional `?hiddenProjects=KEY1,KEY2` (dashboard project keys, case-insensitive) leaves out Jira keys whose projects are all hidden before the 50-issue cap
   with the 50 most recently updated open issues (`statusCategory != Done`) of the configured projects that have a `jiraProjectKey`, read with the
   Jira API (read-only; projects without one are skipped). Issues connected to an AI task through `agent_tasks.jira_key` (case-insensitive, any step) are
-  left out, so `task` is always null. Jira failures return 502 with a generic message; credentials are never returned or logged.
+  left out, so `task` is always null. `projectKeys` lists the dashboard projects (ordinal order, possibly several) the issue belongs to through the
+  project's Jira key (matched case-insensitively against the issue key's project prefix); it is empty if none match. Jira failures return 502 with a generic message; credentials are never returned or logged.
   The **Jira issues** panel in the right column, above Completed tasks (`jira-issues-panel`) shows them with a dotted border (to tell them
   apart from AI task cards) and polls every 30 seconds. The chevron next to the title (`jira-issues-toggle`) collapses
   and expands the list; it starts collapsed, and the state is kept in `localStorage` (`aidashboard.jiraIssuesCollapsed`).
