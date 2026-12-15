@@ -34,16 +34,12 @@ export function modelState(agents, provider, nowMs, pollMs = POLL_INTERVAL_MS) {
   return { state: online.length > 0 ? "idle" : "off", running: 0 };
 }
 
-export default function ModelOrbs({ agents, nowMs }) {
+export default function ModelOrbs({ agents, nowMs, theme }) {
   return (
     <section
       data-testid="model-orbs"
       aria-label="Model status"
-      className="rounded-lg border border-slate-800 px-2 pt-4 pb-4 text-slate-200 shadow"
-      style={{
-        background:
-          "radial-gradient(circle at 27% 42%, rgba(70, 190, 140, 0.16), transparent 45%), radial-gradient(circle at 73% 42%, rgba(90, 120, 255, 0.16), transparent 45%), #0a0e10",
-      }}
+      className="rounded-lg border border-slate-200 bg-slate-50 bg-[radial-gradient(circle_at_27%_42%,rgba(70,190,140,0.12),transparent_45%),radial-gradient(circle_at_73%_42%,rgba(90,120,255,0.12),transparent_45%)] px-2 pt-4 pb-4 text-slate-800 shadow dark:border-slate-800 dark:bg-[#0a0e10] dark:bg-[radial-gradient(circle_at_27%_42%,rgba(70,190,140,0.16),transparent_45%),radial-gradient(circle_at_73%_42%,rgba(90,120,255,0.16),transparent_45%)] dark:text-slate-200"
     >
       <div className="flex justify-around">
         {MODELS.map((m) => {
@@ -56,7 +52,7 @@ export default function ModelOrbs({ agents, nowMs }) {
           return (
             <div key={m.provider} data-testid="model-orb" data-state={state} className="flex flex-col items-center">
               <div className="mb-1.5 flex items-center gap-1">
-                <div className="pl-[0.42em] text-sm uppercase tracking-[0.42em] text-slate-100">{m.provider}</div>
+                <div className="pl-[0.42em] text-sm uppercase tracking-[0.42em] text-slate-700 dark:text-slate-100">{m.provider}</div>
                 {showError && (
                   <ErrorIcon
                     label={`${m.provider} error`}
@@ -64,7 +60,7 @@ export default function ModelOrbs({ agents, nowMs }) {
                   />
                 )}
               </div>
-              <Orb state={state} rgb={m.rgb} intensity={running} label={`${m.provider}: ${text}`} />
+              <Orb state={state} rgb={m.rgb} intensity={running} theme={theme} label={`${m.provider}: ${text}`} />
             </div>
           );
         })}
