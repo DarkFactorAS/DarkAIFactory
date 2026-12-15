@@ -10,7 +10,8 @@ import { waitingDuration, showStuckIcon, STUCK_TASK_TOOLTIP } from "./waitingDur
 import { descendantCapabilities } from "./groupByParent.js";
 import { isSubtasksOpen, subtaskPercent } from "./subtaskExpand.js";
 import { subtaskStatusClass, subtaskStatusLabel, subtaskBadgeClass, smallViewPctBadgeClass } from "./subtaskStatusColor.js";
-import { truncateTitle } from "./cardDetailLevel.js";
+import { useState } from "react";
+import { detailLevelLayout, truncateTitle } from "./cardDetailLevel.js";
 import { useAuth } from "./auth.jsx";
 
 function hasLabelIgnoreCase(labels, label) {
@@ -41,7 +42,7 @@ export default function TaskCard({
   task,
   depth = 0,
   items,
-  layout,
+  layout: baseLayout,
   working,
   childWorking,
   approvalLabels,
@@ -52,7 +53,17 @@ export default function TaskCard({
   actions,
   waiting,
   onOpen,
+  expanded: expandedProp,
+  onToggleExpand: onToggleExpandProp,
 }) {
+  // Controlled when the parent supplies onToggleExpand; otherwise the card keeps its own expansion state
+  // so the expand/collapse behaviour also works where the parent only passes onOpen.
+  const [localExpanded, setLocalExpanded] = useState(false);
+  const controlled = typeof onToggleExpandProp === "function";
+  const expanded = controlled ? expandedProp === true : localExpanded;
+  const onToggleExpand = controlled ? onToggleExpandProp : () => setLocalExpanded((v) => !v);
+  // Uncontrolled: an expanded card in small view is shown at medium detail (with the collapse chevron).
+  const layout = !controlled && expanded && baseLayout?.level === "small" ? detailLevelLayout("medium") : baseLayout;
   const { canEdit } = useAuth();
   const setDetailKey = onOpen;
   const { subtaskOverrides, toggleSubtasks, mergeRequestedKeys, mergeBusy, mergeError, requestMerge, approveBusy, approveError, requestApprove } = actions;
@@ -69,7 +80,7 @@ const keyButton = (
     data-testid="ai-task-key"
     aria-haspopup="dialog"
     title="Open the task and its conversation"
-    onClick={() => setDetailKey(task.key)}
+    onClick={(e) => { e.stopPropagation(); setDetailKey(task.key); }}
     className="min-w-0 break-words text-left font-semibold hover:underline"
   >
     {task.key}
@@ -228,6 +239,33 @@ const openProps = {
   title: "Open the task and its conversation",
   onClick: () => setDetailKey(task.key),
 };
+const canCollapse = expanded && typeof onToggleExpand === "function";
+const ignoreSmall = 'button, a, input, select, textarea, [data-testid="ai-task-right-group"]';
+const ignoreMedium = 'button, a, input, select, textarea, [data-testid="ai-task-right-group"], [data-testid="ai-task-jira"]';
+const smallOpenProps = controlled
+  ? {
+      type: "button",
+      "aria-expanded": false,
+      "aria-label": `Expand ${task.key}: ${task.summary}`,
+      title: "Show more",
+      onClick: (e) => { e.stopPropagation(); onToggleExpand(); },
+    }
+  : openProps;
+const collapseButton = canCollapse ? (
+  <button
+    type="button"
+    data-testid="ai-task-collapse"
+    aria-expanded="true"
+    aria-label="Collapse to small view"
+    title="Collapse to small view"
+    onClick={(e) => { e.stopPropagation(); onToggleExpand(); }}
+    className="rounded p-1 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
+  >
+    <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 rotate-180">
+      <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clipRule="evenodd" />
+    </svg>
+  </button>
+) : null;
   return (
 <li
   key={task.key}
@@ -251,18 +289,26 @@ const openProps = {
   <div className="flex items-start justify-between gap-2">
   <div className="min-w-0 flex-1">
   {layout.level === "small" ? (
-    <div data-testid="ai-task-line" className="flex flex-wrap items-center gap-x-2 gap-y-1">
+    <div
+      data-testid="ai-task-line"
+      className="flex flex-wrap items-center gap-x-2 gap-y-1"
+      onClick={onToggleExpand ? (e) => { if (!e.target.closest(ignoreSmall)) onToggleExpand(); } : undefined}
+    >
       {keyButton}
       {workingDot}
-      <button {...openProps} data-testid="ai-task-open" className="min-w-0 break-words text-left text-sm">
+      <button {...smallOpenProps} data-testid="ai-task-open" className="min-w-0 break-words text-left text-sm">
         {truncateTitle(task.summary, 20)}
       </button>
       {rightGroup}
     </div>
   ) : layout.level === "medium" ? (
     <>
-      <div className="flex items-start justify-between gap-2">
+      <div
+        className={"flex items-start justify-between gap-2" + (canCollapse ? " cursor-pointer" : "")}
+        onClick={canCollapse ? (e) => { if (!e.target.closest(ignoreMedium)) onToggleExpand(); } : undefined}
+      >
         <div className="flex min-w-0 flex-row flex-wrap items-center gap-x-2 gap-y-1">
+          {collapseButton}
           {keyButton}
           {jiraLink}
           {workingDot}
