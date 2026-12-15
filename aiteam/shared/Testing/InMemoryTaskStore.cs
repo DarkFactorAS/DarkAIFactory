@@ -107,6 +107,12 @@ public sealed class InMemoryTaskStore : ITaskStore
         var number = _counters[project] = _counters.GetValueOrDefault(project) + 1;
         var parent = task.ParentKey is null ? null : RowOf(task.ParentKey) ?? throw new KeyNotFoundException(task.ParentKey);
         var step = task.StepKey is null ? Steps.First(candidate => candidate.IsInitial).Key : Resolve(task.StepKey);
+        // New tasks never start in ToDo: the Jira workflow has no 'To Do' status, so they go to Backlog.
+        if (string.Equals(step, TaskFlowSteps.ToDo, StringComparison.OrdinalIgnoreCase))
+        {
+            step = TaskFlowSteps.Backlog;
+        }
+
         var created = Tick();
         var updated = Tick();
         var row = new Row
@@ -369,6 +375,9 @@ public sealed class InMemoryTaskStore : ITaskStore
         _rows.FirstOrDefault(row => string.Equals(row.Task.Key, key.Trim(), StringComparison.OrdinalIgnoreCase));
 
     private string Resolve(string step) =>
+        ResolveTrimmed(step.Trim());
+
+    private string ResolveTrimmed(string step) =>
         (Steps.FirstOrDefault(candidate => string.Equals(candidate.Key, step, StringComparison.OrdinalIgnoreCase)) ??
          Steps.FirstOrDefault(candidate => string.Equals(candidate.Name, step, StringComparison.OrdinalIgnoreCase)))?.Key
         ?? throw new InvalidOperationException($"Flow step '{step}' does not exist.");
