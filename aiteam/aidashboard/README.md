@@ -358,6 +358,14 @@ view; medium and full views keep the subtask badge colours). In the small view a
 capability text such as "Builder") is shown left of the percentage for each distinct capability of the agents working on
 the task or any of its descendants; chips follow the agent polling and disappear when no agent is working. In the small view a task waiting for human input (approval or closer-look flag, or a sparring task that is not approved and has no `aiagent-tech-discussion` flag, whether or not the plan is ready) shows an amber person icon
 (`ai-task-human-input-icon`, "Requires your input") at the far right; the small view has no edit icon.
+
+Small-view card expand (DFAI-568): in the small view, clicking a card's title or the empty space on its line expands only
+that card to the medium view. Clicking the task key still opens the task dialog. An expanded card looks like a normal
+medium card, plus a collapse chevron (`ai-task-collapse`, "Collapse to small view") at the start of its first row.
+Clicking the chevron or the first row's background collapses the card back to small. The key, Jira link,
+Merge/Approve/Edit buttons and badges keep their own actions, and the summary and description open the dialog. Several
+cards can be expanded at once. Expansion is kept in memory only: it survives polling and sort or project-filter changes,
+and resets to small when the detail level changes or the page reloads.
 In the small, medium and full views an eligible task (planning ready for approval, `sparring.canApprove`, logged in)
 shows a green **Approve Plan** button (`ai-task-approve-plan-button`) among the buttons.
 
