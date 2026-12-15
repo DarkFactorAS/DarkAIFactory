@@ -60,7 +60,7 @@ public sealed class TaskStoreTransactionTests
         new TaskStore(database).ReconcileJiraFlagsAndSync(task, ["needs-review"], "new-hash");
 
         var connection = Assert.Single(database.Connections);
-        Assert.Equal(5, connection.Commands.Count);
+        Assert.Equal(6, connection.Commands.Count);
         Assert.All(connection.Commands, command => Assert.Same(connection.Transaction, command.Transaction));
         Assert.Equal(1, connection.Transaction.CommitCount);
         Assert.Equal(0, connection.Transaction.RollbackCount);

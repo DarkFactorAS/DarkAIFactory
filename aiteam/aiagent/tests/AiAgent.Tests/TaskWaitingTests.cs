@@ -16,6 +16,24 @@ public sealed class TaskWaitingTests
     [InlineData(TaskWaiting.ReviewStuckFlag)]
     public void LabelTriggersMakeATaskWaiting(string flag) => Assert.True(TaskWaiting.IsWaiting([flag]));
 
+    [Theory]
+    [InlineData(TaskWaiting.ApprovalFlag)]
+    [InlineData(TaskWaiting.NeedsCloserLookFlag)]
+    [InlineData(TaskWaiting.ReviewStuckFlag)]
+    [InlineData(SparringFlags.Sparring)]
+    public void DoneTaskIsNeverWaiting(string flag)
+    {
+        Assert.False(TaskWaiting.IsWaiting([flag], TaskWaiting.ApprovalFlag, isDone: true));
+        Assert.True(TaskWaiting.IsWaiting([flag], TaskWaiting.ApprovalFlag, isDone: false));
+    }
+
+    [Fact]
+    public void DoneTaskWithCustomApprovalLabelIsNotWaiting()
+    {
+        Assert.True(TaskWaiting.IsWaiting(["custom-approval"], "custom-approval", isDone: false));
+        Assert.False(TaskWaiting.IsWaiting(["custom-approval"], "custom-approval", isDone: true));
+    }
+
     [Fact]
     public void SparringTaskAwaitingTheUserIsWaiting()
     {
