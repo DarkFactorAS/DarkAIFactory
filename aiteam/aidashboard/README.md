@@ -328,6 +328,7 @@ text; it is exposed via the `data-state` attribute and the aria-label.
 The agent editor (edit via Edit, create via `+`) opens as a centred modal overlay (native `<dialog>`) above a dimmed
 backdrop instead of below the agent list. Close it with the × button, a backdrop click, Escape or Cancel; all discard
 unsaved input. Save and Delete close it too, and the 30 s poll does not reset it.
+The agent's poll interval can be edited in seconds, minutes or hours, between 5 s and 24 h; a new agent defaults to 30 s, and a running aiagent picks up changes without a restart.
 The only frontend tests are for the subtask grouping in `js/groupByParent.test.mjs` (run with `npm test`); there is no general frontend test runner. API tests are in `tests/AgentEndpointsTests.cs`.
 
 Review comment counter (DFAI-270): when an AI tasks card is in the `InReview` flow step, its status badge shows `solved/total`, e.g. "In Review 2/5". The counts are read

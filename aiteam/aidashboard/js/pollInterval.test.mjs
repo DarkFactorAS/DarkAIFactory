@@ -39,3 +39,11 @@ test("validation limits", () => {
   assert.ok(validatePollInterval("", "seconds"));
   assert.ok(validatePollInterval("abc", "seconds"));
 });
+
+test("3 s and empty input are rejected, 120 s loads as 2 minutes and converts back", () => {
+  assert.ok(validatePollInterval("3", "seconds"));
+  assert.ok(validatePollInterval("", "minutes"));
+  assert.deepEqual(secondsToPollInterval(120), { value: "2", unit: "minutes" });
+  assert.equal(pollIntervalToSeconds("2", "minutes"), 120);
+  assert.equal(pollIntervalToSeconds("1", "hours"), 3600);
+});
