@@ -16,10 +16,14 @@ public sealed class JiraBoardEndpointsTests
     private sealed class FakeJira(params JiraIssue[] issues) : IJiraBoardClient
     {
         public Exception? Error { get; init; }
+        public List<string[]> Calls { get; } = [];
 
         public Task<IReadOnlyList<JiraIssue>> GetOpenIssuesAsync(
-            IReadOnlyCollection<string> projectKeys, int maxResults, CancellationToken cancellationToken) =>
-            Error is not null ? throw Error : Task.FromResult<IReadOnlyList<JiraIssue>>(issues);
+            IReadOnlyCollection<string> projectKeys, int maxResults, CancellationToken cancellationToken)
+        {
+            Calls.Add(projectKeys.ToArray());
+            return Error is not null ? throw Error : Task.FromResult<IReadOnlyList<JiraIssue>>(issues);
+        }
 
         public Task<JiraIssue?> GetIssueAsync(string key, CancellationToken cancellationToken) =>
             Error is not null ? throw Error : Task.FromResult(issues.FirstOrDefault(i => i.Key == key));
@@ -51,10 +55,49 @@ public sealed class JiraBoardEndpointsTests
         var projects = new MappedProjects(dashboardKeys.ToDictionary(k => k, _ => jiraKey));
 
         var json = Json(await JiraBoardEndpoints.ListAsync(
-            Configured(), new FakeJira(Issue("DW-1")), new InMemoryTaskStore(), projects, None));
+            Configured(), new FakeJira(Issue("DW-1")), new InMemoryTaskStore(), projects, null, None));
 
         var issue = Assert.Single(json.GetProperty("issues").EnumerateArray());
         Assert.Equal(expected, issue.GetProperty("projectKeys").EnumerateArray().Select(e => e.GetString()).ToArray());
+    }
+
+    private static async Task<(FakeJira Jira, JsonElement Json)> ListHiddenAsync(Dictionary<string, string> map, string? hidden)
+    {
+        var jira = new FakeJira(Issue("AAA-1"));
+        var json = Json(await JiraBoardEndpoints.ListAsync(
+            Configured(), jira, new InMemoryTaskStore(), new MappedProjects(map), hidden, None));
+        return (jira, json);
+    }
+
+    [Fact]
+    public async Task List_leaves_out_jira_keys_of_hidden_projects()
+    {
+        var (jira, _) = await ListHiddenAsync(new() { ["DFWEB"] = "DW", ["AAA"] = "AAA" }, "DFWEB");
+        var keys = Assert.Single(jira.Calls);
+        Assert.Equal(["AAA"], keys);
+    }
+
+    [Fact]
+    public async Task List_keeps_a_shared_jira_key_while_one_project_is_visible()
+    {
+        var (jira, _) = await ListHiddenAsync(new() { ["DFWEB"] = "DW", ["OTHER"] = "DW" }, "DFWEB");
+        Assert.Equal(["DW"], Assert.Single(jira.Calls));
+    }
+
+    [Fact]
+    public async Task List_returns_empty_without_calling_jira_when_all_projects_are_hidden()
+    {
+        var (jira, json) = await ListHiddenAsync(new() { ["DFWEB"] = "DW", ["OTHER"] = "DW" }, "DFWEB,OTHER");
+        Assert.Empty(jira.Calls);
+        Assert.True(json.GetProperty("enabled").GetBoolean());
+        Assert.Empty(json.GetProperty("issues").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task List_hidden_projects_ignore_case_whitespace_and_junk()
+    {
+        var (jira, _) = await ListHiddenAsync(new() { ["DFWEB"] = "DW", ["AAA"] = "AAA" }, " dfweb ,,UNKNOWN");
+        Assert.Equal(["AAA"], Assert.Single(jira.Calls));
     }
 
     public class TrackingTaskStoreProxy : DispatchProxy
@@ -116,7 +159,7 @@ public sealed class JiraBoardEndpointsTests
         var jira = new FakeJira { Error = new InvalidOperationException("must not be called") };
 
         var result = await JiraBoardEndpoints.ListAsync(
-            new IntegrationSettings(), jira, new InMemoryTaskStore(), AgentTaskEndpointsTests.Projects, None);
+            new IntegrationSettings(), jira, new InMemoryTaskStore(), AgentTaskEndpointsTests.Projects, null, None);
 
         var json = Json(result);
         Assert.False(json.GetProperty("enabled").GetBoolean());
@@ -131,7 +174,7 @@ public sealed class JiraBoardEndpointsTests
         store.SetJiraKey(task.Id, "dfai-100");
         var jira = new FakeJira(Issue("DFAI-100"), Issue("DFAI-101"));
 
-        var json = Json(await JiraBoardEndpoints.ListAsync(Configured(), jira, store, AgentTaskEndpointsTests.Projects, None));
+        var json = Json(await JiraBoardEndpoints.ListAsync(Configured(), jira, store, AgentTaskEndpointsTests.Projects, null, None));
 
         Assert.True(json.GetProperty("enabled").GetBoolean());
         Assert.Equal("https://example.atlassian.net", json.GetProperty("baseUrl").GetString());
@@ -148,7 +191,7 @@ public sealed class JiraBoardEndpointsTests
     {
         var jira = new FakeJira { Error = new HttpRequestException("token=secret-token") };
 
-        var result = await JiraBoardEndpoints.ListAsync(Configured(), jira, new InMemoryTaskStore(), AgentTaskEndpointsTests.Projects, None);
+        var result = await JiraBoardEndpoints.ListAsync(Configured(), jira, new InMemoryTaskStore(), AgentTaskEndpointsTests.Projects, null, None);
 
         Assert.Equal(502, Status(result));
         Assert.DoesNotContain("secret", Json(result).ToString());
