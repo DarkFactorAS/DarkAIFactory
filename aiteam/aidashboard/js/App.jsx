@@ -16,6 +16,8 @@ import StatusOrderEditor from "./StatusOrderEditor.jsx";
 import { collectKnownStatuses } from "./statusOrder.js";
 import CardLabelsEditor from "./CardLabelsEditor.jsx";
 import AiLabelsEditor from "./AiLabelsEditor.jsx";
+import TeamNameEditor from "./TeamNameEditor.jsx";
+import AlertThresholdsEditor from "./AlertThresholdsEditor.jsx";
 import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
 import { pageForAuthState, pageRequiresLogin } from "./navPages.js";
@@ -601,6 +603,12 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           {activePage === "flow" && <FlowEditor />}
           {activePage === "config" && (
             <div className="flex flex-col gap-6">
+              <CollapsibleSection title="Team name" testId="config-section-team-name">
+                <TeamNameEditor />
+              </CollapsibleSection>
+              <CollapsibleSection title="Alerts" testId="config-section-alerts">
+                <AlertThresholdsEditor />
+              </CollapsibleSection>
               <CollapsibleSection title="Active statuses" testId="config-section-active-statuses">
                 <ActiveStatusesEditor onCancel={() => setActivePage(null)} onSaved={() => setTasksVersion(bumpVersion)} />
               </CollapsibleSection>
