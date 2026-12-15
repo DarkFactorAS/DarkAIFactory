@@ -3,8 +3,8 @@ using DFCommonLib.DataAccess;
 namespace dbmigration.Repository;
 
 /// <summary>
-/// Per-provider pause storage (<c>llm_providers</c>). Existing model statuses are preserved while
-/// runtime pause enforcement continues to use <c>llm_models.status</c>. Every patch is idempotent.
+/// Per-provider pause storage (<c>llm_providers</c>). A paused provider makes aiAgent skip new agent cycles;
+/// model status is only <c>active</c> or <c>inactive</c>. Every patch is idempotent.
 /// </summary>
 public static class LlmProvidersPatcher
 {
