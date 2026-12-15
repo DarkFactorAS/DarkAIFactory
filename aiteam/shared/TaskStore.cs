@@ -564,7 +564,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         }
 
         // Entering a Done step always ends waiting, whatever flags remain (flags and labels stay untouched).
-        var isWaiting = !ReadStepIsDoneLocked(connection, transaction, stepKey) && TaskWaiting.IsWaiting(
+        var isWaiting = TaskWaiting.IsWaiting(
             moveFlags, approvalLabel, ReadIsDoneLocked(connection, transaction, taskId));
         if (!isWaiting)
         {
@@ -850,16 +850,6 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             "SELECT s.`category` FROM `agent_tasks` t JOIN `task_flow_steps` s ON s.`step_key` = t.`flow_step` " +
             "WHERE t.`id` = @task",
             connection, transaction, ("@task", taskId));
-        return read.ExecuteScalar() is string category &&
-               string.Equals(category, nameof(TaskStepCategory.Done), StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>Whether the given flow step has category Done.</summary>
-    private static bool ReadStepIsDoneLocked(IDbConnection connection, IDbTransaction transaction, string stepKey)
-    {
-        using var read = CreateTransactionCommand(
-            "SELECT `category` FROM `task_flow_steps` WHERE `step_key` = @step",
-            connection, transaction, ("@step", stepKey));
         return read.ExecuteScalar() is string category &&
                string.Equals(category, nameof(TaskStepCategory.Done), StringComparison.OrdinalIgnoreCase);
     }
