@@ -1,20 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getStuckTaskMinutes, getWaitingAlertMinutes, saveStuckTaskMinutes, saveWaitingAlertMinutes } from "./agentApi.js";
 
 const isValid = (v) => /^[0-9]+$/.test(v.trim()) && Number(v) >= 1;
 
-// One independent threshold form: loads its value on mount (a load failure keeps the default)
-// and saves it on submit.
+// One independent threshold form: loads its value on mount (a load failure keeps the default, and a
+// late load never overwrites a value the user has already edited) and saves it on submit.
 function ThresholdForm({ id, label, help, defaultValue, field, load, save, className }) {
   const [value, setValue] = useState(defaultValue);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+  // Set once the user edits the field so a late initial load does not overwrite their draft.
+  const editedRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
     load()
       .then((body) => {
-        if (!cancelled && Number.isInteger(body?.[field])) setValue(String(body[field]));
+        if (!cancelled && !editedRef.current && Number.isInteger(body?.[field])) setValue(String(body[field]));
       })
       .catch(() => {});
     return () => {
@@ -52,7 +54,10 @@ function ThresholdForm({ id, label, help, defaultValue, field, load, save, class
         min="1"
         step="1"
         value={value}
-        onChange={(e) => setValue(e.target.value)}
+        onChange={(e) => {
+          editedRef.current = true;
+          setValue(e.target.value);
+        }}
         className="w-32 rounded border border-slate-300 dark:border-slate-600 dark:bg-slate-900 p-2 text-sm"
       />
       <p className="text-xs text-slate-500 dark:text-slate-400">{help}</p>
