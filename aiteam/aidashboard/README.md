@@ -302,7 +302,7 @@ Task templates (DFAI-600): global reusable task templates stored in `task_templa
 required (max 255), the description is required (max 20000) and the mode must be `task` or `sparring` (case-insensitive, stored
 lower case); otherwise 400 `{ error }`. `POST` returns 201 with a `Location` header, `PUT` 200, `DELETE` 204; an unknown id is 404
 and a duplicate name 409 ("A template with this name already exists.").
-The Config page has a "Task templates" section right below "Projects" (`js/TaskTemplatesEditor.jsx`): everyone sees the list (name and type); logged-in editors can add, edit and remove templates (removing asks for confirmation). Every successful change dispatches the `aidashboard:task-templates-changed` window event.
+The Config page has a "Task templates" section right below "Projects" (`js/TaskTemplatesEditor.jsx`): everyone sees the list (name and type); logged-in editors can add, edit and remove templates (removing asks for confirmation). Every successful change dispatches the `aidashboard:task-templates-changed` window event. In the Projects section, logged-in editors see a template dropdown and a "Create task" button on each project row as long as at least one template exists; the button immediately creates a task in that project through `POST /api/agent-tasks` with the template's name as title, its description and its type (task or sparring), and the row shows `Created <key>` (a failure shows the error). The dropdown reloads when the `aidashboard:task-templates-changed` event fires.
 
 Manual check (team name): logged out, the Config page is not reachable; logged in, open the "Team name" section on the Config page and save
 `Alpha` and the header and tab show "DF-AIFactory - Alpha" without a reload, also after a reload; an empty name

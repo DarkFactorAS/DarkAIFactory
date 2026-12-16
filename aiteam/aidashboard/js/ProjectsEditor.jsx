@@ -1,11 +1,35 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   PROJECTS_CHANGED_EVENT,
+  TASK_TEMPLATES_CHANGED_EVENT,
   createProject,
   deleteProject,
   getProjects,
+  getTaskTemplates,
   updateProject,
 } from "./agentApi.js";
+import { apiFetch } from "./auth.jsx";
+import { newTaskBody } from "./newTaskMode.js";
+
+// POST /api/agent-tasks; resolves with the created task DTO.
+async function postAgentTask(body) {
+  const response = await apiFetch("/api/agent-tasks", {
+    headers: { "Content-Type": "application/json" },
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    try {
+      const data = await response.json();
+      if (data.error) message = data.error;
+    } catch {
+      // keep generic message
+    }
+    throw new Error(message);
+  }
+  return response.json();
+}
 
 const KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,254}$/;
 const MAX_URL_LENGTH = 2048;
@@ -54,6 +78,45 @@ export default function ProjectsEditor({ canEdit }) {
   const [jiraKey, setJiraKey] = useState("");
   const [url, setUrl] = useState("");
   const [autoMerge, setAutoMerge] = useState(false);
+  const [templates, setTemplates] = useState([]);
+  const [selectedTemplates, setSelectedTemplates] = useState({});
+  const [creatingId, setCreatingId] = useState(null);
+  const [createdStatus, setCreatedStatus] = useState({});
+
+  const loadTemplates = useCallback(() => {
+    getTaskTemplates()
+      .then((data) => setTemplates(Array.isArray(data) ? data : []))
+      .catch(() => setTemplates([]));
+  }, []);
+
+  useEffect(() => {
+    loadTemplates();
+    window.addEventListener(TASK_TEMPLATES_CHANGED_EVENT, loadTemplates);
+    return () => window.removeEventListener(TASK_TEMPLATES_CHANGED_EVENT, loadTemplates);
+  }, [loadTemplates]);
+
+  // The selected template of a project; falls back to the first one when it no longer exists.
+  function selectedTemplate(project) {
+    return templates.find((t) => t.id === selectedTemplates[project.id]) ?? templates[0];
+  }
+
+  async function createFromTemplate(project) {
+    const template = selectedTemplate(project);
+    if (!template || creatingId !== null) return;
+    setCreatingId(project.id);
+    setError(null);
+    setCreatedStatus((prev) => ({ ...prev, [project.id]: null }));
+    try {
+      const task = await postAgentTask(
+        newTaskBody(template.mode, project.projectKey, template.name, template.description),
+      );
+      setCreatedStatus((prev) => ({ ...prev, [project.id]: `Created ${task.key}` }));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setCreatingId(null);
+    }
+  }
 
   const load = useCallback(() => {
     getProjects()
@@ -191,6 +254,35 @@ export default function ProjectsEditor({ canEdit }) {
                   </div>
                 )}
               </div>
+              {canEdit && templates.length > 0 && (
+                <div className="mt-1 flex flex-wrap items-center gap-1">
+                  <select
+                    aria-label={`Template for ${project.projectKey}`}
+                    value={selectedTemplate(project).id}
+                    className="rounded border border-slate-300 dark:border-slate-600 dark:bg-slate-900 p-0.5 text-xs"
+                    onChange={(e) => {
+                      const id = templates.find((t) => String(t.id) === e.target.value)?.id;
+                      setSelectedTemplates((prev) => ({ ...prev, [project.id]: id }));
+                    }}
+                  >
+                    {templates.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={creatingId !== null}
+                    className={buttonClass}
+                    aria-label={`Create task from template for ${project.projectKey}`}
+                    onClick={() => createFromTemplate(project)}
+                  >
+                    Create task
+                  </button>
+                  {createdStatus[project.id] && <span className="text-xs">{createdStatus[project.id]}</span>}
+                </div>
+              )}
             </li>
           ))}
         </ul>
