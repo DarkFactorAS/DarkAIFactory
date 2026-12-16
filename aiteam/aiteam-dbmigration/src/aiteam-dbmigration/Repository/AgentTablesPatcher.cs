@@ -395,7 +395,7 @@ public static class AgentTablesPatcher
             SET `a`.`sort_order` = `r`.`rn`
             WHERE `a`.`sort_order` IS NULL
             """,
-            // DFAI-610: shutdown requests. The application always writes the timestamps with the database clock (NOW(6)),
+            // DFAI-611: shutdown requests. The application always writes the timestamps with the database clock (NOW(6)),
             // never with a container clock.
             """
             CREATE TABLE IF NOT EXISTS `system_shutdown` (
@@ -408,7 +408,7 @@ public static class AgentTablesPatcher
                 KEY `ix_system_shutdown_state` (`state`)
             )
             """,
-            // DFAI-610: running aiagent instances. Timestamps are written with the database clock (NOW(6)),
+            // DFAI-611: running aiagent instances. Timestamps are written with the database clock (NOW(6)),
             // never with a container clock.
             """
             CREATE TABLE IF NOT EXISTS `agent_instances` (
