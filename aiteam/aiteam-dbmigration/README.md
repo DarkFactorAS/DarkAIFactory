@@ -84,6 +84,7 @@ Existing migration systems and IDs are retained; new upgrades append patches:
 | `TaskModeFlags` | 2 | DFAI-318: registers the sparring flags `aiagent-sparring`, `aiagent-sparring-ready` (no more questions, Approve Plan shown) and `aiagent-sparring-approved` as system flags, with the same upsert rules as patch 1; run before deploying the new aiagent and dashboard |
 | `TaskTracker` | 20-24 | Adds `ScrumMaster` to the capability ENUMs (`agent_capabilities`, `agent_status`, `agent_runs`, `capability_rulesets`) and gives every agent with the Jira capability a ScrumMaster row with the same enabled state |
 | `TaskTracker` | 25-26 | `agent_task_comments.author_type` (`Agent`, `User`, `System`) and `reply_to_id` (the answered comment, `ON DELETE SET NULL`); earlier dashboard notes become `System` |
+| `TaskTemplates` | 1 | `task_templates` (`CREATE TABLE IF NOT EXISTS`; DFAI-600): global task templates shared by all projects (`id`, `name` unique ignoring case, `description` MEDIUMTEXT, `mode` ENUM('task','sparring') default `task`, `created_at`, `updated_at`) |
 
 Existing databases reuse their migration history. Already applied patches are
 skipped; configured values, mappings and plans are preserved. Back up the database

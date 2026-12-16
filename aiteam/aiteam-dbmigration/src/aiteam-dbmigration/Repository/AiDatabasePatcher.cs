@@ -96,6 +96,7 @@ public class AiDatabasePatcher : StartupDatabasePatcher
             && IntegrationSettingsPatcher.RunStuckTaskMinutes(_dbPatcher)
             && ProjectKeyPatcher.Run(_dbPatcher)
             && StepEnteredAtPatcher.Run(_dbPatcher)
-            && DoneTaskWaitingSincePatcher.Run(_dbPatcher);
+            && DoneTaskWaitingSincePatcher.Run(_dbPatcher)
+            && TaskTemplatesPatcher.Run(_dbPatcher);
     }
 }
