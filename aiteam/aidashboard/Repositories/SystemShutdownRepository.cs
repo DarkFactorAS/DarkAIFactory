@@ -25,6 +25,7 @@ public interface ISystemShutdownRepository
 /// </summary>
 public sealed class SystemShutdownRepository(IDbConnectionFactory connectionFactory) : ISystemShutdownRepository
 {
+    private const string RequestLockName = "aidashboard.system_shutdown.request";
     private const string Columns = "`id`, `requested_at`, `requested_by`, `state`, `restarted_at`";
 
     public SystemShutdownView? GetLatest()
@@ -55,6 +56,31 @@ public sealed class SystemShutdownRepository(IDbConnectionFactory connectionFact
     {
         using var connection = connectionFactory.CreateConnection();
         if (connection.State != ConnectionState.Open) connection.Open();
+
+        // FOR UPDATE locks nothing when no 'requested' row exists, so concurrent requests could both pass the check.
+        // A named lock serializes check + insert; the second caller then sees the pending row and gets null (409).
+        using (var acquire = Command(connection, null, "SELECT GET_LOCK(@name, 30)", ("@name", RequestLockName)))
+        {
+            var got = acquire.ExecuteScalar();
+            if (got is null || got is DBNull || Convert.ToInt64(got) != 1)
+            {
+                throw new InvalidOperationException("Could not obtain the system_shutdown request lock.");
+            }
+        }
+
+        try
+        {
+            return RequestLocked(connection, requestedBy);
+        }
+        finally
+        {
+            using var release = Command(connection, null, "SELECT RELEASE_LOCK(@name)", ("@name", RequestLockName));
+            release.ExecuteScalar();
+        }
+    }
+
+    private SystemShutdownView? RequestLocked(IDbConnection connection, string? requestedBy)
+    {
         using var transaction = connection.BeginTransaction();
         try
         {
@@ -97,7 +123,7 @@ public sealed class SystemShutdownRepository(IDbConnectionFactory connectionFact
         reader.GetInt64(0), reader.GetDateTime(1), reader.IsDBNull(2) ? null : reader.GetString(2),
         reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetDateTime(4));
 
-    private static IDbCommand Command(IDbConnection connection, IDbTransaction transaction, string sql,
+    private static IDbCommand Command(IDbConnection connection, IDbTransaction? transaction, string sql,
         params (string Name, object Value)[] values)
     {
         var command = connection.CreateCommand();
