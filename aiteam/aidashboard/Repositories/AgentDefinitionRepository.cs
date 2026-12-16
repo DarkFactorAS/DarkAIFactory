@@ -47,12 +47,12 @@ public sealed record AgentView(
     long Id, string Name, string Role, string Behavior, string LlmProvider, string? LlmModel, bool Enabled,
     DateTime CreatedAt, DateTime UpdatedAt, IReadOnlyList<AgentCapabilityView> Capabilities,
     IReadOnlyList<string> Projects, AgentStatusView? Status, string? Container = null,
-    int PollIntervalSeconds = 30, int? SortOrder = null);
+    int PollIntervalSeconds = 30, int? SortOrder = null, bool AllProjects = false);
 
 public sealed record AgentWrite(
     string Name, string Role, string Behavior, string LlmProvider, string? LlmModel, bool Enabled,
     IReadOnlyList<AgentCapabilityView> Capabilities, IReadOnlyList<string> Projects, string? Container = null,
-    int? PollIntervalSeconds = null);
+    int? PollIntervalSeconds = null, bool AllProjects = false);
 
 /// <summary>
 /// One entry of the model dropdown, from <c>llm_models</c>. <see cref="Model"/> is the value passed to the CLI;
@@ -86,7 +86,7 @@ public interface IAgentDefinitionRepository
 public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFactory) : IAgentDefinitionRepository
 {
     private const string AgentColumns =
-        "id, name, role, behavior, llm_provider, llm_model, enabled, created_at, updated_at, container, poll_interval_seconds, sort_order";
+        "id, name, role, behavior, llm_provider, llm_model, enabled, created_at, updated_at, container, poll_interval_seconds, sort_order, all_projects";
 
     public IReadOnlyList<AgentView> List() => Load(null);
 
@@ -116,7 +116,8 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
     private List<AgentView> Load(long? id)
     {
         var agents = new List<(long Id, string Name, string Role, string Behavior, string Provider, string? Model,
-            bool Enabled, DateTime Created, DateTime Updated, string? Container, int PollInterval, int? SortOrder)>();
+            bool Enabled, DateTime Created, DateTime Updated, string? Container, int PollInterval, int? SortOrder,
+            bool AllProjects)>();
         using (var command = connectionFactory.CreateCommand(
             $"SELECT {AgentColumns} FROM agent_definitions WHERE deleted_at IS NULL " +
             "AND (@id = 0 OR id = @id) ORDER BY sort_order IS NULL, sort_order, name, id"))
@@ -129,7 +130,8 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
                     reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5),
                     Convert.ToInt64(reader.GetValue(6)) != 0, reader.GetDateTime(7), reader.GetDateTime(8),
                     reader.IsDBNull(9) ? null : reader.GetString(9), Convert.ToInt32(reader.GetValue(10)),
-                    reader.IsDBNull(11) ? null : Convert.ToInt32(reader.GetValue(11))));
+                    reader.IsDBNull(11) ? null : Convert.ToInt32(reader.GetValue(11)),
+                    Convert.ToInt64(reader.GetValue(12)) != 0));
             }
         }
 
@@ -183,12 +185,15 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
             }
         }
 
+        // AllProjects agents list every manager_projects key (resolved at read time, so new projects appear).
+        var allKeys = agents.Any(a => a.AllProjects) ? ListProjectKeys() : null;
+
         return agents.Select(a => new AgentView(
             a.Id, a.Name, a.Role, a.Behavior, a.Provider, a.Model, a.Enabled, a.Created, a.Updated,
             capabilities.GetValueOrDefault(a.Id) ?? [],
-            projects.GetValueOrDefault(a.Id) ?? [],
+            a.AllProjects ? allKeys! : projects.GetValueOrDefault(a.Id) ?? [],
             statuses.GetValueOrDefault(a.Id),
-            a.Container, a.PollInterval, a.SortOrder)).ToList();
+            a.Container, a.PollInterval, a.SortOrder, a.AllProjects)).ToList();
     }
 
     private static AgentLastErrorView? ReadLastError(IDataReader reader, DateTime nowUtc) =>
@@ -235,7 +240,8 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
 
     // Projects builders actually pick up: enabled, non-deleted agents with the Builder capability enabled,
     // limited to keys present in manager_projects. Falls back to all manager_projects when no agent has
-    // been explicitly configured as a builder. Definition
+    // been explicitly configured as a builder. Builders with all_projects pick up every manager_projects key
+    // (the result is the distinct sorted union). Definition
     // counts are not used because migrations seed a disabled 'aiAgent' with every capability off; an agent
     // whose Builder capability is on but which is disabled or has no projects still yields an empty list.
     public IReadOnlyDictionary<string, string> ListJiraProjectKeys()
@@ -265,6 +271,21 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
             {
                 return ListProjectKeys();
             }
+        }
+
+        var allProjects = false;
+        using (var flag = connectionFactory.CreateCommand(
+            "SELECT COUNT(*) FROM agent_definitions a " +
+            "JOIN agent_capabilities c ON c.agent_id = a.id AND c.capability = 'Builder' AND c.enabled = TRUE " +
+            "WHERE a.deleted_at IS NULL AND a.enabled = TRUE AND a.all_projects = TRUE"))
+        using (var flagReader = flag.ExecuteReader())
+        {
+            allProjects = flagReader.Read() && Convert.ToInt64(flagReader.GetValue(0)) > 0;
+        }
+
+        if (allProjects)
+        {
+            return ListProjectKeys();
         }
 
         using var command = connectionFactory.CreateCommand(
@@ -327,9 +348,9 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
             // An omitted poll interval is left out of the INSERT so the column default (30) applies.
             var withPoll = agent.PollIntervalSeconds is not null;
             Execute(connection, transaction,
-                "INSERT INTO agent_definitions (name, role, behavior, llm_provider, llm_model, enabled, container, sort_order" +
+                "INSERT INTO agent_definitions (name, role, behavior, llm_provider, llm_model, enabled, container, sort_order, all_projects" +
                 (withPoll ? ", poll_interval_seconds" : "") + ") " +
-                "VALUES (@name, @role, @behavior, @provider, @model, @enabled, @container, " + sortOrder +
+                "VALUES (@name, @role, @behavior, @provider, @model, @enabled, @container, " + sortOrder + ", @allProjects" +
                 (withPoll ? ", @poll" : "") + ")", agent);
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
@@ -347,7 +368,7 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
         {
             updated = Execute(connection, transaction,
                 "UPDATE agent_definitions SET name = @name, role = @role, behavior = @behavior, " +
-                "llm_provider = @provider, llm_model = @model, enabled = @enabled, container = @container, " +
+                "llm_provider = @provider, llm_model = @model, enabled = @enabled, container = @container, all_projects = @allProjects, " +
                 "poll_interval_seconds = COALESCE(@poll, poll_interval_seconds) " +
                 "WHERE id = @id AND deleted_at IS NULL", agent, id) > 0;
             if (updated)
@@ -486,6 +507,7 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
         Bind(command, "@model", agent.LlmModel);
         Bind(command, "@enabled", agent.Enabled ? 1 : 0);
         Bind(command, "@container", agent.Container);
+        Bind(command, "@allProjects", agent.AllProjects ? 1 : 0);
         if (agent.PollIntervalSeconds is not null || sql.StartsWith("UPDATE", StringComparison.Ordinal))
         {
             Bind(command, "@poll", agent.PollIntervalSeconds);
@@ -510,7 +532,7 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
                 ("@id", id), ("@capability", capability.Capability), ("@enabled", capability.Enabled ? 1 : 0));
         }
 
-        foreach (var project in agent.Projects)
+        foreach (var project in agent.AllProjects ? [] : agent.Projects)
         {
             NonQuery(connection, transaction,
                 "INSERT INTO agent_projects (agent_id, project_key) VALUES (@id, @project)",
