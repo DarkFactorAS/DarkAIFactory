@@ -104,30 +104,78 @@ export function ShutdownStatus() {
     const id = String(shutdown.id);
     if (dismissedId === id || readAcknowledged() === id) return null;
     return (
-      <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="System restarted"
-          data-testid="restarted-dialog"
-          className="w-full max-w-md rounded border border-slate-200 bg-white p-4 text-sm text-slate-900 shadow-lg dark:border-slate-600 dark:bg-slate-800 dark:text-white"
-        >
-          <p>The system has been restarted.</p>
-          <div className="mt-4 flex justify-end">
-            <button
-              type="button"
-              onClick={() => {
-                writeAcknowledged(id);
-                setDismissedId(id);
-              }}
-              className="rounded bg-sky-600 px-3 py-1 text-white hover:bg-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-400"
-            >
-              OK
-            </button>
-          </div>
-        </div>
-      </div>
+      <RestartedDialog
+        onDismiss={() => {
+          writeAcknowledged(id);
+          setDismissedId(id);
+        }}
+      />
     );
   }
   return null;
+}
+
+// Modal shown after a restart. Moves focus into the dialog, keeps Tab inside it, dismisses on
+// Escape and restores focus to the previously focused element when it closes.
+function RestartedDialog({ onDismiss }) {
+  // Keep the latest onDismiss in a ref so the key listener is registered only once.
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+  const dialogRef = useRef(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const previouslyFocused = document.activeElement;
+    dialog?.focus();
+    const focusable = () => Array.from(dialog?.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? []);
+    const onKey = (e) => {
+      if (e.key === "Escape") { onDismissRef.current(); return; }
+      if (e.key !== "Tab" || !dialog) return;
+      const items = focusable();
+      if (items.length === 0) { e.preventDefault(); dialog.focus(); return; }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (!dialog.contains(active) || active === dialog) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
+    };
+  }, []);
+
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label="System restarted"
+        data-testid="restarted-dialog"
+        className="w-full max-w-md rounded border border-slate-200 bg-white p-4 text-sm text-slate-900 shadow-lg focus:outline-none dark:border-slate-600 dark:bg-slate-800 dark:text-white"
+      >
+        <p>The system has been restarted.</p>
+        <div className="mt-4 flex justify-end">
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="rounded bg-sky-600 px-3 py-1 text-white hover:bg-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-400"
+          >
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
