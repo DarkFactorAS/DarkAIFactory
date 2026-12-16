@@ -41,6 +41,7 @@ export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
     () => new Set((agent?.capabilities ?? []).filter((c) => c.enabled).map((c) => c.capability)),
   );
   const [projects, setProjects] = useState(() => new Set(agent?.projects ?? []));
+  const [allProjects, setAllProjects] = useState(agent?.allProjects ?? false);
   const [projectOptions, setProjectOptions] = useState([]);
   const [modelOptions, setModelOptions] = useState([]);
   const [error, setError] = useState(null);
@@ -100,7 +101,8 @@ export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
       pollIntervalSeconds: pollIntervalToSeconds(poll.value, poll.unit),
       enabled,
       capabilities: CAPABILITIES.map((c) => ({ capability: c, enabled: capabilities.has(c) })),
-      projects: [...projects],
+      allProjects,
+      projects: allProjects ? [] : [...projects],
     };
     try {
       if (agent) {
@@ -253,9 +255,18 @@ export default function AgentEditor({ agent, onSaved, onCancel, onDeleted }) {
       <fieldset>
         <legend className={label}>Projects</legend>
         <div className="flex flex-wrap gap-3 text-sm">
+          <label className="flex items-center gap-1">
+            <input type="checkbox" checked={allProjects} onChange={(e) => setAllProjects(e.target.checked)} />
+            All projects
+          </label>
           {projectOptions.map((key) => (
             <label key={key} className="flex items-center gap-1">
-              <input type="checkbox" checked={projects.has(key)} onChange={() => toggle(projects, setProjects, key)} />
+              <input
+                type="checkbox"
+                checked={allProjects || projects.has(key)}
+                disabled={allProjects}
+                onChange={() => toggle(projects, setProjects, key)}
+              />
               {key}
             </label>
           ))}
