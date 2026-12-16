@@ -53,6 +53,37 @@ public class AgentModelStatusTests
     }
 
     [Fact]
+    public async Task AutoPausedProviderSkipsRunWithoutError()
+    {
+        var repository = new FakeRepository
+        {
+            Agent = new AgentDefinition(1, "a", "r", "b", "Claude", "m1", true, false, 30, "active",
+                ProviderAutoPaused: true, ProviderAutoPauseReason: "Claude weekly 93%"),
+            Capabilities = [AgentCapabilityKind.Jira],
+        };
+        var ran = new List<AgentCapabilityKind>();
+        var writer = new FakeStatusWriter();
+        var loop = new AgentLoop(
+            1, repository, [new FakeCapability(AgentCapabilityKind.Jira, ran)], new TrackingClaimLock(),
+            TimeSpan.FromSeconds(30), writer);
+        Assert.True(await loop.RunCycleAsync(CancellationToken.None));
+        Assert.Empty(ran);
+        Assert.Empty(writer.Errors);
+    }
+
+    [Fact]
+    public void SkipReasonTexts()
+    {
+        AgentDefinition A(bool paused, bool auto, string? reason, bool disabled = false) =>
+            new(1, "a", "r", "b", "Claude", "m1", true, false, 30, "active", paused, disabled, auto, reason);
+        Assert.Equal("provider 'Claude' is auto-paused (Claude weekly 93%)", AgentLoop.SkipReason(A(false, true, "Claude weekly 93%")));
+        Assert.Equal("provider 'Claude' is auto-paused", AgentLoop.SkipReason(A(false, true, null)));
+        Assert.Equal("provider 'Claude' is auto-paused", AgentLoop.SkipReason(A(false, true, "")));
+        Assert.Equal("provider 'Claude' is paused", AgentLoop.SkipReason(A(true, true, "x")));
+        Assert.Equal("provider 'Claude' is disabled", AgentLoop.SkipReason(A(true, true, "x", true)));
+    }
+
+    [Fact]
     public async Task NeitherPausedNorDisabledRuns()
     {
         var (loop, ran, _) = Build("active", providerPaused: false, providerDisabled: false);
