@@ -57,6 +57,10 @@ export function createProjectSelectionStore(storage) {
     projects,
     hidden,
     selected: projects.filter((key) => !hidden.includes(key)),
+    // True when projects exist but all are switched off. An empty `selected` is ambiguous (it is also the state before
+    // the project list has loaded), so consumers that build a server-side projects filter must check this flag and
+    // skip the request instead of omitting the filter.
+    noneSelected: projects.length > 0 && projects.every((key) => hidden.includes(key)),
     isSelected: (key) => !hidden.includes(key),
   });
   return {
