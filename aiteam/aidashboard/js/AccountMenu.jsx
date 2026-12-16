@@ -13,7 +13,7 @@ function menuWidth() {
 }
 
 // Open to the right of the button when it fits (side menu); otherwise drop below it,
-// right-aligned to the button and clamped to the viewport (header's right-aligned controls).
+// right-aligned to the button and clamped to the viewport (e.g. narrow viewports).
 function menuPosition(rect) {
   const width = menuWidth();
   const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
@@ -25,8 +25,8 @@ function menuPosition(rect) {
   return { left, top: rect.bottom + MENU_GAP };
 }
 
-// The side menu always passes `expanded`; the header renders <AccountMenu /> without it.
-// Only stretch the button in the side-menu layout so it keeps its intrinsic width in the header row.
+// SideMenu (the only app caller) always passes `expanded`, so the button stretches to full width.
+// When rendered standalone without `expanded` (e.g. in tests), the button keeps its intrinsic width.
 export default function AccountMenu({ expanded }) {
   const buttonClass = expanded === undefined ? BUTTON_CLASS : `${BUTTON_CLASS} w-full`;
   const { username, canEdit, logout, openLogin } = useAuth();
