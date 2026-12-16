@@ -3,7 +3,7 @@ using DFCommonLib.DataAccess;
 namespace dbmigration.Repository;
 
 /// <summary>
-/// DFAI-595: adds the <c>agent_definitions.all_projects</c> flag. When the flag is on, the agent works on every
+/// DFAI-596: adds the <c>agent_definitions.all_projects</c> flag. When the flag is on, the agent works on every
 /// <c>manager_projects</c> row, including projects added later. Existing agents default to off. The patch is idempotent.
 /// </summary>
 public static class AgentAllProjectsPatcher
