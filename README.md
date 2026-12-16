@@ -109,6 +109,10 @@ that the orchestrators keep running. The orchestrator config comes from
 [AiAgent - Deploy Config](.github/workflows/aiagent-deploy-config.yml); the runner needs a
 one-time Claude Code login per environment. See [aiagent](aiteam/aiagent/README.md#deploy).
 
+The aiagent containers use `--restart on-failure`, so a shutdown from the dashboard (exit code 0)
+keeps them stopped until the next deploy or a `docker start`. A crash still restarts them. After a
+host or Docker daemon reboot, containers that exited cleanly stay down.
+
 The [AI dashboard](.github/workflows/aidashboard-deploy.yml) deployment workflow is pinned to Infrastructure `v1.9`. That tag no
 longer has `infrastructure-server-deploy.yml` (removed in `v1.8`), so the
 dashboard builds its image with `infrastructure-docker-build-image.yml` and

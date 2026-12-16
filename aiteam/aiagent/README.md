@@ -60,6 +60,10 @@ when the schema changes. The workflow:
 3. Stops the old containers (orchestrators first, found by the `darkfactor.aiagent.*` labels), starts
    `aiagent-runner-<environment>` and waits for `/health`, then starts `aiagent-<environment>-1..N`.
 
+The containers use `--restart on-failure`: a crash (non-zero exit) restarts them, but a requested shutdown
+(exit code 0) keeps them stopped until the next deploy or a `docker start`. After a host or Docker daemon
+reboot, containers that exited cleanly stay down.
+
 The config is deployed by its own workflow, `aiagent-deploy-config.yml` (manual run per environment; a change to
 `ConfigTemplates/` on `master` deploys to `staging`). It writes `appsettings.<environment>.json` from
 `ConfigTemplates/` to `$CONFIG_SERVER_PATH/aiteam/aiagent`, with database settings from the environment's
