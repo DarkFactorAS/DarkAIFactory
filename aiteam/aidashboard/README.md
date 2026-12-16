@@ -775,6 +775,19 @@ reload and is not persisted. When collapsed, a hint in the header shows the high
 
 `llm_rate_limits` is created by the `AgentTables` migration in aiteam-dbmigration.
 
+### Auto-pause
+
+`ProviderAutoPauseService` (configured by the `AutoPause` section, see [config README](../config/README.md))
+pauses a provider when any of its own bars (Claude 5-hour/weekly, Copilot monthly) is >= `PauseAtPercent`.
+Bars with basis `none` or unknown percent, and Copilot Unlimited, never trigger it.
+
+- Running tasks finish; new tasks are not started.
+- There is no automatic resume. The ▶ button in the Usage panel
+  (`POST /api/llm-providers/{provider}/auto-resume`) resumes until the triggering bar resets; then checking resumes.
+  When the bar has no known reset time, `ResumeFallbackHours` applies.
+- The manual pause in the provider panel is separate (column `paused`) and is never changed by auto-pause.
+- New `/api/usage` fields per provider: `paused`, `autoPaused`, `autoPauseReason`, `autoPauseResetsAt`.
+
 ## Speech to text
 
 The New task bar has a microphone with a speech-engine dropdown (same as the prompt bar in ThorDashboard; dictated
