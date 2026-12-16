@@ -187,12 +187,17 @@ var agentHost = new AgentHost(
     new AgentStatusRepository(connectionFactory),
     ownership: new AgentOwnershipLock(connectionFactory),
     maxAgents: agentsPerInstance,
-    rules: new CapabilityRuleRepository(connectionFactory));
+    rules: new CapabilityRuleRepository(connectionFactory),
+    shutdown: new ShutdownRepository(connectionFactory));
 DFLogger.LogOutput(DFLogLevel.INFO, "Startup",
     $"This instance runs up to {agentsPerInstance} agent(s) not owned by another instance.");
 DFLogger.LogOutput(DFLogLevel.WARNING, "Startup",
     "AIAGENT_RUNNER_MAX_JOBS on the runner should be at least AIAGENT_INSTANCES x AIAGENT_AGENTS_PER_INSTANCE.");
 await agentHost.RunAsync(cancellation.Token);
+if (agentHost.ShutdownRequested)
+{
+    DFLogger.LogOutput(DFLogLevel.INFO, "Shutdown", "Shutdown complete; exiting.");
+}
 
 /// <summary>Caches the set of auto-merge project keys for a short time to avoid one query per pull request.</summary>
 internal sealed class CachedAutoMergeKeys(Func<HashSet<string>> load, TimeSpan lifetime)

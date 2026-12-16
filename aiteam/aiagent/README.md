@@ -96,6 +96,21 @@ CI: `.github/workflows/aiagent-ci-docker.yml` and `.github/workflows/aiteam-ci-d
 Log lines written while an agent runs start with `[AgentName] ` (the agent's name in the database), so
 concurrent agents can be told apart. Startup lines, host-wide lines and the `--runner-server` process have no prefix.
 
+## Shutdown
+
+An operator can request a graceful shutdown of all containers from the dashboard. The request is a row in
+`system_shutdown`; each container registers itself in `agent_instances` at startup and, every scan cycle, writes a
+heartbeat and checks whether the latest request is newer than its own start time (database clock only). A container
+that owns no agents sees the request too. A freshly started container ignores an older request and marks it as restarted,
+so it never shuts itself down because of it.
+
+On a request the container stops picking up new work and starts no new agent loops. Runs in progress may finish within
+a grace period of 10 minutes; after that they are cancelled. The instance state moves `Running` -> `ShuttingDown` ->
+`Stopped`, and the process then exits with code 0. A crash keeps its non-zero exit code.
+
+Agents are not restarted automatically. Start them again manually with
+`docker compose -f aiteam/docker-compose.yml up -d`, `docker start <container>`, or a redeploy.
+
 ## Tasks, flow and flags (database)
 
 Tasks live in the database; Jira is optional. The TaskTracker migration (`aiteam-dbmigration`) creates:
