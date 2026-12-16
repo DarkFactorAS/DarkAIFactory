@@ -9,7 +9,7 @@ public sealed record AgentCapabilityRequest(string? Capability, bool Enabled);
 public sealed record AgentRequest(
     string? Name, string? Role, string? Behavior, string? LlmProvider, string? LlmModel, bool? Enabled,
     List<AgentCapabilityRequest>? Capabilities, List<string>? Projects, string? Container = null,
-    int? PollIntervalSeconds = null);
+    int? PollIntervalSeconds = null, bool? AllProjects = null);
 
 public sealed record AgentEnabledRequest(bool? Enabled);
 
@@ -247,8 +247,9 @@ public static class AgentEndpoints
             }
         }
 
+        var allProjects = request.AllProjects ?? false;
         var requested = new List<string>();
-        foreach (var project in request.Projects ?? [])
+        foreach (var project in allProjects ? [] : request.Projects ?? [])
         {
             if (string.IsNullOrWhiteSpace(project))
             {
@@ -266,6 +267,15 @@ public static class AgentEndpoints
             return (null, $"An agent named '{name}' already exists.");
         }
 
+        if (allProjects)
+        {
+            return (new AgentWrite(
+                name, role, behavior, provider, string.IsNullOrEmpty(model) ? null : model,
+                request.Enabled ?? false,
+                Capabilities.Select(c => new AgentCapabilityView(c, enabledByCapability.GetValueOrDefault(c))).ToArray(),
+                [], container, request.PollIntervalSeconds, true), null);
+        }
+
         var known = repository.ExistingProjectKeys(requested)
             .ToDictionary(k => k, k => k, StringComparer.OrdinalIgnoreCase);
         var unknown = requested.Where(k => !known.ContainsKey(k)).ToArray();
@@ -278,7 +288,7 @@ public static class AgentEndpoints
             name, role, behavior, provider, string.IsNullOrEmpty(model) ? null : model,
             request.Enabled ?? false,
             Capabilities.Select(c => new AgentCapabilityView(c, enabledByCapability.GetValueOrDefault(c))).ToArray(),
-            requested.Select(k => known[k]).ToArray(), container, request.PollIntervalSeconds), null);
+            requested.Select(k => known[k]).ToArray(), container, request.PollIntervalSeconds, false), null);
     }
 
     private static IResult Guard(Func<IResult> action)

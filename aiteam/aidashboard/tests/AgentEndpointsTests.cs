@@ -90,7 +90,7 @@ public sealed class AgentEndpointsTests
 
         private static AgentView ToView(long id, AgentWrite w) => new(
             id, w.Name, w.Role, w.Behavior, w.LlmProvider, w.LlmModel, w.Enabled, DateTime.UtcNow, DateTime.UtcNow,
-            w.Capabilities, w.Projects, null, w.Container, w.PollIntervalSeconds ?? 30);
+            w.Capabilities, w.Projects, null, w.Container, w.PollIntervalSeconds ?? 30, null, w.AllProjects);
     }
 
     private static int Status(IResult result) => ((IStatusCodeHttpResult)result).StatusCode!.Value;
@@ -153,6 +153,41 @@ public sealed class AgentEndpointsTests
         Assert.Equal(400, Status(result));
         Assert.Contains(message, Error(result));
         Assert.Empty(repository.Rows);
+    }
+
+    [Fact]
+    public void Create_AllProjects_IgnoresRequestedProjects()
+    {
+        var repository = new FakeRepository();
+        var result = AgentEndpoints.Create(repository, Valid() with { AllProjects = true, Projects = ["UNKNOWN"] });
+
+        Assert.Equal(201, Status(result));
+        var agent = (AgentView)Value(result)!;
+        Assert.True(agent.AllProjects);
+        Assert.Empty(agent.Projects);
+    }
+
+    [Fact]
+    public void Create_WithoutAllProjects_KeepsProjectValidation()
+    {
+        var repository = new FakeRepository();
+        Assert.Equal(400, Status(AgentEndpoints.Create(repository, Valid() with { Projects = ["UNKNOWN"] })));
+        var agent = (AgentView)Value(AgentEndpoints.Create(repository, Valid()))!;
+        Assert.False(agent.AllProjects);
+        Assert.Equal(["DFAI"], agent.Projects);
+    }
+
+    [Fact]
+    public void Update_AllProjects_PassesFlagAndEmptyProjects()
+    {
+        var repository = new FakeRepository();
+        AgentEndpoints.Create(repository, Valid("A"));
+        var result = AgentEndpoints.Update(repository, 1, Valid("A") with { AllProjects = true });
+
+        Assert.Equal(200, Status(result));
+        var agent = (AgentView)Value(result)!;
+        Assert.True(agent.AllProjects);
+        Assert.Empty(agent.Projects);
     }
 
     [Fact]
