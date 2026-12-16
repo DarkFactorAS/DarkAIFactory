@@ -96,13 +96,19 @@ public sealed class LlmProviderRepository(IDbConnectionFactory connectionFactory
         using (var command = connectionFactory.CreateCommand(
             "UPDATE `llm_providers` SET `auto_paused` = 1, `auto_pause_reason` = @reason, " +
             "`auto_paused_at` = @now, `auto_pause_resets_at` = @resetsAt, `auto_pause_suppressed_until` = NULL, " +
-            "`updated_at` = CURRENT_TIMESTAMP WHERE `provider` = @provider"))
+            "`updated_at` = CURRENT_TIMESTAMP WHERE `provider` = @provider " +
+            "AND `disabled` = 0 AND `paused` = 0 AND `auto_paused` = 0 " +
+            "AND (`auto_pause_suppressed_until` IS NULL OR `auto_pause_suppressed_until` <= @now)"))
         {
             command.AddParameter("@reason", reason);
             command.AddParameter("@now", DateTime.UtcNow);
             command.AddParameter("@resetsAt", resetsAt.HasValue ? resetsAt.Value : DBNull.Value);
             command.AddParameter("@provider", provider);
-            command.ExecuteNonQuery();
+            // Conditional write: if the row is no longer eligible (e.g. a resume landed), nothing is changed.
+            if (command.ExecuteNonQuery() == 0)
+            {
+                return null;
+            }
         }
 
         return Find(provider);
