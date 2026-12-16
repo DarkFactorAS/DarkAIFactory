@@ -85,3 +85,19 @@ test("filterAgentsByProjects keeps unlinked agents and agents with a selected pr
   assert.deepEqual(ids(filterAgentsByProjects(agents, () => false)), [1, 4]);
   assert.equal(filterAgentsByProjects(null, () => true), null);
 });
+
+test("deselectAll hides every known project and selectAll restores them", () => {
+  const storage = memoryStorage();
+  const store = createProjectSelectionStore(storage);
+  store.setProjects([{ projectKey: "A" }, { projectKey: "B" }]);
+  let notified = 0;
+  store.subscribe(() => notified++);
+  store.deselectAll();
+  assert.deepEqual(store.getSnapshot().selected, []);
+  assert.deepEqual(JSON.parse(storage.data.get(KEY)), ["A", "B"]);
+  assert.ok(notified > 0);
+  store.setProjects([{ projectKey: "A" }, { projectKey: "B" }, { projectKey: "C" }]);
+  assert.deepEqual(store.getSnapshot().selected, ["C"]);
+  store.selectAll();
+  assert.deepEqual(store.getSnapshot().selected, ["A", "B", "C"]);
+});

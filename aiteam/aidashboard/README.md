@@ -808,6 +808,6 @@ text is appended to the description; Cmd/Ctrl+Shift+M starts and stops):
 
 `js/useProjectSelection.jsx` (`ProjectSelectionProvider`, `useProjectSelection()`) shares the project filter across the
 dashboard. It exposes `projects` (keys from the anonymous `/api/settings/projects`, so it works logged out), `selected`,
-`isSelected`, `toggle`, `setSelected` and `selectAll`. All projects are on by default. The switched-off projects are
+`isSelected`, `toggle`, `setSelected`, `selectAll` and `deselectAll`. The All pill toggles: all on → all off, otherwise → all on. All projects are on by default. The switched-off projects are
 stored in `localStorage` under `aidashboard.projectSelection`; on first use `aidashboard.jiraHiddenProjects` is migrated
 (copied, the old key is left in place). The New task bar's own choice is a separate key, `aidashboard.projectKey`; it is overridden by the global selection when exactly one project is on. The logic lives in `js/projectSelectionStore.js`; run its tests with `npm test`.
