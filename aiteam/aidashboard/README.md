@@ -718,6 +718,17 @@ task and checks enforced in code, each with a short explanation. `GET /api/setti
 `[{ name, capability, description, rules: [{ key, kind, text, explanation }] }]` from `aiteam/shared/CapabilityBuiltInRules.cs`,
 the same file aiagent builds its prompts from.
 
+### System shutdown
+
+- `GET /api/system/shutdown` (public) returns `{ shutdown: { id, requestedAt, requestedBy, state, restartedAt } | null,
+  instances: [{ instance, startedAt, heartbeatAt, state }], agentsStopped }`. `instances` are the aiagent instances with a
+  heartbeat in the last 90 seconds that are not stopped; `agentsStopped` is true when the latest shutdown is `requested` and
+  no live instance started before it was requested. Times are UTC ISO strings. 500 `Unable to read the shutdown state.` on a
+  database error.
+- `POST /api/system/shutdown` (login required, no body) records a shutdown request by the logged-in user and returns 201
+  with the shutdown object; 409 `A shutdown is already in progress.` while one is `requested`; 500 `Unable to request a
+  shutdown.` on a database error. The dashboard only writes the request; it never touches Docker.
+
 Manual check: open Rules: every section is collapsed and shows its rule count; expand and collapse one (also with the
 keyboard); logged out it is read-only (no buttons), logged in it is editable; add a rule with an invalid key (error), a duplicate
 key (conflict message) and a valid one; edit a rule to multiple lines; turn a rule off and on with its switch (dimmed, header count changes) and disable a ruleset; delete a rule;
