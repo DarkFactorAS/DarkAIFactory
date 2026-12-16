@@ -40,6 +40,9 @@ export default function AccountMenu({ expanded }) {
   const [busy, setBusy] = useState(false);
   const [shutdownError, setShutdownError] = useState("");
   const shutdownRequested = shutdown?.state === "requested";
+  const dialogRef = useRef(null);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
 
   const confirmShutdown = async () => {
     setBusy(true);
@@ -85,6 +88,44 @@ export default function AccountMenu({ expanded }) {
       document.removeEventListener("mousedown", onPointerDown);
     };
   }, [open]);
+
+  // Modal focus handling for the shutdown confirmation: move focus into the dialog, contain Tab,
+  // close on Escape (unless a request is in flight) and restore focus to the account button,
+  // since the shutdown button that opened it is unmounted with the menu.
+  useEffect(() => {
+    if (!confirmOpen) return undefined;
+    const dialog = dialogRef.current;
+    dialog?.focus();
+    const focusable = () => Array.from(dialog?.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? []);
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        if (!busyRef.current) setConfirmOpen(false);
+        return;
+      }
+      if (e.key !== "Tab" || !dialog) return;
+      const items = focusable();
+      if (items.length === 0) { e.preventDefault(); dialog.focus(); return; }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (!dialog.contains(active) || active === dialog) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      buttonRef.current?.focus();
+    };
+  }, [confirmOpen]);
 
   if (!canEdit) {
     return (
@@ -161,11 +202,13 @@ export default function AccountMenu({ expanded }) {
       {confirmOpen && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
           <div
+            ref={dialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label="Shut down agents"
             data-testid="shutdown-confirm"
-            className="w-full max-w-md rounded border border-slate-200 bg-white p-4 text-sm text-slate-900 shadow-lg dark:border-slate-600 dark:bg-slate-800 dark:text-white"
+            className="w-full max-w-md rounded border border-slate-200 bg-white p-4 text-sm focus:outline-none text-slate-900 shadow-lg dark:border-slate-600 dark:bg-slate-800 dark:text-white"
           >
             <p>
               Do you want to shut down the system? All agents stop picking up new work, finish their current work (up to 10 minutes) and exit. You must start them again manually.
