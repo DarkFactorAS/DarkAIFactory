@@ -89,6 +89,7 @@ public class AiDatabasePatcher : StartupDatabasePatcher
             && TaskCompletionPatcher.Run(_dbPatcher)
             && MergeCapabilityPatcher.Run(_dbPatcher)
             && ManagerProjectAutoMergePatcher.Run(_dbPatcher)
+            && AgentAllProjectsPatcher.Run(_dbPatcher)
             && TaskModeFlagsPatcher.Run(_dbPatcher)
             && IntegrationSettingsPatcher.RunWaitingAlertMinutes(_dbPatcher)
             && IntegrationSettingsPatcher.RunStatusOrder(_dbPatcher)

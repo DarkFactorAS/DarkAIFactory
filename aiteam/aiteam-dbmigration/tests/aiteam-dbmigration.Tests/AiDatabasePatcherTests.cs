@@ -107,6 +107,8 @@ public sealed class AiDatabasePatcherTests
             expectedCalls.AddRange([
                 "init:ManagerProjectAutoMerge",
                 "patch:ManagerProjectAutoMerge:1", "successful",
+                "init:AgentAllProjects",
+                "patch:AgentAllProjects:1", "successful",
                 "init:TaskModeFlags",
                 "patch:TaskModeFlags:1", "successful",
                 "patch:TaskModeFlags:2", "successful",
