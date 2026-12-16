@@ -82,10 +82,17 @@ public sealed class AgentRepository(IDbConnectionFactory connectionFactory) : IA
         return result;
     }
 
+    /// <summary>
+    /// Project keys the agent works on. When <c>agent_definitions.all_projects</c> is TRUE this is every
+    /// <c>manager_projects.project_key</c> (so projects added later are picked up on the next poll); otherwise only
+    /// the agent's <c>agent_projects</c> rows. UNION removes duplicates.
+    /// </summary>
     public IReadOnlyList<string> GetProjectKeys(long agentId)
     {
         using var command = connectionFactory.CreateCommand(
-            "SELECT `project_key` FROM `agent_projects` WHERE `agent_id` = @id ORDER BY `project_key`");
+            "SELECT `project_key` FROM `manager_projects` WHERE EXISTS " +
+            "(SELECT 1 FROM `agent_definitions` WHERE `id` = @id AND `all_projects` = TRUE) " +
+            "UNION SELECT `project_key` FROM `agent_projects` WHERE `agent_id` = @id ORDER BY `project_key`");
         command.AddParameter("@id", agentId);
         using var reader = command.ExecuteReader();
         var keys = new List<string>();
