@@ -22,6 +22,7 @@ import AlertThresholdsEditor from "./AlertThresholdsEditor.jsx";
 import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
 import { pageForAuthState, pageRequiresLogin } from "./navPages.js";
+import { ShutdownProvider, ShutdownStatus } from "./systemShutdown.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
 import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, getStatusOrder, getWaitingAlertMinutes, listAgents, listFlowSteps, mergeTask, workingCapabilitiesByKey, workingIssueKeys } from "./agentApi.js";
@@ -533,6 +534,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   }, []);
   return (
     <>
+    <ShutdownStatus />
     <div className="flex h-screen overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <SideMenu activePage={activePage} onSelect={setActivePage} navRef={navRef} theme={theme} onThemeChange={setTheme} />
       <div className="flex min-w-0 flex-1 flex-col">
@@ -674,7 +676,9 @@ export default function App() {
     <AuthProvider>
       <TeamNameProvider>
         <ProjectSelectionProvider>
-          <AuthGate />
+          <ShutdownProvider>
+            <AuthGate />
+          </ShutdownProvider>
         </ProjectSelectionProvider>
       </TeamNameProvider>
     </AuthProvider>

@@ -1,15 +1,18 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const auth = { username: "alice", canEdit: true, logout: vi.fn(), openLogin: vi.fn() };
-vi.mock("./auth.jsx", () => ({ useAuth: () => auth }));
+const apiFetch = vi.fn();
+vi.mock("./auth.jsx", () => ({ useAuth: () => auth, apiFetch: (...a) => apiFetch(...a) }));
 
 import AccountMenu from "./AccountMenu.jsx";
+import { ShutdownProvider } from "./systemShutdown.jsx";
 
 beforeEach(() => {
   Object.assign(auth, { username: "alice", canEdit: true });
   auth.logout.mockClear();
   auth.openLogin.mockClear();
+  apiFetch.mockReset();
 });
 afterEach(cleanup);
 
@@ -83,4 +86,71 @@ it("popover is fixed and positioned from the button rect", () => {
   expect(menu.className).toContain("fixed");
   expect(menu.style.left).toBe("64px");
   expect(menu.style.top).toBe("60px");
+});
+
+const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+
+function mockApi(initial, post) {
+  apiFetch.mockImplementation(async (url, options = {}) =>
+    options.method === "POST" ? post() : json(200, initial()));
+}
+
+async function openMenu() {
+  render(
+    <ShutdownProvider>
+      <AccountMenu />
+    </ShutdownProvider>,
+  );
+  await waitFor(() => expect(apiFetch).toHaveBeenCalled());
+  fireEvent.click(screen.getByTestId("account-button"));
+}
+
+const posts = () => apiFetch.mock.calls.filter(([, o]) => o?.method === "POST");
+
+it("shows the shutdown button when logged in", async () => {
+  mockApi(() => ({ shutdown: null, agentsStopped: false }), () => json(201, {}));
+  await openMenu();
+  expect(screen.getByTestId("shutdown-button").disabled).toBe(false);
+});
+
+it("Cancel does not POST", async () => {
+  mockApi(() => ({ shutdown: null, agentsStopped: false }), () => json(201, {}));
+  await openMenu();
+  fireEvent.click(screen.getByTestId("shutdown-button"));
+  expect(screen.queryByTestId("account-menu")).toBeNull();
+  expect(screen.getByTestId("shutdown-confirm")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByTestId("shutdown-confirm")).toBeNull();
+  expect(posts()).toHaveLength(0);
+});
+
+it("Yes POSTs to /api/system/shutdown and closes the dialog", async () => {
+  mockApi(() => ({ shutdown: null, agentsStopped: false }), () => json(201, { id: 1 }));
+  await openMenu();
+  fireEvent.click(screen.getByTestId("shutdown-button"));
+  fireEvent.click(screen.getByRole("button", { name: "Yes, shut down" }));
+  await waitFor(() => expect(screen.queryByTestId("shutdown-confirm")).toBeNull());
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0][0]).toBe("/api/system/shutdown");
+});
+
+it("shows a 409 error inside the dialog", async () => {
+  mockApi(() => ({ shutdown: null, agentsStopped: false }), () => json(409, { error: "A shutdown is already in progress." }));
+  await openMenu();
+  fireEvent.click(screen.getByTestId("shutdown-button"));
+  fireEvent.click(screen.getByRole("button", { name: "Yes, shut down" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("A shutdown is already in progress.");
+  expect(screen.getByTestId("shutdown-confirm")).toBeTruthy();
+});
+
+it("disables the button while a shutdown is requested", async () => {
+  mockApi(() => ({ shutdown: { id: 1, state: "requested" }, agentsStopped: false }), () => json(201, {}));
+  render(
+    <ShutdownProvider>
+      <AccountMenu />
+    </ShutdownProvider>,
+  );
+  fireEvent.click(screen.getByTestId("account-button"));
+  await waitFor(() => expect(screen.getByTestId("shutdown-button").disabled).toBe(true));
+  expect(screen.getByTestId("shutdown-button").title).toBe("Shutdown in progress");
 });
