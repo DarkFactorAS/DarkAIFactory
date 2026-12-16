@@ -266,9 +266,10 @@ the browser tab title and the login page heading, without a reload (`js/useTeamN
 default. It is always rendered as text. Requires dbmigration
 `AgentTables` 18 (`ck_settings_scope`) to run before the new app is deployed.
 
-Header account button (`js/AccountMenu.jsx`, `data-testid="account-button"`): logged out, it shows a login icon that
-opens the login form. Logged in, it opens a popover with "Signed in as X" and Log out, which closes on Escape or an
-outside click. The Config page is hidden from logged-out users, and logging out while on Config returns to the dashboard.
+Account button (`js/AccountMenu.jsx`, `data-testid="account-button"`) in the left side menu, directly below the hamburger and
+above Agents. Below the `lg` breakpoint, where the hamburger is hidden, it is the first icon. In the expanded menu it shows the
+username, or "Log in" when logged out. Logged out, it opens the login form. Logged in, it opens a popover with "Signed in as X"
+and Log out. The popover opens to the right of the menu (fixed position) and closes on Escape, an outside click, scroll or resize. The Config page is hidden from logged-out users, and logging out while on Config returns to the dashboard.
 
 ### Waiting alert minutes
 
@@ -466,8 +467,8 @@ Without a session every read (`GET`/`HEAD`) works, and every write (`POST`, `PUT
 authorization policy in `Providers/DashboardAuthentication.cs`, so new write endpoints are protected by
 default.
 
-The page checks `/api/auth/me`. Without a session it shows the dashboard read-only: the header's only
-account control is the account button (a login icon that opens the sign-in form), and the editing controls are hidden
+The page checks `/api/auth/me`. Without a session it shows the dashboard read-only: the side menu's only
+account control is the account button (a login icon, or "Log in" in the expanded menu, that opens the sign-in form), and the editing controls are hidden
 (the New task form, task Edit buttons, the AI task Edit button, the statuses cogwheel, Edit AI labels, and
 adding text to an AI task). Log in opens the sign-in form (`js/LoginPage.jsx`); Back to dashboard
 returns without logging in. Logged in, the account button opens a popover with the user and a Log out button. A write that
@@ -479,9 +480,9 @@ Session cookies are protected with ASP.NET Core Data Protection keys kept in the
 restart or redeploy signs everyone out, including remembered 7-day logins.
 
 Manual check: open the dashboard logged out and see all panels with data, the login icon in the
-header, and no editing controls and no Config page; the login icon opens the form, Back to dashboard returns; a wrong password
+side menu, and no editing controls and no Config page; the login icon opens the form, Back to dashboard returns; a wrong password
 shows the error and clears the password field; a valid account returns to the dashboard with the editing controls and the user
-name and Log out in the account popover (closes on Escape or an outside click); reload keeps the session; Log out returns to read-only, and a
+name and Log out in the account popover (closes on Escape, an outside click, scroll or resize); reload keeps the session; Log out returns to read-only, and a
 `POST /api/agent-tasks` then returns 401; with "Remember me for 7 days" checked the cookie expires in about 7 days, unchecked about 12 hours; check light and dark themes. With two or more `manager_projects` rows the New task form lists every project and preselects the last chosen one (kept across reloads and server restarts; the default is used when the stored key is missing or unknown); creating a task in the second shows that key as the badge and stores it as `project_key`; with one project no dropdown appears and the key is shown as text.
 
 The connection is read from the standard DarkFactor `AppSettings` configuration (`DatabaseConnection`).
@@ -529,7 +530,7 @@ the sub-tasks appear under the task with the first one picked up by the builder.
 
 The New task form stays single-select. When exactly one project is toggled on in the global project selector, that project is pre-selected (it can still be changed in the dropdown); with none or several toggled on, the last chosen project is used. The last project chosen in the New task form is remembered as a preference in the browser's localStorage (`aidashboard.projectKey`); the preference itself is not synced to the server, but the selected project key is sent to the server as part of the request body when a task is created.
 
-The header has a Theme selector (System, Light, Dark). System, the default, follows the OS/browser
+A theme button at the bottom of the left side menu (`data-testid="theme-cycle-button"`) cycles System → Light → Dark. Its tooltip and label show the current value, and it is available both logged in and logged out. The full-screen login page keeps its own Theme selector. System, the default, follows the OS/browser
 `prefers-color-scheme` and updates live. The choice is stored only in the browser's `localStorage`
 (`aidashboard.theme`) and is never sent to the server.
 
@@ -601,14 +602,14 @@ Manual check (after `npm install && npm run build` and starting the dashboard):
 1. Complete an issue that an agent worked on: today's bar of the "Completed tasks" chart grows within 30 s; the tooltip shows the AI time, cost
    and task count, and clicking the bar lists the task key.
 2. A day with only a Copilot-agent task (no cost reported) shows "N/A" as cost in the tooltip.
-3. Check the section in the light and dark themes (Theme selector in the header): text, dividers and card background
+3. Check the section in the light and dark themes (theme button at the bottom of the side menu): text, dividers and card background
    remain readable in both.
 4. Click a task key in the day list (close the list with "×"): the read-only dialog opens with the task information and no Edit, Move to,
    Start, merge/approve or comment controls (also when logged in); Esc closes it.
 
 ## Left menu (DFAI-284)
 
-`js/SideMenu.jsx` adds a hardcoded left menu (Agents, Rules, Flow, Analytics, Config) with a toggle between collapsed (icons only)
+`js/SideMenu.jsx` adds a hardcoded left menu (in order: hamburger, Account, the pages Agents, Rules, Flow, Analytics, Config, and the theme button at the bottom) with a toggle between collapsed (icons only)
 and expanded (icon + text). The state is stored in `localStorage` (`aidashboard.sideMenuExpanded`, default collapsed) and
 the menu is always collapsed below the `lg` breakpoint. Selecting Agents shows the agents page in place of the
 dashboard; Analytics (DFAI-287) shows the "Tasks solved per project" panel (pie chart, collapsible AI vs non-AI bar chart
@@ -621,7 +622,7 @@ ordered agents, by name then id); `GET /api/agents` returns the agents in that o
 appended after the listed ones in their existing order. 204 on success; 400 for a missing `ids` field, duplicate ids or
 unknown ids. The page updates optimistically and drags are ignored while a save is pending.
 
-Manual check: toggle the menu, click each entry, and check the light and dark themes.
+Manual check: toggle the menu, click each entry, and check the light and dark themes. Check that the account popover is not clipped in the collapsed and expanded states, and that the theme button cycles the values.
 Manual check (DFAI-287): Analytics shows both charts, "Edit AI labels" only when logged in; the header has no
 bar-chart button or overlay; Agents shows the agents page; the title returns to the dashboard.
 
