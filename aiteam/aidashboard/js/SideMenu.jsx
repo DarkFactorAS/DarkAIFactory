@@ -201,15 +201,18 @@ export default function SideMenu({ activePage, onSelect, navRef, theme, onThemeC
           );
         })}
       </ul>
-      <div className="mt-auto pt-2">
-        <ThemeCycleButton
-          theme={theme}
-          onThemeChange={onThemeChange}
-          expanded={expanded}
-          itemClass={itemClass(false)}
-          labelClass={labelClass}
-        />
-      </div>
+      {/* Only render the theme control when the caller wires it up; otherwise it would be a dead button. */}
+      {typeof onThemeChange === "function" && (
+        <div className="mt-auto pt-2">
+          <ThemeCycleButton
+            theme={theme}
+            onThemeChange={onThemeChange}
+            expanded={expanded}
+            itemClass={itemClass(false)}
+            labelClass={labelClass}
+          />
+        </div>
+      )}
     </nav>
   );
 }
