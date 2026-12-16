@@ -532,7 +532,17 @@ public sealed class AgentDefinitionRepository(IDbConnectionFactory connectionFac
                 ("@id", id), ("@capability", capability.Capability), ("@enabled", capability.Enabled ? 1 : 0));
         }
 
-        foreach (var project in agent.AllProjects ? [] : agent.Projects)
+        if (agent.AllProjects)
+        {
+            // Keep agent_projects populated for all-projects agents: the aiagent runtime resolves
+            // AgentContext.ProjectKeys exclusively from this table, so an empty set would poll nothing.
+            NonQuery(connection, transaction,
+                "INSERT INTO agent_projects (agent_id, project_key) SELECT @id, project_key FROM manager_projects",
+                ("@id", id));
+            return;
+        }
+
+        foreach (var project in agent.Projects)
         {
             NonQuery(connection, transaction,
                 "INSERT INTO agent_projects (agent_id, project_key) VALUES (@id, @project)",
