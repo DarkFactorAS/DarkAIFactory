@@ -25,7 +25,11 @@ public sealed class AgentRepository(IDbConnectionFactory connectionFactory) : IA
         "COALESCE((SELECT p.`paused` FROM `llm_providers` p " +
         "WHERE p.`provider` = `agent_definitions`.`llm_provider` LIMIT 1), FALSE) AS `provider_paused`, " +
         "COALESCE((SELECT p.`disabled` FROM `llm_providers` p " +
-        "WHERE p.`provider` = `agent_definitions`.`llm_provider` LIMIT 1), FALSE) AS `provider_disabled`";
+        "WHERE p.`provider` = `agent_definitions`.`llm_provider` LIMIT 1), FALSE) AS `provider_disabled`, " +
+        "COALESCE((SELECT p.`auto_paused` FROM `llm_providers` p " +
+        "WHERE p.`provider` = `agent_definitions`.`llm_provider` LIMIT 1), FALSE) AS `provider_auto_paused`, " +
+        "(SELECT p.`auto_pause_reason` FROM `llm_providers` p " +
+        "WHERE p.`provider` = `agent_definitions`.`llm_provider` LIMIT 1) AS `provider_auto_pause_reason`";
 
     public IReadOnlyList<AgentDefinition> GetEnabledAgents()
     {
@@ -122,5 +126,10 @@ public sealed class AgentRepository(IDbConnectionFactory connectionFactory) : IA
         !reader.IsDBNull(reader.GetOrdinal("provider_paused"))
         && Convert.ToInt64(reader.GetValue(reader.GetOrdinal("provider_paused"))) != 0,
         !reader.IsDBNull(reader.GetOrdinal("provider_disabled"))
-        && Convert.ToInt64(reader.GetValue(reader.GetOrdinal("provider_disabled"))) != 0);
+        && Convert.ToInt64(reader.GetValue(reader.GetOrdinal("provider_disabled"))) != 0,
+        !reader.IsDBNull(reader.GetOrdinal("provider_auto_paused"))
+        && Convert.ToInt64(reader.GetValue(reader.GetOrdinal("provider_auto_paused"))) != 0,
+        reader.IsDBNull(reader.GetOrdinal("provider_auto_pause_reason"))
+            ? null
+            : Convert.ToString(reader.GetValue(reader.GetOrdinal("provider_auto_pause_reason"))));
 }
