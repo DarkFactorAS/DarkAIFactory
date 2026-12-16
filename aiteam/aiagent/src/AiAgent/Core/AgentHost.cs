@@ -165,6 +165,13 @@ public sealed class AgentHost(
         try
         {
             shutdown.Heartbeat(_instance, _shuttingDown ? "ShuttingDown" : "Running");
+            if (!_shuttingDown)
+            {
+                // Retried every cycle: a request older than this instance may only be consumed once every instance
+                // that started before it has stopped, which can happen after this instance registered.
+                shutdown.MarkRestartedIfPending(startedAt);
+            }
+
             if (!_shuttingDown && shutdown.IsShutdownRequested(startedAt))
             {
                 _shuttingDown = true;
