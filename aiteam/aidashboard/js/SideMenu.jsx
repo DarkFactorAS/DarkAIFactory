@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useAuth } from "./auth.jsx";
 import { visibleMenuItems } from "./navPages.js";
+import AccountMenu from "./AccountMenu.jsx";
+import { THEMES } from "./useTheme.js";
 
 export const SIDE_MENU_STORAGE_KEY = "aidashboard.sideMenuExpanded";
 
@@ -70,6 +72,58 @@ function FlowIcon() {
   );
 }
 
+function MonitorIcon() {
+  return (
+    <Svg>
+      <rect x="3" y="4" width="18" height="12" rx="2" strokeLinejoin="round" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M8 20h8m-4-4v4" />
+    </Svg>
+  );
+}
+
+function SunIcon() {
+  return (
+    <Svg>
+      <circle cx="12" cy="12" r="4" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41" />
+    </Svg>
+  );
+}
+
+function MoonIcon() {
+  return (
+    <Svg>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" />
+    </Svg>
+  );
+}
+
+const THEME_INFO = {
+  system: { label: "Theme: System", icon: MonitorIcon },
+  light: { label: "Theme: Light", icon: SunIcon },
+  dark: { label: "Theme: Dark", icon: MoonIcon },
+};
+
+// Single button that cycles system -> light -> dark -> system.
+export function ThemeCycleButton({ theme, onThemeChange, expanded, itemClass, labelClass }) {
+  const current = THEMES.includes(theme) ? theme : "system";
+  const { label, icon: Icon } = THEME_INFO[current];
+  const next = THEMES[(THEMES.indexOf(current) + 1) % THEMES.length];
+  return (
+    <button
+      type="button"
+      data-testid="theme-cycle-button"
+      aria-label={label}
+      title={label}
+      onClick={() => onThemeChange?.(next)}
+      className={itemClass}
+    >
+      <Icon />
+      {expanded && <span className={labelClass}>{label}</span>}
+    </button>
+  );
+}
+
 export const MENU_ITEMS = [
   { id: "agents", label: "Agents", icon: AgentsIcon },
   { id: "llmmodels", label: "LLM Models", icon: LlmModelsIcon },
@@ -81,7 +135,7 @@ export const MENU_ITEMS = [
 
 // Left navigation. Expanded shows icon + text, collapsed shows icons only. Below the lg
 // breakpoint it is always collapsed so it does not squeeze the dashboard grid.
-export default function SideMenu({ activePage, onSelect, navRef }) {
+export default function SideMenu({ activePage, onSelect, navRef, theme, onThemeChange }) {
   const [expanded, setExpanded] = useState(readStoredExpanded);
   const { canEdit } = useAuth();
 
@@ -108,7 +162,7 @@ export default function SideMenu({ activePage, onSelect, navRef }) {
       ref={navRef}
       aria-label="Main menu"
       data-expanded={expanded}
-      className={`w-14 shrink-0 overflow-y-auto border-r border-slate-200 bg-white p-2 transition-all duration-200 dark:border-slate-800 dark:bg-slate-900 ${
+      className={`flex flex-col w-14 shrink-0 overflow-y-auto border-r border-slate-200 bg-white p-2 transition-all duration-200 dark:border-slate-800 dark:bg-slate-900 ${
         expanded ? "lg:w-56" : ""
       }`}
     >
@@ -124,6 +178,9 @@ export default function SideMenu({ activePage, onSelect, navRef }) {
           <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
         </svg>
       </button>
+      <div className="mb-1">
+        <AccountMenu expanded={expanded} />
+      </div>
       <ul className="space-y-1">
         {visibleMenuItems(MENU_ITEMS, canEdit).map(({ id, label, icon: Icon }) => {
           const active = activePage === id;
@@ -144,6 +201,18 @@ export default function SideMenu({ activePage, onSelect, navRef }) {
           );
         })}
       </ul>
+      {/* Only render the theme control when the caller wires it up; otherwise it would be a dead button. */}
+      {typeof onThemeChange === "function" && (
+        <div className="mt-auto pt-2">
+          <ThemeCycleButton
+            theme={theme}
+            onThemeChange={onThemeChange}
+            expanded={expanded}
+            itemClass={itemClass(false)}
+            labelClass={labelClass}
+          />
+        </div>
+      )}
     </nav>
   );
 }
