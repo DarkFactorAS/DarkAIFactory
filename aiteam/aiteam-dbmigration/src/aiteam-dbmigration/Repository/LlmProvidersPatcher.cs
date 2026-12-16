@@ -41,9 +41,8 @@ public static class LlmProvidersPatcher
             ALTER TABLE `llm_providers` ADD COLUMN IF NOT EXISTS `disabled` BOOLEAN NOT NULL DEFAULT FALSE
             """,
             // Auto-pause state, separate from the manual paused flag. Existing rows get auto_paused = FALSE and NULLs.
-            // NOTE: the auto_pause* columns are currently UNUSED by aiagent (AgentRepository and AgentLoop only
-            // read paused and disabled), so setting auto_paused does not pause any agents until the aiagent
-            // read/check path ships.
+            // The auto_pause* columns are written by ProviderAutoPauseService and consumed by aiagent:
+            // AgentRepository reads auto_paused and AgentLoop honors it, so setting auto_paused pauses agents.
             """
             ALTER TABLE `llm_providers` ADD COLUMN IF NOT EXISTS `auto_paused` BOOLEAN NOT NULL DEFAULT FALSE
             """,
