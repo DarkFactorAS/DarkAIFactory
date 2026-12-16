@@ -130,7 +130,9 @@ public sealed class AiDatabasePatcherTests
                 "patch:StepEnteredAt:1", "successful",
                 "patch:StepEnteredAt:2", "successful",
                 "init:DoneTaskWaitingSince",
-                "patch:DoneTaskWaitingSince:1", "successful"
+                "patch:DoneTaskWaitingSince:1", "successful",
+                "init:TaskTemplates",
+                "patch:TaskTemplates:1", "successful"
             ]);
         }
 

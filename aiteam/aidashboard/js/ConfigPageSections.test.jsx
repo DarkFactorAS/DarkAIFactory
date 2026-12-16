@@ -33,6 +33,15 @@ it("App.jsx declares Team name first and Alerts second on the config page", () =
   expect(ids.slice(0, 3)).toEqual(["config-section-team-name", "config-section-alerts", "config-section-active-statuses"]);
 });
 
+it("App.jsx declares the Task templates section right after Projects", () => {
+  const src = readFileSync("js/App.jsx", "utf8");
+  const block = src.slice(src.indexOf('activePage === "config" && ('));
+  const ids = [...block.matchAll(/testId="(config-section-[a-z-]+)"/g)].map((m) => m[1]);
+  const i = ids.indexOf("config-section-projects");
+  expect(i).toBeGreaterThanOrEqual(0);
+  expect(ids[i + 1]).toBe("config-section-task-templates");
+});
+
 it("renders the editors inside the team name and alerts sections", () => {
   render(
     <TeamNameProvider>

@@ -300,6 +300,33 @@ export async function deleteProject(id) {
   }
 }
 
+export const TASK_TEMPLATES_CHANGED_EVENT = "aidashboard:task-templates-changed";
+
+export const getTaskTemplates = () => request("/api/task-templates");
+
+export const createTaskTemplate = (name, description, mode) =>
+  request("/api/task-templates", { method: "POST", body: JSON.stringify({ name, description, mode }) });
+
+export const updateTaskTemplate = (id, name, description, mode) =>
+  request(`/api/task-templates/${id}`, { method: "PUT", body: JSON.stringify({ name, description, mode }) });
+
+// DELETE answers 204 (no body), which the shared request() helper cannot parse.
+export async function deleteTaskTemplate(id) {
+  const response = await apiFetch(`/api/task-templates/${id}`, { method: "DELETE" });
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    try {
+      const body = await response.json();
+      if (body.error) message = body.error;
+    } catch {
+      // keep generic message
+    }
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
+  }
+}
+
 // aiAgent prompt rules per ruleset (capability_rules). Listing is public; writes need a session.
 export const getCapabilityRules = () => request("/api/settings/rules");
 

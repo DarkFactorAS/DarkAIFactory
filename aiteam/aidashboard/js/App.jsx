@@ -41,6 +41,7 @@ import { createPortal } from "react-dom";
 import { detailLevelLayout, truncateTitle } from "./cardDetailLevel.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import ProjectsEditor from "./ProjectsEditor.jsx";
+import TaskTemplatesEditor from "./TaskTemplatesEditor.jsx";
 import AccountMenu from "./AccountMenu.jsx";
 import RulesEditor from "./RulesEditor.jsx";
 import LlmModelsEditor from "./LlmModelsEditor.jsx";
@@ -597,6 +598,9 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
               </CollapsibleSection>
               <CollapsibleSection title="Projects" testId="config-section-projects">
                 <ProjectsEditor canEdit={canEditPages} />
+              </CollapsibleSection>
+              <CollapsibleSection title="Task templates" testId="config-section-task-templates">
+                <TaskTemplatesEditor canEdit={canEditPages} />
               </CollapsibleSection>
             </div>
           )}
