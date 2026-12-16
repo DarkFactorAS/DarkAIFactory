@@ -1,0 +1,62 @@
+using AiAgent.Core;
+using DFCommonLib.DataAccess;
+
+namespace AiAgent.Repositories;
+
+/// <summary>Reads and writes agent_instances and system_shutdown. All timestamps come from the database clock.</summary>
+public sealed class ShutdownRepository(IDbConnectionFactory connectionFactory) : IShutdownRepository
+{
+    public DateTime RegisterInstance(string instance)
+    {
+        using (var command = connectionFactory.CreateCommand(
+            "INSERT INTO `agent_instances` (`instance`, `started_at`, `heartbeat_at`, `state`) " +
+            "VALUES (@i, NOW(6), NOW(6), 'Running') " +
+            "ON DUPLICATE KEY UPDATE `started_at` = VALUES(`started_at`), `heartbeat_at` = VALUES(`heartbeat_at`), `state` = 'Running'"))
+        {
+            command.AddParameter("@i", instance);
+            command.ExecuteNonQuery();
+        }
+
+        using var select = connectionFactory.CreateCommand(
+            "SELECT `started_at` FROM `agent_instances` WHERE `instance` = @i");
+        select.AddParameter("@i", instance);
+        var value = select.ExecuteScalar();
+        return value is null or DBNull
+            ? throw new InvalidOperationException($"Instance '{instance}' was not found after registering.")
+            : Convert.ToDateTime(value);
+    }
+
+    public void MarkRestartedIfPending(DateTime startedAt)
+    {
+        // MariaDB rejects a subquery on the table being updated, hence the derived table.
+        // The request is only consumed once no instance that started before it is still active; otherwise an
+        // instance started earlier would miss the shutdown. A late-starting instance ignores the old request anyway,
+        // because IsShutdownRequested only reacts to requests newer than the instance start.
+        using var command = connectionFactory.CreateCommand(
+            "UPDATE `system_shutdown` SET `state` = 'restarted', `restarted_at` = NOW(6) " +
+            "WHERE `id` = (SELECT `id` FROM (SELECT MAX(`id`) AS `id` FROM `system_shutdown`) AS latest) " +
+            "AND `state` = 'requested' AND `requested_at` < @startedAt " +
+            "AND NOT EXISTS (SELECT 1 FROM `agent_instances` AS ai " +
+            "WHERE ai.`state` IN ('Running', 'ShuttingDown') AND ai.`started_at` <= `system_shutdown`.`requested_at`)");
+        command.AddParameter("@startedAt", startedAt);
+        command.ExecuteNonQuery();
+    }
+
+    public void Heartbeat(string instance, string state)
+    {
+        using var command = connectionFactory.CreateCommand(
+            "UPDATE `agent_instances` SET `heartbeat_at` = NOW(6), `state` = @state WHERE `instance` = @i");
+        command.AddParameter("@state", state);
+        command.AddParameter("@i", instance);
+        command.ExecuteNonQuery();
+    }
+
+    public bool IsShutdownRequested(DateTime startedAt)
+    {
+        using var command = connectionFactory.CreateCommand(
+            "SELECT COUNT(*) FROM `system_shutdown` " +
+            "WHERE `id` = (SELECT MAX(`id`) FROM `system_shutdown`) AND `state` = 'requested' AND `requested_at` > @startedAt");
+        command.AddParameter("@startedAt", startedAt);
+        return Convert.ToInt64(command.ExecuteScalar()) > 0;
+    }
+}

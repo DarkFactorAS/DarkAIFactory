@@ -19,8 +19,17 @@ public sealed class AgentHost(
     TimeSpan? heartbeatInterval = null,
     IAgentOwnershipLock? ownership = null,
     int maxAgents = int.MaxValue,
-    ICapabilityRuleRepository? rules = null)
+    ICapabilityRuleRepository? rules = null,
+    IShutdownRepository? shutdown = null,
+    string? instanceName = null,
+    TimeSpan? shutdownGrace = null)
 {
+    private readonly string _instance = instanceName ?? Environment.MachineName;
+    private readonly TimeSpan _grace = shutdownGrace ?? TimeSpan.FromMinutes(10);
+    private CancellationTokenSource? _runCancellation;
+    private DateTime? _startedAt;
+    private volatile bool _shuttingDown;
+
     private readonly IReadOnlyList<IAgentCapability> _capabilities = capabilities.ToList();
     private readonly Dictionary<long, (AgentLoop Loop, Task Task)> _loops = [];
     private readonly Dictionary<long, IDisposable> _leases = [];
@@ -33,19 +42,40 @@ public sealed class AgentHost(
             _names.TryGetValue(agentId, out var name) && !string.IsNullOrWhiteSpace(name) ? name : $"agent {agentId}",
             message));
 
+    /// <summary>True once a shutdown request was seen: no new work is picked up and the host exits when idle.</summary>
+    public bool ShutdownRequested => _shuttingDown;
+
     public async Task RunAsync(CancellationToken cancellationToken)
     {
+        using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _runCancellation = runCancellation;
+        using var graceLog = runCancellation.Token.Register(() =>
+        {
+            if (_shuttingDown && !cancellationToken.IsCancellationRequested)
+            {
+                DFLogger.LogOutput(DFLogLevel.WARNING, "AgentHost",
+                    "Shutdown grace period expired; cancelling running work.");
+            }
+        });
+        var runToken = runCancellation.Token;
+        TryRegister();
         try
         {
             while (!cancellationToken.IsCancellationRequested)
             {
                 try
                 {
-                    Reconcile(cancellationToken);
+                    Reconcile(runToken);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
                     DFLogger.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Scanning agents failed: {exception.Message}");
+                }
+
+                CheckShutdown(runCancellation);
+                if (_shuttingDown && _loops.Values.All(entry => entry.Task.IsCompleted))
+                {
+                    break;
                 }
 
                 await Task.Delay(interval, cancellationToken);
@@ -59,6 +89,74 @@ public sealed class AgentHost(
         foreach (var agentId in _leases.Keys.ToList())
         {
             ReleaseOwnership(agentId);
+        }
+
+        if (shutdown is not null && _startedAt is not null)
+        {
+            try
+            {
+                shutdown.Heartbeat(_instance, "Stopped");
+            }
+            catch (Exception exception)
+            {
+                DFLogger.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Writing Stopped heartbeat failed: {exception.Message}");
+            }
+        }
+    }
+
+    /// <summary>Registers this instance; on failure it is retried on the next cycle.</summary>
+    private void TryRegister()
+    {
+        if (shutdown is null || _startedAt is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            var startedAt = shutdown.RegisterInstance(_instance);
+            shutdown.MarkRestartedIfPending(startedAt);
+            _startedAt = startedAt;
+        }
+        catch (Exception exception)
+        {
+            DFLogger.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Registering instance '{_instance}' failed: {exception.Message}");
+        }
+    }
+
+    /// <summary>Heartbeats and checks for a shutdown request. Database errors are logged, never thrown.</summary>
+    private void CheckShutdown(CancellationTokenSource runCancellation)
+    {
+        if (shutdown is null)
+        {
+            return;
+        }
+
+        TryRegister();
+        if (_startedAt is not { } startedAt)
+        {
+            return;
+        }
+
+        try
+        {
+            shutdown.Heartbeat(_instance, _shuttingDown ? "ShuttingDown" : "Running");
+            if (!_shuttingDown && shutdown.IsShutdownRequested(startedAt))
+            {
+                _shuttingDown = true;
+                DFLogger.LogOutput(DFLogLevel.INFO, "AgentHost", "Shutdown requested; no new work is picked up.");
+                foreach (var entry in _loops.Values)
+                {
+                    entry.Loop.Stop();
+                }
+
+                runCancellation.CancelAfter(_grace);
+                shutdown.Heartbeat(_instance, "ShuttingDown");
+            }
+        }
+        catch (Exception exception)
+        {
+            DFLogger.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Shutdown check failed: {exception.Message}");
         }
     }
 
@@ -109,8 +207,8 @@ public sealed class AgentHost(
                 continue;
             }
 
-            // Another container owns the agent, or this one already runs its share.
-            if (_loops.Count >= maxAgents || !TryTakeOwnership(agent.Id))
+            // Another container owns the agent, or this one already runs its share. While shutting down, nothing starts.
+            if (_shuttingDown || _loops.Count >= maxAgents || !TryTakeOwnership(agent.Id))
             {
                 continue;
             }
