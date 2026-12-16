@@ -24,7 +24,11 @@ public sealed record UsageMeter(
     long? Used = null,
     long? Entitlement = null);
 
-public sealed record ProviderUsage(string Provider, IReadOnlyList<UsageMeter> Meters, DateTime? LastActivity, string? Note = null);
+public sealed record ProviderUsage(string Provider, IReadOnlyList<UsageMeter> Meters, DateTime? LastActivity, string? Note = null,
+    bool Paused = false,
+    bool AutoPaused = false,
+    string? AutoPauseReason = null,
+    DateTime? AutoPauseResetsAt = null);
 
 /// <summary>
 /// Pure logic of the usage meters (ported from ThorDashboard's usage/windows.ts): window bounds, weighted tokens and

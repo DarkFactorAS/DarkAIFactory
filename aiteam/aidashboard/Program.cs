@@ -69,6 +69,7 @@ builder.Services.AddScoped<ILlmUsageRepository, LlmUsageRepository>();
 builder.Services.AddScoped<IUsageService, UsageService>();
 builder.Services.AddScoped<ICopilotQuotaSource, CopilotQuotaSource>();
 builder.Services.AddSingleton(WhisperOptions.From(builder.Configuration));
+builder.Services.AddSingleton(AutoPauseOptions.From(builder.Configuration));
 builder.Services.AddSingleton<IWhisperTranscriber, WhisperTranscriber>();
 builder.Services.AddScoped<ITaskStore, TaskStore>();
 builder.Services.AddScoped<IActiveAiTaskService>(services => new ActiveAiTaskService(

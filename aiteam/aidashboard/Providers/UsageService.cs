@@ -17,7 +17,8 @@ public sealed class UsageService(
 {
     public async Task<IReadOnlyList<ProviderUsage>> GetAsync(CancellationToken cancellationToken)
     {
-        var disabled = providers.List()
+        var rows = providers.List();
+        var disabled = rows
             .Where(p => p.Disabled)
             .Select(p => p.Provider)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -25,16 +26,30 @@ public sealed class UsageService(
         var result = new List<ProviderUsage>();
         if (!disabled.Contains(UsageEndpoints.Claude))
         {
-            result.Add(UsageEndpoints.ClaudeUsage(repository, now));
+            result.Add(WithState(UsageEndpoints.ClaudeUsage(repository, now), rows));
         }
 
         if (!disabled.Contains(UsageEndpoints.Copilot))
         {
             var quota = await copilot.GetAsync(cancellationToken);
             var copilotRuns = repository.ListRuns(UsageEndpoints.Copilot, now.AddDays(-32));
-            result.Add(UsageEndpoints.CopilotUsage(copilotRuns, quota, now));
+            result.Add(WithState(UsageEndpoints.CopilotUsage(copilotRuns, quota, now), rows));
         }
 
         return result;
+    }
+
+    private static ProviderUsage WithState(ProviderUsage usage, IReadOnlyList<LlmProviderItem> rows)
+    {
+        var row = rows.FirstOrDefault(r => string.Equals(r.Provider, usage.Provider, StringComparison.OrdinalIgnoreCase));
+        return row is null
+            ? usage
+            : usage with
+            {
+                Paused = row.Paused,
+                AutoPaused = row.AutoPaused,
+                AutoPauseReason = row.AutoPauseReason,
+                AutoPauseResetsAt = row.AutoPauseResetsAt,
+            };
     }
 }
