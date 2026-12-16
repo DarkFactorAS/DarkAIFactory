@@ -139,6 +139,8 @@ public sealed class UsageTests
         public LlmProviderItem? Find(string provider) => null;
         public LlmProviderItem? SetPaused(string provider, bool paused) => null;
         public LlmProviderItem? SetDisabled(string provider, bool disabled) => null;
+        public LlmProviderItem? SetAutoPaused(string provider, string reason, DateTime? resetsAt) => null;
+        public LlmProviderItem? ResumeAutoPause(string provider, DateTime suppressedUntil) => null;
     }
 
     private static async Task<(string[] Names, FakeQuota Quota)> Call(params string[] disabled)
@@ -157,6 +159,34 @@ public sealed class UsageTests
         var result = await service.GetAsync(CancellationToken.None);
         Assert.Equal(["Claude"], result.Select(p => p.Provider).ToArray());
         Assert.Equal(0, quota.Calls);
+    }
+
+    private sealed class StateProviders : ILlmProviderRepository
+    {
+        public static readonly DateTime Resets = new(2026, 3, 3, 0, 0, 0, DateTimeKind.Utc);
+        public IReadOnlyList<LlmProviderItem> List() =>
+            [new("claude", true, false, Now, true, "five_hour at 91%", Now, Resets, null)];
+        public LlmProviderItem? Find(string provider) => null;
+        public LlmProviderItem? SetPaused(string provider, bool paused) => null;
+        public LlmProviderItem? SetDisabled(string provider, bool disabled) => null;
+        public LlmProviderItem? SetAutoPaused(string provider, string reason, DateTime? resetsAt) => null;
+        public LlmProviderItem? ResumeAutoPause(string provider, DateTime suppressedUntil) => null;
+    }
+
+    [Fact]
+    public async Task UsageService_FillsPauseState_MissingRowIsFalse()
+    {
+        var result = await new UsageService(new FakeUsage(), new FakeQuota(), new StateProviders()).GetAsync(CancellationToken.None);
+        var claude = result.Single(p => p.Provider == "Claude");
+        Assert.True(claude.Paused);
+        Assert.True(claude.AutoPaused);
+        Assert.Equal("five_hour at 91%", claude.AutoPauseReason);
+        Assert.Equal(StateProviders.Resets, claude.AutoPauseResetsAt);
+        var copilot = result.Single(p => p.Provider == "Copilot");
+        Assert.False(copilot.Paused);
+        Assert.False(copilot.AutoPaused);
+        Assert.Null(copilot.AutoPauseReason);
+        Assert.Null(copilot.AutoPauseResetsAt);
     }
 
     [Fact]
