@@ -12,7 +12,10 @@ public interface ISystemShutdownRepository
     /// <summary>The newest shutdown request (highest id), or null when there is none.</summary>
     SystemShutdownView? GetLatest();
 
-    /// <summary>Agent instances with a heartbeat in the last 90 seconds that are not stopped.</summary>
+    /// <summary>
+    /// Agent instances that are not stopped and whose heartbeat is within the liveness window
+    /// (three host scans, at least 90 seconds).
+    /// </summary>
     IReadOnlyList<AgentInstanceView> GetLiveInstances();
 
     /// <summary>Records a shutdown request. Null when one is already in state 'requested'.</summary>
@@ -23,8 +26,13 @@ public interface ISystemShutdownRepository
 /// Reads and writes <c>system_shutdown</c> and <c>agent_instances</c> (dbmigration DFAI-611). Timestamps always come
 /// from the database clock. The dashboard only records the request; it never touches Docker.
 /// </summary>
-public sealed class SystemShutdownRepository(IDbConnectionFactory connectionFactory) : ISystemShutdownRepository
+public sealed class SystemShutdownRepository(IDbConnectionFactory connectionFactory, IConfiguration configuration)
+    : ISystemShutdownRepository
 {
+    private const int MinLivenessSeconds = 90;
+    private const int MissedScansBeforeStale = 3;
+    private const int DefaultScanSeconds = 30;
+    private const int MinScanSeconds = 5;
     private const string RequestLockName = "aidashboard.system_shutdown.request";
     private const string Columns = "`id`, `requested_at`, `requested_by`, `state`, `restarted_at`";
 
@@ -41,7 +49,8 @@ public sealed class SystemShutdownRepository(IDbConnectionFactory connectionFact
         var result = new List<AgentInstanceView>();
         using var command = connectionFactory.CreateCommand(
             "SELECT `instance`, `started_at`, `heartbeat_at`, `state` FROM `agent_instances` " +
-            "WHERE `heartbeat_at` >= NOW(6) - INTERVAL 90 SECOND AND `state` <> 'Stopped' ORDER BY `instance`");
+            "WHERE `heartbeat_at` >= NOW(6) - INTERVAL @seconds SECOND AND `state` <> 'Stopped' ORDER BY `instance`");
+        command.AddParameter("@seconds", LivenessSeconds(configuration["PollIntervalSeconds"]));
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
@@ -50,6 +59,17 @@ public sealed class SystemShutdownRepository(IDbConnectionFactory connectionFact
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// AgentHost writes one heartbeat per host scan, every shared-config <c>PollIntervalSeconds</c> (minimum 5).
+    /// An instance only counts as dead after missing several scans, so a long scan interval does not hide
+    /// healthy containers.
+    /// </summary>
+    internal static long LivenessSeconds(string? pollIntervalSeconds)
+    {
+        var scan = int.TryParse(pollIntervalSeconds, out var parsed) ? Math.Max(MinScanSeconds, parsed) : DefaultScanSeconds;
+        return Math.Max(MinLivenessSeconds, (long)scan * MissedScansBeforeStale);
     }
 
     public SystemShutdownView? Request(string? requestedBy)
