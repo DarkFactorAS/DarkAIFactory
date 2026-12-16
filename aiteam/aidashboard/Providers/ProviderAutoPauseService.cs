@@ -68,7 +68,7 @@ public sealed class ProviderAutoPauseService(IServiceScopeFactory scopeFactory, 
                 continue;
             }
 
-            var reason = $"{item.Provider} {Label(meter.Window)} {Math.Round(meter.Percent!.Value)}%";
+            var reason = $"{item.Provider} {Label(meter.Window)} {Math.Round(meter.Percent!.Value, MidpointRounding.AwayFromZero)}%";
             // Re-check right before writing so a manual resume that landed since the first read wins.
             // SetAutoPaused clears the suppression window, so it must not run against a freshly resumed row.
             if (!IsEligible(providers.Find(item.Provider), now))
