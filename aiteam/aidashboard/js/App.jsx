@@ -39,10 +39,8 @@ import { sortTasks } from "./taskSort.js";
 import { splitBacklog } from "./backlogSplit.js";
 import { createPortal } from "react-dom";
 import { detailLevelLayout, truncateTitle } from "./cardDetailLevel.js";
-import ThemeToggle from "./ThemeToggle.jsx";
 import ProjectsEditor from "./ProjectsEditor.jsx";
 import TaskTemplatesEditor from "./TaskTemplatesEditor.jsx";
-import AccountMenu from "./AccountMenu.jsx";
 import RulesEditor from "./RulesEditor.jsx";
 import LlmModelsEditor from "./LlmModelsEditor.jsx";
 import FlowEditor from "./FlowEditor.jsx";
@@ -536,7 +534,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   return (
     <>
     <div className="flex h-screen overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      <SideMenu activePage={activePage} onSelect={setActivePage} navRef={navRef} />
+      <SideMenu activePage={activePage} onSelect={setActivePage} navRef={navRef} theme={theme} onThemeChange={setTheme} />
       <div className="flex min-w-0 flex-1 flex-col">
       <header ref={headerRef} className="shrink-0 bg-white text-slate-900 border-b border-slate-200 dark:bg-slate-900 dark:text-white dark:border-slate-900 px-6 py-4 shadow lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4">
         <div className="mb-2 flex justify-center lg:mb-0 lg:justify-start">
@@ -546,9 +544,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
             {title}
           </button>
         </h1>
-        <div className="mt-2 flex flex-wrap items-center justify-center gap-3 lg:mt-0 lg:justify-end">
-          <ThemeToggle theme={theme} onChange={setTheme} />
-          <AccountMenu />
+        <div className="hidden lg:flex lg:justify-end">
         </div>
       </header>
       <div data-testid="dashboard-scroll" className="min-h-0 flex-1 overflow-y-auto">

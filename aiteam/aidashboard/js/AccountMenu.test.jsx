@@ -57,3 +57,30 @@ it("outside click closes the menu", () => {
   fireEvent.mouseDown(document.body);
   expect(screen.queryByTestId("account-menu")).toBeNull();
 });
+
+it("expanded logged in shows the username label", () => {
+  render(<AccountMenu expanded />);
+  expect(screen.getByTestId("account-button").textContent).toContain("alice");
+});
+
+it("expanded logged out shows Log in label", () => {
+  auth.canEdit = false;
+  render(<AccountMenu expanded />);
+  expect(screen.getByTestId("account-button").textContent).toContain("Log in");
+});
+
+it("collapsed renders no label span", () => {
+  render(<AccountMenu expanded={false} />);
+  expect(screen.getByTestId("account-button").querySelector("span")).toBeNull();
+});
+
+it("popover is fixed and positioned from the button rect", () => {
+  render(<AccountMenu />);
+  const btn = screen.getByTestId("account-button");
+  btn.getBoundingClientRect = () => ({ right: 56, top: 60, left: 0, bottom: 90, width: 56, height: 30 });
+  fireEvent.click(btn);
+  const menu = screen.getByTestId("account-menu");
+  expect(menu.className).toContain("fixed");
+  expect(menu.style.left).toBe("64px");
+  expect(menu.style.top).toBe("60px");
+});
