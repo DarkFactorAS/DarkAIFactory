@@ -102,7 +102,7 @@ export default function ProjectsEditor({ canEdit }) {
 
   async function createFromTemplate(project) {
     const template = selectedTemplate(project);
-    if (!template) return;
+    if (!template || creatingId !== null) return;
     setCreatingId(project.id);
     setError(null);
     setCreatedStatus((prev) => ({ ...prev, [project.id]: null }));
@@ -273,7 +273,7 @@ export default function ProjectsEditor({ canEdit }) {
                   </select>
                   <button
                     type="button"
-                    disabled={creatingId === project.id}
+                    disabled={creatingId !== null}
                     className={buttonClass}
                     aria-label={`Create task from template for ${project.projectKey}`}
                     onClick={() => createFromTemplate(project)}
