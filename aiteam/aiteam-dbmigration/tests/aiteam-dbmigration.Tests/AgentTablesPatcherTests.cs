@@ -12,7 +12,7 @@ public sealed class AgentTablesPatcherTests
         Assert.True(AgentTablesPatcher.Run(patcher));
 
         Assert.Equal("AgentTables", patcher.System);
-        Assert.Equal(26, patcher.Sql.Count);
+        Assert.Equal(28, patcher.Sql.Count);
         string[] tables =
         [
             "agent_definitions", "agent_capabilities", "agent_projects",
@@ -241,6 +241,25 @@ public sealed class AgentTablesPatcherTests
         var patcher = new RecordingPatcher(failingPatch);
         Assert.False(AgentTablesPatcher.Run(patcher));
         Assert.Equal(failingPatch, patcher.Sql.Count);
+    }
+
+    [Fact]
+    public void Patcher_AddsShutdownAndAgentInstancesTablesIdempotently()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(AgentTablesPatcher.Run(patcher));
+
+        var shutdown = patcher.Sql[26];
+        Assert.Contains("CREATE TABLE IF NOT EXISTS `system_shutdown`", shutdown);
+        Assert.Contains("ENUM('requested', 'restarted')", shutdown);
+        Assert.Contains("DATETIME(6)", shutdown);
+        Assert.DoesNotContain("DROP", shutdown);
+
+        var instances = patcher.Sql[27];
+        Assert.Contains("CREATE TABLE IF NOT EXISTS `agent_instances`", instances);
+        Assert.Contains("PRIMARY KEY (`instance`)", instances);
+        Assert.Contains("ENUM('Running', 'ShuttingDown', 'Stopped')", instances);
+        Assert.DoesNotContain("DROP", instances);
     }
 
     [Fact]
