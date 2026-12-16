@@ -1,0 +1,119 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { apiFetch } from "./auth.jsx";
+import { POLL_INTERVAL_MS } from "./agentApi.js";
+
+const ACK_KEY = "aidashboard.shutdownAcknowledged";
+const URL = "/api/system/shutdown";
+
+const ShutdownContext = createContext({
+  shutdown: null,
+  agentsStopped: false,
+  requestShutdown: async () => {},
+});
+
+export function ShutdownProvider({ children }) {
+  const [state, setState] = useState({ shutdown: null, agentsStopped: false });
+
+  const refresh = useCallback(async () => {
+    try {
+      const response = await apiFetch(URL);
+      if (!response.ok) return;
+      const body = await response.json();
+      setState({ shutdown: body?.shutdown ?? null, agentsStopped: !!body?.agentsStopped });
+    } catch {
+      // keep the last known state
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(refresh, POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [refresh]);
+
+  const requestShutdown = useCallback(async () => {
+    const response = await apiFetch(URL, { method: "POST" });
+    if (!response.ok) {
+      let message = "Unable to request a shutdown.";
+      try {
+        const body = await response.json();
+        if (body?.error) message = body.error;
+      } catch {
+        // keep fallback
+      }
+      throw new Error(message);
+    }
+    await refresh();
+  }, [refresh]);
+
+  const value = useMemo(() => ({ ...state, requestShutdown }), [state, requestShutdown]);
+  return <ShutdownContext.Provider value={value}>{children}</ShutdownContext.Provider>;
+}
+
+export const useShutdown = () => useContext(ShutdownContext);
+
+function readAcknowledged() {
+  try {
+    return window.localStorage.getItem(ACK_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeAcknowledged(id) {
+  try {
+    window.localStorage.setItem(ACK_KEY, String(id));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function ShutdownStatus() {
+  const { shutdown, agentsStopped } = useShutdown();
+  const [dismissedId, setDismissedId] = useState(null);
+
+  if (shutdown?.state === "requested") {
+    return (
+      <div
+        role="status"
+        data-testid="shutdown-banner"
+        className="fixed inset-x-0 top-0 z-[60] bg-amber-500 px-4 py-2 text-center text-sm font-semibold text-slate-900 shadow dark:bg-amber-600 dark:text-white"
+      >
+        {agentsStopped
+          ? "Shutdown in progress – all agents have stopped. Start the agents again to finish."
+          : "Shutdown in progress"}
+      </div>
+    );
+  }
+
+  if (shutdown?.state === "restarted") {
+    const id = String(shutdown.id);
+    if (dismissedId === id || readAcknowledged() === id) return null;
+    return (
+      <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="System restarted"
+          data-testid="restarted-dialog"
+          className="w-full max-w-md rounded border border-slate-200 bg-white p-4 text-sm text-slate-900 shadow-lg dark:border-slate-600 dark:bg-slate-800 dark:text-white"
+        >
+          <p>The system has been restarted.</p>
+          <div className="mt-4 flex justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                writeAcknowledged(id);
+                setDismissedId(id);
+              }}
+              className="rounded bg-sky-600 px-3 py-1 text-white hover:bg-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-400"
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  return null;
+}

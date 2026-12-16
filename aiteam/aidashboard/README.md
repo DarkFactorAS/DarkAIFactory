@@ -729,6 +729,14 @@ the same file aiagent builds its prompts from.
   with the shutdown object; 409 `A shutdown is already in progress.` while one is `requested`; 500 `Unable to request a
   shutdown.` on a database error. The dashboard only writes the request; it never touches Docker.
 
+**Dashboard UI.** When logged in, the account menu has a **Shut down agents** button (power icon) above *Log out*. It opens a
+confirmation dialog ("Do you want to shut down the system? ...") with *Yes, shut down* and *Cancel*; an error from the server
+(for example the 409 above) is shown inside the dialog. While a shutdown is `requested` the button is disabled (title
+"Shutdown in progress") and every page shows a fixed banner "Shutdown in progress"; once all agents have stopped it reads
+"Shutdown in progress – all agents have stopped. Start the agents again to finish." When the agents are started again
+(`restarted`) a dialog "The system has been restarted." appears once per shutdown; OK stores the id in localStorage key
+`aidashboard.shutdownAcknowledged`. The state is polled every 30 seconds by `ShutdownProvider` (`js/systemShutdown.jsx`).
+
 Manual check: open Rules: every section is collapsed and shows its rule count; expand and collapse one (also with the
 keyboard); logged out it is read-only (no buttons), logged in it is editable; add a rule with an invalid key (error), a duplicate
 key (conflict message) and a valid one; edit a rule to multiple lines; turn a rule off and on with its switch (dimmed, header count changes) and disable a ruleset; delete a rule;

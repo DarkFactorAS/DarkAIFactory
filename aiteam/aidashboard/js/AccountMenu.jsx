@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./auth.jsx";
+import { useShutdown } from "./systemShutdown.jsx";
 
 const BUTTON_CLASS =
   "flex items-center gap-3 rounded px-2 py-2 text-left focus:outline-none focus:ring-2 focus:ring-sky-400 text-slate-700 hover:bg-slate-200 dark:text-slate-200 dark:hover:bg-slate-800";
@@ -34,6 +35,24 @@ export default function AccountMenu({ expanded }) {
   const [pos, setPos] = useState({ left: 0, top: 0 });
   const wrapperRef = useRef(null);
   const buttonRef = useRef(null);
+  const { shutdown, requestShutdown } = useShutdown();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [shutdownError, setShutdownError] = useState("");
+  const shutdownRequested = shutdown?.state === "requested";
+
+  const confirmShutdown = async () => {
+    setBusy(true);
+    setShutdownError("");
+    try {
+      await requestShutdown();
+      setConfirmOpen(false);
+    } catch (e) {
+      setShutdownError(e?.message || "Unable to request a shutdown.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const toggle = () => {
     if (!open) {
@@ -112,6 +131,23 @@ export default function AccountMenu({ expanded }) {
           </span>
           <button
             type="button"
+            data-testid="shutdown-button"
+            disabled={shutdownRequested}
+            title={shutdownRequested ? "Shutdown in progress" : undefined}
+            onClick={() => {
+              setOpen(false);
+              setShutdownError("");
+              setConfirmOpen(true);
+            }}
+            className="mt-3 flex w-full items-center gap-2 rounded bg-slate-200 px-3 py-1 text-slate-900 hover:bg-slate-300 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-slate-700 dark:text-white dark:hover:bg-slate-600 focus:outline-none focus:ring-2 focus:ring-sky-400"
+          >
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v9M6.3 6.3a8 8 0 1011.4 0" />
+            </svg>
+            Shut down agents
+          </button>
+          <button
+            type="button"
             onClick={() => {
               setOpen(false);
               logout();
@@ -120,6 +156,44 @@ export default function AccountMenu({ expanded }) {
           >
             Log out
           </button>
+        </div>
+      )}
+      {confirmOpen && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Shut down agents"
+            data-testid="shutdown-confirm"
+            className="w-full max-w-md rounded border border-slate-200 bg-white p-4 text-sm text-slate-900 shadow-lg dark:border-slate-600 dark:bg-slate-800 dark:text-white"
+          >
+            <p>
+              Do you want to shut down the system? All agents stop picking up new work, finish their current work (up to 10 minutes) and exit. You must start them again manually.
+            </p>
+            {shutdownError && (
+              <p role="alert" className="mt-3 text-red-600 dark:text-red-400">
+                {shutdownError}
+              </p>
+            )}
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmOpen(false)}
+                className="rounded bg-slate-200 px-3 py-1 text-slate-900 hover:bg-slate-300 disabled:opacity-50 dark:bg-slate-700 dark:text-white dark:hover:bg-slate-600 focus:outline-none focus:ring-2 focus:ring-sky-400"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={confirmShutdown}
+                className="rounded bg-red-600 px-3 py-1 text-white hover:bg-red-700 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-sky-400"
+              >
+                Yes, shut down
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
