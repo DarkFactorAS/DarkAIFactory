@@ -144,9 +144,19 @@ public sealed class UsageTests
     private static async Task<(string[] Names, FakeQuota Quota)> Call(params string[] disabled)
     {
         var quota = new FakeQuota();
-        var result = await UsageEndpoints.HandleAsync(new FakeUsage(), quota, new FakeProviders(disabled), CancellationToken.None);
+        var result = await UsageEndpoints.HandleAsync(new UsageService(new FakeUsage(), quota, new FakeProviders(disabled)), CancellationToken.None);
         var value = Assert.IsAssignableFrom<IValueHttpResult>(result).Value;
         return (Assert.IsType<ProviderUsage[]>(value).Select(p => p.Provider).ToArray(), quota);
+    }
+
+    [Fact]
+    public async Task UsageService_LeavesOutDisabledProviders()
+    {
+        var quota = new FakeQuota();
+        var service = new UsageService(new FakeUsage(), quota, new FakeProviders("copilot"));
+        var result = await service.GetAsync(CancellationToken.None);
+        Assert.Equal(["Claude"], result.Select(p => p.Provider).ToArray());
+        Assert.Equal(0, quota.Calls);
     }
 
     [Fact]

@@ -20,30 +20,11 @@ public static class UsageEndpoints
 
     public static void Map(IEndpointRouteBuilder app) => app.MapGet("/api/usage", HandleAsync);
 
-    public static async Task<IResult> HandleAsync(
-        ILlmUsageRepository repository, ICopilotQuotaSource copilot, ILlmProviderRepository providers,
-        CancellationToken cancellationToken)
+    public static async Task<IResult> HandleAsync(IUsageService usage, CancellationToken cancellationToken)
     {
         try
         {
-            var disabled = providers.List()
-                .Where(p => p.Disabled)
-                .Select(p => p.Provider)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var now = DateTime.UtcNow;
-            var result = new List<ProviderUsage>();
-            if (!disabled.Contains(Claude))
-            {
-                result.Add(ClaudeUsage(repository, now));
-            }
-
-            if (!disabled.Contains(Copilot))
-            {
-                var quota = await copilot.GetAsync(cancellationToken);
-                var copilotRuns = repository.ListRuns(Copilot, now.AddDays(-32));
-                result.Add(CopilotUsage(copilotRuns, quota, now));
-            }
-
+            var result = await usage.GetAsync(cancellationToken);
             return Results.Ok(result.ToArray());
         }
         catch (Exception ex) when (ex is DbException or InvalidOperationException)
