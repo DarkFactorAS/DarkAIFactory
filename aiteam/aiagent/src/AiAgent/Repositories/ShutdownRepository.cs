@@ -32,12 +32,15 @@ public sealed class ShutdownRepository(IDbConnectionFactory connectionFactory) :
         // The request is only consumed once no instance that started before it is still active; otherwise an
         // instance started earlier would miss the shutdown. A late-starting instance ignores the old request anyway,
         // because IsShutdownRequested only reacts to requests newer than the instance start.
+        // Instances whose heartbeat is older than 90 seconds count as dead (same rule as the dashboard's
+        // GetLiveInstances), so a crashed container that never wrote 'Stopped' cannot block the request forever.
         using var command = connectionFactory.CreateCommand(
             "UPDATE `system_shutdown` SET `state` = 'restarted', `restarted_at` = NOW(6) " +
             "WHERE `id` = (SELECT `id` FROM (SELECT MAX(`id`) AS `id` FROM `system_shutdown`) AS latest) " +
             "AND `state` = 'requested' AND `requested_at` < @startedAt " +
             "AND NOT EXISTS (SELECT 1 FROM `agent_instances` AS ai " +
-            "WHERE ai.`state` IN ('Running', 'ShuttingDown') AND ai.`started_at` <= `system_shutdown`.`requested_at`)");
+            "WHERE ai.`state` IN ('Running', 'ShuttingDown') AND ai.`started_at` <= `system_shutdown`.`requested_at` " +
+            "AND ai.`heartbeat_at` >= NOW(6) - INTERVAL 90 SECOND)");
         command.AddParameter("@startedAt", startedAt);
         command.ExecuteNonQuery();
     }
