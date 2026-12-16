@@ -12,7 +12,7 @@ public sealed class LlmProvidersPatcherTests
         Assert.True(LlmProvidersPatcher.Run(patcher));
 
         Assert.Equal("LlmProviders", patcher.System);
-        Assert.Equal([1, 2, 3], patcher.Numbers);
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8], patcher.Numbers);
         Assert.Contains("CREATE TABLE IF NOT EXISTS `llm_providers`", patcher.Sql[0]);
         Assert.Contains("`provider` ENUM('Claude', 'Copilot') NOT NULL", patcher.Sql[0]);
         Assert.Contains("`paused` BOOLEAN NOT NULL DEFAULT FALSE", patcher.Sql[0]);
@@ -33,12 +33,12 @@ public sealed class LlmProvidersPatcherTests
     }
 
     [Fact]
-    public void Patcher_AppliesThreePatches()
+    public void Patcher_AppliesEightPatches()
     {
         var patcher = new RecordingPatcher(0);
         Assert.True(LlmProvidersPatcher.Run(patcher));
 
-        Assert.Equal(3, patcher.Sql.Count);
+        Assert.Equal(8, patcher.Sql.Count);
     }
 
     [Fact]
@@ -51,6 +51,27 @@ public sealed class LlmProvidersPatcherTests
         Assert.Equal(3, patcher.Numbers[2]);
         Assert.Contains("ALTER TABLE `llm_providers`", sql);
         Assert.Contains("ADD COLUMN IF NOT EXISTS `disabled` BOOLEAN NOT NULL DEFAULT FALSE", sql);
+    }
+
+    [Fact]
+    public void Patcher_AddsAutoPauseColumnsIdempotently()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(LlmProvidersPatcher.Run(patcher));
+
+        string[] expected =
+        [
+            "`auto_paused` BOOLEAN NOT NULL DEFAULT FALSE",
+            "`auto_pause_reason` VARCHAR(255) NULL",
+            "`auto_paused_at` DATETIME NULL",
+            "`auto_pause_resets_at` DATETIME NULL",
+            "`auto_pause_suppressed_until` DATETIME NULL",
+        ];
+        for (var i = 0; i < expected.Length; i++)
+        {
+            Assert.Equal(4 + i, patcher.Numbers[3 + i]);
+            Assert.Contains("ALTER TABLE `llm_providers` ADD COLUMN IF NOT EXISTS " + expected[i], patcher.Sql[3 + i]);
+        }
     }
 
     [Fact]
@@ -87,6 +108,11 @@ public sealed class LlmProvidersPatcherTests
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
     public void Patcher_StopsAtFailingPatch(int failingPatch)
     {
         var patcher = new RecordingPatcher(failingPatch);
