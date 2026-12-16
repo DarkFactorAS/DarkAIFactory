@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./auth.jsx";
 
 const BUTTON_CLASS =
-  "flex w-full items-center gap-3 rounded px-2 py-2 text-left focus:outline-none focus:ring-2 focus:ring-sky-400 text-slate-700 hover:bg-slate-200 dark:text-slate-200 dark:hover:bg-slate-800";
+  "flex items-center gap-3 rounded px-2 py-2 text-left focus:outline-none focus:ring-2 focus:ring-sky-400 text-slate-700 hover:bg-slate-200 dark:text-slate-200 dark:hover:bg-slate-800";
 
-export default function AccountMenu({ expanded = false }) {
+// The side menu always passes `expanded`; the header renders <AccountMenu /> without it.
+// Only stretch the button in the side-menu layout so it keeps its intrinsic width in the header row.
+export default function AccountMenu({ expanded }) {
+  const buttonClass = expanded === undefined ? BUTTON_CLASS : `${BUTTON_CLASS} w-full`;
   const { username, canEdit, logout, openLogin } = useAuth();
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState({ left: 0, top: 0 });
@@ -45,7 +48,7 @@ export default function AccountMenu({ expanded = false }) {
 
   if (!canEdit) {
     return (
-      <button type="button" aria-label="Log in" data-testid="account-button" onClick={() => openLogin()} title="Log in" className={BUTTON_CLASS}>
+      <button type="button" aria-label="Log in" data-testid="account-button" onClick={() => openLogin()} title="Log in" className={buttonClass}>
         <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
           <path strokeLinecap="round" strokeLinejoin="round" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" transform="matrix(-1 0 0 1 24 0)" />
         </svg>
@@ -64,7 +67,7 @@ export default function AccountMenu({ expanded = false }) {
         aria-expanded={open}
         data-testid="account-button"
         onClick={toggle}
-        className={BUTTON_CLASS}
+        className={buttonClass}
       >
         <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
           <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
