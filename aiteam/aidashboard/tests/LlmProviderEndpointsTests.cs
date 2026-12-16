@@ -33,6 +33,22 @@ public sealed class LlmProviderEndpointsTests
             return Rows[i];
         }
 
+        public LlmProviderItem? SetAutoPaused(string provider, string reason, DateTime? resetsAt)
+        {
+            var i = Rows.FindIndex(r => r.Provider == provider);
+            if (i < 0) return null;
+            Rows[i] = Rows[i] with { AutoPaused = true, AutoPauseReason = reason, AutoPauseResetsAt = resetsAt, AutoPauseSuppressedUntil = null };
+            return Rows[i];
+        }
+
+        public LlmProviderItem? ResumeAutoPause(string provider, DateTime suppressedUntil)
+        {
+            var i = Rows.FindIndex(r => r.Provider == provider);
+            if (i < 0) return null;
+            Rows[i] = Rows[i] with { AutoPaused = false, AutoPauseSuppressedUntil = suppressedUntil };
+            return Rows[i];
+        }
+
         public LlmProviderItem? SetDisabled(string provider, bool disabled)
         {
             var i = Rows.FindIndex(r => r.Provider == provider);
@@ -51,6 +67,7 @@ public sealed class LlmProviderEndpointsTests
             .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton<ILlmProviderRepository>(repo);
+        builder.Services.AddSingleton(new AutoPauseOptions(true, 90, 60, 1));
         var app = builder.Build();
         app.UseAuthentication();
         app.UseAuthorization();
@@ -77,6 +94,58 @@ public sealed class LlmProviderEndpointsTests
         using var _c = client;
         var response = await client.SendAsync(Send(new HttpMethod(method), url, "{\"paused\":true}", auth: false));
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AutoResume_RequiresLogin()
+    {
+        var (app, client, _) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Post, "/api/llm-providers/Claude/auto-resume", auth: false));
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AutoResume_UnknownProvider_Returns404()
+    {
+        var (app, client, _) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Post, "/api/llm-providers/Gemini/auto-resume"));
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AutoResume_FutureResetsAt_SuppressesUntilReset()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var resets = DateTime.UtcNow.AddHours(3);
+        repo.SetAutoPaused("Claude", "limit", resets);
+        var response = await client.SendAsync(Send(HttpMethod.Post, "/api/llm-providers/claude/auto-resume"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(json.GetProperty("auto_paused").GetBoolean());
+        Assert.Equal(resets, repo.Rows[0].AutoPauseSuppressedUntil);
+        Assert.False(repo.Rows[0].Paused);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AutoResume_NoOrPastResetsAt_SuppressesForFallback(bool past)
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        repo.SetAutoPaused("Claude", "limit", past ? DateTime.UtcNow.AddMinutes(-5) : null);
+        var before = DateTime.UtcNow;
+        var response = await client.SendAsync(Send(HttpMethod.Post, "/api/llm-providers/Claude/auto-resume"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var until = repo.Rows[0].AutoPauseSuppressedUntil!.Value;
+        Assert.InRange(until, before.AddHours(1), DateTime.UtcNow.AddHours(1));
     }
 
     [Fact]

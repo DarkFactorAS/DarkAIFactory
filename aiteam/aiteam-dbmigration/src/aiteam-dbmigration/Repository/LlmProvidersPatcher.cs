@@ -8,6 +8,9 @@ namespace dbmigration.Repository;
 /// <c>paused</c> and is read by aiAgent (<c>AgentRepository</c> exposes it per agent and the agent loop skips agents
 /// whose provider is disabled) and by the dashboard (the LLM provider repository and endpoints read and set it, and
 /// the usage endpoint leaves disabled providers out).
+/// Auto-pause columns (<c>auto_paused</c>, <c>auto_pause_reason</c>, <c>auto_paused_at</c>, <c>auto_pause_resets_at</c>,
+/// <c>auto_pause_suppressed_until</c>) are set by the aidashboard <c>ProviderAutoPauseService</c> and <c>auto_paused</c>
+/// is read by aiAgent. They are never mixed with the manual <c>paused</c> flag.
 /// Every patch is idempotent.
 /// </summary>
 public static class LlmProvidersPatcher
@@ -36,6 +39,27 @@ public static class LlmProvidersPatcher
             // Disabled is a separate flag next to paused (does not replace it). Read by aiAgent; read and set by the dashboard.
             """
             ALTER TABLE `llm_providers` ADD COLUMN IF NOT EXISTS `disabled` BOOLEAN NOT NULL DEFAULT FALSE
+            """,
+            // Auto-pause state, separate from the manual paused flag. Existing rows get auto_paused = FALSE and NULLs.
+            // The auto_pause* columns are written by ProviderAutoPauseService and consumed by aiagent:
+            // AgentRepository reads auto_paused and AgentLoop honors it, so setting auto_paused pauses agents.
+            """
+            ALTER TABLE `llm_providers` ADD COLUMN IF NOT EXISTS `auto_paused` BOOLEAN NOT NULL DEFAULT FALSE
+            """,
+            // Example value: "Claude weekly 93%".
+            """
+            ALTER TABLE `llm_providers` ADD COLUMN IF NOT EXISTS `auto_pause_reason` VARCHAR(255) NULL
+            """,
+            """
+            ALTER TABLE `llm_providers` ADD COLUMN IF NOT EXISTS `auto_paused_at` DATETIME NULL
+            """,
+            // ResetsAt of the usage bar that triggered the pause.
+            """
+            ALTER TABLE `llm_providers` ADD COLUMN IF NOT EXISTS `auto_pause_resets_at` DATETIME NULL
+            """,
+            // Set when a user chooses "run anyway until this bar resets".
+            """
+            ALTER TABLE `llm_providers` ADD COLUMN IF NOT EXISTS `auto_pause_suppressed_until` DATETIME NULL
             """
         ];
 

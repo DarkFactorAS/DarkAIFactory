@@ -59,6 +59,20 @@ files; Git ignores them. The templates contain no credentials. All three clients
 require an already migrated database and never create tables at startup.
 Run [dbmigration](../aiteam-dbmigration/README.md) before starting any client.
 
+## Auto-pause (aidashboard)
+
+The optional top-level `AutoPause` section (next to `AccountServer`) configures the
+aidashboard background check that pauses an LLM provider when its quota is nearly used.
+It is read by aidashboard through `AutoPauseOptions.From(IConfiguration)`; other programs
+ignore it.
+
+| Key | Example | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Turns the background check on or off. |
+| `PauseAtPercent` | `90` | Bar percentage that triggers an auto-pause. |
+| `IntervalSeconds` | `60` | Check interval in seconds (minimum 10). |
+| `ResumeFallbackHours` | `1` | How long ▶ (auto-resume) suppresses the auto-pause when the bar has no known reset time. |
+
 ## Shared Jira/GitHub settings
 
 The `settings` table has a composite primary key (`client`, `name`) and a `value`

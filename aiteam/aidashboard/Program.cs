@@ -66,8 +66,11 @@ builder.Services.AddScoped<ICapabilityRuleRepository, CapabilityRuleRepository>(
 builder.Services.AddScoped<AiDashboard.Shutdown.ISystemShutdownRepository, AiDashboard.Shutdown.SystemShutdownRepository>();
 builder.Services.AddHttpClient();
 builder.Services.AddScoped<ILlmUsageRepository, LlmUsageRepository>();
+builder.Services.AddScoped<IUsageService, UsageService>();
 builder.Services.AddScoped<ICopilotQuotaSource, CopilotQuotaSource>();
 builder.Services.AddSingleton(WhisperOptions.From(builder.Configuration));
+builder.Services.AddSingleton(AutoPauseOptions.From(builder.Configuration));
+builder.Services.AddHostedService<AiDashboard.Usage.ProviderAutoPauseService>();
 builder.Services.AddSingleton<IWhisperTranscriber, WhisperTranscriber>();
 builder.Services.AddScoped<ITaskStore, TaskStore>();
 builder.Services.AddScoped<IActiveAiTaskService>(services => new ActiveAiTaskService(

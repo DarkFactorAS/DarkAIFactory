@@ -42,3 +42,6 @@ export const setLlmProviderState = (provider, body) =>
   llmRequest(`/api/llm-providers/${encodeURIComponent(provider)}`, { method: "PUT", body: JSON.stringify(body) });
 
 export const setLlmProviderPaused = (provider, paused) => setLlmProviderState(provider, { paused });
+
+export const resumeLlmProviderAutoPause = (provider) =>
+  llmRequest(`/api/llm-providers/${encodeURIComponent(provider)}/auto-resume`, { method: "POST" });

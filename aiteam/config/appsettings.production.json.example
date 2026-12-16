@@ -14,6 +14,12 @@
     "ClientSecret": "",
     "Scope": ""
   },
+  "AutoPause": {
+    "Enabled": true,
+    "PauseAtPercent": 90,
+    "IntervalSeconds": 60,
+    "ResumeFallbackHours": 1
+  },
   "DatabaseConnection": {
     "Server": "aiteam_database",
     "Port": 3306,

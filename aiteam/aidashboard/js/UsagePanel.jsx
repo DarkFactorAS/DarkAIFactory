@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import useApiData from "./useApiData.js";
+import { resumeLlmProviderAutoPause } from "./llmModelApi.js";
 import { isUsageExpanded, maxPercent } from "./usageExpand.js";
 
 // Quota meters for Claude (5-hour and weekly window) and Copilot (monthly premium requests), from /api/usage.
@@ -168,11 +169,27 @@ function MeterRow({ m, now }) {
 
 export default function UsagePanel() {
   const now = useNow(30000);
-  const { data, loading, error } = useApiData("/api/usage", { pollMs: USAGE_POLL_MS });
+  const { data, loading, error, reload } = useApiData("/api/usage", { pollMs: USAGE_POLL_MS });
   const providers = Array.isArray(data) ? data : [];
   const [userChoice, setUserChoice] = useState(null);
   const expanded = isUsageExpanded(providers, userChoice);
   const max = maxPercent(providers);
+  const anyPaused = providers.some((u) => u.autoPaused || u.paused);
+  const [resuming, setResuming] = useState(null);
+  const [resumeError, setResumeError] = useState(null);
+
+  const resume = async (provider) => {
+    setResuming(provider);
+    setResumeError(null);
+    try {
+      await resumeLlmProviderAutoPause(provider);
+      reload?.();
+    } catch (e) {
+      setResumeError({ provider, message: e.message });
+    } finally {
+      setResuming(null);
+    }
+  };
 
   // Disabled providers are left out by the backend; with none left there is nothing to show.
   if (!loading && !error && providers.length === 0) return null;
@@ -194,6 +211,11 @@ export default function UsagePanel() {
               {Math.round(max)} %
             </span>
           )}
+          {!expanded && anyPaused && (
+            <span data-testid="usage-paused-hint" title="A provider is paused" className="text-sm font-normal text-slate-500 dark:text-slate-400">
+              ⏸
+            </span>
+          )}
         </button>
       </h2>
       {loading && <p className="text-sm text-slate-500 dark:text-slate-400">Loading...</p>}
@@ -208,7 +230,39 @@ export default function UsagePanel() {
         {providers.map((u) => (
           <div key={u.provider} className="space-y-2">
             <div className="flex items-center justify-between">
-              <strong className={`text-sm ${PROVIDER_TEXT[u.provider] ?? ""}`}>{u.provider}</strong>
+              <span className="flex flex-wrap items-center gap-2">
+                <strong className={`text-sm ${PROVIDER_TEXT[u.provider] ?? ""}`}>{u.provider}</strong>
+                {u.paused ? (
+                  <span data-testid={`usage-paused-${u.provider}`} className="text-xs text-amber-600 dark:text-amber-400">
+                    ⏸ paused manually
+                  </span>
+                ) : u.autoPaused ? (
+                  <>
+                    <span data-testid={`usage-autopaused-${u.provider}`} className="text-xs text-amber-600 dark:text-amber-400">
+                      {`⏸ auto-paused: ${u.autoPauseReason ?? ""}`}
+                      {u.autoPauseResetsAt && Date.parse(u.autoPauseResetsAt) > now
+                        ? ` · bar resets ~in ${until(Date.parse(u.autoPauseResetsAt), now)}`
+                        : ""}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Resume ${u.provider} until the bar resets`}
+                      title="Run anyway until this bar resets"
+                      data-testid={`usage-resume-${u.provider}`}
+                      disabled={resuming === u.provider}
+                      onClick={() => resume(u.provider)}
+                      className="rounded border border-slate-300 px-1.5 text-xs disabled:opacity-50 dark:border-slate-600"
+                    >
+                      ▶
+                    </button>
+                  </>
+                ) : null}
+                {resumeError?.provider === u.provider && (
+                  <span role="alert" className="text-xs text-red-600 dark:text-red-400">
+                    {resumeError.message}
+                  </span>
+                )}
+              </span>
               <span className="text-xs text-slate-500 dark:text-slate-400">
                 {u.lastActivity ? `active ${ago(Date.parse(u.lastActivity), now)}` : "no runs this period"}
               </span>
