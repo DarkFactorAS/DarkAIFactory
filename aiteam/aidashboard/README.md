@@ -5,7 +5,7 @@ header titled "DF-AIFactory - <team name>" (default team name "AI Team workflow"
 "DarkAIFactoy" typo from DFAI-30 was fixed in DFAI-49), centred. It also exposes `GET /api/health`,
 `GET /api/tasks/active-ai`, and `GET /api/stats/solved-by-project`, which
 returns `[{"project": "DFAI", "solvedCount": 3, "aiCount": 1, "nonAiCount": 2}]`
-counting the tasks in a Done flow step per project (limited to the projects builders pick up: `agent_projects` of enabled, non-deleted agents with the Builder capability, joined to `manager_projects`; all `manager_projects` when no agents are defined), split into `aiCount` (tasks carrying a configured AI flag, else the pickup, analyzed or planned flag) and `nonAiCount` (the remaining tasks). A database failure returns 502 with a generic error.
+counting the tasks in a Done flow step per project (limited to the projects builders pick up: `agent_projects` of enabled, non-deleted agents with the Builder capability, joined to `manager_projects`; all `manager_projects` when no agents are defined, and all `manager_projects` when an enabled builder has `allProjects`), split into `aiCount` (tasks carrying a configured AI flag, else the pickup, analyzed or planned flag) and `nonAiCount` (the remaining tasks). A database failure returns 502 with a generic error.
 
 All task data comes from the task store in the database (`agent_tasks`, `task_flow_steps`, `task_flags`, comments and
 links; see the [aiagent README](../aiagent/README.md#tasks-flow-and-flags-database)). The dashboard never writes to Jira;
@@ -312,6 +312,8 @@ sparring flags, see New task bar); returns 201 with the new key, e.g. `DFAI-13`,
 400, unknown keys 404.
 
 Dashboard columns (DFAI-263): on `xl` screens the grid is `minmax(20rem,1fr) 2fr minmax(20rem,1fr)`, so the agents column and the right column both autosize (AI tasks is in the wider middle column, Completed tasks in the right column since DFAI-304, below the Jira issues panel since DFAI-306) (at least 20rem, no fixed width).
+
+Agent projects (DFAI-595): agents carry `allProjects` in `GET /api/agents` and `/api/agents/{id}` and in `POST`/`PUT /api/agents` bodies (omitted means false). When it is true, `projects` lists all `manager_projects` keys (resolved, sorted) and any `projects` in the request are ignored; the agent's explicit `agent_projects` rows are removed on save. The flag is currently only used by the dashboard; the aiagent runtime still reads project keys from `agent_projects` only, so it does not yet pick up projects for an agent with `allProjects`.
 
 Agent slots UI (`js/AgentSlots.jsx`, `js/AgentEditor.jsx`, `js/agentApi.js`) sits in the left column (stacked vertically, one agent per row) and
 uses `/api/agents` plus the read-only
