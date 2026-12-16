@@ -259,7 +259,7 @@ jobs:
             --network-alias aiagent-runner \
             --label "darkfactor.aiagent.environment=$DEPLOY_ENVIRONMENT" \
             --label darkfactor.aiagent.role=runner \
-            --restart unless-stopped \
+            --restart on-failure \
             --init \
             --cap-drop ALL \
             --security-opt no-new-privileges:true \
@@ -312,7 +312,7 @@ jobs:
               --network "aiagent-$DEPLOY_ENVIRONMENT" \
               --label "darkfactor.aiagent.environment=$DEPLOY_ENVIRONMENT" \
               --label darkfactor.aiagent.role=orchestrator \
-              --restart unless-stopped \
+              --restart on-failure \
               --init \
               --cap-drop ALL \
               --security-opt no-new-privileges:true \

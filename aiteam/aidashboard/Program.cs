@@ -63,6 +63,7 @@ builder.Services.AddScoped<IReviewCommentCountRepository, ReviewCommentCountRepo
 builder.Services.AddScoped<IManagerProjectRepository, ManagerProjectRepository>();
 builder.Services.AddScoped<ITaskTemplateRepository, TaskTemplateRepository>();
 builder.Services.AddScoped<ICapabilityRuleRepository, CapabilityRuleRepository>();
+builder.Services.AddScoped<AiDashboard.Shutdown.ISystemShutdownRepository, AiDashboard.Shutdown.SystemShutdownRepository>();
 builder.Services.AddHttpClient();
 builder.Services.AddScoped<ILlmUsageRepository, LlmUsageRepository>();
 builder.Services.AddScoped<ICopilotQuotaSource, CopilotQuotaSource>();
@@ -160,6 +161,7 @@ DashboardSettingsEndpoints.Map(app);
 ManagerProjectEndpoints.Map(app);
 TaskTemplateEndpoints.Map(app);
 CapabilityRuleEndpoints.Map(app);
+SystemShutdownEndpoints.Map(app);
 UsageEndpoints.Map(app);
 TranscribeEndpoints.Map(app);
 

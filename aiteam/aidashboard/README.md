@@ -718,6 +718,25 @@ task and checks enforced in code, each with a short explanation. `GET /api/setti
 `[{ name, capability, description, rules: [{ key, kind, text, explanation }] }]` from `aiteam/shared/CapabilityBuiltInRules.cs`,
 the same file aiagent builds its prompts from.
 
+### System shutdown
+
+- `GET /api/system/shutdown` (public) returns `{ shutdown: { id, requestedAt, requestedBy, state, restartedAt } | null,
+  instances: [{ instance, startedAt, heartbeatAt, state }], agentsStopped }`. `instances` are the aiagent instances with a
+  heartbeat in the last 90 seconds that are not stopped; `agentsStopped` is true when the latest shutdown is `requested` and
+  no live instance started before it was requested. Times are UTC ISO strings. 500 `Unable to read the shutdown state.` on a
+  database error.
+- `POST /api/system/shutdown` (login required, no body) records a shutdown request by the logged-in user and returns 201
+  with the shutdown object; 409 `A shutdown is already in progress.` while one is `requested`; 500 `Unable to request a
+  shutdown.` on a database error. The dashboard only writes the request; it never touches Docker.
+
+**Dashboard UI.** When logged in, the account menu has a **Shut down agents** button (power icon) above *Log out*. It opens a
+confirmation dialog ("Do you want to shut down the system? ...") with *Yes, shut down* and *Cancel*; an error from the server
+(for example the 409 above) is shown inside the dialog. While a shutdown is `requested` the button is disabled (title
+"Shutdown in progress") and every page shows a fixed banner "Shutdown in progress"; once all agents have stopped it reads
+"Shutdown in progress – all agents have stopped. Start the agents again to finish." When the agents are started again
+(`restarted`) a dialog "The system has been restarted." appears once per shutdown; OK stores the id in localStorage key
+`aidashboard.shutdownAcknowledged`. The state is polled every 30 seconds by `ShutdownProvider` (`js/systemShutdown.jsx`).
+
 Manual check: open Rules: every section is collapsed and shows its rule count; expand and collapse one (also with the
 keyboard); logged out it is read-only (no buttons), logged in it is editable; add a rule with an invalid key (error), a duplicate
 key (conflict message) and a valid one; edit a rule to multiple lines; turn a rule off and on with its switch (dimmed, header count changes) and disable a ruleset; delete a rule;
