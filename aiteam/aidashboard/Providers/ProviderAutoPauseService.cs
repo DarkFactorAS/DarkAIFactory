@@ -76,7 +76,13 @@ public sealed class ProviderAutoPauseService(IServiceScopeFactory scopeFactory, 
                 continue;
             }
 
-            providers.SetAutoPaused(item.Provider, reason, meter.ResetsAt);
+            // Only log a pause when the write actually produced an auto-paused row.
+            var updated = providers.SetAutoPaused(item.Provider, reason, meter.ResetsAt);
+            if (updated is null || !updated.AutoPaused)
+            {
+                continue;
+            }
+
             DFLogger.LogOutput(DFLogLevel.INFO, Category,
                 $"Provider '{item.Provider}' auto-paused: {reason}; bar resets {meter.ResetsAt?.ToString("o") ?? "unknown"}");
         }
