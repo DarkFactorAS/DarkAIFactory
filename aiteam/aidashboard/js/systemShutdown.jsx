@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "./auth.jsx";
 import { POLL_INTERVAL_MS } from "./agentApi.js";
 
@@ -14,20 +14,34 @@ const ShutdownContext = createContext({
 export function ShutdownProvider({ children }) {
   const [state, setState] = useState({ shutdown: null, agentsStopped: false });
 
+  // Monotonic request counter: only the most recently started GET may update
+  // state, so a slow poll that resolves late cannot overwrite newer data.
+  const latestRequest = useRef(0);
+  const inFlight = useRef(false);
+
   const refresh = useCallback(async () => {
+    const requestId = ++latestRequest.current;
+    inFlight.current = true;
     try {
       const response = await apiFetch(URL);
-      if (!response.ok) return;
+      if (requestId !== latestRequest.current || !response.ok) return;
       const body = await response.json();
+      if (requestId !== latestRequest.current) return;
       setState({ shutdown: body?.shutdown ?? null, agentsStopped: !!body?.agentsStopped });
     } catch {
       // keep the last known state
+    } finally {
+      if (requestId === latestRequest.current) inFlight.current = false;
     }
   }, []);
 
   useEffect(() => {
     refresh();
-    const timer = setInterval(refresh, POLL_INTERVAL_MS);
+    // Skip a poll tick while the previous request is still running so slow
+    // responses do not pile up (explicit refreshes still supersede them).
+    const timer = setInterval(() => {
+      if (!inFlight.current) refresh();
+    }, POLL_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [refresh]);
 
