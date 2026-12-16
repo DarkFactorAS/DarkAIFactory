@@ -42,6 +42,7 @@ export function ProjectSelectionProvider({ children, store: injected }) {
       toggle: store.toggle,
       setSelected: store.setSelected,
       selectAll: store.selectAll,
+      deselectAll: store.deselectAll,
     }),
     [state, store]
   );

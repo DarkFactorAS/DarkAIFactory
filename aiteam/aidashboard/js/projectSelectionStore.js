@@ -95,6 +95,7 @@ export function createProjectSelectionStore(storage) {
       persist(projects.filter((key) => !wanted.has(key)));
     },
     selectAll: () => persist([]),
+    deselectAll: () => persist([...projects]),
   };
 }
 

@@ -5,7 +5,7 @@ const OFF = "border-slate-300 bg-white text-slate-500 dark:border-slate-600 dark
 
 // Shared project selector for the dashboard and analytics panels. The project list is available without a login.
 export default function ProjectSelector() {
-  const { projects, isSelected, toggle, selectAll } = useProjectSelection();
+  const { projects, isSelected, toggle, selectAll, deselectAll } = useProjectSelection();
   if (!projects || projects.length === 0) return null;
   const allOn = projects.every((key) => isSelected(key));
   return (
@@ -22,9 +22,9 @@ export default function ProjectSelector() {
           type="button"
           aria-pressed={allOn}
           data-testid="project-selector-all"
-          title="Show all projects"
-          onClick={selectAll}
-          className={"rounded-full border px-2 py-0.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-400 " + (allOn ? ON : OFF)}
+          title={allOn ? "Hide all projects" : "Show all projects"}
+          onClick={() => (allOn ? deselectAll() : selectAll())}
+          className={"rounded-full border px-2 py-0.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-400 " + (allOn ? ON : OFF + " line-through")}
         >
           All
         </button>
