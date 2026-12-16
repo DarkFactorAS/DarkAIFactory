@@ -24,7 +24,14 @@ public sealed class AgentHost(
     string? instanceName = null,
     TimeSpan? shutdownGrace = null)
 {
-    private readonly string _instance = instanceName ?? Environment.MachineName;
+    /// <summary>
+    /// Environment variable naming this container in <c>agent_instances</c>. Several orchestrator containers can
+    /// run on one host, so each one must get its own stable name (for example its container name) instead of
+    /// sharing the host name.
+    /// </summary>
+    public const string InstanceNameVariable = "AIAGENT_INSTANCE_NAME";
+
+    private readonly string _instance = ResolveInstanceName(instanceName);
     private readonly TimeSpan _grace = shutdownGrace ?? TimeSpan.FromMinutes(10);
     private CancellationTokenSource? _runCancellation;
     private DateTime? _startedAt;
@@ -35,6 +42,21 @@ public sealed class AgentHost(
     private readonly Dictionary<long, IDisposable> _leases = [];
     private readonly HashSet<long> _disabledWritten = [];
     private readonly Dictionary<long, string> _names = [];
+
+    /// <summary>
+    /// The explicit name, else <see cref="InstanceNameVariable"/>, else the machine name (in Docker the container
+    /// hostname, which defaults to the unique container id).
+    /// </summary>
+    internal static string ResolveInstanceName(string? instanceName)
+    {
+        if (!string.IsNullOrWhiteSpace(instanceName))
+        {
+            return instanceName.Trim();
+        }
+
+        var configured = Environment.GetEnvironmentVariable(InstanceNameVariable);
+        return string.IsNullOrWhiteSpace(configured) ? Environment.MachineName : configured.Trim();
+    }
 
     /// <summary>Logs a line about one agent, prefixed with its name (or "agent {id}" when unknown).</summary>
     private void LogAgent(DFLogLevel level, long agentId, string message) =>
