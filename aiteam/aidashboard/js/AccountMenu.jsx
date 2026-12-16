@@ -4,6 +4,27 @@ import { useAuth } from "./auth.jsx";
 const BUTTON_CLASS =
   "flex items-center gap-3 rounded px-2 py-2 text-left focus:outline-none focus:ring-2 focus:ring-sky-400 text-slate-700 hover:bg-slate-200 dark:text-slate-200 dark:hover:bg-slate-800";
 
+const MENU_GAP = 8;
+
+// Width of the `w-56` (14rem) popover in pixels.
+function menuWidth() {
+  const rootFontSize = parseFloat(window.getComputedStyle?.(document.documentElement).fontSize) || 16;
+  return 14 * rootFontSize;
+}
+
+// Open to the right of the button when it fits (side menu); otherwise drop below it,
+// right-aligned to the button and clamped to the viewport (header's right-aligned controls).
+function menuPosition(rect) {
+  const width = menuWidth();
+  const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
+  if (rect.right + MENU_GAP + width <= viewportWidth - MENU_GAP) {
+    return { left: rect.right + MENU_GAP, top: rect.top };
+  }
+  const maxLeft = Math.max(MENU_GAP, viewportWidth - width - MENU_GAP);
+  const left = Math.min(Math.max(rect.right - width, MENU_GAP), maxLeft);
+  return { left, top: rect.bottom + MENU_GAP };
+}
+
 // The side menu always passes `expanded`; the header renders <AccountMenu /> without it.
 // Only stretch the button in the side-menu layout so it keeps its intrinsic width in the header row.
 export default function AccountMenu({ expanded }) {
@@ -17,7 +38,7 @@ export default function AccountMenu({ expanded }) {
   const toggle = () => {
     if (!open) {
       const rect = buttonRef.current?.getBoundingClientRect();
-      if (rect) setPos({ left: rect.right + 8, top: rect.top });
+      if (rect) setPos(menuPosition(rect));
     }
     setOpen((v) => !v);
   };
