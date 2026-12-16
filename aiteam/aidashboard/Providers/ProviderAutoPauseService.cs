@@ -54,8 +54,7 @@ public sealed class ProviderAutoPauseService(IServiceScopeFactory scopeFactory, 
         foreach (var item in all)
         {
             var row = providers.Find(item.Provider);
-            if (row is null || row.Disabled || row.Paused || row.AutoPaused
-                || (row.AutoPauseSuppressedUntil.HasValue && row.AutoPauseSuppressedUntil.Value > now))
+            if (!IsEligible(row, now))
             {
                 continue;
             }
@@ -70,11 +69,22 @@ public sealed class ProviderAutoPauseService(IServiceScopeFactory scopeFactory, 
             }
 
             var reason = $"{item.Provider} {Label(meter.Window)} {Math.Round(meter.Percent!.Value)}%";
+            // Re-check right before writing so a manual resume that landed since the first read wins.
+            // SetAutoPaused clears the suppression window, so it must not run against a freshly resumed row.
+            if (!IsEligible(providers.Find(item.Provider), now))
+            {
+                continue;
+            }
+
             providers.SetAutoPaused(item.Provider, reason, meter.ResetsAt);
             DFLogger.LogOutput(DFLogLevel.INFO, Category,
                 $"Provider '{item.Provider}' auto-paused: {reason}; bar resets {meter.ResetsAt?.ToString("o") ?? "unknown"}");
         }
     }
+
+    private static bool IsEligible(LlmProviderItem? row, DateTime now) =>
+        row is not null && !row.Disabled && !row.Paused && !row.AutoPaused
+        && !(row.AutoPauseSuppressedUntil.HasValue && row.AutoPauseSuppressedUntil.Value > now);
 
     private static string Label(string window) => window switch
     {
