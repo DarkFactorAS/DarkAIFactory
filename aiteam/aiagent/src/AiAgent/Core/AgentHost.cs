@@ -85,6 +85,9 @@ public sealed class AgentHost(
         {
             while (!cancellationToken.IsCancellationRequested)
             {
+                // Check for a shutdown request first, so a request recorded between cycles is seen before the scan
+                // and no new loop is started (Reconcile starts nothing while shutting down).
+                CheckShutdown(runCancellation);
                 try
                 {
                     Reconcile(runToken);
@@ -94,7 +97,6 @@ public sealed class AgentHost(
                     DFLogger.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Scanning agents failed: {exception.Message}");
                 }
 
-                CheckShutdown(runCancellation);
                 if (_shuttingDown && _loops.Values.All(entry => entry.Task.IsCompleted))
                 {
                     break;
