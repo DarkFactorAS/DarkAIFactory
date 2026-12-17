@@ -46,6 +46,7 @@ public sealed class StatusOrderEndpointsTests
         builder.Services.AddSingleton<IStatusOrderStore>(store);
         builder.Services.AddSingleton<IAiLabelsStore>(new NoopLabelsStore());
         builder.Services.AddSingleton(settings);
+        builder.Services.AddMissingNoopStores();
         var app = builder.Build();
         app.UseAuthentication();
         app.UseAuthorization();
