@@ -69,7 +69,7 @@ jobs:
     needs: [prepare-config]
     permissions:
       contents: read
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-config-deploy.yml@v1.9
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-config-deploy.yml@v1.10
     with:
       environment: ${{ inputs.environment == 'production' && 'production' || 'staging' }}
       config_source_path: aiteam/aiagent/ConfigTemplates

@@ -69,7 +69,7 @@ git submodule update --init --recursive
 Pushes to `main` and pull requests run the aiagent and aidashboard .NET and Docker
 workflows in [.github/workflows](.github/workflows). The aiagent .NET workflow
 also builds/tests dbmigration. Docker CI uses the shared
-`infrastructure-docker-ci.yml@v1.8` workflow from `DarkFactorAS/Infrastructure`.
+`infrastructure-docker-ci.yml@v1.10` workflow from `DarkFactorAS/Infrastructure`.
 
 ### Security scanning (Snyk)
 

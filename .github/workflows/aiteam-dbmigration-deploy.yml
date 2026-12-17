@@ -37,7 +37,7 @@ jobs:
     permissions:
       contents: read
       actions: write
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-build-image.yml@v1.9
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-build-image.yml@v1.10
     with:
       project_path: aiteam/aiteam-dbmigration
       # Keep the legacy name: the container name is derived from project_name and
@@ -66,7 +66,7 @@ jobs:
     name: Generate migration config
     permissions:
       contents: read
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-config-deploy.yml@v1.9
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-config-deploy.yml@v1.10
     with:
       environment: ${{ inputs.environment }}
       config_source_path: aiteam/aiteam-dbmigration/ConfigTemplates
