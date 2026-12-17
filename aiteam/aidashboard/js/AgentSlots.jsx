@@ -112,8 +112,14 @@ const STRIP_FILL = {
   idle: "bg-blue-100 dark:bg-blue-900",
 };
 
-// Non-color status cues so the state is not conveyed by color or the hover tooltip alone.
-const STRIP_STATE_TEXT = { disabled: "disabled", offline: "offline", idle: "idle" };
+// Non-colour state cues so state is not conveyed by colour alone (hidden from screen readers;
+// the sr-only description carries the text).
+const STRIP_SYMBOL = {
+  working: "▶",
+  disabled: "⏸",
+  offline: "✕",
+  idle: "○",
+};
 
 // Error details may contain sensitive data: only logged-in users see them (DFAI-359), same as ErrorIcon.
 // The strip tooltip lists the error lines after the "Capabilities:" line, so drop everything after it.
@@ -152,19 +158,16 @@ function AgentNameStrip({ agents, nowMs }) {
               (entry.error ? "border-red-500" : "border-transparent")
             }
           >
+            <span data-testid="agent-strip-state-cue" aria-hidden="true">
+              {STRIP_SYMBOL[entry.state] ?? STRIP_SYMBOL.idle}{" "}
+            </span>
             {entry.name}
             <span id={descId} className="sr-only">
               {stripTooltip(entry, canEdit)}
             </span>
             {working && <span className="sr-only"> (active)</span>}
-            {STRIP_STATE_TEXT[entry.state] && (
-              <span data-testid="agent-strip-state"> ({STRIP_STATE_TEXT[entry.state]})</span>
-            )}
             {entry.error && (
-              <span data-testid="agent-strip-error-cue">
-                <span aria-hidden="true"> ⚠</span>
-                <span> (error)</span>
-              </span>
+              <span data-testid="agent-strip-error-cue" aria-hidden="true"> ⚠</span>
             )}
           </span>
         );

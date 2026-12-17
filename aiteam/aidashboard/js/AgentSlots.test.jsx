@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import AgentSlots from "./AgentSlots.jsx";
 import { POLL_INTERVAL_MS, compareAgents } from "./agentApi.js";
 
@@ -131,13 +131,22 @@ it("small renders agent names in compareAgents order with states", async () => {
   expect(screen.queryAllByTestId("agent-card")).toHaveLength(0);
   const chips = screen.getAllByTestId("agent-strip-agent");
   const expected = [...list].sort(compareAgents).map((a) => a.name);
-  expect(chips.map((c) => c.firstChild.textContent)).toEqual(expected);
+  const name = (chip) => Array.from(chip.childNodes)
+    .filter((node) => node.nodeType === Node.TEXT_NODE)
+    .map((node) => node.textContent)
+    .join("")
+    .trim();
+  expect(chips.map(name)).toEqual(expected);
   const visibleText = (chip) => Array.from(chip.childNodes)
     .filter((node) => node.nodeType === Node.TEXT_NODE || !node.classList.contains("sr-only"))
     .map((node) => node.textContent)
     .join("");
-  expect(chips.map(visibleText)).toEqual(["agent1", "agent2 (idle)", "agent3 (disabled)", "agent4 (offline)"]);
-  const byName = Object.fromEntries(chips.map((c) => [c.firstChild.textContent, c]));
+  expect(chips.map(visibleText)).toEqual(["▶ agent1", "○ agent2", "⏸ agent3", "✕ agent4"]);
+  expect(screen.queryByTestId("agent-strip-state")).toBeNull();
+  for (const chip of chips) {
+    expect(within(chip).getByTestId("agent-strip-state-cue").getAttribute("aria-hidden")).toBe("true");
+  }
+  const byName = Object.fromEntries(chips.map((c) => [name(c), c]));
   expect(byName.agent1.getAttribute("data-state")).toBe("working");
   expect(byName.agent2.getAttribute("data-state")).toBe("idle");
   expect(byName.agent3.getAttribute("data-state")).toBe("disabled");
@@ -167,6 +176,10 @@ it("small marks agents with a fresh error with a red outline", async () => {
   expect(a.className).toContain("border-red-500");
   expect(b.getAttribute("data-error")).toBe("false");
   expect(b.className).not.toContain("border-red-500");
+  const cue = within(a).getByTestId("agent-strip-error-cue");
+  expect(cue.textContent).toContain("⚠");
+  expect(a.textContent).not.toContain("(error)");
+  expect(within(b).queryByTestId("agent-strip-error-cue")).toBeNull();
 });
 
 it("small shows No agents when empty", async () => {
