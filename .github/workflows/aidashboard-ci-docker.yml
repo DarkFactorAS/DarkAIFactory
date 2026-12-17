@@ -21,7 +21,7 @@ on:
 jobs:
   build:
     name: Build Docker Image
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-ci.yml@v1.8
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-ci.yml@v1.10
     with:
       project_path: "aiteam/aidashboard"
       project_name: "aidashboard"

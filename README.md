@@ -69,7 +69,7 @@ git submodule update --init --recursive
 Pushes to `main` and pull requests run the aiagent and aidashboard .NET and Docker
 workflows in [.github/workflows](.github/workflows). The aiagent .NET workflow
 also builds/tests dbmigration. Docker CI uses the shared
-`infrastructure-docker-ci.yml@v1.8` workflow from `DarkFactorAS/Infrastructure`.
+`infrastructure-docker-ci.yml@v1.10` workflow from `DarkFactorAS/Infrastructure`.
 
 ### Security scanning (Snyk)
 
@@ -113,7 +113,7 @@ The aiagent containers use `--restart on-failure`, so a shutdown from the dashbo
 keeps them stopped until the next deploy or a `docker start`. A crash still restarts them. After a
 host or Docker daemon reboot, containers that exited cleanly stay down.
 
-The [AI dashboard](.github/workflows/aidashboard-deploy.yml) deployment workflow is pinned to Infrastructure `v1.9`. That tag no
+The [AI dashboard](.github/workflows/aidashboard-deploy.yml) deployment workflow is pinned to Infrastructure `v1.10`. That tag no
 longer has `infrastructure-server-deploy.yml` (removed in `v1.8`), so the
 dashboard builds its image with `infrastructure-docker-build-image.yml` and
 runs it with `infrastructure-docker-deploy.yml` on the
