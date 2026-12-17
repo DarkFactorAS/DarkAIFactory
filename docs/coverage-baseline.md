@@ -33,6 +33,8 @@ Measured with `coverlet.runsettings` (.NET) and `npm run test:coverage` (JS). SQ
 | Runner | 481 | 448 | 93.1% | 78.9% |
 | shared | 1117 | 550 | 49.2% | 39.2% |
 
+Note (DFAI-635): `AiAgent / Core` already has 92.8% line coverage in this baseline (at least 90%), so no tests or code changes were needed for it. After: 92.8% (unchanged).
+
 ## aidashboard C# by folder
 
 | Name | Coverable lines | Covered lines | Line % | Branch % |
