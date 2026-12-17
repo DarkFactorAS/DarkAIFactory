@@ -82,15 +82,56 @@ public sealed class GitRunnerTests : IDisposable
         Assert.Equal(1, result.ExitCode);
     }
 
+    private static async Task<string> CreateSourceRepositoryAsync(string path)
+    {
+        Directory.CreateDirectory(path);
+        await File.WriteAllTextAsync(Path.Combine(path, "a.txt"), "a");
+        foreach (var args in new[]
+                 {
+                     new[] { "init", "--quiet" }, new[] { "add", "a.txt" },
+                     new[] { "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "init" }
+                 })
+        {
+            var info = new System.Diagnostics.ProcessStartInfo("git")
+            {
+                WorkingDirectory = path, RedirectStandardError = true, RedirectStandardOutput = true
+            };
+            foreach (var arg in args)
+            {
+                info.ArgumentList.Add(arg);
+            }
+
+            using var process = System.Diagnostics.Process.Start(info)!;
+            await process.WaitForExitAsync();
+            Assert.Equal(0, process.ExitCode);
+        }
+
+        return path;
+    }
+
     [Fact]
-    public async Task CloneUsesSeparateMetadataAndReplacesStaleDirectory()
+    public async Task CloneRejectsTheFileTransportEvenForAValidLocalRepository()
+    {
+        var runner = new GitRunner("secret", MetadataRoot);
+        var source = await CreateSourceRepositoryAsync(Path.Combine(root, "source"));
+        var target = Path.Combine(Work, "checkout");
+
+        // The source is a valid repository, so the only reason for failure is the transport policy.
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            runner.RunAsync(Work, ["clone", "--quiet", "--", source, target], true, CancellationToken.None));
+        Assert.Contains("transport 'file' not allowed", exception.Message);
+        Assert.False(File.Exists(Path.Combine(target, "a.txt")));
+    }
+
+    [Fact]
+    public async Task CloneReplacesStaleMetadataDirectory()
     {
         var runner = new GitRunner("secret", MetadataRoot);
         var target = Path.Combine(Work, "checkout");
         Directory.CreateDirectory(MetadataFor(target));
         await File.WriteAllTextAsync(Path.Combine(MetadataFor(target), "stale"), "x");
 
-        // The file protocol is not allowed, so the clone fails without any network access.
+        // The clone itself fails (no network); the stale metadata must be removed before git runs.
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             runner.RunAsync(Work, ["clone", "--quiet", "--", Path.Combine(root, "nothing"), target], true,
                 CancellationToken.None));
