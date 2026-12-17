@@ -120,7 +120,7 @@ it("medium renders cards with chips and status badge, no model line", async () =
   expect(screen.queryByText(/x \/ m/)).toBeNull();
 });
 
-it("small renders only agent names in compareAgents order with states", async () => {
+it("small renders agent names in compareAgents order with states", async () => {
   const list = [
     mk(1, "agent1", ["Builder"], { state: "Running", heartbeatAt: fresh, currentCapability: "Builder", currentIssueKey: "DFAI-560" }),
     mk(2, "agent2", ["Builder", "Planning"], idle),
@@ -131,11 +131,13 @@ it("small renders only agent names in compareAgents order with states", async ()
   expect(screen.queryAllByTestId("agent-card")).toHaveLength(0);
   const chips = screen.getAllByTestId("agent-strip-agent");
   const expected = [...list].sort(compareAgents).map((a) => a.name);
-  expect(chips.map((c) => c.textContent.replace(" (active)", ""))).toEqual(expected);
-  for (const name of ["Builder", "Planning", "Review", "×"]) {
-    expect(screen.queryByText(new RegExp(name))).toBeNull();
-  }
-  const byName = Object.fromEntries(chips.map((c) => [c.textContent.replace(" (active)", ""), c]));
+  expect(chips.map((c) => c.firstChild.textContent)).toEqual(expected);
+  const visibleText = (chip) => Array.from(chip.childNodes)
+    .filter((node) => node.nodeType === Node.TEXT_NODE || !node.classList.contains("sr-only"))
+    .map((node) => node.textContent)
+    .join("");
+  expect(chips.map(visibleText)).toEqual(["agent1", "agent2 (idle)", "agent3 (disabled)", "agent4 (offline)"]);
+  const byName = Object.fromEntries(chips.map((c) => [c.firstChild.textContent, c]));
   expect(byName.agent1.getAttribute("data-state")).toBe("working");
   expect(byName.agent2.getAttribute("data-state")).toBe("idle");
   expect(byName.agent3.getAttribute("data-state")).toBe("disabled");
@@ -145,6 +147,11 @@ it("small renders only agent names in compareAgents order with states", async ()
   expect(title).toContain("Working");
   expect(title).toContain("DFAI-560");
   expect(title).toContain("Builder");
+  for (const chip of chips) {
+    const description = document.getElementById(chip.getAttribute("aria-describedby"));
+    expect(description.className).toContain("sr-only");
+    expect(description.textContent).toBe(chip.getAttribute("title"));
+  }
   expect(screen.queryByTestId("agent-strip-offline")).toBeNull();
   expect(screen.queryByTestId("agent-strip-error")).toBeNull();
   expect(screen.queryByTestId("agent-strip-capability")).toBeNull();
