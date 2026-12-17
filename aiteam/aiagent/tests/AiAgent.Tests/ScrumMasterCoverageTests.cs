@@ -65,6 +65,7 @@ public sealed class ScrumMasterCoverageTests
         Assert.Equal(expected, merged);
         Assert.Equal("/repos/o/r/pulls/7", handler.Request!.RequestUri!.AbsolutePath);
         Assert.Equal("Bearer", handler.Request.Headers.Authorization!.Scheme);
+        Assert.Equal("tok", handler.Request.Headers.Authorization!.Parameter);
     }
 
     [Fact]
