@@ -11,7 +11,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   test: {
     environment: "jsdom",
-    include: ["js/**/*.test.jsx"],
+    include: ["js/**/*.test.{js,jsx}"],
     coverage: {
       provider: "v8",
       reporter: ["text", "json-summary", "cobertura"],
