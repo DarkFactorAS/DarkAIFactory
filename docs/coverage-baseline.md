@@ -79,3 +79,11 @@ All source files of this module are excluded (Program.cs and Repository/*.cs are
 | aidashboard C# / Providers | 607 | 583 | 88.8% | 96.0% |
 
 Added `JiraBoardClientTests` (fake HTTP handler for Jira, `AutoPauseOptions`). `Providers` is now above the 90% target and drops off the list above.
+
+## After (DFAI-634)
+
+| Folder | Line % before | Line % after (Coverable / Covered) |
+|---|---:|---:|
+| AiAgent / Capabilities/ScrumMaster | 86.4% | 100.0% (81 / 81) |
+
+Added `ScrumMasterCoverageTests` (config factory, tracking URL parsing/validation, `GitHubMergeChecker` with a stub HTTP handler). No production code changed.
