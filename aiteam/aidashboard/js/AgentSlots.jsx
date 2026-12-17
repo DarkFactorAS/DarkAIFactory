@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import AgentMetrics from "./AgentMetrics.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
 import { useAuth } from "./auth.jsx";
@@ -128,14 +128,18 @@ function stripTooltip(entry, canEdit) {
 function AgentNameStrip({ agents, nowMs }) {
   const { canEdit } = useAuth();
   const entries = agentStrip(agents, nowMs);
+  const idPrefix = useId();
   return (
     <div data-testid="agent-strip" className="flex flex-wrap items-center gap-1">
       {entries.length === 0 && <span className="text-xs text-slate-500 dark:text-slate-400">No agents</span>}
       {entries.map((entry) => {
         const working = entry.state === "working";
+        const descId = `${idPrefix}-${entry.key}-desc`;
         return (
           <span
             key={entry.key}
+            tabIndex={0}
+            aria-describedby={descId}
             data-testid="agent-strip-agent"
             data-state={entry.state}
             data-error={entry.error ? "true" : "false"}
@@ -149,6 +153,9 @@ function AgentNameStrip({ agents, nowMs }) {
             }
           >
             {entry.name}
+            <span id={descId} className="sr-only">
+              {stripTooltip(entry, canEdit)}
+            </span>
             {working && <span className="sr-only"> (active)</span>}
             {STRIP_STATE_TEXT[entry.state] && (
               <span data-testid="agent-strip-state"> ({STRIP_STATE_TEXT[entry.state]})</span>
