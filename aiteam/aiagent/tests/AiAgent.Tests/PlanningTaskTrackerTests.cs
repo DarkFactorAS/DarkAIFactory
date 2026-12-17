@@ -15,7 +15,13 @@ public sealed class PlanningTaskTrackerTests
 
         public IReadOnlyList<WorkTask> Search(TaskQuery query) => [.. Tasks.Values];
         public WorkTask? Find(string key) => Tasks.GetValueOrDefault(key);
-        public WorkTask? FindByCorrelation(string projectKey, string correlationId) => Correlated;
+        public (string ProjectKey, string CorrelationId)? ExpectedCorrelation { get; set; }
+        public List<(string ProjectKey, string CorrelationId)> CorrelationLookups { get; } = [];
+        public WorkTask? FindByCorrelation(string projectKey, string correlationId)
+        {
+            CorrelationLookups.Add((projectKey, correlationId));
+            return ExpectedCorrelation == (projectKey, correlationId) ? Correlated : null;
+        }
         public WorkTask Create(NewWorkTask task)
         {
             Created.Add(task);
@@ -126,8 +132,11 @@ public sealed class PlanningTaskTrackerTests
     {
         var store = new FakeStore();
         var tracker = new PlanningTaskTracker(store);
+        store.ExpectedCorrelation = ("P", "c");
         Assert.Null(await tracker.FindTaskByCorrelationIdAsync("P", "c", CancellationToken.None));
         store.Correlated = FakeStore.Make("P-7", "x");
         Assert.Equal("P-7", await tracker.FindTaskByCorrelationIdAsync("P", "c", CancellationToken.None));
+        Assert.Null(await tracker.FindTaskByCorrelationIdAsync("c", "P", CancellationToken.None));
+        Assert.Equal([("P", "c"), ("P", "c"), ("c", "P")], store.CorrelationLookups);
     }
 }
