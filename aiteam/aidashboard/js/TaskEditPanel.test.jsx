@@ -6,7 +6,10 @@ const request = vi.hoisted(() => vi.fn());
 vi.mock("./TaskEditor.jsx", () => ({ request }));
 import TaskEditPanel from "./TaskEditPanel.jsx";
 
-beforeEach(() => request.mockResolvedValue(null));
+beforeEach(() => {
+  request.mockReset();
+  request.mockResolvedValue(null);
+});
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
