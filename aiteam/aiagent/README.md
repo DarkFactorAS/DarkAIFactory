@@ -422,3 +422,7 @@ cases: a capability throws in `AgentLoop` (with the issue claimed by that run, i
 through the one helper `AgentContext.ReportError`. The message goes through `ErrorMessageSanitizer`: first line only, at
 most 300 characters, URLs, tokens and file paths removed. `ClearError` runs after a capability completes a cycle without
 reporting a failure. The dashboard hides errors older than 24 hours. Requires dbmigration `AgentTables` 19.
+
+## Unit test coverage
+
+See [Unit test coverage](../../README.md#unit-test-coverage) in the root README.

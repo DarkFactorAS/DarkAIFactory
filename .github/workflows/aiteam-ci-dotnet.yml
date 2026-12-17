@@ -35,7 +35,7 @@ jobs:
         run: dotnet build aiteam/aiagent/src/AiAgent/AiAgent.csproj --no-restore -c Release
 
       - name: Unit tests
-        run: dotnet test aiteam/aiagent/tests/AiAgent.Tests/AiAgent.Tests.csproj --no-restore -c Release
+        run: dotnet test aiteam/aiagent/tests/AiAgent.Tests/AiAgent.Tests.csproj --no-restore -c Release --settings aiteam/coverlet.runsettings --collect:"XPlat Code Coverage" --results-directory coverage/aiagent
 
       - name: Restore aiteam-dbmigration
         env:
@@ -47,7 +47,30 @@ jobs:
         run: dotnet build aiteam/aiteam-dbmigration/src/aiteam-dbmigration/aiteam-dbmigration.csproj --no-restore -c Release
 
       - name: Test aiteam-dbmigration
-        run: dotnet test aiteam/aiteam-dbmigration/tests/aiteam-dbmigration.Tests/aiteam-dbmigration.Tests.csproj --no-restore -c Release
+        run: dotnet test aiteam/aiteam-dbmigration/tests/aiteam-dbmigration.Tests/aiteam-dbmigration.Tests.csproj --no-restore -c Release --settings aiteam/coverlet.runsettings --collect:"XPlat Code Coverage" --results-directory coverage/aiagent/dbmigration
+
+      - name: Install reportgenerator
+        if: always()
+        continue-on-error: true
+        run: dotnet tool install -g dotnet-reportgenerator-globaltool
+
+      - name: Coverage report
+        if: always()
+        continue-on-error: true
+        run: reportgenerator -reports:coverage/**/coverage.cobertura.xml -targetdir:coverage-report -reporttypes:'MarkdownSummaryGithub;Cobertura;HtmlInline'
+
+      - name: Coverage summary
+        if: always()
+        continue-on-error: true
+        run: cat coverage-report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-aiagent
+          path: coverage-report
 
   aidashboard:
     name: Build and Test AIDashboard (.NET)
@@ -71,4 +94,27 @@ jobs:
         run: dotnet build aiteam/aidashboard/aidashboard.csproj --no-restore -c Release
 
       - name: Unit tests
-        run: dotnet test aiteam/aidashboard/tests/aidashboard.Tests.csproj --no-restore -c Release
+        run: dotnet test aiteam/aidashboard/tests/aidashboard.Tests.csproj --no-restore -c Release --settings aiteam/coverlet.runsettings --collect:"XPlat Code Coverage" --results-directory coverage/aidashboard
+
+      - name: Install reportgenerator
+        if: always()
+        continue-on-error: true
+        run: dotnet tool install -g dotnet-reportgenerator-globaltool
+
+      - name: Coverage report
+        if: always()
+        continue-on-error: true
+        run: reportgenerator -reports:coverage/**/coverage.cobertura.xml -targetdir:coverage-report -reporttypes:'MarkdownSummaryGithub;Cobertura;HtmlInline'
+
+      - name: Coverage summary
+        if: always()
+        continue-on-error: true
+        run: cat coverage-report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-aidashboard
+          path: coverage-report
