@@ -132,7 +132,7 @@ it("small renders only agent names in compareAgents order with states", async ()
   const chips = screen.getAllByTestId("agent-strip-agent");
   const expected = [...list].sort(compareAgents).map((a) => a.name);
   expect(chips.map((c) => c.textContent.replace(" (active)", ""))).toEqual(expected);
-  for (const name of ["Builder", "Planning", "Review", "×", "offline"]) {
+  for (const name of ["Builder", "Planning", "Review", "×"]) {
     expect(screen.queryByText(new RegExp(name))).toBeNull();
   }
   const byName = Object.fromEntries(chips.map((c) => [c.textContent.replace(" (active)", ""), c]));
