@@ -3,7 +3,7 @@
 Date: 2026-12-17  
 Commit: DFAI-631 workspace, built on `aiagent/parent/DFAI-624` (commit hash unavailable: workspace has no usable Git metadata)
 
-Measured with `coverlet.runsettings` (.NET) and `npm run test:coverage` (JS). SQL code (repositories) and `Program.cs` are excluded. `shared` code is counted inside the AiAgent and aidashboard C# modules. JS coverage only covers files exercised by the vitest component tests (`*.test.jsx`); the `node --test` unit tests are not included.
+Measured with `coverlet.runsettings` (.NET) and `npm run test:coverage` (JS). SQL code (repositories) and `Program.cs` are excluded. `shared` code is counted inside the AiAgent and aidashboard C# modules. JS coverage covers all files exercised by vitest (`*.test.jsx` and `*.test.js`). The former `node --test` unit tests (`*.test.mjs`) were ported to vitest in DFAI-639, so they are now included.
 
 ## Modules
 
@@ -14,6 +14,15 @@ Measured with `coverlet.runsettings` (.NET) and `npm run test:coverage` (JS). SQ
 | aiteam-dbmigration | 0 | 0 | n/a | n/a |
 | aidashboard JS | 9164 | 5165 | 56.4% | 72.9% |
 | **Combined total** | 16900 | 10726 | 63.5% | 67.3% |
+
+## After (DFAI-639: aidashboard JS to 90%)
+
+| Name | Coverable lines | Covered lines | Line % (before) | Line % (after) | Branch % (after) |
+|---|---:|---:|---:|---:|---:|
+| aidashboard JS | 9164 | 8546 | 56.4% | 93.3% | 88.4% |
+| **Combined total** (other modules unchanged) | 16900 | 14107 | 63.5% | 83.5% | n/a |
+
+The JS row above replaces the "Before" values in the tables in this document. The combined branch percentage was not recomputed.
 
 ## AiAgent by folder
 
@@ -63,7 +72,6 @@ All source files of this module are excluded (Program.cs and Repository/*.cs are
 | AiAgent / Providers | 33 | 8 | 24.2% | 0.0% |
 | AiAgent / shared | 1117 | 550 | 49.2% | 39.2% |
 | AiAgent / Capabilities/Jira | 82 | 43 | 52.4% | 43.8% |
-| aidashboard JS / js (flat, no subfolders) | 9164 | 5165 | 56.4% | 72.9% |
 | AiAgent / GitHub | 36 | 23 | 63.9% | 64.3% |
 | AiAgent / Capabilities/Builder | 188 | 150 | 79.8% | 81.5% |
 | AiAgent / Metrics | 181 | 152 | 84.0% | 75.8% |
