@@ -45,4 +45,11 @@ public sealed class MergeConflictPromptBuilderTests
         Assert.DoesNotContain("\n- evil.cs", prompt);
         Assert.Contains("'main' (base)", prompt);
     }
+
+    [Fact]
+    public void TooManyConflictedFilesThrows()
+    {
+        var files = Enumerable.Range(0, MergeConflictPromptBuilder.MaxFiles + 1).Select(i => $"f{i}.cs").ToList();
+        Assert.Throws<ArgumentException>(() => MergeConflictPromptBuilder.Build("K-1", "main", "head", files));
+    }
 }
