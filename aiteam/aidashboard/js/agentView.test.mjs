@@ -18,12 +18,10 @@ const {
   AGENT_VIEWS,
   AGENT_VIEW_STORAGE_KEY,
   agentViewFields,
-  capabilityStrip,
-  capabilityTooltip,
+  agentStrip,
   normalizeAgentView,
   readStoredAgentView,
   storeAgentView,
-  stripProblems,
 } = await import("./agentView.js");
 
 function withStorage(initial, fn) {
@@ -97,57 +95,67 @@ const STALE = "2026-01-01T11:00:00Z";
 const caps = (...names) => names.map((name) => ({ capability: name, enabled: true }));
 const mk = (name, capabilities, status, enabled = true) => ({ name, enabled, capabilities, status });
 
-test("capabilityStrip uses the fixed order regardless of agent order", () => {
-  const agents = [mk("b", caps("Jira", "Zeta", "Review")), mk("a", caps("builder", "Alpha", "ScrumMaster"))];
-  assert.deepEqual(capabilityStrip(agents, NOW).map((e) => e.capability), ["ScrumMaster", "Builder", "Review", "Jira", "Alpha", "Zeta"]);
-  assert.deepEqual(capabilityStrip(null, NOW), []);
+const RUNNING = { state: "Running", heartbeatAt: FRESH, currentIssueKey: "DFAI-1" };
+const strip1 = (agent) => agentStrip([agent], NOW)[0];
+
+test("agentStrip states", () => {
+  assert.equal(strip1(mk("a", [], { state: "Idle", heartbeatAt: FRESH }, false)).state, "disabled");
+  assert.equal(strip1(mk("a", [], RUNNING)).state, "working");
+  assert.equal(strip1(mk("a", [], { state: "Idle", heartbeatAt: STALE })).state, "offline");
+  assert.equal(strip1(mk("a", [], { state: "Idle", heartbeatAt: FRESH })).state, "idle");
+  assert.equal(strip1(mk("a", [], { state: "Stopping", heartbeatAt: FRESH })).state, "idle");
 });
 
-test("two builders give count 2 with sorted workers", () => {
-  const agents = [mk("b", caps("Builder")), mk("a", caps("Builder"))];
-  const [e] = capabilityStrip(agents, NOW);
-  assert.equal(e.capability, "Builder");
-  assert.equal(e.count, 2);
-  assert.equal(e.active, false);
-  assert.deepEqual(e.workers.map((w) => w.agent), ["a", "b"]);
+test("agentStrip precedence", () => {
+  assert.equal(strip1(mk("a", [], null, false)).state, "disabled");
+  assert.equal(strip1(mk("a", [], { ...RUNNING, heartbeatAt: STALE })).state, "offline");
 });
 
-test("running capability is added even when not listed as enabled", () => {
-  const agent = mk("a", [{ capability: "Builder", enabled: true }, { capability: "Merge", enabled: false }],
-    { state: "Running", heartbeatAt: FRESH, currentCapability: "merge", currentIssueKey: "DFAI-560" });
-  const strip = capabilityStrip([agent], NOW);
-  const merge = strip.find((e) => e.capability === "Merge");
-  assert.equal(merge.active, true);
-  assert.deepEqual(merge.workers, [{ agent: "a", issueKey: "DFAI-560", active: true }]);
-  assert.equal(strip.find((e) => e.capability === "Builder").workers[0].issueKey, null);
+test("agentStrip error flag", () => {
+  const lastError = { message: "boom" };
+  assert.equal(strip1(mk("a", [], { ...RUNNING, lastError })).error, true);
+  assert.equal(strip1(mk("a", [], { state: "Idle", heartbeatAt: FRESH, lastError })).error, true);
+  assert.equal(strip1(mk("a", [], { state: "Idle", heartbeatAt: STALE, lastError })).error, false);
+  assert.equal(strip1(mk("a", [], { state: "Idle", heartbeatAt: FRESH, lastError }, false)).error, false);
+  assert.equal(strip1(mk("a", [], { state: "Idle", heartbeatAt: FRESH })).error, false);
 });
 
-test("disabled agents contribute nothing; stale heartbeat is not active", () => {
-  const running = { state: "Running", heartbeatAt: FRESH, currentCapability: "Builder", currentIssueKey: "X-1" };
-  assert.deepEqual(capabilityStrip([mk("a", caps("Builder"), running, false)], NOW), []);
-  const [e] = capabilityStrip([mk("a", caps("Builder"), { ...running, heartbeatAt: STALE })], NOW);
-  assert.equal(e.active, false);
-  assert.equal(e.workers[0].issueKey, null);
-});
-
-test("capabilityTooltip lines", () => {
-  const entry = { workers: [
-    { agent: "agent1", issueKey: "DFAI-560", active: true },
-    { agent: "agent2", issueKey: null, active: true },
-    { agent: "agent3", issueKey: null, active: false },
-  ] };
-  assert.equal(capabilityTooltip(entry), "agent1: DFAI-560\nagent2: running\nagent3");
-});
-
-test("stripProblems finds offline agents and fresh errors", () => {
+test("agentStrip sorts like compareAgents without mutating input", () => {
   const agents = [
-    mk("c", [], { state: "Idle", heartbeatAt: STALE }),
-    mk("a", [], null),
-    mk("b", [], { state: "Idle", heartbeatAt: FRESH, lastError: { message: "boom" } }),
-    mk("d", [], { state: "Idle", heartbeatAt: FRESH }),
-    mk("e", [], null, false),
+    { ...mk("c", []), id: 3, sort_order: 1 },
+    { ...mk("b", []), id: 2 },
+    { ...mk("a", []), id: 1 },
+    { ...mk("z", []), id: 4, sort_order: 0 },
   ];
-  assert.deepEqual(stripProblems(agents, NOW), { offline: ["a", "c"], errors: [{ agent: "b", error: { message: "boom" } }] });
-  assert.deepEqual(stripProblems([agents[3]], NOW), { offline: [], errors: [] });
-  assert.deepEqual(stripProblems(null, NOW), { offline: [], errors: [] });
+  const before = agents.map((a) => a.name);
+  assert.deepEqual(agentStrip(agents, NOW).map((e) => e.name), ["z", "c", "a", "b"]);
+  assert.deepEqual(agentStrip(agents, NOW).map((e) => e.key), [4, 3, 1, 2]);
+  assert.deepEqual(agents.map((a) => a.name), before);
+});
+
+test("agentStrip handles null, empty and null entries; key falls back to name", () => {
+  assert.deepEqual(agentStrip(null, NOW), []);
+  assert.deepEqual(agentStrip(undefined, NOW), []);
+  assert.deepEqual(agentStrip([], NOW), []);
+  const out = agentStrip([null, mk("a", []), undefined], NOW);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].key, "a");
+});
+
+test("agentStrip tooltips", () => {
+  const working = mk("a", [...caps("Builder", "Review"), { capability: "Merge", enabled: false }], RUNNING);
+  assert.equal(strip1(working).tooltip, "Status: Working\nIssue: DFAI-1\nCapabilities: Builder, Review");
+  assert.equal(strip1(mk("a", [], { state: "Idle", heartbeatAt: FRESH })).tooltip, "Status: Idle\nCapabilities: none");
+  assert.equal(strip1(mk("a", caps("Jira"), { state: "Stopping", heartbeatAt: FRESH })).tooltip, "Status: Stopping\nCapabilities: Jira");
+  assert.equal(strip1(mk("a", [], null, false)).tooltip, "Status: Disabled\nCapabilities: none");
+  assert.equal(strip1(mk("a", [], null)).tooltip, "Status: Offline\nCapabilities: none");
+  const withError = mk("a", caps("Builder"), {
+    state: "Idle",
+    heartbeatAt: FRESH,
+    lastError: { capability: "Builder", issueKey: "DFAI-2", message: "boom" },
+  });
+  assert.equal(
+    strip1(withError).tooltip,
+    "Status: Idle\nCapabilities: Builder\nCapability: Builder\nIssue: DFAI-2\nMessage: boom",
+  );
 });
