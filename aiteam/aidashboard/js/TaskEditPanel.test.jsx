@@ -28,11 +28,16 @@ test("saves summary and description once", async () => {
 
 test("shows save error and allows retry", async () => {
   request.mockRejectedValueOnce(new Error("nope"));
-  render(<TaskEditPanel task={{ key: "DF-1" }} onClose={() => {}} onSaved={() => {}} />);
+  const onSaved = vi.fn();
+  render(<TaskEditPanel task={{ key: "DF-1" }} onClose={() => {}} onSaved={onSaved} />);
   expect(screen.getByText("No labels")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "x" } });
   fireEvent.submit(screen.getByTestId("ai-task-edit-form"));
   expect((await screen.findByRole("alert")).textContent).toBe("nope");
+  expect(onSaved).not.toHaveBeenCalled();
+  fireEvent.submit(screen.getByTestId("ai-task-edit-form"));
+  await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+  expect(request).toHaveBeenCalledTimes(2);
 });
 
 test("removes a label, reports and hides it; errors are shown", async () => {
