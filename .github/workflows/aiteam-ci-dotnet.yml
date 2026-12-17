@@ -35,7 +35,7 @@ jobs:
         run: dotnet build aiteam/aiagent/src/AiAgent/AiAgent.csproj --no-restore -c Release
 
       - name: Unit tests
-        run: dotnet test aiteam/aiagent/tests/AiAgent.Tests/AiAgent.Tests.csproj --no-restore -c Release
+        run: dotnet test aiteam/aiagent/tests/AiAgent.Tests/AiAgent.Tests.csproj --no-restore -c Release --settings aiteam/coverlet.runsettings --collect:"XPlat Code Coverage" --results-directory coverage/aiagent
 
       - name: Restore aiteam-dbmigration
         env:
@@ -47,7 +47,27 @@ jobs:
         run: dotnet build aiteam/aiteam-dbmigration/src/aiteam-dbmigration/aiteam-dbmigration.csproj --no-restore -c Release
 
       - name: Test aiteam-dbmigration
-        run: dotnet test aiteam/aiteam-dbmigration/tests/aiteam-dbmigration.Tests/aiteam-dbmigration.Tests.csproj --no-restore -c Release
+        run: dotnet test aiteam/aiteam-dbmigration/tests/aiteam-dbmigration.Tests/aiteam-dbmigration.Tests.csproj --no-restore -c Release --settings aiteam/coverlet.runsettings --collect:"XPlat Code Coverage" --results-directory coverage/aiagent/dbmigration
+
+      - name: Install reportgenerator
+        if: always()
+        run: dotnet tool install -g dotnet-reportgenerator-globaltool
+
+      - name: Coverage report
+        if: always()
+        run: reportgenerator -reports:coverage/**/coverage.cobertura.xml -targetdir:coverage-report -reporttypes:'MarkdownSummaryGithub;Cobertura;HtmlInline'
+
+      - name: Coverage summary
+        if: always()
+        run: cat coverage-report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-aiagent
+          path: coverage-report
+          if-no-files-found: error
 
   aidashboard:
     name: Build and Test AIDashboard (.NET)
@@ -71,4 +91,56 @@ jobs:
         run: dotnet build aiteam/aidashboard/aidashboard.csproj --no-restore -c Release
 
       - name: Unit tests
-        run: dotnet test aiteam/aidashboard/tests/aidashboard.Tests.csproj --no-restore -c Release
+        run: dotnet test aiteam/aidashboard/tests/aidashboard.Tests.csproj --no-restore -c Release --settings aiteam/coverlet.runsettings --collect:"XPlat Code Coverage" --results-directory coverage/aidashboard
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: aiteam/aidashboard/package-lock.json
+
+      - name: Install JS dependencies
+        working-directory: aiteam/aidashboard
+        run: npm ci
+
+      - name: JS tests with coverage
+        working-directory: aiteam/aidashboard
+        run: npm run test:coverage
+
+      - name: Install reportgenerator
+        if: always()
+        run: dotnet tool install -g dotnet-reportgenerator-globaltool
+
+      - name: Coverage report
+        if: always()
+        run: reportgenerator -reports:coverage/**/coverage.cobertura.xml -targetdir:coverage-report -reporttypes:'MarkdownSummaryGithub;Cobertura;HtmlInline'
+
+      - name: Coverage summary
+        if: always()
+        run: cat coverage-report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: JS coverage report
+        if: always()
+        run: |
+          mkdir -p coverage-report/js
+          cp -r aiteam/aidashboard/coverage/. coverage-report/js/
+
+      - name: JS coverage summary
+        if: always()
+        run: |
+          {
+            echo "## JavaScript coverage"
+            if [ -f aiteam/aidashboard/coverage/coverage-summary.json ]; then
+              node -e 'const t=require("./aiteam/aidashboard/coverage/coverage-summary.json").total;console.log("| Metric | Covered |\n|---|---|");for(const k of ["lines","statements","functions","branches"])console.log("| "+k+" | "+t[k].pct+"% |")'
+            else
+              echo "No JS coverage report was produced."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-aidashboard
+          path: coverage-report
+          if-no-files-found: error

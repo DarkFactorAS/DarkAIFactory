@@ -290,7 +290,7 @@ public sealed class ActiveAiTaskService(
     }
 
     /// <summary>Formats a stored timestamp (UTC) as an ISO 8601 string with a Z suffix; null stays null.</summary>
-    internal static string? FormatWaitingSince(DateTime? value) => value is { } time
+    public static string? FormatWaitingSince(DateTime? value) => value is { } time
         ? (time.Kind == DateTimeKind.Local ? time.ToUniversalTime() : DateTime.SpecifyKind(time, DateTimeKind.Utc))
             .ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture)
         : null;

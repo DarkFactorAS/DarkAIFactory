@@ -1,0 +1,291 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+const request = vi.hoisted(() => vi.fn());
+vi.mock("./TaskEditor.jsx", () => ({ request }));
+vi.mock("./agentApi.js", async (orig) => ({
+  ...(await orig()),
+  approveTask: vi.fn(), closeTask: vi.fn(), mergeTask: vi.fn(), moveTask: vi.fn(), retryTask: vi.fn(), startTask: vi.fn(), wontFixTask: vi.fn(),
+}));
+const auth = vi.hoisted(() => ({ canEdit: true, openLogin: vi.fn() }));
+vi.mock("./auth.jsx", () => ({ useAuth: () => auth }));
+
+import * as api from "./agentApi.js";
+import TaskDetail, { MergeButton, NeedsCloserLookBadge, ReviewStuckBadge, formatCommentTime, hasFlag } from "./TaskDetail.jsx";
+
+let task;
+let comments;
+let config;
+let routes;
+beforeEach(() => {
+  window.localStorage.clear();
+  auth.canEdit = true;
+  task = { key: "DF-1", title: "Title", description: "Desc", step: "InProgress", flags: [], subtasks: [] };
+  comments = [];
+  config = { steps: [{ key: "InProgress", name: "In progress" }, { key: "Backlog", name: "Backlog" }], jiraBaseUrl: "http://j" };
+  routes = {};
+  request.mockImplementation(async (url, opts) => {
+    const handler = routes[`${opts?.method ?? "GET"} ${url}`];
+    if (handler) return handler(opts);
+    if (url === "/api/tasks/config") return config;
+    if (url === "/api/agent-tasks/DF-1") return { ...task };
+    if (url === "/api/tasks/DF-1/conversation") return comments;
+    return {};
+  });
+  for (const k of ["approveTask", "closeTask", "mergeTask", "moveTask", "retryTask", "startTask", "wontFixTask"]) api[k].mockResolvedValue({});
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  vi.useRealTimers();
+});
+
+const renderDetail = async (props = {}) => {
+  const onClose = vi.fn();
+  const onChanged = vi.fn();
+  const utils = render(<TaskDetail taskKey="DF-1" onClose={onClose} onChanged={onChanged} onOpenTask={props.onOpenTask} {...props} />);
+  await screen.findByTestId("task-detail-description");
+  return { onClose, onChanged, ...utils };
+};
+
+test("helpers and badges", () => {
+  expect(hasFlag(["A-b"], "a-B")).toBe(true);
+  expect(hasFlag(null, "x")).toBe(false);
+  expect(formatCommentTime("garbage")).toBe("");
+  expect(formatCommentTime("2024-01-02T03:04:00Z")).not.toBe("");
+  render(<><NeedsCloserLookBadge /><ReviewStuckBadge /></>);
+  expect(screen.getByTestId("ai-task-needs-closer-look-badge")).toBeTruthy();
+  expect(screen.getByTestId("ai-task-review-stuck-badge")).toBeTruthy();
+});
+
+test("MergeButton variants", () => {
+  const onMerge = vi.fn();
+  const { rerender } = render(<MergeButton requested />);
+  expect(screen.getByTestId("ai-task-merge-requested")).toBeTruthy();
+  rerender(<MergeButton onMerge={onMerge} busy />);
+  expect(screen.getByText("Requesting merge...")).toBeTruthy();
+  rerender(<MergeButton onMerge={onMerge} needsCloserLook busy />);
+  expect(screen.getByText("Requesting force merge...")).toBeTruthy();
+  expect(screen.getByTestId("ai-task-closer-look-warning").title).toContain("no further reason");
+  rerender(<MergeButton onMerge={onMerge} needsCloserLook autoMergeBlocked="CI red" />);
+  expect(screen.getByTestId("ai-task-closer-look-warning").title).toContain("CI red");
+  expect(screen.getByTestId("ai-task-auto-merge-blocked")).toBeTruthy();
+  fireEvent.click(screen.getByText("Force Merge"));
+  expect(onMerge).toHaveBeenCalled();
+});
+
+test("renders task, step name, jira link, subtasks and closes", async () => {
+  task.jiraKey = "J-5";
+  task.flags = ["aiagent-needs-clarification", "aiagent-review-stuck"];
+  task.subtasks = [{ key: "DF-2", summary: "Sub", done: true, step: "Done" }, { key: "DF-3", summary: "Sub 2" }];
+  const onOpenTask = vi.fn();
+  const { onClose } = await renderDetail({ onOpenTask });
+  await screen.findAllByText("In progress");
+  expect(screen.getByTestId("jira-link")).toBeTruthy();
+  expect(screen.getByTestId("task-detail-waiting")).toBeTruthy();
+  expect(screen.getByTestId("ai-task-review-stuck-badge")).toBeTruthy();
+  fireEvent.click(screen.getAllByTestId("task-detail-subtask")[0]);
+  expect(onOpenTask).toHaveBeenCalledWith("DF-2");
+  fireEvent.keyDown(window, { key: "Escape" });
+  fireEvent.click(screen.getByLabelText("Close"));
+  fireEvent.mouseDown(screen.getByTestId("task-detail").parentElement);
+  fireEvent.mouseDown(screen.getByTestId("task-detail"));
+  expect(onClose).toHaveBeenCalledTimes(3);
+});
+
+test("shows load errors and polls for updates", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  request.mockImplementation(async (url) => {
+    if (url === "/api/tasks/config") throw new Error("cfg");
+    throw new Error("down");
+  });
+  render(<TaskDetail taskKey="DF-1" onClose={() => {}} />);
+  await waitFor(() => expect(screen.getAllByRole("alert")[0].textContent).toContain("down"));
+  const before = request.mock.calls.length;
+  await act(async () => {
+    vi.advanceTimersByTime(15500);
+  });
+  expect(request.mock.calls.length).toBeGreaterThan(before);
+});
+
+test("anonymous users see a login prompt and read-only users a notice", async () => {
+  auth.canEdit = false;
+  const { unmount } = await renderDetail();
+  fireEvent.click(screen.getByText("Log in"));
+  expect(auth.openLogin).toHaveBeenCalled();
+  expect(screen.queryByTestId("task-detail-edit")).toBeNull();
+  unmount();
+  auth.canEdit = true;
+  await renderDetail({ readOnly: true });
+  expect(screen.getByTestId("task-detail-readonly")).toBeTruthy();
+  expect(screen.queryByTestId("task-actions")).toBeNull();
+});
+
+test("conversation: roles, collapse, reply quote and reply flow", async () => {
+  const long = Array.from({ length: 7 }, (_, i) => `line ${i}`).join("\n");
+  comments = [
+    { id: 1, author: "Agent", authorType: "Agent", body: "hello agent", created: "2024-01-01T10:00:00Z" },
+    { id: 2, author: "Me", authorType: "User", body: "reply\nsecond", created: "2024-01-01T10:01:00Z", replyToId: 1 },
+    { id: 3, author: "Sys", authorType: "System", body: "moved", created: "2024-01-01T10:02:00Z" },
+    { id: 4, author: "Agent", authorType: "Agent", body: long, created: "2024-01-01T10:03:00Z" },
+  ];
+  await renderDetail();
+  await screen.findAllByTestId("chat-message");
+  expect(screen.getByTestId("chat-reply-quote").textContent).toContain("Agent: hello agent");
+  expect(screen.getByTestId("chat-collapsed-preview").textContent).toBe("line 0");
+  fireEvent.click(screen.getAllByTestId("chat-toggle").at(-1));
+  expect(screen.getAllByTestId("chat-reply-button")).toHaveLength(2);
+  fireEvent.click(screen.getAllByTestId("chat-reply-button")[0]);
+  expect(screen.getByTestId("chat-replying-to")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Comment"), { target: { value: "answer" } });
+  routes["POST /api/tasks/DF-1/comments"] = () => ({ resumed: true });
+  fireEvent.click(screen.getByText("Send answer"));
+  await screen.findByText("Answer sent. The agent continues with the task.");
+  const call = request.mock.calls.find(([u, o]) => o?.method === "POST");
+  expect(JSON.parse(call[1].body)).toEqual({ text: "answer", replyToId: 1, mode: "quick-task" });
+  fireEvent.click(screen.getByLabelText("Comment")); // no-op
+});
+
+test("cancel reply, ctrl+enter, mode persistence and send errors", async () => {
+  comments = [{ id: 1, author: "Agent", authorType: "Agent", body: "q", created: "2024-01-01T10:00:00Z" }];
+  const { onChanged } = await renderDetail();
+  fireEvent.click(await screen.findByTestId("chat-reply-button"));
+  fireEvent.click(screen.getByLabelText("Cancel reply"));
+  expect(screen.queryByTestId("chat-replying-to")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "tech-discussion" } });
+  expect(window.localStorage.getItem("aiagent.composer.mode")).toBe("tech-discussion");
+  const area = screen.getByLabelText("Comment");
+  fireEvent.keyDown(area, { key: "Enter", ctrlKey: true }); // empty: ignored
+  fireEvent.change(area, { target: { value: "hi" } });
+  fireEvent.keyDown(area, { key: "a" });
+  fireEvent.keyDown(area, { key: "Enter", metaKey: true });
+  await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  const err = Object.assign(new Error("denied"), { status: 401 });
+  routes["POST /api/tasks/DF-1/comments"] = () => { throw err; };
+  fireEvent.change(area, { target: { value: "again" } });
+  fireEvent.click(screen.getByTestId("task-chat-send"));
+  expect((await screen.findByRole("alert")).textContent).toBe("denied");
+  expect(auth.openLogin).toHaveBeenCalled();
+});
+
+test("tech discussion: create AI tasks, errors, requested state", async () => {
+  window.localStorage.setItem("aiagent.composer.mode", "tech-discussion");
+  const { onChanged } = await renderDetail();
+  fireEvent.click(screen.getByTestId("task-create-tasks"));
+  await screen.findByText(/Create AI tasks requested/);
+  expect(onChanged).toHaveBeenCalled();
+  routes["POST /api/tasks/DF-1/create-tasks"] = () => { throw Object.assign(new Error("nope"), { status: 401 }); };
+  fireEvent.click(screen.getByTestId("task-create-tasks"));
+  expect((await screen.findByRole("alert")).textContent).toBe("nope");
+  cleanup();
+  task.flags = ["aiagent-create-tasks"];
+  await renderDetail();
+  expect(screen.getByText("Tasks requested").closest("button").disabled).toBe(true);
+});
+
+test("sparring: hint, approve plan and errors", async () => {
+  task.flags = ["aiagent-sparring", "aiagent-sparring-ready"];
+  await renderDetail();
+  expect(screen.getByTestId("task-sparring-hint")).toBeTruthy();
+  expect(screen.getByTestId("task-sparring-status")).toBeTruthy();
+  fireEvent.click(screen.getByTestId("task-approve-plan"));
+  await screen.findByText("Plan approved. The Tech lead creates the sub-tasks.");
+  routes["POST /api/tasks/DF-1/approve-plan"] = () => { throw Object.assign(new Error("bad"), { status: 401 }); };
+  fireEvent.click(screen.getByTestId("task-approve-plan"));
+  expect((await screen.findByRole("alert")).textContent).toBe("bad");
+  fireEvent.change(screen.getByLabelText("Comment"), { target: { value: "c" } });
+  fireEvent.click(screen.getByTestId("task-chat-send"));
+  await waitFor(() => expect(request.mock.calls.some(([u, o]) => u.endsWith("/comments") && JSON.parse(o.body).mode === "tech-discussion")).toBe(true));
+});
+
+test("clarification hint is shown", async () => {
+  task.flags = ["AIAGENT-NEEDS-CLARIFICATION"];
+  await renderDetail();
+  expect(screen.getByText(/asked for clarification/)).toBeTruthy();
+});
+
+test("edit panel opens and closes", async () => {
+  task.flags = ["lbl"];
+  const { onChanged } = await renderDetail();
+  fireEvent.click(screen.getByTestId("task-detail-edit"));
+  expect(screen.getByTestId("ai-task-edit-form")).toBeTruthy();
+  fireEvent.click(screen.getByTestId("ai-task-edit-remove-label-lbl"));
+  await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  fireEvent.submit(screen.getByTestId("ai-task-edit-form"));
+  await waitFor(() => expect(screen.queryByTestId("ai-task-edit-form")).toBeNull());
+  fireEvent.click(screen.getByTestId("task-detail-edit"));
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(screen.queryByTestId("ai-task-edit-form")).toBeNull();
+});
+
+test("task actions: move, start, approve, wontfix, working", async () => {
+  task.step = "Backlog";
+  task.flags = ["aiagent-awaiting-approval"];
+  const { onChanged } = await renderDetail();
+  fireEvent.change(await screen.findByTestId("ai-task-move-select"), { target: { value: "InProgress" } });
+  await waitFor(() => expect(api.moveTask).toHaveBeenCalledWith("DF-1", "InProgress"));
+  fireEvent.click(screen.getByTestId("ai-task-start-button"));
+  await waitFor(() => expect(api.startTask).toHaveBeenCalled());
+  fireEvent.click(screen.getByTestId("ai-task-approve-button"));
+  await waitFor(() => expect(api.approveTask).toHaveBeenCalled());
+  expect(onChanged).toHaveBeenCalled();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  fireEvent.click(screen.getByTestId("ai-task-wontfix-button"));
+  expect(api.wontFixTask).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId("ai-task-wontfix-button"));
+  await waitFor(() => expect(api.wontFixTask).toHaveBeenCalledWith("DF-1"));
+  confirm.mockRestore();
+  api.startTask.mockRejectedValueOnce(new Error(""));
+  fireEvent.click(screen.getByTestId("ai-task-start-button"));
+  expect((await screen.findAllByRole("alert")).some((a) => a.textContent === "start failed")).toBe(true);
+});
+
+test("task actions: failed retry/close and working hint", async () => {
+  task.flags = ["aiagent-failed"];
+  await renderDetail({ working: true });
+  expect(screen.getByText("An agent is working on this task.")).toBeTruthy();
+  expect(screen.queryByTestId("ai-task-wontfix-button")).toBeNull();
+  fireEvent.click(await screen.findByTestId("ai-task-retry-button"));
+  await waitFor(() => expect(api.retryTask).toHaveBeenCalled());
+  fireEvent.click(screen.getByTestId("ai-task-close-button"));
+  await waitFor(() => expect(api.closeTask).toHaveBeenCalled());
+});
+
+test("merge flow: requested state clears after refresh without the label", async () => {
+  task.flags = ["aiagent-ready-to-merge"];
+  await renderDetail({ autoMergeBlocked: "CI" });
+  fireEvent.click(await screen.findByTestId("ai-task-merge-button"));
+  await waitFor(() => expect(api.mergeTask).toHaveBeenCalledWith("DF-1"));
+  // after reload the task object is new and has no merge-requested label -> button returns
+  await screen.findByTestId("ai-task-merge-button");
+});
+
+test("merge requested label shows requested text and clears when removed", async () => {
+  task.flags = ["aiagent-ready-to-merge", "aiagent-merge-requested"];
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await renderDetail();
+  await screen.findByTestId("ai-task-merge-requested");
+  task = { ...task, flags: ["aiagent-ready-to-merge"] };
+  await act(async () => {
+    vi.advanceTimersByTime(15500);
+  });
+  await screen.findByTestId("ai-task-merge-button");
+});
+
+test("merge failure shows error; closer look hint", async () => {
+  task.flags = ["aiagent-ready-to-merge", "aiagent-needs-closer-look"];
+  api.mergeTask.mockRejectedValueOnce(new Error("merge bad"));
+  await renderDetail();
+  fireEvent.click(await screen.findByTestId("ai-task-force-merge-button"));
+  expect((await screen.findAllByRole("alert")).some((a) => a.textContent === "merge bad")).toBe(true);
+});
+
+test("switching tasks resets state; stale responses are ignored", async () => {
+  const { rerender } = await renderDetail();
+  task = { ...task, key: "DF-9", title: "Other", description: "" };
+  request.mockImplementation(async (url) => (url === "/api/agent-tasks/DF-9" ? task : url === "/api/tasks/config" ? config : url.endsWith("conversation") ? { notAnArray: true } : {}));
+  rerender(<TaskDetail taskKey="DF-9" onClose={() => {}} />);
+  await screen.findByText("No description.");
+  expect(screen.getByText("No comments yet.")).toBeTruthy();
+});

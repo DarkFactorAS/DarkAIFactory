@@ -71,6 +71,31 @@ workflows in [.github/workflows](.github/workflows). The aiagent .NET workflow
 also builds/tests dbmigration. Docker CI uses the shared
 `infrastructure-docker-ci.yml@v1.10` workflow from `DarkFactorAS/Infrastructure`.
 
+### Unit test coverage
+
+The target is 90% line coverage. CI only reports coverage (job summary and the
+`coverage-aiagent` / `coverage-aidashboard` artifacts); there is no threshold or gate.
+The baseline is in [docs/coverage-baseline.md](docs/coverage-baseline.md).
+
+.NET (run from the repository root):
+
+```sh
+dotnet test aiteam/aiagent/tests/AiAgent.Tests/AiAgent.Tests.csproj --settings aiteam/coverlet.runsettings --collect:"XPlat Code Coverage"
+dotnet tool install -g dotnet-reportgenerator-globaltool
+reportgenerator -reports:"**/coverage.cobertura.xml" -targetdir:coverage-report -reporttypes:"Html;MarkdownSummaryGithub"
+```
+
+Use the same `dotnet test` command with `aiteam/aidashboard/tests/aidashboard.Tests.csproj` or
+`aiteam/aiteam-dbmigration/tests/aiteam-dbmigration.Tests/aiteam-dbmigration.Tests.csproj`.
+
+JavaScript (`aiteam/aidashboard`): `npm run test:coverage` writes `coverage/coverage-summary.json`
+and a Cobertura report to `coverage/`.
+
+Excluded (see `aiteam/coverlet.runsettings`): SQL code (`Repositories/*.cs`,
+`aiteam-dbmigration/Repository/*.cs`, `Metrics/AgentRunRepository.cs`, `shared/*Repository.cs`),
+which is not measured or targeted, and `Program.cs` (host bootstrapping), plus generated code.
+`aiteam/shared` code is counted inside the AiAgent and aidashboard assemblies.
+
 ### Security scanning (Snyk)
 
 `.github/workflows/snyk.yml` runs `snyk test --all-projects` (open-source

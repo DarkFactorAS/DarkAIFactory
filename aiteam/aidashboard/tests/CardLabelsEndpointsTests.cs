@@ -46,6 +46,7 @@ public sealed class CardLabelsEndpointsTests
         builder.Services.AddSingleton<ICardLabelsStore>(store);
         builder.Services.AddSingleton<IAiLabelsStore>(new NoopLabelsStore());
         builder.Services.AddSingleton(settings);
+        builder.Services.AddMissingNoopStores();
         var app = builder.Build();
         app.UseAuthentication();
         app.UseAuthorization();

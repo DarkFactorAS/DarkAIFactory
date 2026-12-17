@@ -1,0 +1,185 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+
+vi.mock("recharts", () => {
+  const Box = ({ children }) => <div>{children}</div>;
+  return { Bar: () => null, BarChart: Box, Cell: () => null, Legend: () => null, Pie: Box, PieChart: Box, ResponsiveContainer: Box, Tooltip: () => null, XAxis: () => null, YAxis: () => null };
+});
+vi.mock("./ModelOrbs.jsx", () => ({ default: ({ disabledProviders }) => <div data-testid="orbs">{disabledProviders.length}</div> }));
+vi.mock("./UsagePanel.jsx", () => ({ default: () => <div data-testid="usage" /> }));
+
+import App, { formatPercent, legendLabel } from "./App.jsx";
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+let routes;
+let calls;
+let authed;
+const tasks = () => [
+  { key: "DF-1", summary: "Parent task", status: "In Progress", statusKey: "InProgress", labels: ["aiagent-ready-to-merge"], projectKey: "DF", subtaskTotal: 1, subtaskDone: 0 },
+  { key: "DF-2", summary: "Child task", status: "In Progress", statusKey: "InProgress", labels: [], projectKey: "DF", parentKey: "DF-1" },
+  { key: "DF-3", summary: "Backlog task", status: "Backlog", statusKey: "Backlog", labels: [], projectKey: "DF" },
+];
+beforeEach(() => {
+  window.localStorage.clear();
+  authed = true;
+  calls = [];
+  routes = {
+    "/api/auth/me": () => (authed ? json({ username: "tester" }) : json({}, 401)),
+    "/api/agents": () => json([{ id: 1, name: "Steve", capabilities: [{ capability: "Builder", enabled: true }], projects: [] }]),
+    "/api/tasks/active-ai": () => json(tasks()),
+    "/api/tasks/config": () => json({ jiraBaseUrl: "http://j" }),
+    "/api/settings/card-labels": () => json({ labels: ["x"] }),
+    "/api/settings/status-order": () => json({ statuses: [] }),
+    "/api/settings/projects": () => json([{ id: 1, projectKey: "DF" }]),
+    "/api/llm-providers/disabled": () => json(["Copilot"]),
+    "/api/stats/solved-by-project": () => json([{ project: "DF", solvedCount: 3, aiCount: 2, nonAiCount: 1 }, { project: "ZZ", solvedCount: 0, aiCount: 0, nonAiCount: 0 }]),
+    "/api/jira/issues": () => json({ enabled: false, issues: [] }),
+    "/api/settings/team-name": () => json({ teamName: "Team" }),
+    "/api/flow/steps": () => json([{ key: "InProgress" }]),
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url, options = {}) => {
+      const path = String(url).split("?")[0];
+      calls.push(`${options.method ?? "GET"} ${url}`);
+      const handler = routes[path];
+      return handler ? handler(options) : json([]);
+    }),
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+test("formatters", () => {
+  expect(formatPercent(1, 0)).toBe(0);
+  expect(formatPercent(1, 3)).toBe(33);
+  expect(legendLabel("AI", 1, 4)).toBe("AI (1, 25%)");
+});
+
+test("renders the dashboard home with tasks, backlog panel and detail dialog", async () => {
+  render(<App />);
+  expect(screen.getByRole("status").textContent).toBe("Loading...");
+  await screen.findByText("Parent task");
+  await screen.findByTestId("backlog-panel");
+  expect(screen.getByTestId("orbs").textContent).toBe("1");
+  fireEvent.click(screen.getAllByTestId("ai-task-open")[0]);
+  await screen.findByTestId("task-detail");
+  fireEvent.keyDown(window, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByTestId("task-detail")).toBeNull());
+});
+
+test("empty and failing task lists", async () => {
+  routes["/api/tasks/active-ai"] = () => json([]);
+  const { unmount } = render(<App />);
+  await screen.findByText("No active AI tasks.");
+  unmount();
+  routes["/api/tasks/active-ai"] = () => json({}, 500);
+  routes["/api/agents"] = () => json({}, 500);
+  render(<App />);
+  await waitFor(() => expect(screen.getAllByRole("alert").length).toBeGreaterThan(0));
+});
+
+test("only backlog tasks shows the other-tasks hint", async () => {
+  routes["/api/tasks/active-ai"] = () => json([tasks()[2]]);
+  render(<App />);
+  await screen.findByText("No other active AI tasks in the selected projects.");
+});
+
+test("anonymous users see the dashboard, protected pages show login, login page replaces dashboard", async () => {
+  authed = false;
+  render(<App />);
+  await screen.findByText("Parent task");
+  fireEvent.click(screen.getByRole("button", { name: "Agents" }));
+  await screen.findByTestId("login-form");
+  fireEvent.click(screen.getByText("Back to dashboard"));
+});
+
+test("analytics page: charts, AI label editor", async () => {
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Analytics" }));
+  await screen.findByTestId("solved-project-chart");
+  expect(screen.getByTestId("solved-ai-pie")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Expand AI vs non-AI details"));
+  expect(screen.getByText(/DF: AI \(2, 67%\)/)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Collapse AI vs non-AI details"));
+  fireEvent.click(screen.getByText("Edit AI labels"));
+  await screen.findByTestId("ai-labels-editor");
+  fireEvent.click(within(screen.getByTestId("ai-labels-editor")).getByText("Cancel"));
+  fireEvent.click(screen.getByText("Edit AI labels"));
+  routes["/api/settings/ai-labels"] = () => json({ labels: [] });
+  await waitFor(() => expect(within(screen.getByTestId("ai-labels-editor")).getByText("Save").disabled).toBe(false));
+  fireEvent.click(within(screen.getByTestId("ai-labels-editor")).getByText("Save"));
+  await waitFor(() => expect(screen.queryByTestId("ai-labels-editor")).toBeNull());
+});
+
+test("analytics page with no solved tasks", async () => {
+  routes["/api/stats/solved-by-project"] = () => json([{ project: "DF", solvedCount: 0, aiCount: 0, nonAiCount: 0 }]);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Analytics" }));
+  await screen.findAllByText("No solved tasks.");
+  fireEvent.click(screen.getByLabelText("Expand AI vs non-AI details"));
+  expect(screen.getAllByText("No solved tasks.").length).toBeGreaterThan(1);
+});
+
+test.each([
+  ["Agents", "page-agents"],
+  ["LLM models", "page-llmmodels"],
+  ["Rules", "page-rules"],
+  ["Flow", "page-flow"],
+  ["Config", "page-config"],
+])("navigates to %s", async (label, testId) => {
+  render(<App />);
+  await screen.findByText("Parent task");
+  const button = screen.queryByRole("button", { name: label }) ?? screen.getByRole("button", { name: new RegExp(label, "i") });
+  fireEvent.click(button);
+  await screen.findByTestId(testId);
+  fireEvent.click(within(screen.getByRole("heading", { level: 1 })).getByRole("button"));
+  await screen.findByTestId("left-column");
+});
+
+test("config page saves editors and bumps versions", async () => {
+  routes["/api/settings/active-statuses"] = () => json({ statuses: [] });
+  routes["/api/settings/ai-labels"] = () => json({ labels: [] });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Config" }));
+  const section = await screen.findByTestId("config-section-active-statuses");
+  const toggle = within(section).queryByRole("button", { expanded: false });
+  if (toggle) fireEvent.click(toggle);
+  await waitFor(() => expect(calls).toContain("GET /api/settings/active-statuses"));
+  await waitFor(() => expect(within(section).getByText("Save").disabled).toBe(false));
+  fireEvent.click(within(section).getByText("Save"));
+  await waitFor(() => expect(calls.some((c) => c.startsWith("PUT /api/settings/active-statuses") || c.startsWith("POST /api/settings/active-statuses"))).toBe(true));
+  fireEvent.click(within(screen.getByTestId("config-section-card-labels")).getByText("Save"));
+  fireEvent.click(within(screen.getByTestId("config-section-ai-labels")).getByText("Cancel"));
+  await screen.findByTestId("left-column");
+});
+
+test("logging out of the config page returns home", async () => {
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Config" }));
+  await screen.findByTestId("page-config");
+  routes["/api/auth/logout"] = () => json({});
+  fireEvent.click(screen.getByTestId("account-button"));
+  fireEvent.click(await screen.findByText(/log ?out|sign out/i));
+  await screen.findByTestId("left-column");
+});
+
+test("agent polling keeps the clock moving and recovers after errors", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  render(<App />);
+  await screen.findByText("Parent task");
+  routes["/api/agents"] = () => json({}, 500);
+  await act(async () => {
+    vi.advanceTimersByTime(31000);
+  });
+  routes["/api/agents"] = () => json([]);
+  await act(async () => {
+    vi.advanceTimersByTime(31000);
+  });
+  expect(calls.filter((c) => c === "GET /api/agents").length).toBeGreaterThan(2);
+});
