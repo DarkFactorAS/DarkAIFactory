@@ -34,7 +34,7 @@ so sibling subtasks under the same parent are also ordered by the selected sort 
 task appears in exactly one place. The panel uses the same cards, actions, detail level, project filter and sort as
 the center list; each card shows its own subtasks and subtasks are not listed separately. The panel has no height
 limit of its own (it scrolls with the column) and is not rendered when there are no Backlog tasks. The partition is
-the pure helper `splitBacklog` in `js/backlogSplit.js` (tests: `js/backlogSplit.test.mjs`).
+the pure helper `splitBacklog` in `js/backlogSplit.js` (tests: `js/backlogSplit.test.js`).
 The dashboard's task view (no title, frame or gear since DFAI-376) polls this endpoint every 30 seconds
 (background refreshes keep the current list; a failed poll keeps the last list
 and shows the error).
@@ -347,7 +347,7 @@ The agent editor (edit via Edit, create via `+`) opens as a centred modal overla
 backdrop instead of below the agent list. Close it with the × button, a backdrop click, Escape or Cancel; all discard
 unsaved input. Save and Delete close it too, and the 30 s poll does not reset it.
 The agent's poll interval can be edited in seconds, minutes or hours, between 5 s and 24 h; a new agent defaults to 30 s, and a running aiagent picks up changes without a restart.
-Frontend tests run with `npm test`: the pure-logic tests (for example `js/groupByParent.test.mjs` and `js/pollInterval.test.mjs`) run with `node --test`, and the component tests (for example `js/AgentEditor.test.jsx`) run with Vitest via `npm run test:components` (`test:components`). API tests are in `tests/AgentEndpointsTests.cs`.
+Frontend tests run with `npm test`: all tests, both the pure-logic tests (for example `js/groupByParent.test.js` and `js/pollInterval.test.js`) and the component tests (for example `js/AgentEditor.test.jsx`), run with Vitest (`npm run test:components`). `npm run test:coverage` measures line coverage (target: at least 90%). API tests are in `tests/AgentEndpointsTests.cs`.
 
 Review comment counter (DFAI-270): when an AI tasks card is in the `InReview` flow step, its status badge shows `solved/total`, e.g. "In Review 2/5". The counts are read
 from the `agent_review_attempts` rows (solved = `status = 'Resolved'`) of all `agent_pull_requests` of the issue; nothing is shown
