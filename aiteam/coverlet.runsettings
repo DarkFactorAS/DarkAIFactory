@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat code coverage">
+        <Configuration>
+          <Format>cobertura</Format>
+          <Include>[AiAgent]*,[aidashboard]*,[aiteam-dbmigration]*</Include>
+          <ExcludeByAttribute>GeneratedCodeAttribute,CompilerGeneratedAttribute,ExcludeFromCodeCoverageAttribute</ExcludeByAttribute>
+          <!-- SQL code and host bootstrapping are not measured. -->
+          <ExcludeByFile>**/Repositories/*.cs,**/aiteam-dbmigration/Repository/*.cs,**/Metrics/AgentRunRepository.cs,**/shared/*Repository.cs,**/Program.cs,**/obj/**,**/bin/**</ExcludeByFile>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>
