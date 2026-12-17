@@ -51,26 +51,23 @@ jobs:
 
       - name: Install reportgenerator
         if: always()
-        continue-on-error: true
         run: dotnet tool install -g dotnet-reportgenerator-globaltool
 
       - name: Coverage report
         if: always()
-        continue-on-error: true
         run: reportgenerator -reports:coverage/**/coverage.cobertura.xml -targetdir:coverage-report -reporttypes:'MarkdownSummaryGithub;Cobertura;HtmlInline'
 
       - name: Coverage summary
         if: always()
-        continue-on-error: true
         run: cat coverage-report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage report
         if: always()
-        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: coverage-aiagent
           path: coverage-report
+          if-no-files-found: error
 
   aidashboard:
     name: Build and Test AIDashboard (.NET)
@@ -98,23 +95,20 @@ jobs:
 
       - name: Install reportgenerator
         if: always()
-        continue-on-error: true
         run: dotnet tool install -g dotnet-reportgenerator-globaltool
 
       - name: Coverage report
         if: always()
-        continue-on-error: true
         run: reportgenerator -reports:coverage/**/coverage.cobertura.xml -targetdir:coverage-report -reporttypes:'MarkdownSummaryGithub;Cobertura;HtmlInline'
 
       - name: Coverage summary
         if: always()
-        continue-on-error: true
         run: cat coverage-report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage report
         if: always()
-        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: coverage-aidashboard
           path: coverage-report
+          if-no-files-found: error
