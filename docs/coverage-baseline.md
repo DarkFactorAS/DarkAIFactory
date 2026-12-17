@@ -33,6 +33,16 @@ Measured with `coverlet.runsettings` (.NET) and `npm run test:coverage` (JS). SQ
 | Runner | 481 | 448 | 93.1% | 78.9% | |
 | shared | 1117 | 550 | 49.2% | 39.2% | |
 
+## After DFAI-633 (Planning, Builder, Jira)
+
+Line coverage of the three folders after the DFAI-633 tests (`JiraClientTests`, `BuilderCoverageTests`, `PlanningCoverageTests`). Branch coverage was not re-measured.
+
+| Folder | Coverable lines | Covered lines (Before) | Line % (Before) | Covered lines (After) | Line % (After) |
+|---|---:|---:|---:|---:|---:|
+| Capabilities/Builder | 188 | 150 | 79.8% | 180 | 95.7% |
+| Capabilities/Jira | 82 | 43 | 52.4% | 82 | 100.0% |
+| Capabilities/Planning | 579 | 493 | 85.1% | 537 | 92.7% |
+
 ## aidashboard C# by folder
 
 | Name | Coverable lines | Covered lines | Line % | Branch % |
