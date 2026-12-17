@@ -131,14 +131,22 @@ it("small renders agent names in compareAgents order with states", async () => {
   expect(screen.queryAllByTestId("agent-card")).toHaveLength(0);
   const chips = screen.getAllByTestId("agent-strip-agent");
   const expected = [...list].sort(compareAgents).map((a) => a.name);
-  expect(chips.map((c) => c.firstChild.textContent)).toEqual(expected);
+  const name = (chip) => Array.from(chip.childNodes)
+    .filter((node) => node.nodeType === Node.TEXT_NODE)
+    .map((node) => node.textContent)
+    .join("")
+    .trim();
+  expect(chips.map(name)).toEqual(expected);
   const visibleText = (chip) => Array.from(chip.childNodes)
     .filter((node) => node.nodeType === Node.TEXT_NODE || !node.classList.contains("sr-only"))
     .map((node) => node.textContent)
     .join("");
-  expect(chips.map(visibleText)).toEqual(["agent1", "agent2", "agent3", "agent4"]);
+  expect(chips.map(visibleText)).toEqual(["▶ agent1", "○ agent2", "⏸ agent3", "✕ agent4"]);
   expect(screen.queryByTestId("agent-strip-state")).toBeNull();
-  const byName = Object.fromEntries(chips.map((c) => [c.firstChild.textContent, c]));
+  for (const chip of chips) {
+    expect(within(chip).getByTestId("agent-strip-state-cue").getAttribute("aria-hidden")).toBe("true");
+  }
+  const byName = Object.fromEntries(chips.map((c) => [name(c), c]));
   expect(byName.agent1.getAttribute("data-state")).toBe("working");
   expect(byName.agent2.getAttribute("data-state")).toBe("idle");
   expect(byName.agent3.getAttribute("data-state")).toBe("disabled");
