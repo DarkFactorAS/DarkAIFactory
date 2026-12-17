@@ -17,21 +17,21 @@ Measured with `coverlet.runsettings` (.NET) and `npm run test:coverage` (JS). SQ
 
 ## AiAgent by folder
 
-| Name | Coverable lines | Covered lines | Line % | Branch % |
-|---|---:|---:|---:|---:|
-| Capabilities/Builder | 188 | 150 | 79.8% | 81.5% |
-| Capabilities/Jira | 82 | 43 | 52.4% | 43.8% |
-| Capabilities/Merge | 114 | 100 | 87.7% | 70.8% |
-| Capabilities/Planning | 579 | 493 | 85.1% | 70.3% |
-| Capabilities/Review | 368 | 333 | 90.5% | 73.0% |
-| Capabilities/ScrumMaster | 81 | 70 | 86.4% | 61.5% |
-| Core | 530 | 492 | 92.8% | 87.5% |
-| GitHub | 36 | 23 | 63.9% | 64.3% |
-| LanguageModel | 150 | 140 | 93.3% | 86.8% |
-| Metrics | 181 | 152 | 84.0% | 75.8% |
-| Providers | 33 | 8 | 24.2% | 0.0% |
-| Runner | 481 | 448 | 93.1% | 78.9% |
-| shared | 1117 | 550 | 49.2% | 39.2% |
+| Name | Coverable lines | Covered lines | Line % | Branch % | Line % After |
+|---|---:|---:|---:|---:|---:|
+| Capabilities/Builder | 188 | 150 | 79.8% | 81.5% | |
+| Capabilities/Jira | 82 | 43 | 52.4% | 43.8% | |
+| Capabilities/Merge | 114 | 100 | 87.7% | 70.8% | 95.6% |
+| Capabilities/Planning | 579 | 493 | 85.1% | 70.3% | |
+| Capabilities/Review | 368 | 333 | 90.5% | 73.0% | 90.5% (already ≥90%) |
+| Capabilities/ScrumMaster | 81 | 70 | 86.4% | 61.5% | |
+| Core | 530 | 492 | 92.8% | 87.5% | |
+| GitHub | 36 | 23 | 63.9% | 64.3% | |
+| LanguageModel | 150 | 140 | 93.3% | 86.8% | |
+| Metrics | 181 | 152 | 84.0% | 75.8% | |
+| Providers | 33 | 8 | 24.2% | 0.0% | |
+| Runner | 481 | 448 | 93.1% | 78.9% | |
+| shared | 1117 | 550 | 49.2% | 39.2% | |
 
 ## After DFAI-633 (Planning, Builder, Jira)
 
