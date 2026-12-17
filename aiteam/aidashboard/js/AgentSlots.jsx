@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import AgentMetrics from "./AgentMetrics.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
+import { useAuth } from "./auth.jsx";
 import { AGENT_VIEWS, agentViewFields, agentStrip } from "./agentView.js";
 import useAgentView from "./useAgentView.js";
 import { POLL_INTERVAL_MS, activeCapability, agentLastError, errorLines, compareAgents, isWorking, listAgentMetrics, statusLabel } from "./agentApi.js";
@@ -111,7 +112,18 @@ const STRIP_FILL = {
   idle: "bg-blue-100 dark:bg-blue-900",
 };
 
+// Error details may contain sensitive data: only logged-in users see them (DFAI-359), same as ErrorIcon.
+// The strip tooltip lists the error lines after the "Capabilities:" line, so drop everything after it.
+function stripTooltip(entry, canEdit) {
+  if (!entry.error || canEdit) return entry.tooltip;
+  const lines = entry.tooltip.split("\n");
+  const capIdx = lines.findIndex((line) => line.startsWith("Capabilities:"));
+  const safe = capIdx >= 0 ? lines.slice(0, capIdx + 1) : lines.slice(0, 1);
+  return [...safe, "Error (log in to see details)"].join("\n");
+}
+
 function AgentNameStrip({ agents, nowMs }) {
+  const { canEdit } = useAuth();
   const entries = agentStrip(agents, nowMs);
   return (
     <div data-testid="agent-strip" className="flex flex-wrap items-center gap-1">
@@ -124,7 +136,7 @@ function AgentNameStrip({ agents, nowMs }) {
             data-testid="agent-strip-agent"
             data-state={entry.state}
             data-error={entry.error ? "true" : "false"}
-            title={entry.tooltip}
+            title={stripTooltip(entry, canEdit)}
             {...(working ? { "aria-current": "true" } : {})}
             className={
               "rounded px-2 py-0.5 text-xs border " +
