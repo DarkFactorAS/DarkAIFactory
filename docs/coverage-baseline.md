@@ -81,3 +81,11 @@ All source files of this module are excluded (Program.cs and Repository/*.cs are
 | AiAgent / Capabilities/ScrumMaster | 81 | 70 | 86.4% | 61.5% |
 | AiAgent / Capabilities/Merge | 114 | 100 | 87.7% | 70.8% |
 | aidashboard C# / Providers | 607 | 539 | 88.8% | 77.0% |
+
+## After (DFAI-634)
+
+| Folder | Line % before | Line % after (Coverable / Covered) |
+|---|---:|---:|
+| AiAgent / Capabilities/ScrumMaster | 86.4% | 100.0% (81 / 81) |
+
+Added `ScrumMasterCoverageTests` (config factory, tracking URL parsing/validation, `GitHubMergeChecker` with a stub HTTP handler). No production code changed.
