@@ -105,7 +105,7 @@ public sealed class ActiveAiTaskServiceStuckTests
         store.Add("DFAI-2", TaskFlowSteps.InProgress);
         store.SetSubtask("DFAI-2", "DFAI-1");
 
-        var master = Assert.Single(await Run(store, Over, Agent("DFAI-1")));
+        var master = Assert.Single(await Run(store, Over, Agent("DFAI-1")), t => t.Key == "DFAI-1");
 
         Assert.False(master.Stuck);
         Assert.False(Assert.Single(master.Subtasks).Stuck);
@@ -125,7 +125,8 @@ public sealed class ActiveAiTaskServiceStuckTests
         }
 
         store.SetWaitingSince("DFAI-2", new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
-        var master = Assert.Single(await Run(store, Over));
+        // The store ticks one second per task, so add slack to keep the later subtasks beyond the threshold.
+        var master = Assert.Single(await Run(store, Over + TimeSpan.FromSeconds(10)), t => t.Key == "DFAI-1");
 
         Assert.True(master.Stuck);
         Assert.Equal([false, true, true], master.Subtasks.Select(s => s.Stuck));
@@ -141,7 +142,7 @@ public sealed class ActiveAiTaskServiceStuckTests
         store.Add("DFAI-2", TaskFlowSteps.Done);
         store.SetSubtask("DFAI-2", "DFAI-1");
 
-        var master = Assert.Single(await Run(store, Over));
+        var master = Assert.Single(await Run(store, Over), t => t.Key == "DFAI-1");
 
         Assert.False(master.Stuck);
         Assert.Null(master.StuckSince);
