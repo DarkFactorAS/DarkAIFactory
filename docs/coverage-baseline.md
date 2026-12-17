@@ -5,7 +5,7 @@ Commit: DFAI-631 workspace, built on `aiagent/parent/DFAI-624` (commit hash unav
 
 Measured with `coverlet.runsettings` (.NET) and `npm run test:coverage` (JS). SQL code (repositories) and `Program.cs` are excluded. `shared` code is counted inside the AiAgent and aidashboard C# modules. JS coverage covers all files exercised by vitest (`*.test.jsx` and `*.test.js`). The former `node --test` unit tests (`*.test.mjs`) were ported to vitest in DFAI-639, so they are now included.
 
-## Modules
+## Modules (baseline, before DFAI-639)
 
 | Name | Coverable lines | Covered lines | Line % | Branch % |
 |---|---:|---:|---:|---:|
@@ -22,7 +22,7 @@ Measured with `coverlet.runsettings` (.NET) and `npm run test:coverage` (JS). SQ
 | aidashboard JS | 9164 | 8546 | 56.4% | 93.3% | 88.4% |
 | **Combined total** (other modules unchanged) | 16900 | 14107 | 63.5% | 83.5% | n/a |
 
-The JS row above replaces the "Before" values in the tables in this document. The combined branch percentage was not recomputed.
+This section is a separate after-result. All other tables in this document, including the Modules table and the aidashboard JS by-folder table, keep the original baseline ("before") values. The combined branch percentage was not recomputed.
 
 ## AiAgent by folder
 
