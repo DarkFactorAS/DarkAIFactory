@@ -35,6 +35,16 @@ Measured with `coverlet.runsettings` (.NET) and `npm run test:coverage` (JS). SQ
 
 Note (DFAI-635): `AiAgent / Core` already has 92.8% line coverage in this baseline (at least 90%), so no tests or code changes were needed for it. After: 92.8% (unchanged).
 
+## After DFAI-633 (Planning, Builder, Jira)
+
+Line coverage of the three folders after the DFAI-633 tests (`JiraClientTests`, `BuilderCoverageTests`, `PlanningCoverageTests`). Branch coverage was not re-measured.
+
+| Folder | Coverable lines | Covered lines (Before) | Line % (Before) | Covered lines (After) | Line % (After) |
+|---|---:|---:|---:|---:|---:|
+| Capabilities/Builder | 188 | 150 | 79.8% | 180 | 95.7% |
+| Capabilities/Jira | 82 | 43 | 52.4% | 82 | 100.0% |
+| Capabilities/Planning | 579 | 493 | 85.1% | 537 | 92.7% |
+
 ## aidashboard C# by folder
 
 | Name | Coverable lines | Covered lines | Line % | Branch % |
@@ -73,3 +83,11 @@ All source files of this module are excluded (Program.cs and Repository/*.cs are
 | AiAgent / Capabilities/ScrumMaster | 81 | 70 | 86.4% | 61.5% |
 | AiAgent / Capabilities/Merge | 114 | 100 | 87.7% | 70.8% |
 | aidashboard C# / Providers | 607 | 539 | 88.8% | 77.0% |
+
+## After (DFAI-634)
+
+| Folder | Line % before | Line % after (Coverable / Covered) |
+|---|---:|---:|
+| AiAgent / Capabilities/ScrumMaster | 86.4% | 100.0% (81 / 81) |
+
+Added `ScrumMasterCoverageTests` (config factory, tracking URL parsing/validation, `GitHubMergeChecker` with a stub HTTP handler). No production code changed.
