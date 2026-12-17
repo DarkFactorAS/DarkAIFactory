@@ -71,3 +71,13 @@ All source files of this module are excluded (Program.cs and Repository/*.cs are
 | AiAgent / Capabilities/ScrumMaster | 81 | 70 | 86.4% | 61.5% |
 | AiAgent / Capabilities/Merge | 114 | 100 | 87.7% | 70.8% |
 | aidashboard C# / Providers | 607 | 539 | 88.8% | 77.0% |
+
+## DFAI-637: aidashboard Controllers
+
+| Name | Before (line %) | After (line %) |
+|---|---:|---:|
+| aidashboard C# / Controllers | 93.8% | 93.8% |
+
+`Controllers` already exceeds the 90% line-coverage target in the baseline, so DFAI-637 made no code or test changes. A re-run of `dotnet test aiteam/aidashboard/tests/aidashboard.Tests.csproj --settings aiteam/coverlet.runsettings --collect:"XPlat Code Coverage"` passed all 515 tests, and every file under `Controllers/` is at 89% or more (`SolvedByProject.cs` is the lowest at 89%; its folder total is above 90%).
+
+The shared files compiled in as `Configuration/*` (`TaskStore.cs`, `JiraQuery.cs`, `WorkflowLabels.cs`) are SQL/Jira-bound code and remain below 90%. They are tracked in the shared-code tasks of DFAI-624, not here.
