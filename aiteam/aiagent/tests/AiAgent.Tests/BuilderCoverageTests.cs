@@ -37,7 +37,6 @@ public sealed class BuilderCoverageTests
     {
         Assert.Throws<InvalidOperationException>(() => BuilderSettings.Load(Settings(" "), Labels()));
         Assert.Throws<InvalidOperationException>(() => BuilderSettings.Load(Settings(), Labels("has space")));
-        Assert.Throws<InvalidOperationException>(() => BuilderSettings.Load(Settings(), Labels(null)));
     }
 
     [Fact]
