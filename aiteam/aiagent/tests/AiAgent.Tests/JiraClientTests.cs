@@ -85,11 +85,11 @@ public sealed class JiraClientTests
         var handler = new FakeHandler((_, _) => new HttpResponseMessage(HttpStatusCode.NoContent));
         using var client = Client(handler);
 
-        await client.UpdateIssueAsync("DFAI-1", "New", "Body\r\nmore", ["x"], CancellationToken.None);
+        await client.UpdateIssueAsync("DFAI 1", "New", "Body\r\nmore", ["x"], CancellationToken.None);
 
         var request = Assert.Single(handler.Requests);
         Assert.Equal(HttpMethod.Put, request.Method);
-        Assert.Equal("/rest/api/3/issue/DFAI-1", request.Path);
+        Assert.Equal("/rest/api/3/issue/DFAI%201", request.Path);
         using var body = JsonDocument.Parse(request.Body!);
         Assert.Equal("New", body.RootElement.GetProperty("fields").GetProperty("summary").GetString());
     }
