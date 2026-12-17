@@ -72,6 +72,14 @@ All source files of this module are excluded (Program.cs and Repository/*.cs are
 | AiAgent / Capabilities/Merge | 114 | 100 | 87.7% | 70.8% |
 | aidashboard C# / Providers | 607 | 539 | 88.8% | 77.0% |
 
+## After (DFAI-634)
+
+| Folder | Line % before | Line % after (Coverable / Covered) |
+|---|---:|---:|
+| AiAgent / Capabilities/ScrumMaster | 86.4% | 100.0% (81 / 81) |
+
+Added `ScrumMasterCoverageTests` (config factory, tracking URL parsing/validation, `GitHubMergeChecker` with a stub HTTP handler). No production code changed.
+
 ## After DFAI-636 (AiAgent Runner/GitHub/LanguageModel/Metrics/Providers)
 
 Line coverage of the in-scope AiAgent folders (`Repositories/`, `Program.cs` and `AgentRunRepository.cs` excluded):
