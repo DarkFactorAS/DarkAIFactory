@@ -89,3 +89,17 @@ All source files of this module are excluded (Program.cs and Repository/*.cs are
 | AiAgent / Capabilities/ScrumMaster | 86.4% | 100.0% (81 / 81) |
 
 Added `ScrumMasterCoverageTests` (config factory, tracking URL parsing/validation, `GitHubMergeChecker` with a stub HTTP handler). No production code changed.
+
+## After DFAI-636 (AiAgent Runner/GitHub/LanguageModel/Metrics/Providers)
+
+Line coverage of the in-scope AiAgent folders (`Repositories/`, `Program.cs` and `AgentRunRepository.cs` excluded):
+
+| Folder | Before Line % | After Covered / Coverable | After Line % |
+|---|---:|---:|---:|
+| GitHub | 63.9% | 36 / 36 | 100.0% |
+| LanguageModel | 93.3% | 140 / 150 | 93.3% (unchanged) |
+| Metrics | 84.0% | 177 / 181 | 97.8% |
+| Providers | 24.2% | 33 / 33 | 100.0% |
+| Runner | 93.1% | 448 / 481 | 93.1% (unchanged) |
+
+New tests: `GitRunnerTests` (real local git, no remotes), `GitHubCoreEdgeTests`, `PlanningTaskTrackerTests`, `LlmRateLimitTests`.
