@@ -1,4 +1,4 @@
-import { CAPABILITIES, activeCapability, statusLabel, agentLastError } from "./agentApi.js";
+import { CAPABILITIES, activeCapability, compareAgents, isWorking, statusLabel, agentLastError, errorLines } from "./agentApi.js";
 
 export const AGENT_VIEW_STORAGE_KEY = "aidashboard.agentView";
 export const AGENT_VIEWS = ["full", "medium", "small", "none"];
@@ -40,64 +40,68 @@ export function agentViewFields(view) {
   };
 }
 
-const byName = (a, b) => String(a.agent ?? a).localeCompare(String(b.agent ?? b));
+// One compact entry per agent for the small view, in the shared agent order.
+export function agentStrip(agents, nowMs) {
+  return [...(agents ?? [])]
+    .filter(Boolean)
+    .sort(compareAgents)
+    .map((agent) => {
+      const label = statusLabel(agent, nowMs);
+      let state = "idle";
+      if (!agent.enabled) state = "disabled";
+      else if (isWorking(agent, nowMs)) state = "working";
+      else if (label === "Offline") state = "offline";
 
-// One entry per capability that at least one enabled agent has (or is running right now).
+      const lastError = agentLastError(agent, nowMs);
+      const error = lastError != null;
+      const statusText =
+        state === "disabled" ? "Disabled" : state === "working" ? "Working" : state === "offline" ? "Offline" : label ?? "Idle";
+      const lines = [`Status: ${statusText}`];
+      if (state === "working" && agent.status?.currentIssueKey) lines.push(`Issue: ${agent.status.currentIssueKey}`);
+      const names = (agent.capabilities ?? []).filter((c) => c?.enabled).map((c) => c.capability ?? c.name);
+      lines.push(`Capabilities: ${names.length ? names.join(", ") : "none"}`);
+      if (error) lines.push(...errorLines(lastError).filter((line) => line != null));
+      return { key: agent.id ?? agent.name, name: agent.name, state, error, tooltip: lines.join("\n") };
+    });
+}
+
+// Compatibility exports for the capability strip: one entry per enabled capability, with the number of
+// enabled agents offering it and whether an agent is currently working with it.
 export function capabilityStrip(agents, nowMs) {
-  const entries = new Map(); // lower-cased capability -> { capability, workers }
+  const byCapability = new Map();
   for (const agent of agents ?? []) {
-    if (!agent || agent.enabled === false) continue;
+    if (!agent?.enabled) continue;
     const active = activeCapability(agent, nowMs);
-    const names = (agent.capabilities ?? []).filter((c) => c?.enabled).map((c) => c.capability ?? c.name);
-    if (active) names.push(active);
-    const seen = new Set();
-    for (const name of names) {
-      if (name == null) continue;
-      const lower = String(name).toLowerCase();
-      if (seen.has(lower)) continue;
-      seen.add(lower);
-      let entry = entries.get(lower);
-      if (!entry) {
-        entry = { capability: CAPABILITIES.find((c) => c.toLowerCase() === lower) ?? String(name), workers: [] };
-        entries.set(lower, entry);
-      }
-      const isActive = active != null && active.toLowerCase() === lower;
-      entry.workers.push({
-        agent: agent.name,
-        issueKey: isActive ? agent.status?.currentIssueKey || null : null,
-        active: isActive,
-      });
+    for (const c of agent.capabilities ?? []) {
+      if (!c?.enabled) continue;
+      const name = c.capability ?? c.name;
+      const entry = byCapability.get(name) ?? { capability: name, count: 0, active: false, agents: [] };
+      entry.count += 1;
+      entry.agents.push(agent.name);
+      if (active === name) entry.active = true;
+      byCapability.set(name, entry);
     }
   }
-  const rank = (c) => {
-    const i = CAPABILITIES.indexOf(c);
+  const rank = (name) => {
+    const i = CAPABILITIES.indexOf(name);
     return i < 0 ? CAPABILITIES.length : i;
   };
-  return [...entries.values()]
-    .map(({ capability, workers }) => {
-      workers.sort(byName);
-      return { capability, count: workers.length, active: workers.some((w) => w.active), workers };
-    })
-    .sort((a, b) => rank(a.capability) - rank(b.capability) || a.capability.toLowerCase().localeCompare(b.capability.toLowerCase()));
+  return [...byCapability.values()].sort((a, b) => rank(a.capability) - rank(b.capability) || a.capability.localeCompare(b.capability));
 }
 
 export function capabilityTooltip(entry) {
-  return (entry?.workers ?? [])
-    .map((w) => (w.active ? `${w.agent}: ${w.issueKey || "running"}` : w.agent))
-    .join("\n");
+  return `${entry.capability}: ${entry.count} agent${entry.count === 1 ? "" : "s"}${entry.agents?.length ? ` (${entry.agents.join(", ")})` : ""}`;
 }
 
-// Offline agents and fresh errors, each sorted by agent name.
+// Names of enabled agents that are offline, and agents (with their error) that currently show an error.
 export function stripProblems(agents, nowMs) {
   const offline = [];
   const errors = [];
   for (const agent of agents ?? []) {
     if (!agent) continue;
-    if (statusLabel(agent, nowMs) === "Offline") offline.push(agent.name);
+    if (agent.enabled && statusLabel(agent, nowMs) === "Offline") offline.push(agent.name);
     const error = agentLastError(agent, nowMs);
-    if (error != null) errors.push({ agent: agent.name, error });
+    if (error) errors.push({ agent: agent.name, error });
   }
-  offline.sort((a, b) => String(a).localeCompare(String(b)));
-  errors.sort(byName);
   return { offline, errors };
 }

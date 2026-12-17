@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import AgentSlots from "./AgentSlots.jsx";
-import { POLL_INTERVAL_MS } from "./agentApi.js";
+import { POLL_INTERVAL_MS, compareAgents } from "./agentApi.js";
 
 const agents = [
   { id: 1, name: "Steve", role: "Dev", llmProvider: "x", projects: [], capabilities: [{ capability: "Builder", enabled: true }] },
@@ -116,34 +116,62 @@ it("medium renders cards with chips and status badge, no model line", async () =
   expect(screen.getAllByTestId("agent-card")).toHaveLength(1);
   expect(screen.getByText("Builder")).toBeTruthy();
   expect(screen.getByTestId("agent-status").textContent).toBe("Offline");
-  expect(screen.queryByTestId("agent-capability-strip")).toBeNull();
+  expect(screen.queryByTestId("agent-strip")).toBeNull();
   expect(screen.queryByText(/x \/ m/)).toBeNull();
 });
 
-it("small renders strip with combined and active chips", async () => {
-  await renderView("small", [
+it("small renders agent names in compareAgents order with states", async () => {
+  const list = [
     mk(1, "agent1", ["Builder"], { state: "Running", heartbeatAt: fresh, currentCapability: "Builder", currentIssueKey: "DFAI-560" }),
     mk(2, "agent2", ["Builder", "Planning"], idle),
     mk(3, "agent3", ["Review"], idle, { enabled: false }),
-  ]);
+    mk(4, "agent4", ["Builder"], { state: "Idle", heartbeatAt: "2025-01-01T00:00:00Z" }),
+  ];
+  await renderView("small", list);
   expect(screen.queryAllByTestId("agent-card")).toHaveLength(0);
-  const chips = screen.getAllByTestId("agent-strip-capability");
-  expect(chips.map((c) => c.textContent)).toEqual(["Planning", "Builder ×2 (active)"]);
-  const builder = chips[1];
-  expect(builder.getAttribute("aria-current")).toBe("true");
-  expect(builder.getAttribute("title")).toContain("agent1: DFAI-560");
-  expect(screen.queryByText(/Review/)).toBeNull();
+  const chips = screen.getAllByTestId("agent-strip-agent");
+  const expected = [...list].sort(compareAgents).map((a) => a.name);
+  expect(chips.map((c) => c.firstChild.textContent)).toEqual(expected);
+  const visibleText = (chip) => Array.from(chip.childNodes)
+    .filter((node) => node.nodeType === Node.TEXT_NODE || !node.classList.contains("sr-only"))
+    .map((node) => node.textContent)
+    .join("");
+  expect(chips.map(visibleText)).toEqual(["agent1", "agent2 (idle)", "agent3 (disabled)", "agent4 (offline)"]);
+  const byName = Object.fromEntries(chips.map((c) => [c.firstChild.textContent, c]));
+  expect(byName.agent1.getAttribute("data-state")).toBe("working");
+  expect(byName.agent2.getAttribute("data-state")).toBe("idle");
+  expect(byName.agent3.getAttribute("data-state")).toBe("disabled");
+  expect(byName.agent4.getAttribute("data-state")).toBe("offline");
+  expect(chips.filter((c) => c.getAttribute("aria-current") === "true")).toEqual([byName.agent1]);
+  const title = byName.agent1.getAttribute("title");
+  expect(title).toContain("Working");
+  expect(title).toContain("DFAI-560");
+  expect(title).toContain("Builder");
+  for (const chip of chips) {
+    const description = document.getElementById(chip.getAttribute("aria-describedby"));
+    expect(description.className).toContain("sr-only");
+    expect(description.textContent).toBe(chip.getAttribute("title"));
+  }
   expect(screen.queryByTestId("agent-strip-offline")).toBeNull();
   expect(screen.queryByTestId("agent-strip-error")).toBeNull();
+  expect(screen.queryByTestId("agent-strip-capability")).toBeNull();
 });
 
-it("small shows offline badge and error icon", async () => {
+it("small marks agents with a fresh error with a red outline", async () => {
   await renderView("small", [
     mk(1, "agent1", ["Builder"], { state: "Idle", heartbeatAt: fresh, lastError: { message: "boom", at: fresh } }),
-    mk(2, "agent2", ["Builder"], { state: "Idle", heartbeatAt: "2025-01-01T00:00:00Z" }),
+    mk(2, "agent2", ["Builder"], idle),
   ]);
-  expect(screen.getByTestId("agent-strip-offline").textContent).toBe("1 offline");
-  expect(screen.getByTestId("agent-strip-error")).toBeTruthy();
+  const [a, b] = screen.getAllByTestId("agent-strip-agent");
+  expect(a.getAttribute("data-error")).toBe("true");
+  expect(a.className).toContain("border-red-500");
+  expect(b.getAttribute("data-error")).toBe("false");
+  expect(b.className).not.toContain("border-red-500");
+});
+
+it("small shows No agents when empty", async () => {
+  await renderView("small", []);
+  expect(screen.getByText("No agents")).toBeTruthy();
 });
 
 it("loads metrics only in full view", async () => {
@@ -162,5 +190,5 @@ it("loads metrics only in full view", async () => {
 it("none renders no cards and no strip", async () => {
   await renderView("none", [mk(1, "agent1", ["Builder"], idle)]);
   expect(screen.queryAllByTestId("agent-card")).toHaveLength(0);
-  expect(screen.queryByTestId("agent-capability-strip")).toBeNull();
+  expect(screen.queryByTestId("agent-strip")).toBeNull();
 });
