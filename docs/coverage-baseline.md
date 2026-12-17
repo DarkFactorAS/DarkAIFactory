@@ -92,6 +92,13 @@ All source files of this module are excluded (Program.cs and Repository/*.cs are
 | AiAgent / Capabilities/Merge | 114 | 100 | 87.7% | 70.8% |
 | aidashboard C# / Providers | 607 | 539 | 88.8% | 77.0% |
 
+## After (DFAI-638: aidashboard Providers)
+
+| Folder | Coverable lines | Covered lines | Line % (Before) | Line % (After) |
+|---|---:|---:|---:|---:|
+| aidashboard C# / Providers | 607 | 583 | 88.8% | 96.0% |
+
+Added `JiraBoardClientTests` (fake HTTP handler for Jira, `AutoPauseOptions`). `Providers` is now above the 90% target and drops off the list above.
 ## DFAI-637: aidashboard Controllers
 
 | Name | Before (line %) | After (line %) |
