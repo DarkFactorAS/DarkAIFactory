@@ -43,7 +43,7 @@ jobs:
     permissions:
       contents: read
       actions: write
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-build-image.yml@v1.9
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-build-image.yml@v1.10
     with:
       project_path: aiteam/aidashboard
       project_name: aidashboard
@@ -57,7 +57,7 @@ jobs:
     permissions:
       contents: read
       packages: read
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-deploy.yml@v1.9
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-deploy.yml@v1.10
     with:
       environment: staging
       external_port: ${{ fromJSON(vars.AIDASHBOARD_STAGING_PORT) }}
@@ -76,7 +76,7 @@ jobs:
     permissions:
       contents: read
       packages: read
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-deploy.yml@v1.9
+    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-deploy.yml@v1.10
     with:
       environment: production
       external_port: ${{ fromJSON(vars.AIDASHBOARD_PRODUCTION_PORT) }}
