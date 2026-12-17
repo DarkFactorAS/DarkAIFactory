@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import AgentMetrics from "./AgentMetrics.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
-import { AGENT_VIEWS, agentViewFields, capabilityStrip, capabilityTooltip, stripProblems } from "./agentView.js";
+import { useAuth } from "./auth.jsx";
+import { AGENT_VIEWS, agentViewFields, agentStrip } from "./agentView.js";
 import useAgentView from "./useAgentView.js";
 import { POLL_INTERVAL_MS, activeCapability, agentLastError, errorLines, compareAgents, isWorking, listAgentMetrics, statusLabel } from "./agentApi.js";
 
@@ -104,52 +105,63 @@ function AgentCard({ agent, metrics, view, nowMs }) {
   );
 }
 
-function AgentCapabilityStrip({ agents, nowMs }) {
-  const entries = capabilityStrip(agents, nowMs);
-  const { offline, errors } = stripProblems(agents, nowMs);
-  const errorLinesAll = errors.flatMap((e, i) => (i === 0 ? [] : [null]).concat(errorLines(e.error, e.agent)));
+const STRIP_FILL = {
+  working: ACTIVE_HIGHLIGHT,
+  disabled: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200",
+  offline: "bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-400",
+  idle: "bg-blue-100 dark:bg-blue-900",
+};
+
+// Non-color status cues so the state is not conveyed by color or the hover tooltip alone.
+const STRIP_STATE_TEXT = { disabled: "disabled", offline: "offline", idle: "idle" };
+
+// Error details may contain sensitive data: only logged-in users see them (DFAI-359), same as ErrorIcon.
+// The strip tooltip lists the error lines after the "Capabilities:" line, so drop everything after it.
+function stripTooltip(entry, canEdit) {
+  if (!entry.error || canEdit) return entry.tooltip;
+  const lines = entry.tooltip.split("\n");
+  const capIdx = lines.findIndex((line) => line.startsWith("Capabilities:"));
+  const safe = capIdx >= 0 ? lines.slice(0, capIdx + 1) : lines.slice(0, 1);
+  return [...safe, "Error (log in to see details)"].join("\n");
+}
+
+function AgentNameStrip({ agents, nowMs }) {
+  const { canEdit } = useAuth();
+  const entries = agentStrip(agents, nowMs);
   return (
-    <div data-testid="agent-capability-strip" className="flex flex-wrap items-center gap-1">
-      {entries.length === 0 && <span className="text-xs text-slate-500 dark:text-slate-400">No capabilities</span>}
+    <div data-testid="agent-strip" className="flex flex-wrap items-center gap-1">
+      {entries.length === 0 && <span className="text-xs text-slate-500 dark:text-slate-400">No agents</span>}
       {entries.map((entry) => {
-        const text = entry.count > 1 ? `${entry.capability} ×${entry.count}` : entry.capability;
-        return entry.active ? (
+        const working = entry.state === "working";
+        return (
           <span
-            key={entry.capability}
-            data-testid="agent-strip-capability"
-            title={capabilityTooltip(entry)}
-            aria-current="true"
-            data-active="true"
-            className={"rounded px-2 py-0.5 text-xs " + ACTIVE_HIGHLIGHT}
+            key={entry.key}
+            data-testid="agent-strip-agent"
+            data-state={entry.state}
+            data-error={entry.error ? "true" : "false"}
+            title={stripTooltip(entry, canEdit)}
+            {...(working ? { "aria-current": "true" } : {})}
+            className={
+              "rounded px-2 py-0.5 text-xs border " +
+              (STRIP_FILL[entry.state] ?? STRIP_FILL.idle) +
+              " " +
+              (entry.error ? "border-red-500" : "border-transparent")
+            }
           >
-            {text}
-            <span className="sr-only"> (active)</span>
-          </span>
-        ) : (
-          <span
-            key={entry.capability}
-            data-testid="agent-strip-capability"
-            title={capabilityTooltip(entry)}
-            className="rounded bg-blue-100 dark:bg-blue-900 px-2 py-0.5 text-xs"
-          >
-            {text}
+            {entry.name}
+            {working && <span className="sr-only"> (active)</span>}
+            {STRIP_STATE_TEXT[entry.state] && (
+              <span data-testid="agent-strip-state"> ({STRIP_STATE_TEXT[entry.state]})</span>
+            )}
+            {entry.error && (
+              <span data-testid="agent-strip-error-cue">
+                <span aria-hidden="true"> ⚠</span>
+                <span> (error)</span>
+              </span>
+            )}
           </span>
         );
       })}
-      {offline.length > 0 && (
-        <span
-          data-testid="agent-strip-offline"
-          title={offline.join(", ")}
-          className={"rounded px-2 py-0.5 text-xs " + statusBadgeColors("Offline", false)}
-        >
-          {offline.length} offline
-        </span>
-      )}
-      {errors.length > 0 && (
-        <span data-testid="agent-strip-error">
-          <ErrorIcon label="Agent errors" lines={errorLinesAll} />
-        </span>
-      )}
     </div>
   );
 }
@@ -188,7 +200,7 @@ export default function AgentSlots({ agents, nowMs, error }) {
           Unable to load agents: {error}
         </p>
       )}
-      {agents && agentViewFields(agentView).strip && <AgentCapabilityStrip agents={agents} nowMs={nowMs} />}
+      {agents && agentViewFields(agentView).strip && <AgentNameStrip agents={agents} nowMs={nowMs} />}
       {agents && agentViewFields(agentView).cards && (
         <ul className="flex flex-col gap-3">
           {[...(agents ?? [])].sort(compareAgents).map((agent) => (
