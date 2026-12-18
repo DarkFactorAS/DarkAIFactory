@@ -402,7 +402,9 @@ purple Merge button from the task dialog (`ai-task-merge-button`; `Force Merge` 
 "Merge requested" afterwards; hidden when the failed label is on or when not logged in). The Review capability adds the `aiagent-ready-to-merge` label only after the
 pull request has at least one review comment and all review threads are resolved, or when the reviewer's latest
 review after the last non-merge commit contains the approval phrase ("Approval recommended", configurable via
-`ApprovalPhrase`) and nothing is unresolved or failed. It removes the label when
+`ApprovalPhrase`) and nothing is unresolved or failed, or (DFAI-647) when a PR comment or review says "Needs a closer look"
+and nothing is unresolved or failed, even without review comments, so the Force Merge button appears (such a PR without
+review comments or approval is never merged automatically). It removes the label when
 unresolved or failed review work remains, and while the agent is fixing review comments.
 Manual check: set the `ai-approved` flag on an active task (`PUT /api/tasks/{key}/flags/ai-approved`) and confirm the yellow badge appears within one
 30-second poll and disappears when removed; repeat with `aiagent-needs-clarification`. For

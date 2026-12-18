@@ -310,7 +310,9 @@ comments until the next cycle.
   reports `mergeable_state` `clean` (checks and branch protection are never bypassed), every check run and commit
   status on the head is green (success/skipped/neutral), and it has at least one review thread or the reviewer
   (`ReviewerLogin`) recommended approval (review body or PR comment containing `Approval recommended`, not older than
-  the latest non-merge commit). A branch behind its base is updated through GitHub's update-branch API (no force
+  the latest non-merge commit). A pull request without threads or approval whose comments say "Needs a closer look"
+  is marked ready (`aiagent-ready-to-merge`, shown as Force Merge on the dashboard, DFAI-647) but is never merged
+  automatically. A branch behind its base is updated through GitHub's update-branch API (no force
   push) and merged in a later cycle once the builds are green again. It is never merged when its head branch is a parent branch (`aiagent/parent/<KEY>`, a task with
   sub-tasks) or when it changes agent code (path prefixes from `AIAGENT_AGENT_CODE_PATHS`, comma separated, default
   `aiteam/aiagent/,aiteam/shared/,aiteam/config/,aiteam/aiteam-dbmigration/,aiteam/dbmigration/,aiteam/aiworker/,`

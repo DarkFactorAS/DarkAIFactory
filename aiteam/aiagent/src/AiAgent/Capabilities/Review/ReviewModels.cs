@@ -151,7 +151,7 @@ public static class AutoMergePolicy
     /// <summary>Returns null when the pull request may be merged, otherwise the reason it may not.</summary>
     public static string? BlockReason(
         PullRequestMergeInfo info, int totalThreads, int unresolvedThreads, int failedCount,
-        IReadOnlyList<string> agentCodePaths)
+        IReadOnlyList<string> agentCodePaths, bool closerLookRequested = false)
     {
         if (info.IsDraft)
         {
@@ -180,7 +180,9 @@ public static class AutoMergePolicy
 
         if (totalThreads == 0 && !info.ReviewerApproved)
         {
-            return "the pull request has no review comments and no reviewer approval";
+            return closerLookRequested
+                ? "the pull request needs a closer look and has no review comments and no reviewer approval"
+                : "the pull request has no review comments and no reviewer approval";
         }
 
         if (unresolvedThreads != 0 || failedCount != 0)
