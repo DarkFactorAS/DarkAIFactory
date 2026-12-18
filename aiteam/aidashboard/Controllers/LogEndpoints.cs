@@ -10,6 +10,7 @@ public static class LogEndpoints
 {
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 200;
+    public const int MaxPage = 1000; // bounds OFFSET to MaxPage * MaxPageSize rows
     public const int MaxTextLength = 1024;
     private static readonly string[] DateFormats = ["yyyy-MM-ddTHH:mm", "yyyy-MM-ddTHH:mm:ss", "yyyy-MM-dd HH:mm:ss"];
 
@@ -27,8 +28,8 @@ public static class LogEndpoints
         var inv = CultureInfo.InvariantCulture;
         var pageText = page?.Trim();
         var pageNumber = 1;
-        if (!string.IsNullOrEmpty(pageText) && (!int.TryParse(pageText, NumberStyles.Integer, inv, out pageNumber) || pageNumber < 1))
-            return Bad("page must be an integer of at least 1.");
+        if (!string.IsNullOrEmpty(pageText) && (!int.TryParse(pageText, NumberStyles.Integer, inv, out pageNumber) || pageNumber < 1 || pageNumber > MaxPage))
+            return Bad($"page must be an integer between 1 and {MaxPage}.");
 
         var sizeText = pageSize?.Trim();
         var size = DefaultPageSize;
