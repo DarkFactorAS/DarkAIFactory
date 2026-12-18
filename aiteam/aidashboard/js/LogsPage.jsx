@@ -15,11 +15,12 @@ export default function LogsPage() {
   const [data, setData] = useState({ items: [], total: 0 });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [levelError, setLevelError] = useState(null);
   const [reload, setReload] = useState(0);
   const timer = useRef(null);
 
   useEffect(() => {
-    listLogLevels().then(setLevels).catch((e) => setError(e.message));
+    listLogLevels().then(setLevels).catch((e) => setLevelError(e.message));
     return () => clearTimeout(timer.current);
   }, []);
 
@@ -117,6 +118,12 @@ export default function LogsPage() {
       </div>
       {rangeError && (
         <p data-testid="logs-range-error" role="alert" className="text-xs text-red-700 dark:text-red-300">{rangeError}</p>
+      )}
+      {levelError && (
+        <div data-testid="logs-level-error" role="alert"
+          className="rounded border border-red-300 bg-red-50 p-2 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
+          {`Failed to load levels: ${levelError}`}
+        </div>
       )}
       {error && (
         <div data-testid="logs-error" role="alert"
