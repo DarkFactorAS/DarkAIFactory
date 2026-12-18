@@ -749,6 +749,26 @@ The dashboard logs to the console and, via `LogToMySQL(DFLogLevel.INFO)` in `Pro
 created by aiteam-dbmigration. Manual check: start the dashboard against a migrated database and confirm that
 `SELECT * FROM logtable` returns rows (for example the startup line "Connecting to database").
 
+## Logs
+
+The Logs page (left menu, document icon) shows the `logtable` table, 50 rows per page, newest first.
+
+- Filters per column, combined with AND: `id` and level are exact matches, group and message are "contains", and
+  Created From/To are inclusive. Times are compared as stored; there is no timezone conversion.
+- `GET /api/logs`: parameters `page` (integer >= 1, default 1), `pageSize` (default 50, clamped to 1-200), `id`,
+  `loglevel` (integers), `groupname`, `message` (max 1024 characters), `createdFrom`, `createdTo`
+  (`yyyy-MM-ddTHH:mm`, `yyyy-MM-ddTHH:mm:ss` or `yyyy-MM-dd HH:mm:ss`). The response is
+  `{ items: [{ id, created, logLevel, levelName, groupName, message }], total, page, pageSize }`. It returns 400
+  `{ error }` for a non-numeric `page`, `pageSize`, `id` or `loglevel`, `page` below 1, a text filter that is too
+  long, an invalid date, or `createdFrom` later than `createdTo`.
+- `GET /api/logs/levels` returns `[{ value, name }]` for the level dropdown.
+- Both endpoints require a login (401 otherwise).
+- Like Config, the menu entry is hidden when logged out, and logging out while on Logs returns to the dashboard.
+
+Manual check: logged out, there is no Logs icon and `GET /api/logs` returns 401. Logged in, the page shows 50 rows
+and paging works. Each filter narrows the results and combined filters use AND. From later than To shows an error.
+Logging out while on Logs returns to the dashboard. Check the light and dark themes.
+
 ## Usage panel
 
 The "Usage" panel (right column, above Jira issues) polls `GET /api/usage` every minute and shows quota meters

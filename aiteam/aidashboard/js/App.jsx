@@ -48,6 +48,7 @@ import FlowEditor from "./FlowEditor.jsx";
 import JiraIssuesPanel, { JiraLink, jiraProjectOf } from "./JiraIssues.jsx";
 import UsagePanel from "./UsagePanel.jsx";
 import SideMenu from "./SideMenu.jsx";
+import LogsPage from "./LogsPage.jsx";
 import CollapsibleSection from "./CollapsibleSection.jsx";
 import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
 import { filterAgentsByProjects } from "./projectSelectionStore.js";
@@ -574,6 +575,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           {activePage === "llmmodels" && <LlmModelsEditor />}
           {activePage === "rules" && <RulesEditor />}
           {activePage === "flow" && <FlowEditor />}
+          {activePage === "logs" && <LogsPage />}
           {activePage === "config" && (
             <div className="flex flex-col gap-6">
               <CollapsibleSection title="Team name" testId="config-section-team-name">
