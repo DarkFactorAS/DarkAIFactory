@@ -666,6 +666,14 @@ public sealed class ReviewCapabilityTests
     public void ReviewerApprovalReplacesTheNeedForAReviewThread(int total, int unresolved, int failed, bool approved, bool expected) =>
         Assert.Equal(expected, ReviewCapability.IsReadyToMerge(total, unresolved, failed, approved));
 
+    [Theory]
+    [InlineData(0, 0, 0, true, true)]
+    [InlineData(0, 1, 0, true, false)]
+    [InlineData(0, 0, 1, true, false)]
+    [InlineData(0, 0, 0, false, false)]
+    public void CloserLookCommentMakesAPullRequestWithoutThreadsReady(int total, int unresolved, int failed, bool closerLook, bool expected) =>
+        Assert.Equal(expected, ReviewCapability.IsReadyToMerge(total, unresolved, failed, closerLookRequested: closerLook));
+
     private sealed class GraphQlStub(string state = "OPEN", bool allResolved = false) : HttpMessageHandler
     {
         public List<string> Requests { get; } = [];
@@ -1522,6 +1530,14 @@ public class AutoMergePolicyTests
 
     private static string? Reason(PullRequestMergeInfo info, int total = 2, int unresolved = 0, int failed = 0) =>
         AutoMergePolicy.BlockReason(info, total, unresolved, failed, AutoMergePolicy.DefaultAgentCodePaths);
+
+    [Fact]
+    public void CloserLookWithoutThreadsOrApprovalIsNotMergedAutomatically()
+    {
+        var reason = AutoMergePolicy.BlockReason(
+            Info(files: "src/a.cs"), 0, 0, 0, AutoMergePolicy.DefaultAgentCodePaths, closerLookRequested: true);
+        Assert.Equal("the pull request needs a closer look and has no review comments and no reviewer approval", reason);
+    }
 
     [Theory]
     [InlineData("blocked", true, true)]
