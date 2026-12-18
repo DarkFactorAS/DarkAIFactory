@@ -17,11 +17,12 @@ export default function LogsPage() {
   const [error, setError] = useState(null);
   const [levelError, setLevelError] = useState(null);
   const [reload, setReload] = useState(0);
-  const timer = useRef(null);
+  const timer = useRef({});
 
   useEffect(() => {
     listLogLevels().then(setLevels).catch((e) => setLevelError(e.message));
-    return () => clearTimeout(timer.current);
+    const timers = timer.current;
+    return () => Object.values(timers).forEach(clearTimeout);
   }, []);
 
   const rangeError =
@@ -51,12 +52,19 @@ export default function LogsPage() {
 
   const changeText = useCallback((key, value) => {
     setTyped((t) => ({ ...t, [key]: value }));
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
+    clearTimeout(timer.current[key]);
+    timer.current[key] = setTimeout(() => {
       setApplied((a) => ({ ...a, [key]: value }));
       setPage(1);
     }, DEBOUNCE_MS);
   }, []);
+
+  const clearTimers = () => {
+    Object.keys(timer.current).forEach((k) => {
+      clearTimeout(timer.current[k]);
+      delete timer.current[k];
+    });
+  };
 
   const changeImmediate = (key, value) => {
     setApplied((a) => ({ ...a, [key]: value }));
@@ -64,7 +72,7 @@ export default function LogsPage() {
   };
 
   const clear = () => {
-    clearTimeout(timer.current);
+    clearTimers();
     setTyped({ id: "", groupname: "", message: "" });
     setApplied(EMPTY);
     setPage(1);
