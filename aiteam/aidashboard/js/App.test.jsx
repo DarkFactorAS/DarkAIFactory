@@ -37,6 +37,8 @@ beforeEach(() => {
     "/api/stats/solved-by-project": () => json([{ project: "DF", solvedCount: 3, aiCount: 2, nonAiCount: 1 }, { project: "ZZ", solvedCount: 0, aiCount: 0, nonAiCount: 0 }]),
     "/api/jira/issues": () => json({ enabled: false, issues: [] }),
     "/api/settings/team-name": () => json({ teamName: "Team" }),
+    "/api/logs": () => json({ items: [], total: 0, page: 1, pageSize: 50 }),
+    "/api/logs/levels": () => json([{ value: 2, name: "INFO" }]),
     "/api/flow/steps": () => json([{ key: "InProgress" }]),
   };
   vi.stubGlobal(
@@ -131,6 +133,7 @@ test.each([
   ["LLM models", "page-llmmodels"],
   ["Rules", "page-rules"],
   ["Flow", "page-flow"],
+  ["Logs", "page-logs"],
   ["Config", "page-config"],
 ])("navigates to %s", async (label, testId) => {
   render(<App />);
