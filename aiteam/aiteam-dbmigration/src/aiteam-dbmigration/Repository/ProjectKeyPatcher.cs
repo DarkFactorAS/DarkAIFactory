@@ -87,42 +87,9 @@ public static class ProjectKeyPatcher
             )
             """,
             // Delete orphans (project_key without a manager_projects row) from the child tables that do not have the
-            // cascading foreign key yet, and log the count per table.
-            """
-            BEGIN NOT ATOMIC
-                DECLARE done INT DEFAULT 0;
-                DECLARE tbl VARCHAR(64);
-                DECLARE deleted BIGINT DEFAULT 0;
-                DECLARE cur CURSOR FOR
-                    SELECT c.`TABLE_NAME` FROM information_schema.`COLUMNS` c
-                    JOIN information_schema.`TABLES` t
-                        ON t.`TABLE_SCHEMA` = c.`TABLE_SCHEMA` AND t.`TABLE_NAME` = c.`TABLE_NAME`
-                    WHERE c.`TABLE_SCHEMA` = DATABASE() AND c.`COLUMN_NAME` = 'project_key'
-                        AND t.`TABLE_TYPE` = 'BASE TABLE'
-                        AND c.`TABLE_NAME` NOT IN ('manager_projects', 'project_key_migration_log', 'task_key_counters')
-                        AND NOT EXISTS (
-                            SELECT 1 FROM information_schema.`KEY_COLUMN_USAGE` k
-                            JOIN information_schema.`REFERENTIAL_CONSTRAINTS` r
-                                ON r.`CONSTRAINT_SCHEMA` = k.`CONSTRAINT_SCHEMA`
-                                    AND r.`CONSTRAINT_NAME` = k.`CONSTRAINT_NAME`
-                            WHERE k.`TABLE_SCHEMA` = c.`TABLE_SCHEMA` AND k.`TABLE_NAME` = c.`TABLE_NAME`
-                                AND k.`COLUMN_NAME` = 'project_key' AND k.`REFERENCED_TABLE_NAME` = 'manager_projects'
-                                AND k.`REFERENCED_COLUMN_NAME` = 'project_key' AND r.`DELETE_RULE` = 'CASCADE');
-                DECLARE CONTINUE HANDLER FOR NOT FOUND SET done = 1;
-                OPEN cur;
-                orphan_loop: LOOP
-                    FETCH cur INTO tbl;
-                    IF done = 1 THEN LEAVE orphan_loop; END IF;
-                    EXECUTE IMMEDIATE CONCAT('DELETE FROM `', tbl, '` WHERE `project_key` IS NOT NULL ',
-                        'AND NOT EXISTS (SELECT 1 FROM `manager_projects` m WHERE m.`project_key` = `',
-                        tbl, '`.`project_key`)');
-                    SET deleted = ROW_COUNT();
-                    INSERT INTO `project_key_migration_log` (`table_name`, `orphans_deleted`)
-                        VALUES (tbl, deleted);
-                END LOOP;
-                CLOSE cur;
-            END
-            """,
+            // cascading foreign key yet, and log the count per table. The child tables are named directly instead of
+            // being found by scanning the (shared) database.
+            DeleteOrphansSql(),
             // 6. FOREIGN KEY (project_key) REFERENCES manager_projects(project_key) ON DELETE CASCADE on every child
             // table. An existing non-cascading foreign key on that column (legacy agent_projects) is replaced.
             """
@@ -177,5 +144,34 @@ public static class ProjectKeyPatcher
         }
 
         return true;
+    }
+
+    /// <summary>Child tables with a <c>project_key</c> column that reference <c>manager_projects</c>.</summary>
+    internal static readonly IReadOnlyList<string> ChildTables = ["agent_projects", "agent_tasks"];
+
+    /// <summary>True when <paramref name="table"/> already has the cascading foreign key to manager_projects(project_key).</summary>
+    private static string HasCascadingForeignKey(string table) =>
+        $"""
+        EXISTS (
+                    SELECT 1 FROM information_schema.`KEY_COLUMN_USAGE` k
+                    JOIN information_schema.`REFERENTIAL_CONSTRAINTS` r
+                        ON r.`CONSTRAINT_SCHEMA` = k.`CONSTRAINT_SCHEMA` AND r.`CONSTRAINT_NAME` = k.`CONSTRAINT_NAME`
+                    WHERE k.`TABLE_SCHEMA` = DATABASE() AND k.`TABLE_NAME` = '{table}'
+                        AND k.`COLUMN_NAME` = 'project_key' AND k.`REFERENCED_TABLE_NAME` = 'manager_projects'
+                        AND k.`REFERENCED_COLUMN_NAME` = 'project_key' AND r.`DELETE_RULE` = 'CASCADE')
+        """;
+
+    private static string DeleteOrphansSql()
+    {
+        var blocks = ChildTables.Select(table => $"""
+                IF NOT {HasCascadingForeignKey(table)} THEN
+                    DELETE FROM `{table}` WHERE `project_key` IS NOT NULL
+                        AND NOT EXISTS (SELECT 1 FROM `manager_projects` m WHERE m.`project_key` = `{table}`.`project_key`);
+                    SET deleted = ROW_COUNT();
+                    INSERT INTO `project_key_migration_log` (`table_name`, `orphans_deleted`) VALUES ('{table}', deleted);
+                END IF;
+            """);
+        return "BEGIN NOT ATOMIC\n    DECLARE deleted BIGINT DEFAULT 0;\n"
+            + string.Join("\n", blocks) + "\nEND";
     }
 }
