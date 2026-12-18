@@ -22,6 +22,14 @@ function Svg({ children }) {
   );
 }
 
+function LogsIcon() {
+  return (
+    <Svg>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M7 3h7l5 5v13H7zM14 3v5h5M10 12h6M10 16h6" />
+    </Svg>
+  );
+}
+
 function CogIcon() {
   return (
     <Svg>
@@ -130,6 +138,7 @@ export const MENU_ITEMS = [
   { id: "rules", label: "Rules", icon: RulesIcon },
   { id: "flow", label: "Flow", icon: FlowIcon },
   { id: "analytics", label: "Analytics", icon: ChartIcon },
+  { id: "logs", label: "Logs", icon: LogsIcon },
   { id: "config", label: "Config", icon: CogIcon },
 ];
 

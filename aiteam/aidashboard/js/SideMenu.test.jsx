@@ -51,6 +51,15 @@ it("theme button present when logged out and Config absent", () => {
   expect(screen.queryByRole("button", { name: "Config" })).toBeNull();
 });
 
+it("Logs button is shown when logged in and absent when logged out", () => {
+  setup();
+  expect(screen.getByRole("button", { name: "Logs" })).toBeTruthy();
+  cleanup();
+  auth.canEdit = false;
+  setup();
+  expect(screen.queryByRole("button", { name: "Logs" })).toBeNull();
+});
+
 it("theme button is the last button in the nav", () => {
   setup();
   const buttons = screen.getAllByRole("button");
