@@ -58,10 +58,15 @@ public sealed class ProjectKeyPatcherTests
         Assert.Contains("VALUES ('agent_tasks', deleted)", sql[6]);
         Assert.DoesNotContain("CURSOR", sql[6]);
         Assert.DoesNotContain("EXECUTE IMMEDIATE", sql[6]);
-        Assert.Contains("FOREIGN KEY (`project_key`) REFERENCES `manager_projects` (`project_key`)", sql[7]);
+        Assert.Contains("FOREIGN KEY (`project_key`)", sql[7]);
+        Assert.Contains("REFERENCES `manager_projects` (`project_key`)", sql[7]);
         Assert.Contains("ON DELETE CASCADE", sql[7]);
         Assert.Contains("`DELETE_RULE` = 'CASCADE'", sql[7]);
-        Assert.Contains("DROP FOREIGN KEY", sql[7]);
+        Assert.Contains("ALTER TABLE `agent_projects` DROP FOREIGN KEY IF EXISTS `fk_agent_projects_manager_project`", sql[7]);
+        Assert.Contains("ALTER TABLE `agent_projects` ADD CONSTRAINT `fk_agent_projects_project_key`", sql[7]);
+        Assert.Contains("ALTER TABLE `agent_tasks` ADD CONSTRAINT `fk_agent_tasks_project_key`", sql[7]);
+        Assert.DoesNotContain("CURSOR", sql[7]);
+        Assert.DoesNotContain("EXECUTE IMMEDIATE", sql[7]);
     }
 
     [Fact]
