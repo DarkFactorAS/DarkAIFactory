@@ -16,7 +16,7 @@ public interface ILogRepository
 // Reads the logtable written by the DarkFactor logger. All filters are parameterized and combined with AND; newest first.
 public sealed class LogRepository(IDbConnectionFactory connectionFactory) : ILogRepository
 {
-    /// <summary>Escapes LIKE wildcards (backslash first, then % and _) and wraps the value as %value%.</summary>
+    /// <summary>Escapes LIKE wildcards (backslash first, then % and _). Callers add the surrounding % wildcards themselves.</summary>
     public static string EscapeLike(string value) =>
         value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
