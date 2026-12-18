@@ -21,10 +21,13 @@ public sealed class ProjectKeyPatcherTests
     {
         var sql = Sql();
 
-        Assert.Contains("c.`COLUMN_NAME` = 'jira_project_key'", sql[0]);
+        Assert.Contains("`TABLE_NAME` = 'manager_projects'", sql[0]);
+        Assert.Contains("`COLUMN_NAME` = 'jira_project_key'", sql[0]);
         Assert.Contains("NOT EXISTS", sql[0]);
-        Assert.Contains("p.`COLUMN_NAME` = 'project_key'", sql[0]);
-        Assert.Contains("RENAME COLUMN `jira_project_key` TO `project_key`", sql[0]);
+        Assert.Contains("`COLUMN_NAME` = 'project_key'", sql[0]);
+        Assert.Contains("ALTER TABLE `manager_projects` RENAME COLUMN `jira_project_key` TO `project_key`", sql[0]);
+        Assert.DoesNotContain("CURSOR", sql[0]);
+        Assert.DoesNotContain("EXECUTE IMMEDIATE", sql[0]);
         Assert.Contains("`IS_NULLABLE` = 'YES'", sql[1]);
         Assert.Contains("MODIFY COLUMN `project_key` VARCHAR(255) NOT NULL", sql[1]);
     }
@@ -50,10 +53,20 @@ public sealed class ProjectKeyPatcherTests
         Assert.Contains("DELETE FROM `", sql[6]);
         Assert.Contains("NOT EXISTS (SELECT 1 FROM `manager_projects`", sql[6]);
         Assert.Contains("INSERT INTO `project_key_migration_log`", sql[6]);
-        Assert.Contains("FOREIGN KEY (`project_key`) REFERENCES `manager_projects` (`project_key`)", sql[7]);
+        Assert.Contains("DELETE FROM `agent_projects`", sql[6]);
+        Assert.Contains("DELETE FROM `agent_tasks`", sql[6]);
+        Assert.Contains("VALUES ('agent_tasks', deleted)", sql[6]);
+        Assert.DoesNotContain("CURSOR", sql[6]);
+        Assert.DoesNotContain("EXECUTE IMMEDIATE", sql[6]);
+        Assert.Contains("FOREIGN KEY (`project_key`)", sql[7]);
+        Assert.Contains("REFERENCES `manager_projects` (`project_key`)", sql[7]);
         Assert.Contains("ON DELETE CASCADE", sql[7]);
         Assert.Contains("`DELETE_RULE` = 'CASCADE'", sql[7]);
-        Assert.Contains("DROP FOREIGN KEY", sql[7]);
+        Assert.Contains("ALTER TABLE `agent_projects` DROP FOREIGN KEY IF EXISTS `fk_agent_projects_manager_project`", sql[7]);
+        Assert.Contains("ALTER TABLE `agent_projects` ADD CONSTRAINT `fk_agent_projects_project_key`", sql[7]);
+        Assert.Contains("ALTER TABLE `agent_tasks` ADD CONSTRAINT `fk_agent_tasks_project_key`", sql[7]);
+        Assert.DoesNotContain("CURSOR", sql[7]);
+        Assert.DoesNotContain("EXECUTE IMMEDIATE", sql[7]);
     }
 
     [Fact]

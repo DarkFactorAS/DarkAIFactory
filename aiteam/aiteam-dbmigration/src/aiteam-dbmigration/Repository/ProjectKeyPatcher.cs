@@ -3,12 +3,13 @@ using DFCommonLib.DataAccess;
 namespace dbmigration.Repository;
 
 /// <summary>
-/// DFAI-486: <c>jira_project_key</c> becomes the generic <c>project_key</c>. Every table that has the old column is
-/// renamed (found through information_schema, only where <c>project_key</c> does not exist yet),
+/// DFAI-486: <c>jira_project_key</c> becomes the generic <c>project_key</c>. <c>manager_projects</c>, the only table
+/// with the old column, is renamed (only where <c>project_key</c> does not exist yet),
 /// <c>manager_projects</c> keeps a backfilled, NOT NULL <c>jira_project_key</c> (legacy consumers still use it),<c>manager_projects.project_key</c>
 /// is unique, orphan child rows are deleted (counts are written to <c>project_key_migration_log</c>) and every child
 /// table with a <c>project_key</c> column gets a cascading foreign key to <c>manager_projects(project_key)</c>.
-/// Dynamic SQL uses EXECUTE IMMEDIATE with local variables: MySql.Data rejects session (<c>@</c>) variables unless
+/// The database is shared with other schemas, so every patch names its tables directly instead of scanning
+/// information_schema for them, and uses local variables only: MySql.Data rejects session (<c>@</c>) variables unless
 /// the connection string allows user variables. Every patch is idempotent, so a fresh database (already created with the new schema) and a re-run change nothing.
 /// </summary>
 public static class ProjectKeyPatcher
@@ -20,30 +21,21 @@ public static class ProjectKeyPatcher
 
         string[] patches =
         [
-            // 1. Rename jira_project_key -> project_key in every table that still has the old column.
+            // 1. Rename manager_projects.jira_project_key -> project_key. Only manager_projects had the old column, so
+            // the rename targets that table directly instead of scanning every table of the (shared) database. A
+            // fresh database already has project_key, so this changes nothing there.
             """
             BEGIN NOT ATOMIC
-                DECLARE done INT DEFAULT 0;
-                DECLARE tbl VARCHAR(64);
-                DECLARE cur CURSOR FOR
-                    SELECT c.`TABLE_NAME` FROM information_schema.`COLUMNS` c
-                    JOIN information_schema.`TABLES` t
-                        ON t.`TABLE_SCHEMA` = c.`TABLE_SCHEMA` AND t.`TABLE_NAME` = c.`TABLE_NAME`
-                    WHERE c.`TABLE_SCHEMA` = DATABASE() AND c.`COLUMN_NAME` = 'jira_project_key'
-                        AND t.`TABLE_TYPE` = 'BASE TABLE'
-                        AND NOT EXISTS (
-                            SELECT 1 FROM information_schema.`COLUMNS` p
-                            WHERE p.`TABLE_SCHEMA` = c.`TABLE_SCHEMA` AND p.`TABLE_NAME` = c.`TABLE_NAME`
-                                AND p.`COLUMN_NAME` = 'project_key');
-                DECLARE CONTINUE HANDLER FOR NOT FOUND SET done = 1;
-                OPEN cur;
-                rename_loop: LOOP
-                    FETCH cur INTO tbl;
-                    IF done = 1 THEN LEAVE rename_loop; END IF;
-                    EXECUTE IMMEDIATE CONCAT('ALTER TABLE `', tbl,
-                        '` RENAME COLUMN `jira_project_key` TO `project_key`');
-                END LOOP;
-                CLOSE cur;
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.`COLUMNS`
+                    WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'manager_projects'
+                        AND `COLUMN_NAME` = 'jira_project_key')
+                    AND NOT EXISTS (
+                    SELECT 1 FROM information_schema.`COLUMNS`
+                    WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'manager_projects'
+                        AND `COLUMN_NAME` = 'project_key') THEN
+                    ALTER TABLE `manager_projects` RENAME COLUMN `jira_project_key` TO `project_key`;
+                END IF;
             END
             """,
             // 2. manager_projects.project_key is NOT NULL (the renamed column already is; this only guards odd schemas).
@@ -96,84 +88,12 @@ public static class ProjectKeyPatcher
             )
             """,
             // Delete orphans (project_key without a manager_projects row) from the child tables that do not have the
-            // cascading foreign key yet, and log the count per table.
-            """
-            BEGIN NOT ATOMIC
-                DECLARE done INT DEFAULT 0;
-                DECLARE tbl VARCHAR(64);
-                DECLARE deleted BIGINT DEFAULT 0;
-                DECLARE cur CURSOR FOR
-                    SELECT c.`TABLE_NAME` FROM information_schema.`COLUMNS` c
-                    JOIN information_schema.`TABLES` t
-                        ON t.`TABLE_SCHEMA` = c.`TABLE_SCHEMA` AND t.`TABLE_NAME` = c.`TABLE_NAME`
-                    WHERE c.`TABLE_SCHEMA` = DATABASE() AND c.`COLUMN_NAME` = 'project_key'
-                        AND t.`TABLE_TYPE` = 'BASE TABLE'
-                        AND c.`TABLE_NAME` NOT IN ('manager_projects', 'project_key_migration_log', 'task_key_counters')
-                        AND NOT EXISTS (
-                            SELECT 1 FROM information_schema.`KEY_COLUMN_USAGE` k
-                            JOIN information_schema.`REFERENTIAL_CONSTRAINTS` r
-                                ON r.`CONSTRAINT_SCHEMA` = k.`CONSTRAINT_SCHEMA`
-                                    AND r.`CONSTRAINT_NAME` = k.`CONSTRAINT_NAME`
-                            WHERE k.`TABLE_SCHEMA` = c.`TABLE_SCHEMA` AND k.`TABLE_NAME` = c.`TABLE_NAME`
-                                AND k.`COLUMN_NAME` = 'project_key' AND k.`REFERENCED_TABLE_NAME` = 'manager_projects'
-                                AND k.`REFERENCED_COLUMN_NAME` = 'project_key' AND r.`DELETE_RULE` = 'CASCADE');
-                DECLARE CONTINUE HANDLER FOR NOT FOUND SET done = 1;
-                OPEN cur;
-                orphan_loop: LOOP
-                    FETCH cur INTO tbl;
-                    IF done = 1 THEN LEAVE orphan_loop; END IF;
-                    EXECUTE IMMEDIATE CONCAT('DELETE FROM `', tbl, '` WHERE `project_key` IS NOT NULL ',
-                        'AND NOT EXISTS (SELECT 1 FROM `manager_projects` m WHERE m.`project_key` = `',
-                        tbl, '`.`project_key`)');
-                    SET deleted = ROW_COUNT();
-                    INSERT INTO `project_key_migration_log` (`table_name`, `orphans_deleted`)
-                        VALUES (tbl, deleted);
-                END LOOP;
-                CLOSE cur;
-            END
-            """,
+            // cascading foreign key yet, and log the count per table. The child tables are named directly instead of
+            // being found by scanning the (shared) database.
+            DeleteOrphansSql(),
             // 6. FOREIGN KEY (project_key) REFERENCES manager_projects(project_key) ON DELETE CASCADE on every child
-            // table. An existing non-cascading foreign key on that column (legacy agent_projects) is replaced.
-            """
-            BEGIN NOT ATOMIC
-                DECLARE done INT DEFAULT 0;
-                DECLARE tbl VARCHAR(64);
-                DECLARE old_fk VARCHAR(64);
-                DECLARE cur CURSOR FOR
-                    SELECT c.`TABLE_NAME` FROM information_schema.`COLUMNS` c
-                    JOIN information_schema.`TABLES` t
-                        ON t.`TABLE_SCHEMA` = c.`TABLE_SCHEMA` AND t.`TABLE_NAME` = c.`TABLE_NAME`
-                    WHERE c.`TABLE_SCHEMA` = DATABASE() AND c.`COLUMN_NAME` = 'project_key'
-                        AND t.`TABLE_TYPE` = 'BASE TABLE'
-                        AND c.`TABLE_NAME` NOT IN ('manager_projects', 'project_key_migration_log', 'task_key_counters')
-                        AND NOT EXISTS (
-                            SELECT 1 FROM information_schema.`KEY_COLUMN_USAGE` k
-                            JOIN information_schema.`REFERENTIAL_CONSTRAINTS` r
-                                ON r.`CONSTRAINT_SCHEMA` = k.`CONSTRAINT_SCHEMA`
-                                    AND r.`CONSTRAINT_NAME` = k.`CONSTRAINT_NAME`
-                            WHERE k.`TABLE_SCHEMA` = c.`TABLE_SCHEMA` AND k.`TABLE_NAME` = c.`TABLE_NAME`
-                                AND k.`COLUMN_NAME` = 'project_key' AND k.`REFERENCED_TABLE_NAME` = 'manager_projects'
-                                AND k.`REFERENCED_COLUMN_NAME` = 'project_key' AND r.`DELETE_RULE` = 'CASCADE');
-                DECLARE CONTINUE HANDLER FOR NOT FOUND SET done = 1;
-                OPEN cur;
-                fk_loop: LOOP
-                    FETCH cur INTO tbl;
-                    IF done = 1 THEN LEAVE fk_loop; END IF;
-                    SET old_fk = (
-                        SELECT k.`CONSTRAINT_NAME` FROM information_schema.`KEY_COLUMN_USAGE` k
-                        WHERE k.`TABLE_SCHEMA` = DATABASE() AND k.`TABLE_NAME` = tbl
-                            AND k.`COLUMN_NAME` = 'project_key' AND k.`REFERENCED_TABLE_NAME` = 'manager_projects'
-                        LIMIT 1);
-                    IF old_fk IS NOT NULL THEN
-                        EXECUTE IMMEDIATE CONCAT('ALTER TABLE `', tbl, '` DROP FOREIGN KEY `', old_fk, '`');
-                    END IF;
-                    EXECUTE IMMEDIATE CONCAT('ALTER TABLE `', tbl, '` ADD CONSTRAINT `fk_', tbl,
-                        '_project_key` FOREIGN KEY (`project_key`) REFERENCES `manager_projects` (`project_key`) ',
-                        'ON DELETE CASCADE');
-                END LOOP;
-                CLOSE cur;
-            END
-            """
+            // table, named directly. An existing non-cascading foreign key (legacy agent_projects) is replaced.
+            AddCascadingForeignKeysSql()
         ];
 
         for (var i = 0; i < patches.Length; i++)
@@ -186,5 +106,57 @@ public static class ProjectKeyPatcher
         }
 
         return true;
+    }
+
+    /// <summary>Child tables with a <c>project_key</c> column that reference <c>manager_projects</c>.</summary>
+    internal static readonly IReadOnlyList<string> ChildTables = ["agent_projects", "agent_tasks"];
+
+    /// <summary>True when <paramref name="table"/> already has the cascading foreign key to manager_projects(project_key).</summary>
+    private static string HasCascadingForeignKey(string table) =>
+        $"""
+        EXISTS (
+                    SELECT 1 FROM information_schema.`KEY_COLUMN_USAGE` k
+                    JOIN information_schema.`REFERENTIAL_CONSTRAINTS` r
+                        ON r.`CONSTRAINT_SCHEMA` = k.`CONSTRAINT_SCHEMA` AND r.`CONSTRAINT_NAME` = k.`CONSTRAINT_NAME`
+                    WHERE k.`TABLE_SCHEMA` = DATABASE() AND k.`TABLE_NAME` = '{table}'
+                        AND k.`COLUMN_NAME` = 'project_key' AND k.`REFERENCED_TABLE_NAME` = 'manager_projects'
+                        AND k.`REFERENCED_COLUMN_NAME` = 'project_key' AND r.`DELETE_RULE` = 'CASCADE')
+        """;
+
+    /// <summary>Legacy foreign keys from a child table to manager_projects that are replaced by the cascading one.</summary>
+    private static readonly IReadOnlyDictionary<string, string> LegacyForeignKeys = new Dictionary<string, string>
+    {
+        ["agent_projects"] = "fk_agent_projects_manager_project"
+    };
+
+    private static string AddCascadingForeignKeysSql()
+    {
+        var blocks = ChildTables.Select(table =>
+        {
+            var drop = LegacyForeignKeys.TryGetValue(table, out var legacy)
+                ? $"\n        ALTER TABLE `{table}` DROP FOREIGN KEY IF EXISTS `{legacy}`;"
+                : string.Empty;
+            return $"""
+                    IF NOT {HasCascadingForeignKey(table)} THEN{drop}
+                        ALTER TABLE `{table}` ADD CONSTRAINT `fk_{table}_project_key` FOREIGN KEY (`project_key`)
+                            REFERENCES `manager_projects` (`project_key`) ON DELETE CASCADE;
+                    END IF;
+                """;
+        });
+        return "BEGIN NOT ATOMIC\n" + string.Join("\n", blocks) + "\nEND";
+    }
+
+    private static string DeleteOrphansSql()
+    {
+        var blocks = ChildTables.Select(table => $"""
+                IF NOT {HasCascadingForeignKey(table)} THEN
+                    DELETE FROM `{table}` WHERE `project_key` IS NOT NULL
+                        AND NOT EXISTS (SELECT 1 FROM `manager_projects` m WHERE m.`project_key` = `{table}`.`project_key`);
+                    SET deleted = ROW_COUNT();
+                    INSERT INTO `project_key_migration_log` (`table_name`, `orphans_deleted`) VALUES ('{table}', deleted);
+                END IF;
+            """);
+        return "BEGIN NOT ATOMIC\n    DECLARE deleted BIGINT DEFAULT 0;\n"
+            + string.Join("\n", blocks) + "\nEND";
     }
 }
