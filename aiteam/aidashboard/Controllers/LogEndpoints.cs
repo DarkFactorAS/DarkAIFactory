@@ -86,6 +86,10 @@ public static class LogEndpoints
                 pageSize = size
             });
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
+        }
         catch (Exception ex)
         {
             return Failed(ex);
