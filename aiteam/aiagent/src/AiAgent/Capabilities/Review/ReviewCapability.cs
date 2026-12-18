@@ -166,10 +166,15 @@ public sealed class ReviewCapability(
 
     /// <summary>
     /// A pull request is ready to merge when no review thread is unresolved, no fix failed, and it either
-    /// received at least one review comment thread or the reviewer left the approval phrase.
+    /// received at least one review comment thread, the reviewer left the approval phrase, or a comment said it
+    /// "Needs a closer look" (DFAI-647: that is a review verdict too; the dashboard then offers Force Merge, while
+    /// <see cref="AutoMergePolicy.BlockReason"/> keeps such a pull request without threads or approval from being
+    /// merged automatically).
     /// </summary>
-    internal static bool IsReadyToMerge(int totalThreads, int unresolvedThreads, int failedCount, bool reviewerApproved = false) =>
-        unresolvedThreads == 0 && failedCount == 0 && (totalThreads > 0 || reviewerApproved);
+    internal static bool IsReadyToMerge(
+        int totalThreads, int unresolvedThreads, int failedCount, bool reviewerApproved = false,
+        bool closerLookRequested = false) =>
+        unresolvedThreads == 0 && failedCount == 0 && (totalThreads > 0 || reviewerApproved || closerLookRequested);
 
     /// <summary>
     /// A pull request may be considered for automatic merge when no review thread is unresolved and no fix
@@ -405,6 +410,22 @@ public sealed class ReviewCapability(
             }
         }
 
+        // DFAI-647: without threads or approval, a "Needs a closer look" comment still makes the PR ready, so the
+        // dashboard shows Force Merge instead of leaving the PR with neither a Merge button nor an automatic merge.
+        var closerLookRequested = false;
+        if (candidate && !readyToMerge)
+        {
+            try
+            {
+                closerLookRequested = await client.HasCloserLookCommentAsync(pullRequest, cancellationToken);
+                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, closerLookRequested: closerLookRequested);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                AgentLog.LogOutput(DFLogLevel.WARNING, Category, $"{prefix}: could not check for a closer-look comment: {exception.Message}");
+            }
+        }
+
         await TryUpdateReadinessLabelAsync(pullRequest.PullRequest.JiraKey, readyToMerge, cancellationToken);
 
         // The dashboard shows the stored reason next to the Merge button, so it is only kept while the PR is ready.
@@ -469,7 +490,8 @@ public sealed class ReviewCapability(
                 await TryAddAutoMergeEnqueuedLabelAsync(pullRequest, cancellationToken);
             }
 
-            var reason = AutoMergePolicy.BlockReason(info, threads.Total, threads.Unresolved, failedCount, options.AgentCodePaths);
+            var reason = AutoMergePolicy.BlockReason(
+                info, threads.Total, threads.Unresolved, failedCount, options.AgentCodePaths, closerLookRequested);
             if (reason is not null)
             {
                 Log($"{prefix}: not merged automatically: {reason}.");

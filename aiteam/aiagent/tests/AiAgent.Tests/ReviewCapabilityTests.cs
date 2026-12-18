@@ -666,6 +666,14 @@ public sealed class ReviewCapabilityTests
     public void ReviewerApprovalReplacesTheNeedForAReviewThread(int total, int unresolved, int failed, bool approved, bool expected) =>
         Assert.Equal(expected, ReviewCapability.IsReadyToMerge(total, unresolved, failed, approved));
 
+    [Theory]
+    [InlineData(0, 0, 0, true, true)]
+    [InlineData(0, 1, 0, true, false)]
+    [InlineData(0, 0, 1, true, false)]
+    [InlineData(0, 0, 0, false, false)]
+    public void CloserLookCommentMakesAPullRequestWithoutThreadsReady(int total, int unresolved, int failed, bool closerLook, bool expected) =>
+        Assert.Equal(expected, ReviewCapability.IsReadyToMerge(total, unresolved, failed, closerLookRequested: closerLook));
+
     private sealed class GraphQlStub(string state = "OPEN", bool allResolved = false) : HttpMessageHandler
     {
         public List<string> Requests { get; } = [];
@@ -1001,12 +1009,15 @@ public sealed class ReviewCapabilityTests
         public Task TransitionToAsync(string key, string status, CancellationToken ct) => throw new NotSupportedException();
     }
 
-    /// <summary>A pull request with one resolved review thread whose merge is attempted by the review cycle.</summary>
-    private sealed class AutoMergeStub(bool queueRequired, string mergeableState = "clean", bool enqueueFails = false, bool inQueue = false)
+    /// <summary>A pull request with a resolved thread or no threads, processed by the review cycle.</summary>
+    private sealed class AutoMergeStub(
+        bool queueRequired, string mergeableState = "clean", bool enqueueFails = false, bool inQueue = false,
+        bool noThreads = false, bool closerLook = false)
         : HttpMessageHandler
     {
         public int EnqueueRequests { get; private set; }
         public int MergeRequests { get; private set; }
+        public int IssueCommentRequests { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -1036,7 +1047,11 @@ public sealed class ReviewCapabilityTests
                 }
                 else
                 {
-                    json = """
+                    json = noThreads ? """
+                        {"data":{"repository":{"pullRequest":{"state":"OPEN","headRefName":"aiagent/DFAI-1",
+                        "baseRefName":"main","headRefOid":"SHA",
+                        "reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}}
+                        """.Replace("SHA", Sha) : """
                         {"data":{"repository":{"pullRequest":{"state":"OPEN","headRefName":"aiagent/DFAI-1",
                         "baseRefName":"main","headRefOid":"SHA",
                         "reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
@@ -1048,6 +1063,11 @@ public sealed class ReviewCapabilityTests
             }
             else
             {
+                if (path == "/repos/o/r/issues/7/comments")
+                {
+                    IssueCommentRequests++;
+                }
+
                 if (path.EndsWith("/merge", StringComparison.Ordinal))
                 {
                     MergeRequests++;
@@ -1060,6 +1080,8 @@ public sealed class ReviewCapabilityTests
                             .Replace("SHA", Sha).Replace("STATE", mergeableState),
                     "/repos/o/r/pulls/7/files" => "[]",
                     "/repos/o/r/pulls/7/reviews" => "[]",
+                    "/repos/o/r/pulls/7/comments" => "[]",
+                    "/repos/o/r/issues/7/comments" => closerLook ? """[{"body":"Needs a closer look"}]""" : "[]",
                     _ when path.EndsWith("/merge", StringComparison.Ordinal) => """{"merged":true,"sha":"abc"}""",
                     _ when path.Contains("/compare/", StringComparison.Ordinal) => """{"behind_by":0}""",
                     _ when path.EndsWith("/check-runs", StringComparison.Ordinal) => """{"total_count":0,"check_runs":[]}""",
@@ -1076,6 +1098,30 @@ public sealed class ReviewCapabilityTests
     private sealed class UngatedPlans : FakePlanRepositoryBase
     {
         public override bool? IsHumanGated(string jiraKey) => false;
+    }
+
+    [Theory]
+    [InlineData(true, "the pull request needs a closer look and has no review comments and no reviewer approval")]
+    [InlineData(false, null)]
+    public async Task CloserLookWithoutThreadsSetsReadinessAndAutoMergeBlock(bool closerLook, string? expectedReason)
+    {
+        var repo = new PrRepo();
+        var jira = new LabelJira();
+        var stub = new AutoMergeStub(queueRequired: false, noThreads: true, closerLook: closerLook);
+        var capability = new ReviewCapability(
+            new ReviewOptions("t", "reviewer", 3) { ApprovalPhrase = "" }, repo, new FakeStore(),
+            new FakeGit([]), new RunnerClient(new Uri("http://runner.invalid"), new GraphQlStub()), stub,
+            createTaskTracker: () => jira, plans: new UngatedPlans(), isAutoMergeEnabled: _ => true);
+        var context = new AgentContext(
+            new AgentDefinition(1, "a", "r", "b", "Claude", null, true, false), ["DFAI"], new NoLock());
+
+        await capability.RunCycleAsync(context, CancellationToken.None);
+
+        Assert.True(stub.IssueCommentRequests > 0);
+        Assert.Equal(closerLook, jira.Added.Contains(("DFAI-1", "aiagent-ready-to-merge")));
+        Assert.Equal([(5L, expectedReason)], repo.Blocked);
+        Assert.Equal(0, stub.MergeRequests);
+        Assert.Equal(0, stub.EnqueueRequests);
     }
 
     private static async Task<(LabelJira Jira, AutoMergeStub Stub)> RunAutoMergeCycleAsync(
@@ -1522,6 +1568,14 @@ public class AutoMergePolicyTests
 
     private static string? Reason(PullRequestMergeInfo info, int total = 2, int unresolved = 0, int failed = 0) =>
         AutoMergePolicy.BlockReason(info, total, unresolved, failed, AutoMergePolicy.DefaultAgentCodePaths);
+
+    [Fact]
+    public void CloserLookWithoutThreadsOrApprovalIsNotMergedAutomatically()
+    {
+        var reason = AutoMergePolicy.BlockReason(
+            Info(files: "src/a.cs"), 0, 0, 0, AutoMergePolicy.DefaultAgentCodePaths, closerLookRequested: true);
+        Assert.Equal("the pull request needs a closer look and has no review comments and no reviewer approval", reason);
+    }
 
     [Theory]
     [InlineData("blocked", true, true)]
