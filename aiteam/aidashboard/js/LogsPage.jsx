@@ -30,7 +30,10 @@ export default function LogsPage() {
       : null;
 
   useEffect(() => {
-    if (rangeError) return undefined;
+    if (rangeError) {
+      setLoading(false);
+      return undefined;
+    }
     let cancelled = false;
     setLoading(true);
     listLogs({ page, pageSize: PAGE_SIZE, ...applied })
