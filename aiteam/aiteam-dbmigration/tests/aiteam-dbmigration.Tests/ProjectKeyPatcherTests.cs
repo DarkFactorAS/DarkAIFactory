@@ -21,10 +21,13 @@ public sealed class ProjectKeyPatcherTests
     {
         var sql = Sql();
 
-        Assert.Contains("c.`COLUMN_NAME` = 'jira_project_key'", sql[0]);
+        Assert.Contains("`TABLE_NAME` = 'manager_projects'", sql[0]);
+        Assert.Contains("`COLUMN_NAME` = 'jira_project_key'", sql[0]);
         Assert.Contains("NOT EXISTS", sql[0]);
-        Assert.Contains("p.`COLUMN_NAME` = 'project_key'", sql[0]);
-        Assert.Contains("RENAME COLUMN `jira_project_key` TO `project_key`", sql[0]);
+        Assert.Contains("`COLUMN_NAME` = 'project_key'", sql[0]);
+        Assert.Contains("ALTER TABLE `manager_projects` RENAME COLUMN `jira_project_key` TO `project_key`", sql[0]);
+        Assert.DoesNotContain("CURSOR", sql[0]);
+        Assert.DoesNotContain("EXECUTE IMMEDIATE", sql[0]);
         Assert.Contains("`IS_NULLABLE` = 'YES'", sql[1]);
         Assert.Contains("MODIFY COLUMN `project_key` VARCHAR(255) NOT NULL", sql[1]);
     }

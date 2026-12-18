@@ -3,8 +3,8 @@ using DFCommonLib.DataAccess;
 namespace dbmigration.Repository;
 
 /// <summary>
-/// DFAI-486: <c>jira_project_key</c> becomes the generic <c>project_key</c>. Every table that has the old column is
-/// renamed (found through information_schema, only where <c>project_key</c> does not exist yet),
+/// DFAI-486: <c>jira_project_key</c> becomes the generic <c>project_key</c>. <c>manager_projects</c>, the only table
+/// with the old column, is renamed (only where <c>project_key</c> does not exist yet),
 /// <c>manager_projects</c> keeps a backfilled, NOT NULL <c>jira_project_key</c> (legacy consumers still use it),<c>manager_projects.project_key</c>
 /// is unique, orphan child rows are deleted (counts are written to <c>project_key_migration_log</c>) and every child
 /// table with a <c>project_key</c> column gets a cascading foreign key to <c>manager_projects(project_key)</c>.
@@ -20,30 +20,21 @@ public static class ProjectKeyPatcher
 
         string[] patches =
         [
-            // 1. Rename jira_project_key -> project_key in every table that still has the old column.
+            // 1. Rename manager_projects.jira_project_key -> project_key. Only manager_projects had the old column, so
+            // the rename targets that table directly instead of scanning every table of the (shared) database. A
+            // fresh database already has project_key, so this changes nothing there.
             """
             BEGIN NOT ATOMIC
-                DECLARE done INT DEFAULT 0;
-                DECLARE tbl VARCHAR(64);
-                DECLARE cur CURSOR FOR
-                    SELECT c.`TABLE_NAME` FROM information_schema.`COLUMNS` c
-                    JOIN information_schema.`TABLES` t
-                        ON t.`TABLE_SCHEMA` = c.`TABLE_SCHEMA` AND t.`TABLE_NAME` = c.`TABLE_NAME`
-                    WHERE c.`TABLE_SCHEMA` = DATABASE() AND c.`COLUMN_NAME` = 'jira_project_key'
-                        AND t.`TABLE_TYPE` = 'BASE TABLE'
-                        AND NOT EXISTS (
-                            SELECT 1 FROM information_schema.`COLUMNS` p
-                            WHERE p.`TABLE_SCHEMA` = c.`TABLE_SCHEMA` AND p.`TABLE_NAME` = c.`TABLE_NAME`
-                                AND p.`COLUMN_NAME` = 'project_key');
-                DECLARE CONTINUE HANDLER FOR NOT FOUND SET done = 1;
-                OPEN cur;
-                rename_loop: LOOP
-                    FETCH cur INTO tbl;
-                    IF done = 1 THEN LEAVE rename_loop; END IF;
-                    EXECUTE IMMEDIATE CONCAT('ALTER TABLE `', tbl,
-                        '` RENAME COLUMN `jira_project_key` TO `project_key`');
-                END LOOP;
-                CLOSE cur;
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.`COLUMNS`
+                    WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'manager_projects'
+                        AND `COLUMN_NAME` = 'jira_project_key')
+                    AND NOT EXISTS (
+                    SELECT 1 FROM information_schema.`COLUMNS`
+                    WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'manager_projects'
+                        AND `COLUMN_NAME` = 'project_key') THEN
+                    ALTER TABLE `manager_projects` RENAME COLUMN `jira_project_key` TO `project_key`;
+                END IF;
             END
             """,
             // 2. manager_projects.project_key is NOT NULL (the renamed column already is; this only guards odd schemas).
