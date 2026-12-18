@@ -6,9 +6,10 @@ const DEBOUNCE_MS = 300;
 const inputClass = "w-full rounded border border-slate-300 dark:border-slate-600 dark:bg-slate-900 p-1 text-sm";
 const buttonClass = "rounded border border-slate-300 dark:border-slate-600 px-2 py-0.5 text-xs disabled:opacity-50";
 const EMPTY = { id: "", loglevel: "", groupname: "", message: "", createdFrom: "", createdTo: "" };
+const EMPTY_TEXT = { id: "", groupname: "", message: "" };
 
 export default function LogsPage() {
-  const [typed, setTyped] = useState({ id: "", groupname: "", message: "" });
+  const [typed, setTyped] = useState(EMPTY_TEXT);
   const [applied, setApplied] = useState(EMPTY);
   const [page, setPage] = useState(1);
   const [levels, setLevels] = useState([]);
@@ -17,12 +18,12 @@ export default function LogsPage() {
   const [error, setError] = useState(null);
   const [levelError, setLevelError] = useState(null);
   const [reload, setReload] = useState(0);
-  const timer = useRef({});
+  const timer = useRef(null);
+  const pendingText = useRef(EMPTY_TEXT);
 
   useEffect(() => {
     listLogLevels().then(setLevels).catch((e) => setLevelError(e.message));
-    const timers = timer.current;
-    return () => Object.values(timers).forEach(clearTimeout);
+    return () => clearTimeout(timer.current);
   }, []);
 
   const rangeError =
@@ -51,19 +52,19 @@ export default function LogsPage() {
   }, [page, applied, reload, rangeError]);
 
   const changeText = useCallback((key, value) => {
-    setTyped((t) => ({ ...t, [key]: value }));
-    clearTimeout(timer.current[key]);
-    timer.current[key] = setTimeout(() => {
-      setApplied((a) => ({ ...a, [key]: value }));
+    pendingText.current = { ...pendingText.current, [key]: value };
+    setTyped(pendingText.current);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      setApplied((a) => ({ ...a, ...pendingText.current }));
       setPage(1);
+      timer.current = null;
     }, DEBOUNCE_MS);
   }, []);
 
   const clearTimers = () => {
-    Object.keys(timer.current).forEach((k) => {
-      clearTimeout(timer.current[k]);
-      delete timer.current[k];
-    });
+    clearTimeout(timer.current);
+    timer.current = null;
   };
 
   const changeImmediate = (key, value) => {
@@ -73,7 +74,8 @@ export default function LogsPage() {
 
   const clear = () => {
     clearTimers();
-    setTyped({ id: "", groupname: "", message: "" });
+    pendingText.current = EMPTY_TEXT;
+    setTyped(EMPTY_TEXT);
     setApplied(EMPTY);
     setPage(1);
   };
