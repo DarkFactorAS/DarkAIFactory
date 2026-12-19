@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { TASK_TEMPLATES_CHANGED_EVENT, getTaskTemplates } from "./agentApi.js";
 import { apiFetch } from "./auth.jsx";
 import { newTaskBody } from "./newTaskMode.js";
@@ -28,16 +28,28 @@ async function postAgentTask(body) {
 export function useTaskTemplates() {
   const [templates, setTemplates] = useState([]);
 
+  const latestRequest = useRef(0);
+
   const loadTemplates = useCallback(() => {
+    const requestId = ++latestRequest.current;
+    const isCurrent = () => requestId === latestRequest.current;
     getTaskTemplates()
-      .then((data) => setTemplates(Array.isArray(data) ? data : []))
-      .catch(() => setTemplates([]));
+      .then((data) => {
+        if (isCurrent()) setTemplates(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        if (isCurrent()) setTemplates([]);
+      });
   }, []);
 
   useEffect(() => {
     loadTemplates();
     window.addEventListener(TASK_TEMPLATES_CHANGED_EVENT, loadTemplates);
-    return () => window.removeEventListener(TASK_TEMPLATES_CHANGED_EVENT, loadTemplates);
+    return () => {
+      window.removeEventListener(TASK_TEMPLATES_CHANGED_EVENT, loadTemplates);
+      // Invalidate any in-flight request so it can't update state after unmount.
+      latestRequest.current++;
+    };
   }, [loadTemplates]);
 
   const createFromTemplate = useCallback(
