@@ -6,7 +6,7 @@ COPY aiteam/aidashboard/css/ ./css/
 RUN npm ci
 RUN npm run build
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src/aidashboard
 COPY aiteam/aidashboard/NuGet.config ./
 COPY aiteam/aidashboard/aidashboard.csproj ./
@@ -18,7 +18,7 @@ COPY aiteam/aidashboard/ ./
 COPY aiteam/shared/ /src/shared/
 RUN dotnet publish aidashboard.csproj --configuration Release --no-restore --output /app/publish
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 COPY --from=build /app/publish/ .
 COPY --from=client /client/dist/ ./wwwroot/
