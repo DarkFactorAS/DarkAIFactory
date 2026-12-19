@@ -205,7 +205,7 @@ export default function UsagePanel() {
           className="flex w-full items-center gap-2 text-left"
         >
           <span aria-hidden="true" className="text-xs">{expanded ? "▾" : "▸"}</span>
-          <span>Usage</span>
+          <span>AI Usage</span>
           {!expanded && max != null && (
             <span data-testid="usage-hint" className="text-sm font-normal text-slate-500 dark:text-slate-400">
               {Math.round(max)} %
