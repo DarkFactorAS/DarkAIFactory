@@ -9,7 +9,7 @@ name: AiAgent - Deploy
 #
 # Database migrations are deployed separately by aiteam-dbmigration-deploy.yml. Run it
 # first when the schema changes. The orchestrator config is deployed separately by
-# aiagent-deploy-config.yml; run it before the first deploy and when the templates change.
+# aiteam-deploy-config.yml; run it before the first deploy and when the templates change.
 #
 # One-time server setup per environment: log the runner in to Claude Code, storing the
 # login in the aiteam_aiagent_claude_config_<environment> volume (see "Log in to Claude
@@ -178,7 +178,7 @@ jobs:
           fi
           CONFIG_FILE="$CONFIG_PATH/appsettings.$DEPLOY_ENVIRONMENT.json"
           if [ ! -f "$CONFIG_FILE" ]; then
-            echo "$CONFIG_FILE does not exist. Run aiagent-deploy-config.yml for $DEPLOY_ENVIRONMENT first."
+            echo "$CONFIG_FILE does not exist. Run aiteam-deploy-config.yml for $DEPLOY_ENVIRONMENT first."
             exit 1
           fi
           if [ -z "$ORCHESTRATOR_IMAGE" ] || [ -z "$RUNNER_IMAGE" ]; then

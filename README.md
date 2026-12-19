@@ -121,7 +121,9 @@ Pull requests: write on the target repository (see [aiagent](aiteam/aiagent/READ
 
 ## Deployment
 
-Each service has its own deploy workflow; there is no combined deploy.
+Each service has its own deploy workflow, and
+[AI Team - Deploy](.github/workflows/aiteam-deploy.yml) deploys everything in order:
+config, database migration, then aiagent and the dashboard.
 
 [AiAgent - Deploy](.github/workflows/aiagent-deploy.yml) builds the `runner` and
 `orchestrator` targets of the aiagent Dockerfile and runs `aiagent-runner-<environment>`
@@ -131,7 +133,7 @@ which cannot build a Docker target or start containers with volumes, a network o
 command. A manual run deploys to the chosen environment (`staging` by default), and a
 published release deploys to `production`. It waits for the runner's `/health` and checks
 that the orchestrators keep running. The orchestrator config comes from
-[AiAgent - Deploy Config](.github/workflows/aiagent-deploy-config.yml); the runner needs a
+[AI Team - Deploy Config](.github/workflows/aiteam-deploy-config.yml); the runner needs a
 one-time Claude Code login per environment. See [aiagent](aiteam/aiagent/README.md#deploy).
 
 The aiagent containers use `--restart on-failure`, so a shutdown from the dashboard (exit code 0)
@@ -153,14 +155,19 @@ Database migrations have their own manual workflow,
 because a schema change affects the agent workers as well as the dashboard. Run
 it before deploying any app that needs the new schema; the dashboard deploy no
 longer runs it. You choose `staging` or `production` when starting it. The
-workflow generates a migration-only config under
-`${CONFIG_SERVER_PATH}/aiteam/dbmigration` containing only database settings,
-then runs the migrator in the foreground and reports its exit status.
+workflow runs the migrator in the foreground, with the migration-only config
+(database settings only) from `${CONFIG_SERVER_PATH}/aiteam/dbmigration`, and
+reports its exit status.
 
-The dashboard mounts `${CONFIG_SERVER_PATH}/aiteam/aidashboard` at `/app/Config`;
-[AI Dashboard - Deploy Config](.github/workflows/aidashboard-deploy-config.yml)
-must have written that config first. The aiagent orchestrators likewise mount
-`${CONFIG_SERVER_PATH}/aiteam/aiagent`, written by `aiagent-deploy-config.yml`. All of these
+All configuration is written by one workflow,
+[AI Team - Deploy Config](.github/workflows/aiteam-deploy-config.yml), which
+generates `${CONFIG_SERVER_PATH}/aiteam/dbmigration`, `aiteam/aiagent` and
+`aiteam/aidashboard` from the component templates. Run it per environment before
+the first deploy and after a template change (a template change on `master`
+deploys it to `staging`), then rerun the affected deploy. The migrator, the
+aiagent orchestrators and the dashboard each mount their directory read-only at
+`/app/Config`; the migration and aiagent deploys stop early if their config is
+missing. All of these
 workflows need the
 `CONFIG_SERVER_PATH` variable and, if their config is encrypted, the
 `CONFIG_ENCRYPTIONKEY` secret.

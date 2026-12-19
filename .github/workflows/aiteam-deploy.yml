@@ -1,8 +1,8 @@
 name: AI Team - Deploy
 
 # Deploys the entire agent ecosystem to one environment, in order:
-#   1. migrate:   aiteam-dbmigration-deploy.yml (runs once and exits; must succeed first)
-#   2. config:    aiagent-deploy-config.yml and aidashboard-deploy-config.yml (parallel)
+#   1. config:    aiteam-deploy-config.yml (dbmigration, aiagent and aidashboard config)
+#   2. migrate:   aiteam-dbmigration-deploy.yml (runs once and exits; must succeed first)
 #   3. apps:      aiagent-deploy.yml and aidashboard-deploy.yml (parallel; stay running)
 # The standalone workflows remain available for single-component deploys.
 # Release events still deploy production through aiagent-deploy.yml and
@@ -29,8 +29,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  config:
+    name: Deploy config
+    permissions:
+      contents: read
+    uses: ./.github/workflows/aiteam-deploy-config.yml
+    with:
+      environment: ${{ inputs.environment }}
+    secrets: inherit
+
   migrate:
     name: Migrate database
+    needs: [config]
     permissions:
       contents: read
       packages: read
@@ -40,29 +50,9 @@ jobs:
       environment: ${{ inputs.environment }}
     secrets: inherit
 
-  aiagent-config:
-    name: Deploy aiagent config
-    needs: [migrate]
-    permissions:
-      contents: read
-    uses: ./.github/workflows/aiagent-deploy-config.yml
-    with:
-      environment: ${{ inputs.environment }}
-    secrets: inherit
-
-  aidashboard-config:
-    name: Deploy dashboard config
-    needs: [migrate]
-    permissions:
-      contents: read
-    uses: ./.github/workflows/aidashboard-deploy-config.yml
-    with:
-      environment: ${{ inputs.environment }}
-    secrets: inherit
-
   aiagent:
     name: Deploy aiagent
-    needs: [migrate, aiagent-config]
+    needs: [migrate]
     permissions:
       contents: read
       packages: read
@@ -74,7 +64,7 @@ jobs:
 
   aidashboard:
     name: Deploy dashboard
-    needs: [migrate, aidashboard-config]
+    needs: [migrate]
     permissions:
       contents: read
       packages: read
