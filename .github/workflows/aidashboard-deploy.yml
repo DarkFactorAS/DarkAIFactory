@@ -70,7 +70,7 @@ jobs:
 
   # Only a published release, or a manual run choosing production, deploys to production.
   production:
-    needs: [build-aidashboard-image]
+    needs: [build-aidashboard-image, staging]
     if: github.event_name == 'release' || inputs.environment == 'production'
     name: Deploy to Production
     permissions:
