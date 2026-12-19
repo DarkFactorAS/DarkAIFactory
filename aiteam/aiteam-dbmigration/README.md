@@ -105,8 +105,8 @@ is a forward-only system whose patches are all idempotent.
 
 > The retired agents are no longer deployed: the old `aiteam-deploy.yml` workflow was removed.
 > Each remaining service has its own deploy workflow: `aiteam-dbmigration-deploy.yml`,
-> `aidashboard-deploy.yml` and `aiagent-deploy.yml` (with `aidashboard-deploy-config.yml` and
-> `aiagent-deploy-config.yml` for their configuration).
+> `aidashboard-deploy.yml` and `aiagent-deploy.yml` (with `aiteam-deploy-config.yml` for all
+> their configuration).
 
 Rollout:
 

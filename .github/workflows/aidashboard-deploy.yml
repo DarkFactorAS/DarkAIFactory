@@ -33,7 +33,7 @@ concurrency:
 #   - infrastructure-docker-build-image.yml: builds and pushes the image to GHCR
 #   - infrastructure-docker-deploy.yml: pulls the image on the self-hosted-<environment>
 #     runner and runs it with ${CONFIG_SERVER_PATH}/<config_path> mounted at /app/Config
-#   - infrastructure-config-deploy.yml: writes that config (see aidashboard-deploy-config.yml)
+#   - infrastructure-config-deploy.yml: writes that config (see aiteam-deploy-config.yml)
 # Database migrations are deployed separately by aiteam-dbmigration-deploy.yml,
 # because they also affect the agent workers. Run it first when the schema changes.
 jobs:
@@ -63,14 +63,14 @@ jobs:
       external_port: ${{ fromJSON(vars.AIDASHBOARD_STAGING_PORT) }}
       project_name: aidashboard
       app_name: AIDashboard.Staging
-      # Written by aidashboard-deploy-config.yml (config_destination_path).
+      # Written by aiteam-deploy-config.yml (config_destination_path).
       config_path: aiteam/aidashboard
       image_name: ${{ needs.build-aidashboard-image.outputs.docker_image_name }}
     secrets: inherit
 
   # Only a published release, or a manual run choosing production, deploys to production.
   production:
-    needs: [build-aidashboard-image]
+    needs: [build-aidashboard-image, staging]
     if: github.event_name == 'release' || inputs.environment == 'production'
     name: Deploy to Production
     permissions:
@@ -82,7 +82,7 @@ jobs:
       external_port: ${{ fromJSON(vars.AIDASHBOARD_PRODUCTION_PORT) }}
       project_name: aidashboard
       app_name: AIDashboard.Production
-      # Written by aidashboard-deploy-config.yml (config_destination_path).
+      # Written by aiteam-deploy-config.yml (config_destination_path).
       config_path: aiteam/aidashboard
       image_name: ${{ needs.build-aidashboard-image.outputs.docker_image_name }}
     secrets: inherit

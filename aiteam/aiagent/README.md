@@ -35,7 +35,7 @@ Scaffold for the new agent (DFAI-154, stage 1). It replaces the removed legacy a
 Claude Code login for the runner: `./login_claude.sh` (Windows: `login_claude.cmd`); on a deployed server
 without Compose: `./login_claude_docker.sh [staging|production]` (see Log in to Claude Code).
 
-Locally, configuration is read from `aiteam/config/appsettings.<Environment>.json`. When deployed, the container mounts the file that `aiagent-deploy-config.yml` generates under `$CONFIG_SERVER_PATH/aiteam/aiagent` (see Deploy), not the shared `aiteam/config` directory. The appsettings `PollIntervalSeconds` (also in `ConfigTemplates/appsettings.production.json` and `appsettings.staging.json`; JSON has no comments, so it is documented here) only controls how often the host scans for new, enabled, deleted or changed agents (including changed agent poll intervals). It is not the agent's polling interval.
+Locally, configuration is read from `aiteam/config/appsettings.<Environment>.json`. When deployed, the container mounts the file that `aiteam-deploy-config.yml` generates under `$CONFIG_SERVER_PATH/aiteam/aiagent` (see Deploy), not the shared `aiteam/config` directory. The appsettings `PollIntervalSeconds` (also in `ConfigTemplates/appsettings.production.json` and `appsettings.staging.json`; JSON has no comments, so it is documented here) only controls how often the host scans for new, enabled, deleted or changed agents (including changed agent poll intervals). It is not the agent's polling interval.
 
 ### Per-agent poll interval
 
@@ -65,7 +65,8 @@ The containers use `--restart on-failure`: a crash (non-zero exit) restarts them
 (exit code 0) keeps them stopped until the next deploy or a `docker start`. After a host or Docker daemon
 reboot, containers that exited cleanly stay down.
 
-The config is deployed by its own workflow, `aiagent-deploy-config.yml` (manual run per environment; a change to
+The config is deployed by `aiteam-deploy-config.yml` (AI Team - Deploy Config, which also writes the dbmigration
+and dashboard config; manual run per environment; a change to
 `ConfigTemplates/` on `master` deploys to `staging`). It writes `appsettings.<environment>.json` from
 `ConfigTemplates/` to `$CONFIG_SERVER_PATH/aiteam/aiagent`, with database settings from the environment's
 variables and secrets, like dbmigration. Run it before the first deploy to an environment; after a config change,
