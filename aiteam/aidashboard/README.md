@@ -773,7 +773,7 @@ Logging out while on Logs returns to the dashboard. Check the light and dark the
 
 ## Usage panel
 
-The "Usage" panel (right column, above Jira issues) polls `GET /api/usage` every minute and shows quota meters
+The "AI Usage" panel (right column, above Jira issues) polls `GET /api/usage` every minute and shows quota meters
 (logic ported from ThorDashboard's "Forbruk" tile):
 
 - **Claude**: 5-hour and weekly window. Tokens come from `agent_runs`. The runner parses Claude's `rate_limit_event`
