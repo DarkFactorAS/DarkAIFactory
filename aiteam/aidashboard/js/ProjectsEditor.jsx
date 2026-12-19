@@ -1,35 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   PROJECTS_CHANGED_EVENT,
-  TASK_TEMPLATES_CHANGED_EVENT,
   createProject,
   deleteProject,
   getProjects,
-  getTaskTemplates,
   updateProject,
 } from "./agentApi.js";
-import { apiFetch } from "./auth.jsx";
-import { newTaskBody } from "./newTaskMode.js";
-
-// POST /api/agent-tasks; resolves with the created task DTO.
-async function postAgentTask(body) {
-  const response = await apiFetch("/api/agent-tasks", {
-    headers: { "Content-Type": "application/json" },
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    let message = `Request failed (${response.status})`;
-    try {
-      const data = await response.json();
-      if (data.error) message = data.error;
-    } catch {
-      // keep generic message
-    }
-    throw new Error(message);
-  }
-  return response.json();
-}
+import { useTaskTemplates } from "./useTaskTemplates.js";
 
 const KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,254}$/;
 const MAX_URL_LENGTH = 2048;
@@ -78,22 +55,10 @@ export default function ProjectsEditor({ canEdit }) {
   const [jiraKey, setJiraKey] = useState("");
   const [url, setUrl] = useState("");
   const [autoMerge, setAutoMerge] = useState(false);
-  const [templates, setTemplates] = useState([]);
+  const { templates, createFromTemplate: createTask } = useTaskTemplates();
   const [selectedTemplates, setSelectedTemplates] = useState({});
   const [creatingId, setCreatingId] = useState(null);
   const [createdStatus, setCreatedStatus] = useState({});
-
-  const loadTemplates = useCallback(() => {
-    getTaskTemplates()
-      .then((data) => setTemplates(Array.isArray(data) ? data : []))
-      .catch(() => setTemplates([]));
-  }, []);
-
-  useEffect(() => {
-    loadTemplates();
-    window.addEventListener(TASK_TEMPLATES_CHANGED_EVENT, loadTemplates);
-    return () => window.removeEventListener(TASK_TEMPLATES_CHANGED_EVENT, loadTemplates);
-  }, [loadTemplates]);
 
   // The selected template of a project; falls back to the first one when it no longer exists.
   function selectedTemplate(project) {
@@ -107,9 +72,7 @@ export default function ProjectsEditor({ canEdit }) {
     setError(null);
     setCreatedStatus((prev) => ({ ...prev, [project.id]: null }));
     try {
-      const task = await postAgentTask(
-        newTaskBody(template.mode, project.projectKey, template.name, template.description),
-      );
+      const task = await createTask(template, project.projectKey);
       setCreatedStatus((prev) => ({ ...prev, [project.id]: `Created ${task.key}` }));
     } catch (e) {
       setError(e.message);
