@@ -33,7 +33,7 @@ so sibling subtasks under the same parent are also ordered by the selected sort 
 (`data-testid="backlog-panel"`) in the left column directly below the agent slots, not in the center list, so each
 task appears in exactly one place. The panel uses the same cards, actions, detail level, project filter and sort as
 the center list; each card shows its own subtasks and subtasks are not listed separately. The panel has no height
-limit of its own (it scrolls with the column) and is not rendered when there are no Backlog tasks. The partition is
+limit of its own (it scrolls with the column). The panel heading is shown whenever at least one project is selected, even with no Backlog tasks (DFAI-654), and the panel is hidden when no project is selected. The partition is
 the pure helper `splitBacklog` in `js/backlogSplit.js` (tests: `js/backlogSplit.test.js`).
 The dashboard's task view (no title, frame or gear since DFAI-376) polls this endpoint every 30 seconds
 (background refreshes keep the current list; a failed poll keeps the last list

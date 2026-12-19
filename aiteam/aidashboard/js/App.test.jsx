@@ -86,6 +86,36 @@ test("empty and failing task lists", async () => {
   await waitFor(() => expect(screen.getAllByRole("alert").length).toBeGreaterThan(0));
 });
 
+test("backlog heading shows with no backlog tasks, while loading and on error (DFAI-654)", async () => {
+  routes["/api/tasks/active-ai"] = () => json([]);
+  const { unmount } = render(<App />);
+  await screen.findByTestId("backlog-panel");
+  await screen.findByText("No active AI tasks.");
+  expect(screen.getByRole("heading", { name: "Backlog" })).toBeTruthy();
+  unmount();
+  routes["/api/tasks/active-ai"] = () => json({}, 500);
+  render(<App />);
+  await screen.findByTestId("backlog-panel");
+  await waitFor(() => expect(screen.getAllByRole("alert").length).toBeGreaterThan(0));
+  expect(screen.getByTestId("backlog-panel")).toBeTruthy();
+});
+
+test("backlog cards appear under a single Backlog heading (DFAI-654)", async () => {
+  render(<App />);
+  await screen.findByText("Parent task");
+  expect(screen.getAllByRole("heading", { name: "Backlog" }).length).toBe(1);
+  expect(screen.getByTestId("backlog-host").children.length).toBeGreaterThan(0);
+});
+
+test("no backlog panel when no project is selected (DFAI-654)", async () => {
+  render(<App />);
+  await screen.findByText("Parent task");
+  const toggles = await screen.findAllByTestId("project-selector-toggle");
+  toggles.forEach((b) => b.getAttribute("aria-pressed") === "true" && fireEvent.click(b));
+  await waitFor(() => expect(screen.queryByTestId("backlog-panel")).toBeNull());
+  expect(screen.queryByTestId("backlog-host")).toBeNull();
+});
+
 test("only backlog tasks shows the other-tasks hint", async () => {
   routes["/api/tasks/active-ai"] = () => json([tasks()[2]]);
   render(<App />);
