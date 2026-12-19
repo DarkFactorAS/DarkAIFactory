@@ -29,18 +29,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  config:
-    name: Deploy config
-    permissions:
-      contents: read
-    uses: ./.github/workflows/aiteam-deploy-config.yml
-    with:
-      environment: ${{ inputs.environment }}
-    secrets: inherit
 
   migrate:
     name: Migrate database
-    needs: [config]
     permissions:
       contents: read
       packages: read
