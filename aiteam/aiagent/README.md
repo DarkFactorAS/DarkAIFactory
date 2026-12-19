@@ -32,7 +32,8 @@ Scaffold for the new agent (DFAI-154, stage 1). It replaces the removed legacy a
   package access); on the `aiagent-runner` network.
 - Both: `cap_drop: ALL`, `no-new-privileges`, `init: true`, `HOME=/tmp`.
 
-Claude Code login for the runner: `./login_claude.sh` (Windows: `login_claude.cmd`).
+Claude Code login for the runner: `./login_claude.sh` (Windows: `login_claude.cmd`); on a deployed server
+without Compose: `./login_claude_docker.sh [staging|production]` (see Log in to Claude Code).
 
 Locally, configuration is read from `aiteam/config/appsettings.<Environment>.json`. When deployed, the container mounts the file that `aiagent-deploy-config.yml` generates under `$CONFIG_SERVER_PATH/aiteam/aiagent` (see Deploy), not the shared `aiteam/config` directory. The appsettings `PollIntervalSeconds` (also in `ConfigTemplates/appsettings.production.json` and `appsettings.staging.json`; JSON has no comments, so it is documented here) only controls how often the host scans for new, enabled, deleted or changed agents (including changed agent poll intervals). It is not the agent's polling interval.
 
@@ -77,7 +78,9 @@ Only the orchestrators mount the config. Optional variables: `AIAGENT_INSTANCES`
 
 ### Log in to Claude Code
 
-Once per environment, on the server, store the runner's Claude Code login in its volume and restart the runner:
+Once per environment, on the server, store the runner's Claude Code login in its volume and restart the runner.
+`./login_claude_docker.sh [staging|production]` (plain Docker, default `staging`) stops the runner, empties the
+volume, runs `claude auth login` with the runner's image and starts the runner again. By hand:
 
 ```sh
 ENV=production   # or staging
