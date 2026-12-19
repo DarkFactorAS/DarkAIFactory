@@ -87,9 +87,21 @@ test("empty and failing task lists", async () => {
 });
 
 test("backlog heading shows with no backlog tasks, while loading and on error (DFAI-654)", async () => {
-  routes["/api/tasks/active-ai"] = () => json([]);
+  let resolveTasks;
+  const pending = new Promise((resolve) => {
+    resolveTasks = resolve;
+  });
+  routes["/api/tasks/active-ai"] = async () => {
+    await pending;
+    return json([]);
+  };
   const { unmount } = render(<App />);
   await screen.findByTestId("backlog-panel");
+  expect(screen.getByRole("heading", { name: "Backlog" })).toBeTruthy();
+  expect(screen.queryByText("No active AI tasks.")).toBeNull();
+  await act(async () => {
+    resolveTasks();
+  });
   await screen.findByText("No active AI tasks.");
   expect(screen.getByRole("heading", { name: "Backlog" })).toBeTruthy();
   unmount();
