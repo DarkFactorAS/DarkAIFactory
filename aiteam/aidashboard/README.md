@@ -36,10 +36,11 @@ the center list; each card shows its own subtasks and subtasks are not listed se
 limit of its own (it scrolls with the column). The panel heading is shown whenever at least one project is selected, even with no Backlog tasks (DFAI-654), and the panel is hidden when no project is selected. The partition is
 the pure helper `splitBacklog` in `js/backlogSplit.js` (tests: `js/backlogSplit.test.js`).
 
-**Backlog template bar (DFAI-658):** directly under the `Backlog` heading (`js/BacklogTemplateBar.jsx`) a template
-dropdown and a `Create` button create a task from a task template. The bar is shown only when at least one project is
+**Backlog template bar (DFAI-658):** directly under the `Backlog` heading (`js/BacklogTemplateBar.jsx`) a `Templates:` label,
+template dropdown and a `Create Task` button (also for sparring templates) create a task from a template. The whole line
+sits in a section box like Filters and Agents (DFAI-659). The bar is shown only when at least one project is
 selected in Filters, the user is logged in with edit rights, and at least one task template exists. With exactly one
-selected project, `Create` creates the task in that project straight away; with two or more it opens a dialog to pick
+selected project, `Create Task` creates the task in that project straight away; with two or more it opens a dialog to pick
 one of the selected projects (Escape, backdrop click, x and Cancel close it without creating a task; a server error is
 shown inside the dialog). The title, description and mode come from the template. `Created <KEY>` is shown next to the
 button and the AI task list refreshes. `task` templates start in the initial flow step, so they may not appear under

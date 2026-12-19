@@ -82,6 +82,20 @@ it("appears when a template is added", async () => {
   expect(await screen.findByTestId("backlog-template-bar")).toBeTruthy();
 });
 
+it("shows the Templates: label, Create Task button and section box", async () => {
+  renderBar(["DFAI"]);
+  const select = await screen.findByTestId("backlog-template-select");
+  expect(screen.getByLabelText("Templates:")).toBe(select);
+  const button = screen.getByTestId("backlog-template-create");
+  expect(button.textContent).toBe("Create Task");
+  fireEvent.change(select, { target: { value: "2" } });
+  expect(button.textContent).toBe("Create Task");
+  const bar = screen.getByTestId("backlog-template-bar");
+  for (const c of ["rounded-lg", "bg-white", "shadow", "dark:bg-slate-800"]) {
+    expect(bar.className).toContain(c);
+  }
+});
+
 it("creates straight away with one selected project", async () => {
   const onCreated = vi.fn();
   renderBar(["DFAI"], onCreated);
