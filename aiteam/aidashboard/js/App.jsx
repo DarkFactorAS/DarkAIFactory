@@ -41,6 +41,7 @@ import { splitBacklog } from "./backlogSplit.js";
 import { createPortal } from "react-dom";
 import { detailLevelLayout, truncateTitle } from "./cardDetailLevel.js";
 import ProjectsEditor from "./ProjectsEditor.jsx";
+import BacklogTemplateBar from "./BacklogTemplateBar.jsx";
 import TaskTemplatesEditor from "./TaskTemplatesEditor.jsx";
 import RulesEditor from "./RulesEditor.jsx";
 import LlmModelsEditor from "./LlmModelsEditor.jsx";
@@ -399,10 +400,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, detailLev
         const ordered = (list) => groupByParent(sortTasks(list, sortMode, approvalLabels.mergeRequestedLabel, statusOrder), () => false);
         const backlogPanel = backlog.length > 0 && backlogHost
           ? createPortal(
-              <section data-testid="backlog-panel" aria-labelledby="backlog-heading" className="flex flex-col gap-3">
-                <h2 id="backlog-heading" className="text-sm font-semibold">Backlog</h2>
-                <ul className="space-y-3">{ordered(backlog).map((entry) => renderCard(entry, visible))}</ul>
-              </section>,
+              <ul className="space-y-3">{ordered(backlog).map((entry) => renderCard(entry, visible))}</ul>,
               backlogHost,
             )
           : null;
@@ -452,7 +450,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
     fetchedAt: Date.now(),
     error: null,
   }));
-  const { isSelected } = useProjectSelection();
+  const { isSelected, selected } = useProjectSelection();
   const visibleAgents = useMemo(() => filterAgentsByProjects(agentState.agents, isSelected), [agentState.agents, isSelected]);
   const agentReloadRef = useRef(() => {});
   const reloadAgents = useCallback(() => agentReloadRef.current(), []);
@@ -619,8 +617,14 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
             nowMs={agentState.nowMs}
             error={agentState.error}
           />
-          {/* DFAI-505: the Backlog panel is portalled here by ActiveAiTasksPanel (it owns the task data and actions). */}
-          <div ref={setBacklogHost} data-testid="backlog-host" className="contents" />
+          {/* DFAI-654: the Backlog heading is always shown while a project is selected; the cards are portalled into backlog-host by ActiveAiTasksPanel (it owns the task data and actions). */}
+          {selected.length > 0 && (
+            <section data-testid="backlog-panel" aria-labelledby="backlog-heading" className="flex flex-col gap-3">
+              <h2 id="backlog-heading" className="text-sm font-semibold">Backlog</h2>
+              <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />
+              <div ref={setBacklogHost} data-testid="backlog-host" className="contents" />
+            </section>
+          )}
         </div>
         {/* Middle column: the New task bar sticks to the bottom of the window while this column scrolls. */}
         <div data-testid="middle-column" className="flex min-w-0 flex-col gap-6">
