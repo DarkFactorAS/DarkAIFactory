@@ -1,6 +1,6 @@
 # aiteam-dbmigration
 
-Standalone .NET 10 executable that creates/upgrades the database used by
+Standalone .NET 11 executable that creates/upgrades the database used by
 aiagent and aidashboard. Clients only read/write data; none creates
 tables or applies migrations.
 
