@@ -161,7 +161,7 @@ jobs:
       CONFIG_SERVER_PATH: ${{ vars.CONFIG_SERVER_PATH }}
       CONFIG_APP_NAME: ${{ needs.build-images.outputs.environment == 'staging' && 'AIAgent.Staging' || 'AIAgent.Production' }}
       AIAGENT_INSTANCES: ${{ vars.AIAGENT_INSTANCES || '3' }}
-      AIAGENT_AGENTS_PER_INSTANCE: ${{ vars.AIAGENT_AGENTS_PER_INSTANCE }}
+      AIAGENT_AGENTS_PER_INSTANCE: ${{ vars.AIAGENT_AGENTS_PER_INSTANCE || '3' }}
       AIAGENT_RUNNER_MAX_JOBS: ${{ vars.AIAGENT_RUNNER_MAX_JOBS || '3' }}
       AIAGENT_AGENT_CODE_PATHS: ${{ vars.AIAGENT_AGENT_CODE_PATHS }}
       NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
