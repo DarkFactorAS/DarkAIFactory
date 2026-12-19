@@ -82,7 +82,7 @@ function ProjectDialog({ template, projectKeys, creating, error, onCreate, onClo
   );
 }
 
-// Template dropdown and Create button under the Backlog heading (DFAI-654).
+// Template dropdown and Create button under the Backlog heading (DFAI-658).
 export default function BacklogTemplateBar({ onCreated }) {
   const { canEdit } = useAuth();
   const { selected } = useProjectSelection();
