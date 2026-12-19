@@ -119,10 +119,16 @@ export default function BacklogTemplateBar({ onCreated }) {
   };
 
   return (
-    <div data-testid="backlog-template-bar">
+    <div
+      data-testid="backlog-template-bar"
+      className="rounded-lg bg-white p-3 shadow dark:bg-slate-800"
+    >
       <div className="flex flex-wrap items-center gap-1">
+        <label htmlFor="backlog-template-select" className="text-xs">
+          Templates:
+        </label>
         <select
-          aria-label="Task template"
+          id="backlog-template-select"
           data-testid="backlog-template-select"
           value={template.id}
           className={selectClass}
@@ -149,7 +155,7 @@ export default function BacklogTemplateBar({ onCreated }) {
             }
           }}
         >
-          Create
+          Create Task
         </button>
         {status && (
           <span data-testid="backlog-template-status" className="text-xs">
