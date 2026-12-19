@@ -2,7 +2,8 @@ name: AI Team DB Migration - Deploy
 
 # Database migrations affect every app sharing the aiteam database (the agent
 # workers and the dashboard), so they are deployed on their own, by hand, before
-# deploying any app that depends on the new schema.
+# deploying any app that depends on the new schema. The migration config is
+# written by aiteam-deploy-config.yml; run it first for the chosen environment.
 
 permissions:
   contents: read
@@ -46,35 +47,8 @@ jobs:
       project_name: dbmigrator
     secrets: inherit
 
-  prepare-config:
-    name: Prepare migration config directory
-    runs-on: self-hosted-${{ inputs.environment }}
-    environment: ${{ inputs.environment }}
-    env:
-      CONFIG_SERVER_PATH: ${{ vars.CONFIG_SERVER_PATH }}
-    steps:
-      - name: Create migration config directory
-        run: |
-          if [ -z "$CONFIG_SERVER_PATH" ]; then
-            echo "CONFIG_SERVER_PATH variable is not set."
-            exit 1
-          fi
-          mkdir -p "$CONFIG_SERVER_PATH/aiteam/dbmigration"
-
-  deploy-config:
-    needs: [build-image, prepare-config]
-    name: Generate migration config
-    permissions:
-      contents: read
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-config-deploy.yml@v1.10
-    with:
-      environment: ${{ inputs.environment }}
-      config_source_path: aiteam/aiteam-dbmigration/ConfigTemplates
-      config_destination_path: aiteam/dbmigration
-    secrets: inherit
-
   deploy:
-    needs: [build-image, deploy-config]
+    needs: [build-image]
     name: Run aiteam-dbmigration
     runs-on: self-hosted-${{ inputs.environment }}
     environment: ${{ inputs.environment }}
@@ -102,6 +76,11 @@ jobs:
           fi
           if [ -z "$IMAGE_NAME" ]; then
             echo "Migration image name was not provided."
+            exit 1
+          fi
+          CONFIG_FILE="$CONFIG_PATH/appsettings.$DEPLOY_ENVIRONMENT.json"
+          if [ ! -f "$CONFIG_FILE" ]; then
+            echo "$CONFIG_FILE does not exist. Run aiteam-deploy-config.yml for $DEPLOY_ENVIRONMENT first."
             exit 1
           fi
 
