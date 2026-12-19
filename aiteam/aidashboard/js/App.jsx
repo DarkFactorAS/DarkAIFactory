@@ -41,6 +41,7 @@ import { splitBacklog } from "./backlogSplit.js";
 import { createPortal } from "react-dom";
 import { detailLevelLayout, truncateTitle } from "./cardDetailLevel.js";
 import ProjectsEditor from "./ProjectsEditor.jsx";
+import BacklogTemplateBar from "./BacklogTemplateBar.jsx";
 import TaskTemplatesEditor from "./TaskTemplatesEditor.jsx";
 import RulesEditor from "./RulesEditor.jsx";
 import LlmModelsEditor from "./LlmModelsEditor.jsx";
@@ -620,7 +621,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           {selected.length > 0 && (
             <section data-testid="backlog-panel" aria-labelledby="backlog-heading" className="flex flex-col gap-3">
               <h2 id="backlog-heading" className="text-sm font-semibold">Backlog</h2>
-              {/* DFAI-654: BacklogTemplateBar */}
+              <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />
               <div ref={setBacklogHost} data-testid="backlog-host" className="contents" />
             </section>
           )}
