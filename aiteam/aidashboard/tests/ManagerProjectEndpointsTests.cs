@@ -15,25 +15,25 @@ public sealed class ManagerProjectEndpointsTests
 {
     private sealed class FakeRepository : IManagerProjectRepository
     {
-        public List<ManagerProjectView> Items { get; } = [new(1, "ABC", "ABC", "https://example.com/a.git", false)];
+        public List<ManagerProjectView> Items { get; } = [new(1, "ABC", "ABC", "https://example.com/a.git", false, "https://example.com")];
         public HashSet<long> Referenced { get; } = [];
 
         public IReadOnlyList<ManagerProjectView> List() => Items.ToList();
 
-        public ProjectWriteResult Create(string key, string? jiraKey, string url, bool autoMerge)
+        public ProjectWriteResult Create(string key, string? jiraKey, string url, bool autoMerge, string? websiteUrl)
         {
             if (Items.Any(p => p.ProjectKey == key)) return new(ProjectWriteStatus.Duplicate);
-            var project = new ManagerProjectView(Items.Max(p => p.Id) + 1, key, jiraKey, url, autoMerge);
+            var project = new ManagerProjectView(Items.Max(p => p.Id) + 1, key, jiraKey, url, autoMerge, websiteUrl);
             Items.Add(project);
             return new(ProjectWriteStatus.Ok, project);
         }
 
-        public ProjectWriteResult Update(long id, string key, string? jiraKey, string url, bool autoMerge)
+        public ProjectWriteResult Update(long id, string key, string? jiraKey, string url, bool autoMerge, string? websiteUrl)
         {
             var existing = Items.FirstOrDefault(p => p.Id == id);
             if (existing is null) return new(ProjectWriteStatus.NotFound);
             if (existing.ProjectKey != key) return new(ProjectWriteStatus.KeyChanged);
-            var updated = new ManagerProjectView(id, key, jiraKey, url, autoMerge);
+            var updated = new ManagerProjectView(id, key, jiraKey, url, autoMerge, websiteUrl);
             Items[Items.IndexOf(existing)] = updated;
             return new(ProjectWriteStatus.Ok, updated);
         }
@@ -84,6 +84,83 @@ public sealed class ManagerProjectEndpointsTests
         var json = await client.GetFromJsonAsync<JsonElement>("/api/settings/projects");
         Assert.Equal("ABC", json[0].GetProperty("jiraProjectKey").GetString());
         Assert.False(json[0].GetProperty("autoMerge").GetBoolean());
+        Assert.Equal("https://example.com", json[0].GetProperty("websiteUrl").GetString());
+    }
+
+    private static object WebBody(string key, string? website) => new
+    {
+        projectKey = key, jiraProjectKey = key, targetRepositoryUrl = "https://example.com/w.git", websiteUrl = website
+    };
+
+    [Theory]
+    [InlineData("https://example.com/site", "https://example.com/site")]
+    [InlineData("http://example.com", "http://example.com")]
+    [InlineData("  https://example.com  ", "https://example.com")]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData(null, null)]
+    public async Task CreateAndUpdateStoreTheWebsiteUrl(string? input, string? expected)
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var created = await client.SendAsync(Send(HttpMethod.Post, "/api/settings/projects", true, WebBody("NEW", input)));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var createdJson = await created.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(expected, createdJson.GetProperty("websiteUrl").GetString());
+        Assert.Equal(expected, repo.Items.Single(p => p.ProjectKey == "NEW").WebsiteUrl);
+
+        var updated = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true, WebBody("ABC", input)));
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        var updatedJson = await updated.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(expected, updatedJson.GetProperty("websiteUrl").GetString());
+        Assert.Equal(expected, repo.Items[0].WebsiteUrl);
+    }
+
+    [Fact]
+    public async Task LegacyClientsWithoutWebsiteUrlStoreNull()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true,
+            Body("ABC", "https://example.com/a.git")));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Null(repo.Items[0].WebsiteUrl);
+    }
+
+    [Theory]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("ftp://x.y")]
+    [InlineData("/site")]
+    [InlineData("https://u:p@x.y")]
+    [InlineData("https://exa mple.com")]
+    public async Task InvalidWebsiteUrlIsBadRequest(string website)
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        await AssertWebsiteRejected(client, repo, website);
+    }
+
+    [Fact]
+    public async Task OverlongWebsiteUrlIsBadRequest()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var tooLong = "https://example.com/" + new string('a', ManagerProjectEndpoints.MaxWebsiteUrlLength);
+        await AssertWebsiteRejected(client, repo, tooLong);
+    }
+
+    private static async Task AssertWebsiteRejected(HttpClient client, FakeRepository repo, string website)
+    {
+        var post = await client.SendAsync(Send(HttpMethod.Post, "/api/settings/projects", true, WebBody("NEW", website)));
+        Assert.Equal(HttpStatusCode.BadRequest, post.StatusCode);
+        var put = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true, WebBody("ABC", website)));
+        Assert.Equal(HttpStatusCode.BadRequest, put.StatusCode);
+        Assert.Single(repo.Items);
+        Assert.Equal("https://example.com", repo.Items[0].WebsiteUrl);
     }
 
     [Fact]
