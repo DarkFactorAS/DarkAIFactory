@@ -61,9 +61,9 @@ when the schema changes. The workflow:
 3. Stops the old containers (orchestrators first, found by the `darkfactor.aiagent.*` labels), starts
    `aiagent-runner-<environment>` and waits for `/health`, then starts `aiagent-<environment>-1..N`.
 
-The containers use `--restart on-failure`: a crash (non-zero exit) restarts them, but a requested shutdown
-(exit code 0) keeps them stopped until the next deploy or a `docker start`. After a host or Docker daemon
-reboot, containers that exited cleanly stay down.
+The containers use `--restart on-failure`: Docker restarts them after a crash (non-zero exit), but they do not come
+back by themselves after a host or Docker daemon reboot; rerun the deploy workflow to start them again. A
+shutdown request from the dashboard only pauses them; it never makes the process exit.
 
 The config is deployed by `aiteam-deploy-config.yml` (AI Team - Deploy Config, which also writes the dbmigration
 and dashboard config; manual run per environment; a change to
@@ -102,18 +102,21 @@ concurrent agents can be told apart. Startup lines, host-wide lines and the `--r
 
 ## Shutdown
 
-An operator can request a graceful shutdown of all containers from the dashboard. The request is a row in
-`system_shutdown`; each container registers itself in `agent_instances` at startup and, every scan cycle, writes a
-heartbeat and checks whether the latest request is newer than its own start time (database clock only). A container
-that owns no agents sees the request too. A freshly started container ignores an older request and marks it as restarted,
-so it never shuts itself down because of it.
+An operator can request a graceful shutdown of all containers from the dashboard. The request is recorded in
+`system_shutdown` (history) and as a pause in `system_pause`. Each container registers itself in `agent_instances` at
+startup and, every scan cycle, writes a heartbeat and reads the pause: the latest `system_pause` row (highest `id`)
+with `resumed_at IS NULL` is an active pause. The pause applies to every instance, including instances started
+after it (reboot or crash). A container that owns no agents sees it too.
 
-On a request the container stops picking up new work and starts no new agent loops. Runs in progress may finish within
-a grace period of 10 minutes; after that they are cancelled. The instance state moves `Running` -> `ShuttingDown` ->
-`Stopped`, and the process then exits with code 0. A crash keeps its non-zero exit code.
-
-Agents are not restarted automatically. Start them again manually with
-`docker compose -f aiteam/docker-compose.yml up -d`, `docker start <container>`, or a redeploy.
+**Shutdown no longer exits the containers.** On a pause the container stops picking up new work and starts no new agent
+loops, but keeps running, scanning and heartbeating. Runs in progress may finish within a grace period of 10 minutes;
+after that they are cancelled. The instance state is `ShuttingDown` while runs are still active and `Paused` once all
+loops have completed (also for an instance that starts during an active pause). The dashboard currently has no
+resume operation, so nothing sets `system_pause.resumed_at` and a pause stays active until `resumed_at` is set
+manually in the database. Once it is set, the containers claim agents again in the same process, without a restart.
+The process only exits on SIGTERM
+(for example `docker stop`), which writes the state `Stopped`. A crash keeps its non-zero exit code. The states are
+`Running`, `ShuttingDown`, `Paused` and `Stopped`.
 
 ## Tasks, flow and flags (database)
 
