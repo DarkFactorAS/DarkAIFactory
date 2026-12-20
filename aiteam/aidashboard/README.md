@@ -446,18 +446,23 @@ the agent hides them too. Check keyboard focus on the icon, the logged-out view 
 
 ## HTTPS
 
-Outside Development, Kestrel listens with TLS only, on port 8080 (`Https:Port` to change it), so
-the Docker container and the production deploy (`--publish <port>:8080`) are reached at
-`https://<host>:<port>`. Plain `http://` is not redirected. Set `Http:Port` to open an additional
-plain-HTTP listener (staging/production behind the Cloudflare tunnel); login over it needs a
-trusted `X-Forwarded-Proto: https`. It must differ from `Https:Port`, or startup fails. `aiteam/docker-compose.yml`
-sets `Https__Port: 443` and publishes it as 8281 (`https://localhost:8281`). The certificate comes from
-`Kestrel:Certificates:Default` (for example the environment variables
+Outside Development, Kestrel listens with TLS on `Https:Port` (default 8080). `Http:Port` is an optional
+extra plain-HTTP listener; startup fails if it equals `Https:Port`.
+
+- Staging and production (`Config/appsettings.staging.json` and `appsettings.production.json`) set `Http:Port` 8080
+  (published by the deploy workflow as `--publish <port>:8080` and reached by the Cloudflare tunnel),
+  `Https:Port` 8443 (unpublished) and `ForwardedHeaders:TrustAll: true`.
+- `aiteam/docker-compose.yml` is unchanged: `Https__Port: 443`, published as 8281 (`https://localhost:8281`), HTTPS only.
+- Development (`dotnet run`, VS Code launch) is unchanged: plain HTTP on `ASPNETCORE_URLS` behind the Vite dev proxy.
+
+The certificate comes from `Kestrel:Certificates:Default` (for example the environment variables
 `Kestrel__Certificates__Default__Path` and `Kestrel__Certificates__Default__Password` with a
 mounted `.pfx`). Without one, the app generates a self-signed certificate at startup
 (`Providers/DashboardHttps.cs`): traffic is encrypted, but browsers show a certificate warning
-that has to be accepted once per start. Development (`dotnet run`, VS Code launch) keeps plain
-HTTP on `ASPNETCORE_URLS` behind the Vite dev proxy.
+that has to be accepted once per start.
+
+**Security note:** with `ForwardedHeaders:TrustAll`, any client that can reach the published port can send
+`X-Forwarded-Proto: https` and log in over plain HTTP. Restrict the port with a host firewall to the cloudflared host.
 
 ## Login
 
@@ -469,8 +474,8 @@ section of the appsettings (see [App configuration](../config/README.md)).
 
 - `POST /api/auth/login` (`username`, `password`, optional `rememberMe`) returns `{ username }` and sets the
   `aidashboard_auth` session cookie (HttpOnly, `SameSite=Strict`, Secure outside Development; 12 hours,
-  sliding). `rememberMe: true` makes it a 7-day sliding cookie; unchecked or missing keeps the 12-hour one. Login is accepted only when ASP.NET Core sees HTTPS outside Development (this app does not
-  process forwarded-protocol headers), so the app serves HTTPS itself there; see [HTTPS](#https). 400 for missing input or an
+  sliding). `rememberMe: true` makes it a 7-day sliding cookie; unchecked or missing keeps the 12-hour one. Login is accepted only when ASP.NET Core sees HTTPS outside Development; forwarded-protocol
+  headers are honoured only when `ForwardedHeaders:TrustAll` is true (see [HTTPS](#https)). 400 for missing input or an
   insecure request, 401 `Invalid username or password.` (same text for unknown user
   and wrong password), 502 if the account server fails, 503 if `AccountServer.Endpoint` is not set.
 - `GET /api/auth/me` returns `{ username }`, or 401 when not logged in.
