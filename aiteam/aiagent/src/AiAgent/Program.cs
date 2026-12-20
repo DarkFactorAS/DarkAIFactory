@@ -87,6 +87,29 @@ var jiraCapability = new JiraCapability(
     () => new ManagerProjectRepository(connectionFactory).GetProjects()
         .Where(project => project.HasJira)
         .ToDictionary(project => project.ProjectKey, project => project.JiraProjectKey!.Trim(), StringComparer.OrdinalIgnoreCase));
+// Project websites are loaded once and reused for a short time, so closing many tasks in one batch
+// does not reload every manager_projects row per task.
+var websiteCacheLock = new object();
+var websiteCacheTtl = TimeSpan.FromSeconds(Math.Max(1, pollSeconds));
+var websiteCacheLoadedAt = DateTime.MinValue;
+Dictionary<string, string?> websiteCacheData = new(StringComparer.OrdinalIgnoreCase);
+Func<string, string?> resolveWebsiteCached = key =>
+{
+    lock (websiteCacheLock)
+    {
+        if (DateTime.UtcNow - websiteCacheLoadedAt > websiteCacheTtl)
+        {
+            var loaded = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var project in new ManagerProjectRepository(connectionFactory).GetProjects())
+            {
+                loaded.TryAdd(project.ProjectKey, project.WebsiteUrl);
+            }
+            websiteCacheData = loaded;
+            websiteCacheLoadedAt = DateTime.UtcNow;
+        }
+        return websiteCacheData.TryGetValue(key, out var url) ? url : null;
+    }
+};
 var scrumMasterCapability = new ScrumMasterCapability(
     () => ScrumMasterConfig.From(
         taskStore.GetSteps(),
@@ -101,8 +124,7 @@ var scrumMasterCapability = new ScrumMasterCapability(
         .FirstOrDefault(),
     runRecorder,
     new GitHubPullRequestCleaner(),
-    resolveWebsite: key => new ManagerProjectRepository(connectionFactory).GetProjects()
-        .FirstOrDefault(project => string.Equals(project.ProjectKey, key, StringComparison.OrdinalIgnoreCase))?.WebsiteUrl);
+    resolveWebsite: key => resolveWebsiteCached(key));
 if (JiraCapabilityConfig.TryFrom(new IntegrationSettingsRepository(connectionFactory).Load("aiagent", pollSeconds)) is null)
 {
     DFLogger.LogOutput(DFLogLevel.INFO, "Startup", "Jira is not configured; tasks are kept in the database only.");
