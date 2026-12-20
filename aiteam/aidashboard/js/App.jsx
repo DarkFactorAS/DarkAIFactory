@@ -26,7 +26,7 @@ import { pageForAuthState, pageRequiresLogin } from "./navPages.js";
 import { ShutdownProvider, ShutdownStatus } from "./systemShutdown.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
-import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, getStatusOrder, getWaitingAlertMinutes, listAgents, listFlowSteps, mergeTask, workingCapabilitiesByKey, workingIssueKeys } from "./agentApi.js";
+import { POLL_INTERVAL_MS, PROVIDERS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, getStatusOrder, getWaitingAlertMinutes, listAgents, listFlowSteps, mergeTask, workingCapabilitiesByKey, workingIssueKeys } from "./agentApi.js";
 import { sparringState } from "./sparringState.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { waitingForInput as waitingForInputRule } from "./waitingForInput.js";
@@ -627,7 +627,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
             </section>
           )}
           {/* DFAI-676: model orbs sit below the Backlog and stick to the bottom of the window (desktop only). Fail closed: no orbs until the disabled-provider list is known. */}
-          {Array.isArray(disabledProviders.data) && (
+          {Array.isArray(disabledProviders.data) && PROVIDERS.some((p) => !disabledProviders.data.map((d) => String(d).trim().toLowerCase()).includes(p.toLowerCase())) && (
             <div data-testid="model-orbs-dock" className="hidden xl:block sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950">
               <ModelOrbs disabledProviders={disabledProviders.data} agents={agentState.agents} nowMs={agentState.nowMs} theme={resolvedTheme} orbSize={80} />
             </div>
