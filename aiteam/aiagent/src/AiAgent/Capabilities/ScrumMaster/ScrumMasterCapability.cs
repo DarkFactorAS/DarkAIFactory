@@ -18,7 +18,8 @@ public sealed class ScrumMasterCapability(
     IPullRequestMergeChecker mergeChecker,
     Func<string, Uri?> resolveRepository,
     AiAgent.Metrics.IAgentRunRecorder? recorder = null,
-    IPullRequestCleaner? pullRequestCleaner = null) : IAgentCapability
+    IPullRequestCleaner? pullRequestCleaner = null,
+    Func<string, string?>? resolveWebsite = null) : IAgentCapability
 {
     private const string Source = "ScrumMaster";
 
@@ -31,7 +32,7 @@ public sealed class ScrumMasterCapability(
         var recovery = new PullRequestTrackingRecovery(context.AgentId, tasks, pullRequests, resolveRepository, record);
         var closer = new PullRequestCloser(
             tasks, pullRequests,
-            (pullRequest, token) => mergeChecker.IsMergedAsync(config.GitHubToken, pullRequest, token), record);
+            (pullRequest, token) => mergeChecker.IsMergedAsync(config.GitHubToken, pullRequest, token), record, resolveWebsite);
         var unblocker = new BlockedIssueUnblocker(config, tasks, record);
         var blockedByLabels = new BlockedByLabelSync(tasks);
         var wontFix = pullRequestCleaner is null
