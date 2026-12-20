@@ -3,7 +3,7 @@ using DFCommonLib.DataAccess;
 namespace dbmigration.Repository;
 
 /// <summary>
-/// DFAI-665: <c>manager_projects.website_url</c> holds the optional URL of the website the project belongs to.
+/// DFAI-666: <c>manager_projects.website_url</c> holds the optional URL of the website the project belongs to.
 /// Existing projects get NULL. The patch is idempotent.
 /// </summary>
 public static class ManagerProjectWebsitePatcher
