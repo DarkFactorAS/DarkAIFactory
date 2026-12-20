@@ -296,6 +296,11 @@ and Log out. The popover opens to the right of the menu (fixed position) and clo
 the field lives in the same "Alerts" section of the Config page (`js/AlertThresholdsEditor.jsx`,
 `data-testid="config-section-alerts"`), logged in only.
 
+`GET /api/settings/review-enabled` returns `{ "reviewEnabled": true|false }` (default `true`, also when the row is missing).
+`PUT` (authenticated) takes `{ "reviewEnabled": true|false }`, rejects a missing, null or non-boolean value with 400, and writes only
+`settings[shared, GitHub.ReviewEnabled]`. When it is `false` the Copilot review still runs but never blocks a merge
+(the agent picks up changes within 60 seconds).
+
 Projects (DFAI-252): the Config page has a "Projects" section (`js/ProjectsEditor.jsx`) that lists, adds, edits and
 removes `manager_projects` rows. `GET /api/settings/projects` (public) returns `[{ id, projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge }]` (`projectKey` is the identity, `jiraProjectKey` is optional and `null` when empty);
 `POST` and `PUT` also accept `autoMerge` (boolean, default false; the Auto merge checkbox of the Projects editor): the Review capability merges pull requests automatically only for projects where it is on (sub-task pull requests into a parent branch are always merged automatically once ready). `POST /api/settings/projects`, `PUT /api/settings/projects/{id}` and `DELETE /api/settings/projects/{id}` need a login (401

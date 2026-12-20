@@ -34,6 +34,8 @@ public sealed class GitHubSettings
     public string AgentGitHubToken { get; set; } = string.Empty;
     public string GitHubRepositoryToken { get; set; } = string.Empty;
     public string AgentModel { get; set; } = string.Empty;
+    // Global switch settings[shared, GitHub.ReviewEnabled]; false means the review never blocks a merge.
+    public bool ReviewEnabled { get; set; } = true;
 }
 
 public sealed class ClaudeSettings
