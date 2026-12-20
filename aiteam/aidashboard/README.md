@@ -756,19 +756,15 @@ A shutdown is intended as a persistent pause: the active pause is the newest `sy
 and resume serialize on the named lock `aidashboard.system_shutdown.request`, and all timestamps use the database clock. The
 dashboard never touches Docker.
 
-**Agent side not implemented yet.** Only the dashboard backend exists. The agent host does not read `system_pause`, reports
-only `Running`, `ShuttingDown` or `Stopped` (never `Paused`), and does not resume work when a pause is closed. Until the
-agent-side pause/resume handling and state transitions are added, a pause can be created but `agentsPaused` stays false while
-agents shut down, and `POST /api/system/resume` does not restart agent work. The persistent-pause behavior described above
-(agents drain, report `Paused` and keep running until resumed) is the planned contract, not current behavior.
+The agent host reads `system_pause`, drains ongoing work and reports `Paused` while keeping the process running.
+Closing the pause resumes agent work.
 
-**Dashboard UI.** When logged in, the account menu has a **Shut down agents** button (power icon) above *Log out*. It opens a
-confirmation dialog ("Do you want to shut down the system? ...") with *Yes, shut down* and *Cancel*; an error from the server
-(for example the 409 above) is shown inside the dialog. While a shutdown is `requested` the button is disabled (title
-"Shutdown in progress") and every page shows a fixed banner "Shutdown in progress"; once all agents have stopped it reads
-"Shutdown in progress – all agents have stopped. Start the agents again to finish." When the agents are started again
-(`restarted`) a dialog "The system has been restarted." appears once per shutdown; OK stores the id in localStorage key
-`aidashboard.shutdownAcknowledged`. The state is polled every 30 seconds by `ShutdownProvider` (`js/systemShutdown.jsx`).
+**Dashboard UI.** When logged in, the account menu has a **Pause agents** button above *Log out*. It opens a confirmation
+dialog with *Yes, pause* and *Cancel*; server errors are shown inside the dialog. While a pause is active, the pause button
+is disabled and **Resume** is available. A fixed banner reads "Draining…" until all live agents report paused, then "Paused".
+A successful resume acknowledges the associated shutdown. For an unacknowledged `restarted` shutdown, a dialog "The system
+has been restarted." appears once; OK stores the id in localStorage key `aidashboard.shutdownAcknowledged`. The state is
+polled every 30 seconds by `ShutdownProvider` (`js/systemShutdown.jsx`).
 
 Manual check: open Rules: every section is collapsed and shows its rule count; expand and collapse one (also with the
 keyboard); logged out it is read-only (no buttons), logged in it is editable; add a rule with an invalid key (error), a duplicate
