@@ -35,11 +35,11 @@ export default function AccountMenu({ expanded }) {
   const [pos, setPos] = useState({ left: 0, top: 0 });
   const wrapperRef = useRef(null);
   const buttonRef = useRef(null);
-  const { shutdown, requestShutdown } = useShutdown();
+  const { paused, requestShutdown, resume } = useShutdown();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [shutdownError, setShutdownError] = useState("");
-  const shutdownRequested = shutdown?.state === "requested";
+  const [resumeError, setResumeError] = useState("");
   const dialogRef = useRef(null);
   const busyRef = useRef(busy);
   busyRef.current = busy;
@@ -51,7 +51,19 @@ export default function AccountMenu({ expanded }) {
       await requestShutdown();
       setConfirmOpen(false);
     } catch (e) {
-      setShutdownError(e?.message || "Unable to request a shutdown.");
+      setShutdownError(e?.message || "Unable to pause the agents.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doResume = async () => {
+    setBusy(true);
+    setResumeError("");
+    try {
+      await resume();
+    } catch (e) {
+      setResumeError(e?.message || "Unable to resume the agents.");
     } finally {
       setBusy(false);
     }
@@ -173,11 +185,13 @@ export default function AccountMenu({ expanded }) {
           <button
             type="button"
             data-testid="shutdown-button"
-            disabled={shutdownRequested}
-            title={shutdownRequested ? "Shutdown in progress" : undefined}
+            aria-label="Pause agents"
+            disabled={paused}
+            title={paused ? "Agents are paused" : undefined}
             onClick={() => {
               setOpen(false);
               setShutdownError("");
+              setResumeError("");
               setConfirmOpen(true);
             }}
             className="mt-3 flex w-full items-center gap-2 rounded bg-slate-200 px-3 py-1 text-slate-900 hover:bg-slate-300 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-slate-700 dark:text-white dark:hover:bg-slate-600 focus:outline-none focus:ring-2 focus:ring-sky-400"
@@ -185,8 +199,25 @@ export default function AccountMenu({ expanded }) {
             <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v9M6.3 6.3a8 8 0 1011.4 0" />
             </svg>
-            Shut down agents
+            Pause agents
           </button>
+          {paused && (
+            <button
+              type="button"
+              data-testid="resume-button"
+              aria-label="Resume agents"
+              disabled={busy}
+              onClick={doResume}
+              className="mt-3 flex w-full items-center gap-2 rounded bg-slate-200 px-3 py-1 text-slate-900 hover:bg-slate-300 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-slate-700 dark:text-white dark:hover:bg-slate-600 focus:outline-none focus:ring-2 focus:ring-sky-400"
+            >
+              Resume
+            </button>
+          )}
+          {resumeError && (
+            <p role="alert" className="mt-3 text-red-600 dark:text-red-400">
+              {resumeError}
+            </p>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -206,12 +237,12 @@ export default function AccountMenu({ expanded }) {
             tabIndex={-1}
             role="dialog"
             aria-modal="true"
-            aria-label="Shut down agents"
+            aria-label="Pause agents"
             data-testid="shutdown-confirm"
             className="w-full max-w-md rounded border border-slate-200 bg-white p-4 text-sm focus:outline-none text-slate-900 shadow-lg dark:border-slate-600 dark:bg-slate-800 dark:text-white"
           >
             <p>
-              Do you want to shut down the system? All agents stop picking up new work, finish their current work (up to 10 minutes) and exit. You must start them again manually.
+              Do you want to pause the agents? They stop picking up new work and finish their current work. Use Resume to let them continue.
             </p>
             {shutdownError && (
               <p role="alert" className="mt-3 text-red-600 dark:text-red-400">
@@ -233,7 +264,7 @@ export default function AccountMenu({ expanded }) {
                 onClick={confirmShutdown}
                 className="rounded bg-red-600 px-3 py-1 text-white hover:bg-red-700 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-sky-400"
               >
-                Yes, shut down
+                Yes, pause
               </button>
             </div>
           </div>

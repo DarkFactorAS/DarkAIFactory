@@ -4,15 +4,22 @@ import { POLL_INTERVAL_MS } from "./agentApi.js";
 
 const ACK_KEY = "aidashboard.shutdownAcknowledged";
 const URL = "/api/system/shutdown";
+const RESUME_URL = "/api/system/resume";
+
+// An active pause has a pause record that has not been resumed yet.
+const isPaused = (pause) => !!pause && !pause.resumedAt;
 
 const ShutdownContext = createContext({
   shutdown: null,
-  agentsStopped: false,
+  pause: null,
+  paused: false,
+  agentsPaused: false,
   requestShutdown: async () => {},
+  resume: async () => {},
 });
 
 export function ShutdownProvider({ children }) {
-  const [state, setState] = useState({ shutdown: null, agentsStopped: false });
+  const [state, setState] = useState({ shutdown: null, pause: null, agentsPaused: false });
 
   // Monotonic request counter: only the most recently started GET may update
   // state, so a slow poll that resolves late cannot overwrite newer data.
@@ -27,7 +34,7 @@ export function ShutdownProvider({ children }) {
       if (requestId !== latestRequest.current || !response.ok) return;
       const body = await response.json();
       if (requestId !== latestRequest.current) return;
-      setState({ shutdown: body?.shutdown ?? null, agentsStopped: !!body?.agentsStopped });
+      setState({ shutdown: body?.shutdown ?? null, pause: body?.pause ?? null, agentsPaused: !!body?.agentsPaused });
     } catch {
       // keep the last known state
     } finally {
@@ -60,7 +67,25 @@ export function ShutdownProvider({ children }) {
     await refresh();
   }, [refresh]);
 
-  const value = useMemo(() => ({ ...state, requestShutdown }), [state, requestShutdown]);
+  const resume = useCallback(async () => {
+    const response = await apiFetch(RESUME_URL, { method: "POST" });
+    if (!response.ok) {
+      let message = "Unable to resume the agents.";
+      try {
+        const body = await response.json();
+        if (body?.error) message = body.error;
+      } catch {
+        // keep fallback
+      }
+      throw new Error(message);
+    }
+    await refresh();
+  }, [refresh]);
+
+  const value = useMemo(
+    () => ({ ...state, paused: isPaused(state.pause), requestShutdown, resume }),
+    [state, requestShutdown, resume],
+  );
   return <ShutdownContext.Provider value={value}>{children}</ShutdownContext.Provider>;
 }
 
@@ -83,19 +108,17 @@ function writeAcknowledged(id) {
 }
 
 export function ShutdownStatus() {
-  const { shutdown, agentsStopped } = useShutdown();
+  const { shutdown, paused, agentsPaused } = useShutdown();
   const [dismissedId, setDismissedId] = useState(null);
 
-  if (shutdown?.state === "requested") {
+  if (paused) {
     return (
       <div
         role="status"
         data-testid="shutdown-banner"
         className="fixed inset-x-0 top-0 z-[60] bg-amber-500 px-4 py-2 text-center text-sm font-semibold text-slate-900 shadow dark:bg-amber-600 dark:text-white"
       >
-        {agentsStopped
-          ? "Shutdown in progress – all agents have stopped. Start the agents again to finish."
-          : "Shutdown in progress"}
+        {agentsPaused ? "Paused" : "Draining…"}
       </div>
     );
   }
