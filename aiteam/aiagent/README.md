@@ -310,6 +310,24 @@ comments until the next cycle.
   waiting alert) and is removed automatically once no given-up comment is left unresolved (fix it or resolve the
   thread on GitHub) or the pull request is merged or closed. Flags are synced once per cycle, after all pull requests
   were scanned, so a task with several pull requests is judged on all of them.
+- Red builds (CI): when a pull request has no actionable review comments left and its checks have finished, the
+  agent reads why the head is red (`ReviewGitHubClient.GetCiFailureReportAsync`): the failed check runs with their
+  annotations and output summary, the end of the GitHub Actions job log (error lines plus the last lines, timestamps
+  and colour codes removed) and failing commit statuses. `CiFailurePolicy` then decides:
+  - a check that concluded `failure` and does not also fail on the base branch is a code error: the agent clones the
+    head and makes one runner call in `review` mode with the CI output in an `<untrusted_ci_output>` block. Allowed
+    files are the pull request's changed files plus the annotated files, never `.github/` or `UserSettings/`; the
+    runner builds and tests as for a comment, and the fix is one commit (`<KEY>: Fix failing CI check(s) ...` with the
+    diagnosis) pushed to the head branch. At most `AIAGENT_CI_FIX_ATTEMPTS` (default 2) attempts per pull request,
+    counted in `agent_review_attempts` under `github_comment_id = -1`; after that the task is flagged review stuck with
+    the diagnosis until the checks are green.
+  - `cancelled`, `timed_out`, `startup_failure` or `action_required` on a GitHub Actions job: the failed jobs are
+    re-run once (only on the run's first attempt).
+  - anything else (the check also fails on the base branch, a failing external commit status, a failure that was
+    already re-run, no editable file, or `AIAGENT_CI_FIX=off`): the agent posts one pull-request comment per head
+    commit that says why the build is red and why it is not fixing it (marker `<!-- aiagent-ci-diagnosis:<sha> -->`).
+  Reading logs needs Actions: read and re-running needs Actions: write on the token; without them the agent still
+  names the failed checks and hands the build over.
 - Automatic merge (opt-in per project: `manager_projects.auto_merge`, off by default, set in the dashboard Projects settings): a ready pull request is merged when it is not a draft, GitHub
   reports `mergeable_state` `clean` (checks and branch protection are never bypassed), every check run and commit
   status on the head is green (success/skipped/neutral), and it has at least one review thread or the reviewer

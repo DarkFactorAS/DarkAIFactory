@@ -10,7 +10,7 @@ using AiAgent.Runner;
 
 namespace AiAgent.Tests;
 
-public sealed class ReviewCapabilityTests
+public sealed partial class ReviewCapabilityTests
 {
     private const string Sha = "0123456789abcdef0123456789abcdef01234567";
 
