@@ -117,6 +117,7 @@ public sealed class DashboardHttpsTests
             {
                 var response = await plain.GetAsync($"http://127.0.0.1:{port}/ping");
                 Assert.Null(response.Headers.Location);
+                Assert.False(response.IsSuccessStatusCode, $"Plain HTTP unexpectedly succeeded with {(int)response.StatusCode}.");
                 Assert.NotEqual(HttpStatusCode.TemporaryRedirect, response.StatusCode);
             }
             catch (Exception exception) when (exception is HttpRequestException or IOException)
