@@ -289,3 +289,28 @@ test("switching tasks resets state; stale responses are ignored", async () => {
   await screen.findByText("No description.");
   expect(screen.getByText("No comments yet.")).toBeTruthy();
 });
+
+test("chat links: agent, system, reply quote, collapsed preview and toggle", async () => {
+  const url = "https://github.com/DarkFactorAS/DarkAIFactory/pull/632";
+  const long = ["see https://example.com/x", ...Array.from({ length: 6 }, (_, i) => `line ${i}`)].join("\n");
+  comments = [
+    { id: 1, author: "reviewer", authorType: "Agent", body: `Created pull request #632 (${url})`, created: "2024-01-01T10:00:00Z" },
+    { id: 2, author: "Sys", authorType: "System", body: "moved https://example.com/sys", created: "2024-01-01T10:01:00Z" },
+    { id: 3, author: "Me", authorType: "User", body: "ok", created: "2024-01-01T10:02:00Z", replyToId: 2 },
+    { id: 4, author: "Agent", authorType: "Agent", body: long, created: "2024-01-01T10:03:00Z" },
+  ];
+  await renderDetail();
+  await screen.findAllByTestId("chat-message");
+  const link = screen.getAllByRole("link").find((a) => a.getAttribute("href") === url);
+  expect(link.textContent).toBe(url);
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(screen.getAllByRole("link").some((a) => a.getAttribute("href") === "https://example.com/sys")).toBe(true);
+  expect(screen.getByTestId("chat-reply-quote").querySelector("a")).toBeTruthy();
+  const preview = screen.getByTestId("chat-collapsed-preview");
+  expect(preview.querySelector("a")).toBeNull();
+  const msg = preview.closest("[data-collapsed]");
+  const before = msg.getAttribute("data-collapsed");
+  fireEvent.click(link);
+  expect(msg.getAttribute("data-collapsed")).toBe(before);
+});

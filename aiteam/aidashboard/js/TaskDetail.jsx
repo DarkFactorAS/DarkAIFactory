@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "./auth.jsx";
+import { linkifyText } from "./linkify.jsx";
 import { request } from "./TaskEditor.jsx";
 import { sparringState } from "./sparringState.js";
 import TaskEditPanel from "./TaskEditPanel.jsx";
@@ -236,6 +237,18 @@ function snippet(text, max = 80) {
   return line.length > max ? `${line.slice(0, max)}...` : line;
 }
 
+// Links a snippet, but leaves the last (possibly cut) word plain when truncated.
+function linkifySnippet(text) {
+  const normalized = String(text ?? "").replace(/\s+/g, " ").trim();
+  const max = 80;
+  if (normalized.length <= max) return linkifyText(normalized);
+  const value = snippet(text, max);
+  const body = value.slice(0, -3);
+  const cut = body.search(/\s\S*$/);
+  if (cut < 0) return value;
+  return [...linkifyText(body.slice(0, cut)), body.slice(cut) + "..."];
+}
+
 const MODE_STORAGE_KEY = "aiagent.composer.mode";
 const COMMENT_MODES = [
   { value: "quick-task", label: "Quick task" },
@@ -261,7 +274,7 @@ function ChatMessage({ comment, repliedTo, canReply, onReply }) {
   if (comment.authorType === "System") {
     return (
       <li data-testid="chat-message" data-author-type="System" className="py-1 text-center text-xs text-slate-500 dark:text-slate-400">
-        <span className="font-semibold">{comment.author}</span> · {formatCommentTime(comment.created)} · {comment.body}
+        <span className="font-semibold">{comment.author}</span> · {formatCommentTime(comment.created)} · {linkifyText(comment.body)}
       </li>
     );
   }
@@ -304,10 +317,10 @@ function ChatMessage({ comment, repliedTo, canReply, onReply }) {
                 data-testid="chat-reply-quote"
                 className="mb-1 border-l-2 border-slate-400 pl-2 text-xs italic text-slate-600 dark:border-slate-500 dark:text-slate-300"
               >
-                ↪ {repliedTo.author}: {snippet(repliedTo.body)}
+                ↪ {repliedTo.author}: {linkifySnippet(repliedTo.body)}
               </p>
             )}
-            <p className="whitespace-pre-wrap break-words">{comment.body}</p>
+            <p className="whitespace-pre-wrap break-words">{linkifyText(comment.body)}</p>
             {canReply && (
               <button
                 type="button"
