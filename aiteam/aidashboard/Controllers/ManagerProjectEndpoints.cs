@@ -4,12 +4,14 @@ using DFCommonLib.Logger;
 
 namespace AiDashboard.Tasks;
 
-public sealed record ManagerProjectRequest(string? ProjectKey, string? JiraProjectKey, string? TargetRepositoryUrl, bool AutoMerge = false);
+public sealed record ManagerProjectRequest(string? ProjectKey, string? JiraProjectKey, string? TargetRepositoryUrl, bool AutoMerge = false,
+    string? WebsiteUrl = null);
 
 // CRUD of the manager_projects table (project_key identity, optional jira_project_key). Listing is public (non-secret); writes require a session.
 public static partial class ManagerProjectEndpoints
 {
     public const int MaxUrlLength = 2048;
+    public const int MaxWebsiteUrlLength = 512;
 
     [GeneratedRegex("^[A-Z][A-Z0-9_]{0,63}$")]
     private static partial Regex KeyPattern();
@@ -26,17 +28,18 @@ public static partial class ManagerProjectEndpoints
         Run("Loading projects", () => Results.Ok(repository.List()));
 
     public static IResult Create(IManagerProjectRepository repository, ManagerProjectRequest? request) =>
-        Validate(request, out var key, out var jiraKey, out var url) ??
-        Run("Creating project", () => ToResult(repository.Create(key, jiraKey, url, request!.AutoMerge), created: true));
+        Validate(request, out var key, out var jiraKey, out var url, out var websiteUrl) ??
+        Run("Creating project", () => ToResult(repository.Create(key, jiraKey, url, request!.AutoMerge, websiteUrl), created: true));
 
     public static IResult Update(IManagerProjectRepository repository, long id, ManagerProjectRequest? request) =>
-        Validate(request, out var key, out var jiraKey, out var url) ??
-        Run("Updating project", () => ToResult(repository.Update(id, key, jiraKey, url, request!.AutoMerge)));
+        Validate(request, out var key, out var jiraKey, out var url, out var websiteUrl) ??
+        Run("Updating project", () => ToResult(repository.Update(id, key, jiraKey, url, request!.AutoMerge, websiteUrl)));
 
     public static IResult Delete(IManagerProjectRepository repository, long id) =>
         Run("Deleting project", () => ToResult(repository.Delete(id), noContent: true));
 
-    private static IResult? Validate(ManagerProjectRequest? request, out string key, out string? jiraKey, out string url)
+    private static IResult? Validate(ManagerProjectRequest? request, out string key, out string? jiraKey, out string url,
+        out string? websiteUrl)
     {
         var rawJiraKey = (request?.JiraProjectKey ?? string.Empty).Trim().ToUpperInvariant();
         key = (request?.ProjectKey ?? string.Empty).Trim().ToUpperInvariant();
@@ -47,6 +50,7 @@ public static partial class ManagerProjectEndpoints
         }
 
         jiraKey = rawJiraKey.Length == 0 ? null : rawJiraKey;
+        websiteUrl = null;
         url = (request?.TargetRepositoryUrl ?? string.Empty).Trim();
         if (!KeyPattern().IsMatch(key))
         {
@@ -72,6 +76,23 @@ public static partial class ManagerProjectEndpoints
             {
                 error = $"The repository URL must be an absolute https:// URL without credentials (max {MaxUrlLength} characters)."
             });
+        }
+
+        var rawWebsite = (request?.WebsiteUrl ?? string.Empty).Trim();
+        if (rawWebsite.Length > 0)
+        {
+            if (rawWebsite.Length > MaxWebsiteUrlLength || !Uri.TryCreate(rawWebsite, UriKind.Absolute, out var site) ||
+                (site.Scheme != Uri.UriSchemeHttp && site.Scheme != Uri.UriSchemeHttps) ||
+                string.IsNullOrEmpty(site.Host) || !string.IsNullOrEmpty(site.UserInfo) ||
+                rawWebsite.Any(char.IsControl) || rawWebsite.Any(char.IsWhiteSpace))
+            {
+                return Results.BadRequest(new
+                {
+                    error = "The website URL must be empty or an absolute http:// or https:// URL without credentials (max 512 characters)."
+                });
+            }
+
+            websiteUrl = rawWebsite;
         }
 
         return null;
