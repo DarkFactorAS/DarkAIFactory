@@ -152,7 +152,6 @@ public sealed class ReviewFixFlow(
         string workspacePath,
         CancellationToken cancellationToken)
     {
-        var number = pullRequest.PullRequest.PullRequestNumber;
         long[] ids = [comment.Id];
         var prompt = ReviewPromptBuilder.Build([comment], rules);
         if (Encoding.UTF8.GetByteCount(prompt) > ReviewPromptBuilder.MaxPromptLengthBytes)
@@ -160,9 +159,93 @@ public sealed class ReviewFixFlow(
             return Fail(pullRequest, ids, attemptsUsed, "The review comment exceeds the maximum prompt size.", terminal: true);
         }
 
+        return await ApplyFixAsync(
+            pullRequest, headBranch, ids, attemptsUsed, maxAttempts, prompt,
+            ReviewPromptBuilder.CitedPaths([comment]), "the cited file",
+            ReviewCommitMessage.Build(pullRequest.PullRequest.JiraKey, comment), $"comment {comment.Id}", "Resolved",
+            reason => NoChangesAsync(pullRequest, comment, reason, cancellationToken),
+            workspacePath, cancellationToken);
+    }
+
+    /// <summary>
+    /// Fixes a red build: one runner call with the failed checks, bounded to <paramref name="allowedFiles"/>, then one
+    /// commit and push to the head branch. Attempts are counted on <see cref="CiFailurePolicy.CiAttemptId"/> and limited
+    /// to <paramref name="ciMaxAttempts"/> per pull request. A pushed fix stays Pending: the next cycle sees whether the
+    /// build went green. A run that changes nothing is a failed attempt (the build is still red).
+    /// </summary>
+    public async Task<FixResult> FixCiFailureAsync(
+        StoredAgentPullRequest pullRequest,
+        string headBranch,
+        IReadOnlyList<CiFailedCheck> checks,
+        IReadOnlyList<string> allowedFiles,
+        int ciMaxAttempts,
+        string workspacePath,
+        CancellationToken cancellationToken)
+    {
+        long[] ids = [CiFailurePolicy.CiAttemptId];
+        var number = pullRequest.PullRequest.PullRequestNumber;
+        if (!ReviewGit.IsPushableBranch(headBranch))
+        {
+            var error = $"Refusing to push to branch '{headBranch}'.";
+            AgentLog.LogOutput(DFLogLevel.ERROR, Category, $"PR #{number}: {error}");
+            attempts.Record(agentId, pullRequest.Id, ids, "Failed", countAttempt: false, error);
+            return new FixResult(FixOutcome.Failed, error, FailedCount: 1);
+        }
+
+        var used = attempts.GetAttempts(pullRequest.Id, ids).GetValueOrDefault(CiFailurePolicy.CiAttemptId);
+        if (used >= ciMaxAttempts)
+        {
+            return new FixResult(FixOutcome.Skipped);
+        }
+
+        var prompt = CiFixPromptBuilder.Build(checks, allowedFiles, rules);
+        CommentResult result;
+        if (Encoding.UTF8.GetByteCount(prompt) > ReviewPromptBuilder.MaxPromptLengthBytes)
+        {
+            result = Fail(pullRequest, ids, used, "The CI failure exceeds the maximum prompt size.", terminal: true);
+        }
+        else
+        {
+            AgentLog.LogOutput(DFLogLevel.INFO, Category,
+                $"PR #{number}: fixing the CI failure (attempt {used + 1} of {ciMaxAttempts}): {CiFailurePolicy.Diagnosis(checks)}");
+            result = await ApplyFixAsync(
+                pullRequest, headBranch, ids, used, ciMaxAttempts, prompt, allowedFiles, "the allowed files",
+                CiFixPromptBuilder.CommitMessage(pullRequest.PullRequest.JiraKey, checks), "the CI failure", "Pending",
+                reason => Task.FromResult(Fail(
+                    pullRequest, ids, used, $"The CI fix was discarded: {reason}.", limit: ciMaxAttempts)),
+                workspacePath, cancellationToken);
+        }
+
+        return result.Outcome == FixOutcome.Pushed
+            ? new FixResult(FixOutcome.Pushed, PushedCount: 1)
+            : new FixResult(FixOutcome.Failed, result.Error, FailedCount: 1, QuarantineWorkspace: result.QuarantineWorkspace);
+    }
+
+    /// <summary>
+    /// The guarded part of every fix: runner, bounds check against <paramref name="allowedPaths"/>, build/test,
+    /// a second bounds check, one commit and a push to the head branch that is never forced. Attempts are counted
+    /// once the runner has accepted the job, so a busy runner never uses one up.
+    /// </summary>
+    private async Task<CommentResult> ApplyFixAsync(
+        StoredAgentPullRequest pullRequest,
+        string headBranch,
+        long[] ids,
+        int attemptsUsed,
+        int limit,
+        string prompt,
+        IReadOnlyList<string> allowedPaths,
+        string scope,
+        string commitMessage,
+        string subject,
+        string pushedStatus,
+        Func<string, Task<CommentResult>> onNoChanges,
+        string workspacePath,
+        CancellationToken cancellationToken)
+    {
+        var number = pullRequest.PullRequest.PullRequestNumber;
         var baselineRevision = await git.GetRevisionAsync(workspacePath, cancellationToken);
-        // Mark the comment in progress; the attempt is counted only once the runner has accepted the job,
-        // so capacity rejections (RunnerBusyException) never use up a comment's attempt limit.
+        // Mark the item in progress; the attempt is counted only once the runner has accepted the job,
+        // so capacity rejections (RunnerBusyException) never use up its attempt limit.
         attempts.Record(agentId, pullRequest.Id, ids, "InProgress", countAttempt: false, error: null);
         var committed = false;
         try
@@ -180,7 +263,8 @@ public sealed class ReviewFixFlow(
 
                 attempts.Record(agentId, pullRequest.Id, ids, "InProgress", countAttempt: true, error: null);
                 return Fail(
-                    pullRequest, ids, attemptsUsed, exception.Message, stopRemaining: true, quarantineWorkspace: true);
+                    pullRequest, ids, attemptsUsed, exception.Message, stopRemaining: true, quarantineWorkspace: true,
+                    limit: limit);
             }
             catch (RunnerBusyException)
             {
@@ -197,18 +281,18 @@ public sealed class ReviewFixFlow(
 
             attempts.Record(agentId, pullRequest.Id, ids, "InProgress", countAttempt: true, error: null);
 
-            var cited = ReviewPromptBuilder.CitedPaths([comment]);
             var changed = await git.ChangedFilesAsync(workspacePath, baselineRevision, cancellationToken);
             if (changed.Count == 0)
             {
-                return await NoChangesAsync(pullRequest, comment, "the runner made no changes", cancellationToken);
+                return await onNoChanges("the runner made no changes");
             }
 
-            var outOfBounds = FixDecision.OutOfBounds(changed, cited);
+            var outOfBounds = FixDecision.OutOfBounds(changed, allowedPaths);
             if (outOfBounds.Count > 0)
             {
                 return await DiscardAndFailAsync(pullRequest, ids, attemptsUsed, workspacePath, baselineRevision,
-                    $"Changes outside the cited file were discarded: {string.Join(", ", outOfBounds)}.", cancellationToken);
+                    $"Changes outside {scope} were discarded: {string.Join(", ", outOfBounds)}.", cancellationToken,
+                    limit: limit);
             }
 
             foreach (var command in new[] { buildCommand, testCommand })
@@ -222,30 +306,30 @@ public sealed class ReviewFixFlow(
                 if (failure is not null)
                 {
                     return await DiscardAndFailAsync(pullRequest, ids, attemptsUsed, workspacePath, baselineRevision,
-                        $"'{command}' failed: {failure}", cancellationToken);
+                        $"'{command}' failed: {failure}", cancellationToken, limit: limit);
                 }
             }
 
             changed = await git.ChangedFilesAsync(workspacePath, baselineRevision, cancellationToken);
             if (changed.Count == 0)
             {
-                return await NoChangesAsync(pullRequest, comment, "no changes remained after build and test", cancellationToken);
+                return await onNoChanges("no changes remained after build and test");
             }
 
-            outOfBounds = FixDecision.OutOfBounds(changed, cited);
+            outOfBounds = FixDecision.OutOfBounds(changed, allowedPaths);
             if (outOfBounds.Count > 0)
             {
                 return await DiscardAndFailAsync(pullRequest, ids, attemptsUsed, workspacePath, baselineRevision,
-                    $"Changes outside the cited file were discarded: {string.Join(", ", outOfBounds)}.", cancellationToken);
+                    $"Changes outside {scope} were discarded: {string.Join(", ", outOfBounds)}.", cancellationToken,
+                    limit: limit);
             }
 
-            await git.CommitAsync(workspacePath,
-                ReviewCommitMessage.Build(pullRequest.PullRequest.JiraKey, comment), cancellationToken);
+            await git.CommitAsync(workspacePath, commitMessage, cancellationToken);
             committed = true;
             await git.PushAsync(workspacePath, headBranch, baselineRevision, cancellationToken);
-            attempts.Record(agentId, pullRequest.Id, ids, "Resolved", countAttempt: false, error: null);
+            attempts.Record(agentId, pullRequest.Id, ids, pushedStatus, countAttempt: false, error: null);
             AgentLog.LogOutput(DFLogLevel.INFO, Category,
-                $"PR #{number}: pushed fix for comment {comment.Id} to '{headBranch}'.");
+                $"PR #{number}: pushed fix for {subject} to '{headBranch}'.");
         }
         catch (RunnerBusyException)
         {
@@ -261,7 +345,7 @@ public sealed class ReviewFixFlow(
         {
             // A failed push leaves a local commit; stop so later comments do not push it.
             return await DiscardAndFailAsync(pullRequest, ids, attemptsUsed, workspacePath, baselineRevision,
-                exception.Message, cancellationToken, stopRemaining: committed);
+                exception.Message, cancellationToken, stopRemaining: committed, limit: limit);
         }
 
         return new CommentResult(FixOutcome.Pushed);
@@ -430,7 +514,8 @@ public sealed class ReviewFixFlow(
         string error,
         CancellationToken cancellationToken,
         bool stopRemaining = false,
-        bool quarantineWorkspace = false)
+        bool quarantineWorkspace = false,
+        int? limit = null)
     {
         try
         {
@@ -449,16 +534,18 @@ public sealed class ReviewFixFlow(
         }
 
         return Fail(
-            pullRequest, ids, attemptsUsed, error, stopRemaining: stopRemaining, quarantineWorkspace: quarantineWorkspace);
+            pullRequest, ids, attemptsUsed, error, stopRemaining: stopRemaining, quarantineWorkspace: quarantineWorkspace,
+            limit: limit);
     }
 
     private CommentResult Fail(
         StoredAgentPullRequest pullRequest, IReadOnlyCollection<long> ids, int attemptsUsed, string error,
-        bool terminal = false, bool stopRemaining = false, bool quarantineWorkspace = false)
+        bool terminal = false, bool stopRemaining = false, bool quarantineWorkspace = false, int? limit = null)
     {
+        var subject = ids.Contains(CiFailurePolicy.CiAttemptId) ? "CI fix" : $"comment {string.Join(", ", ids)}";
         AgentLog.LogOutput(DFLogLevel.ERROR, Category,
-            $"PR #{pullRequest.PullRequest.PullRequestNumber}: comment {string.Join(", ", ids)}: {error}");
-        var status = terminal ? "Failed" : FixDecision.StatusAfterUnsuccessfulAttempt(attemptsUsed + 1, maxAttempts);
+            $"PR #{pullRequest.PullRequest.PullRequestNumber}: {subject}: {error}");
+        var status = terminal ? "Failed" : FixDecision.StatusAfterUnsuccessfulAttempt(attemptsUsed + 1, limit ?? maxAttempts);
         attempts.Record(agentId, pullRequest.Id, ids, status, countAttempt: false, error);
         return new CommentResult(FixOutcome.Failed, error, stopRemaining, quarantineWorkspace);
     }

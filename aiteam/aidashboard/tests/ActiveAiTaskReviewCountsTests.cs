@@ -74,5 +74,7 @@ public class ActiveAiTaskReviewCountsTests
     {
         var sql = ReviewCommentCountRepository.BuildSql(2);
         Assert.Contains("IN (@k0, @k1)", sql);
+        // The review agent's CI fix rows (negative id) are not review comments.
+        Assert.Contains("ra.github_comment_id > 0", sql);
     }
 }

@@ -132,7 +132,38 @@ public sealed class ReviewCapability(
             scannedPullRequests.Add(pullRequest.Id);
             if (scan.Actionable.Count == 0)
             {
-                await LogIfReadyToMergeAsync(client, pullRequest, 0, cancellationToken);
+                // Review comments come first: fixing them pushes a new head and CI runs again anyway. With none left,
+                // a red build is diagnosed and, when it is a code error, fixed.
+                CiOutcome ci;
+                try
+                {
+                    ci = await HandleCiAsync(context, client, pullRequest, cancellationToken);
+                }
+                catch (RunnerBusyException)
+                {
+                    Log("The runner is busy; retrying in the next cycle.");
+                    return;
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    // The CI state is unknown, so the review-stuck flag of this task is left as it is.
+                    scannedPullRequests.Remove(pullRequest.Id);
+                    AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                        $"PR #{pullRequest.PullRequest.PullRequestNumber}: could not check the CI builds: {exception.Message}");
+                    ci = CiOutcome.Nothing;
+                }
+
+                if (ci.StuckDiagnosis is { } diagnosis)
+                {
+                    stuckScans[pullRequest.PullRequest.JiraKey] =
+                        stuckScans[pullRequest.PullRequest.JiraKey].AddCi(pullRequest.PullRequest, diagnosis);
+                }
+
+                if (!ci.Pushed)
+                {
+                    await LogIfReadyToMergeAsync(client, pullRequest, 0, cancellationToken);
+                }
+
                 continue;
             }
 
@@ -791,16 +822,12 @@ public sealed class ReviewCapability(
         }
 
         var issue = await tracker.GetIssueAsync(issueKey, cancellationToken);
-        var ownStuck = scan.FailedComments > 0;
+        var ownStuck = scan.IsStuck;
         var stuck = ownStuck || await HasStuckSubTaskAsync(tracker, issue, exceptKey: null, cancellationToken);
         await SetReviewStuckLabelAsync(tracker, issue, stuck, ownStuck
-            ? $"Review stuck: the Review agent gave up on {scan.FailedComments} review comment(s) on " +
-              $"{string.Join(", ", scan.StuckPullRequests.Select(Describe))}. A fix either kept failing " +
-              "(attempts used up) or needed changes outside the commented file. Fix the comment(s) " +
-              "by hand or resolve the review thread(s) on GitHub; this flag is removed automatically once no " +
-              "given-up comment is left unresolved. The reason per comment is in agent_review_attempts.last_error."
-            : "Review stuck: a sub-task has review comments the Review agent could not fix; see the sub-tasks " +
-              "flagged as review stuck. This flag is removed automatically once no sub-task is stuck.",
+            ? OwnStuckReason(scan)
+            : "Review stuck: a sub-task has review comments or a red build the Review agent could not fix; see the " +
+              "sub-tasks flagged as review stuck. This flag is removed automatically once no sub-task is stuck.",
             cancellationToken);
 
         if (string.IsNullOrWhiteSpace(issue.ParentKey))
@@ -820,18 +847,42 @@ public sealed class ReviewCapability(
 
         var parent = await tracker.GetIssueAsync(issue.ParentKey, cancellationToken);
         var parentStuck = stuck || await HasStuckSubTaskAsync(tracker, parent, exceptKey: issue.Key, cancellationToken);
+        var stuckPullRequests = scan.StuckPullRequests.Concat(scan.CiStuck.Select(ci => ci.PullRequest))
+            .DistinctBy(pr => pr.PullRequestNumber).ToList();
         await SetReviewStuckLabelAsync(tracker, parent, parentStuck,
-            $"Review stuck: sub-task {issue.Key} has review comments the Review agent could not fix" +
-            (scan.StuckPullRequests.Count > 0
-                ? $" ({string.Join(", ", scan.StuckPullRequests.Select(Describe))})"
+            $"Review stuck: sub-task {issue.Key} has review comments or a red build the Review agent could not fix" +
+            (stuckPullRequests.Count > 0
+                ? $" ({string.Join(", ", stuckPullRequests.Select(Describe))})"
                 : string.Empty) +
             ". This flag is removed automatically once no sub-task is stuck.",
             cancellationToken);
+    }
 
-        static string Describe(AgentPullRequestRecord pr) =>
-            string.IsNullOrWhiteSpace(pr.PullRequestUrl)
-                ? $"PR #{pr.PullRequestNumber}"
-                : $"PR #{pr.PullRequestNumber} ({pr.PullRequestUrl})";
+    private static string Describe(AgentPullRequestRecord pr) =>
+        string.IsNullOrWhiteSpace(pr.PullRequestUrl)
+            ? $"PR #{pr.PullRequestNumber}"
+            : $"PR #{pr.PullRequestNumber} ({pr.PullRequestUrl})";
+
+    internal static string OwnStuckReason(ReviewStuckScan scan)
+    {
+        var parts = new List<string>();
+        if (scan.FailedComments > 0)
+        {
+            parts.Add($"Review stuck: the Review agent gave up on {scan.FailedComments} review comment(s) on " +
+                      $"{string.Join(", ", scan.StuckPullRequests.Select(Describe))}. A fix either kept failing " +
+                      "(attempts used up) or needed changes outside the commented file. Fix the comment(s) " +
+                      "by hand or resolve the review thread(s) on GitHub; this flag is removed automatically once no " +
+                      "given-up comment is left unresolved. The reason per comment is in agent_review_attempts.last_error.");
+        }
+
+        foreach (var (pullRequest, diagnosis) in scan.CiStuck)
+        {
+            parts.Add($"Review stuck: the build of {Describe(pullRequest)} is still red after the Review agent's CI fix " +
+                      $"attempts were used up. Diagnosis: {diagnosis}. Fix the build by hand; this flag is removed " +
+                      "automatically once the checks are green.");
+        }
+
+        return string.Join(" ", parts);
     }
 
     private static async Task<bool> HasStuckSubTaskAsync(
@@ -859,6 +910,180 @@ public sealed class ReviewCapability(
             await tracker.RemoveLabelAsync(issue.Key, ReviewStuckLabel, cancellationToken);
             AgentLog.LogOutput(DFLogLevel.INFO, Category, $"{issue.Key}: review is no longer stuck; flag removed.");
         }
+    }
+
+    /// <summary>What the CI step did: whether it pushed a fix, and the diagnosis when the agent gave up.</summary>
+    internal sealed record CiOutcome(bool Pushed, string? StuckDiagnosis)
+    {
+        public static CiOutcome Nothing { get; } = new(false, null);
+    }
+
+    /// <summary>
+    /// Red-build reports per stored pull request id. A finished report for the same head commit is reused for a while,
+    /// so a pull request that stays red does not download its logs and annotations again every cycle.
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, (DateTimeOffset At, CiFailureReport Report)> _ciReports = new();
+
+    internal static readonly TimeSpan CiReportReuse = TimeSpan.FromMinutes(10);
+
+    private async Task<CiFailureReport> GetCiReportAsync(
+        ReviewGitHubClient client, StoredAgentPullRequest pullRequest, CancellationToken cancellationToken)
+    {
+        var (_, headSha) = await client.GetHeadAsync(pullRequest, cancellationToken);
+        if (_ciReports.TryGetValue(pullRequest.Id, out var cached)
+            && string.Equals(cached.Report.HeadSha, headSha, StringComparison.OrdinalIgnoreCase)
+            && DateTimeOffset.UtcNow - cached.At < CiReportReuse)
+        {
+            return cached.Report;
+        }
+
+        var report = await client.GetCiFailureReportAsync(pullRequest, cancellationToken);
+        if (!report.Pending && report.Failed.Count > 0)
+        {
+            _ciReports[pullRequest.Id] = (DateTimeOffset.UtcNow, report);
+        }
+        else
+        {
+            _ciReports.TryRemove(pullRequest.Id, out _);
+        }
+
+        return report;
+    }
+
+    /// <summary>HTML marker of the agent's CI hand-over comment, one per head commit.</summary>
+    internal static string CiCommentMarker(string headSha) => $"<!-- aiagent-ci-diagnosis:{headSha} -->";
+
+    /// <summary>
+    /// Looks at the checks of the pull request head once they have finished. Code failures are fixed (bounded
+    /// attempts per pull request); infrastructure failures are re-run once; anything else, and a fix that is given
+    /// up, gets one pull-request comment per head commit that says why the build is red.
+    /// </summary>
+    private async Task<CiOutcome> HandleCiAsync(
+        AgentContext context, ReviewGitHubClient client, StoredAgentPullRequest pullRequest,
+        CancellationToken cancellationToken)
+    {
+        var prefix = $"PR #{pullRequest.PullRequest.PullRequestNumber} ({pullRequest.PullRequest.JiraKey})";
+        var report = await GetCiReportAsync(client, pullRequest, cancellationToken);
+        long[] ciIds = [CiFailurePolicy.CiAttemptId];
+        var used = attempts.GetAttempts(pullRequest.Id, ciIds).GetValueOrDefault(CiFailurePolicy.CiAttemptId);
+        var action = CiFailurePolicy.Decide(report, used, options.CiFixMaxAttempts, options.FixCiFailures);
+        switch (action)
+        {
+            case CiAction.None:
+            case CiAction.Wait:
+                return CiOutcome.Nothing;
+
+            case CiAction.Rerun:
+            {
+                var rerun = false;
+                foreach (var check in report.Failed)
+                {
+                    try
+                    {
+                        rerun |= await client.TryRerunFailedJobsAsync(pullRequest, check.Id, cancellationToken);
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                            $"{prefix}: could not re-run CI check '{check.Name}': {exception.Message}");
+                    }
+                }
+
+                if (rerun)
+                {
+                    _ciReports.TryRemove(pullRequest.Id, out _);
+                    Log($"{prefix}: CI failed without a code error ({CiFailurePolicy.Diagnosis(report.Failed)}); re-ran the failed jobs once.");
+                    return CiOutcome.Nothing;
+                }
+
+                await HandOverCiAsync(client, pullRequest, report,
+                    CiFailurePolicy.HandOverReason(report, options.FixCiFailures, rerunRefused: true), cancellationToken);
+                return CiOutcome.Nothing;
+            }
+
+            case CiAction.HandOver:
+                await HandOverCiAsync(client, pullRequest, report,
+                    CiFailurePolicy.HandOverReason(report, options.FixCiFailures), cancellationToken);
+                return CiOutcome.Nothing;
+
+            case CiAction.GiveUp:
+            {
+                var diagnosis = CiFailurePolicy.Diagnosis(report.Fixable);
+                attempts.Record(context.AgentId, pullRequest.Id, ciIds, "Failed", countAttempt: false, $"CI still red: {diagnosis}");
+                await HandOverCiAsync(client, pullRequest, report,
+                    $"the agent tried {used} time(s) to fix it and gave up", cancellationToken);
+                return new CiOutcome(false, diagnosis);
+            }
+
+            default:
+            {
+                _ciReports.TryRemove(pullRequest.Id, out _);
+                FixResult? result = null;
+                await (recorder ?? AiAgent.Metrics.NullAgentRunRecorder.Instance)
+                    .Bind(context, Kind)(pullRequest.PullRequest.JiraKey, async run =>
+                    {
+                        result = await FixCiFailureAsync(context, client, pullRequest, report, run, cancellationToken);
+                    });
+                return new CiOutcome(result?.Outcome == FixOutcome.Pushed, null);
+            }
+        }
+    }
+
+    /// <summary>Posts the hand-over comment once per head commit; a GitHub failure is logged only.</summary>
+    private async Task HandOverCiAsync(
+        ReviewGitHubClient client, StoredAgentPullRequest pullRequest, CiFailureReport report, string reason,
+        CancellationToken cancellationToken)
+    {
+        var prefix = $"PR #{pullRequest.PullRequest.PullRequestNumber} ({pullRequest.PullRequest.JiraKey})";
+        var diagnosis = CiFailurePolicy.Diagnosis(report.Failed);
+        Log($"{prefix}: CI is red and is not fixed automatically: {reason}. Diagnosis: {diagnosis}");
+        try
+        {
+            var marker = CiCommentMarker(report.HeadSha);
+            if (await client.HasPullRequestCommentAsync(pullRequest, marker, cancellationToken))
+            {
+                return;
+            }
+
+            await client.PostPullRequestCommentAsync(pullRequest, CiHandOverComment(report, reason), cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category, $"{prefix}: could not comment on the red build: {exception.Message}");
+        }
+    }
+
+    internal static string CiHandOverComment(CiFailureReport report, string reason)
+    {
+        var text = new System.Text.StringBuilder();
+        text.Append("**The CI build is red and the AI agent is not fixing it automatically**: ").Append(reason).Append(".\n\n");
+        foreach (var check in report.Failed)
+        {
+            var line = CiFailurePolicy.Diagnosis([check]).Replace("<!--", "<!-", StringComparison.Ordinal);
+            text.Append("- ").Append(line).Append('\n');
+        }
+
+        text.Append('\n').Append(CiCommentMarker(report.HeadSha));
+        return text.ToString();
+    }
+
+    private async Task<FixResult> FixCiFailureAsync(
+        AgentContext context, ReviewGitHubClient client, StoredAgentPullRequest pullRequest, CiFailureReport report, AiAgent.Metrics.IAgentRun run,
+        CancellationToken cancellationToken)
+    {
+        var number = pullRequest.PullRequest.PullRequestNumber;
+        var allowed = CiFailurePolicy.AllowedFiles(report);
+        var result = await InCheckoutAsync(context, client, pullRequest, report.HeadBranch, report.HeadSha, run,
+            (flow, workspace) => flow.FixCiFailureAsync(
+                pullRequest, report.HeadBranch, report.Fixable, allowed, options.CiFixMaxAttempts, workspace,
+                cancellationToken),
+            cancellationToken);
+        if (result is not null)
+        {
+            Log($"PR #{number}: CI fix finished with {result.Outcome}" + (result.Error is null ? "." : $": {result.Error}"));
+        }
+
+        return result ?? new FixResult(FixOutcome.Skipped);
     }
 
     private void LogScan(StoredAgentPullRequest pullRequest, ReviewCommentScan scan)
@@ -904,6 +1129,38 @@ public sealed class ReviewCapability(
             return null;
         }
 
+        Log($"PR #{number}: fixing {comments.Count} comment(s) one at a time.");
+        var result = await InCheckoutAsync(context, client, pullRequest, branch, headSha, run,
+            (flow, workspace) => flow.RunAsync(pullRequest, branch, comments, workspace, cancellationToken, threadMembers),
+            cancellationToken);
+        if (result is null)
+        {
+            return null;
+        }
+
+        Log($"PR #{number}: fix run finished with {result.Outcome}; " +
+            $"{result.PushedCount} pushed, {result.FailedCount} failed" +
+            (result.Error is null ? "." : $". Last error: {result.Error}"));
+        return result.FailedCount;
+    }
+
+    /// <summary>
+    /// Clones the head branch into a fresh workspace, checks it is at <paramref name="headSha"/>, runs
+    /// <paramref name="fix"/> with a fix flow whose validation runs in aiagent-runner, records the outcome on
+    /// <paramref name="run"/> and removes the workspace (kept after a runner timeout or cancellation). Returns null
+    /// when the branch has moved, so the caller retries in the next cycle.
+    /// </summary>
+    private async Task<FixResult?> InCheckoutAsync(
+        AgentContext context,
+        ReviewGitHubClient client,
+        StoredAgentPullRequest pullRequest,
+        string branch,
+        string headSha,
+        AiAgent.Metrics.IAgentRun run,
+        Func<ReviewFixFlow, string, Task<FixResult>> fix,
+        CancellationToken cancellationToken)
+    {
+        var number = pullRequest.PullRequest.PullRequestNumber;
         var git = new ReviewGit(gitRunner);
         var workspaceRoot = options.WorkspaceRoot ?? RunnerPolicy.WorkspaceRoot;
         var workspace = Path.Combine(workspaceRoot, Guid.NewGuid().ToString("N"), "checkout");
@@ -929,14 +1186,10 @@ public sealed class ReviewCapability(
                 options.MaxAttempts, buildCommand: null, testCommand: null,
                 rules: context.Rules.For(CapabilityRulesets.ReviewFixComments),
                 isMasterTaskWithSubTasks: pr => plans is null || plans.HasSubTasks(pr.PullRequest.JiraKey));
-            Log($"PR #{number}: fixing {comments.Count} comment(s) one at a time.");
-            var result = await flow.RunAsync(pullRequest, branch, comments, workspace, cancellationToken, threadMembers);
+            var result = await fix(flow, workspace);
             quarantineWorkspace = result.QuarantineWorkspace;
-            Log($"PR #{number}: fix run finished with {result.Outcome}; " +
-                $"{result.PushedCount} pushed, {result.FailedCount} failed" +
-                (result.Error is null ? "." : $". Last error: {result.Error}"));
             MapOutcome(run, result);
-            return result.FailedCount;
+            return result;
         }
         finally
         {
