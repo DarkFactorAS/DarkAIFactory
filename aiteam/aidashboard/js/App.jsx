@@ -626,6 +626,12 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
               <div ref={setBacklogHost} data-testid="backlog-host" className="contents" />
             </section>
           )}
+          {/* DFAI-676: model orbs sit below the Backlog and stick to the bottom of the window (desktop only). Fail closed: no orbs until the disabled-provider list is known. */}
+          {Array.isArray(disabledProviders.data) && (
+            <div data-testid="model-orbs-dock" className="hidden xl:block sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950">
+              <ModelOrbs disabledProviders={disabledProviders.data} agents={agentState.agents} nowMs={agentState.nowMs} theme={resolvedTheme} orbSize={80} />
+            </div>
+          )}
         </div>
         {/* Middle column: the New task bar sticks to the bottom of the window while this column scrolls. */}
         <div data-testid="middle-column" className="flex min-w-0 flex-col gap-6">
@@ -634,13 +640,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
             <NewTaskBar onCreated={() => setTasksVersion(bumpVersion)} />
           </div>
         </div>
-        <div className="space-y-6">
-          <div className="hidden xl:block">
-            {/* Fail closed: until the disabled-provider list is known, render no orbs so disabled providers are never exposed. */}
-            {Array.isArray(disabledProviders.data) && (
-              <ModelOrbs disabledProviders={disabledProviders.data} agents={agentState.agents} nowMs={agentState.nowMs} theme={resolvedTheme} />
-            )}
-          </div>
+        <div data-testid="right-column" className="space-y-6">
           <UsagePanel />
           <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion(bumpVersion)} />
           <CompletedTasks />
