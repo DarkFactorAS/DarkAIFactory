@@ -110,8 +110,10 @@ after it (reboot or crash). A container that owns no agents sees it too.
 **Shutdown no longer exits the containers.** On a pause the container stops picking up new work and starts no new agent
 loops, but keeps running, scanning and heartbeating. Runs in progress may finish within a grace period of 10 minutes;
 after that they are cancelled. The instance state is `ShuttingDown` while runs are still active and `Paused` once all
-loops have completed (also for an instance that starts during an active pause). When the pause is resumed, the
-containers claim agents again in the same process, without a restart. The process only exits on SIGTERM
+loops have completed (also for an instance that starts during an active pause). The dashboard currently has no
+resume operation, so nothing sets `system_pause.resumed_at` and a pause stays active until `resumed_at` is set
+manually in the database. Once it is set, the containers claim agents again in the same process, without a restart.
+The process only exits on SIGTERM
 (for example `docker stop`), which writes the state `Stopped`. A crash keeps its non-zero exit code. The states are
 `Running`, `ShuttingDown`, `Paused` and `Stopped`.
 
