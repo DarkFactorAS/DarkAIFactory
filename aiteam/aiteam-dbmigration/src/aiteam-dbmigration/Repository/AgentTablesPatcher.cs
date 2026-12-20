@@ -419,7 +419,7 @@ public static class AgentTablesPatcher
                 PRIMARY KEY (`instance`)
             )
             """,
-            // DFAI-664: persistent system pause (dashboard Shutdown). Timestamps are always written with the database
+            // DFAI-671: persistent system pause (dashboard Shutdown). Timestamps are always written with the database
             // clock (NOW(6)), never with a container clock. An active pause is the row with the highest id where
             // `resumed_at IS NULL`. Stored separately from `system_shutdown`, which stays unchanged.
             """
@@ -432,7 +432,7 @@ public static class AgentTablesPatcher
                 PRIMARY KEY (`id`)
             )
             """,
-            // DFAI-664: add the 'Paused' instance state. MODIFY is re-runnable and preserves existing rows.
+            // DFAI-671: add the 'Paused' instance state. MODIFY is re-runnable and preserves existing rows.
             """
             ALTER TABLE `agent_instances` MODIFY `state` ENUM('Running', 'ShuttingDown', 'Stopped', 'Paused') NOT NULL DEFAULT 'Running'
             """
