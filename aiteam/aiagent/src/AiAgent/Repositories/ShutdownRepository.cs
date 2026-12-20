@@ -68,8 +68,13 @@ public sealed class ShutdownRepository(IDbConnectionFactory connectionFactory) :
     public bool IsPaused()
     {
         using var command = connectionFactory.CreateCommand(
-            "SELECT COUNT(*) FROM `system_pause` " +
-            "WHERE `id` = (SELECT MAX(`id`) FROM `system_pause`) AND `resumed_at` IS NULL");
+            "SELECT " +
+            "(SELECT COUNT(*) FROM `system_pause` " +
+            "WHERE `id` = (SELECT MAX(`id`) FROM `system_pause`) AND `resumed_at` IS NULL) + " +
+            "(SELECT COUNT(*) FROM `system_shutdown` " +
+            "WHERE `id` = (SELECT MAX(`id`) FROM `system_shutdown`) AND `state` = 'requested')");
+        // The dashboard's request path only writes system_shutdown, so a pending (not yet restarted) request
+        // also counts as a pause; an explicit system_pause row is honoured as well.
         return Convert.ToInt64(command.ExecuteScalar()) > 0;
     }
 }
