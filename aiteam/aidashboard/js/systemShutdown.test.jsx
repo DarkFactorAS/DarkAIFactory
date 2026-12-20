@@ -27,24 +27,31 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it("shows the banner for a requested shutdown", async () => {
-  mockState({ shutdown: { id: 1, state: "requested" }, agentsStopped: false });
+const PAUSE = { id: 1, pausedAt: "t", pausedBy: "a", resumedAt: null, resumedBy: null };
+
+it("shows Draining… while paused and agents are still running", async () => {
+  mockState({ shutdown: { id: 1, state: "requested" }, pause: PAUSE, agentsPaused: false });
   await renderStatus();
   const banner = await screen.findByTestId("shutdown-banner");
-  expect(banner.textContent).toBe("Shutdown in progress");
+  expect(banner.textContent).toBe("Draining…");
   expect(banner.getAttribute("role")).toBe("status");
 });
 
-it("shows the stopped text when all agents have stopped", async () => {
-  mockState({ shutdown: { id: 1, state: "requested" }, agentsStopped: true });
+it("shows Paused when all agents are paused", async () => {
+  mockState({ shutdown: null, pause: PAUSE, agentsPaused: true });
   await renderStatus();
-  expect((await screen.findByTestId("shutdown-banner")).textContent).toBe(
-    "Shutdown in progress – all agents have stopped. Start the agents again to finish.",
-  );
+  expect((await screen.findByTestId("shutdown-banner")).textContent).toBe("Paused");
+});
+
+it("shows no banner once the pause is resumed", async () => {
+  mockState({ shutdown: null, pause: { ...PAUSE, resumedAt: "t2" }, agentsPaused: false });
+  await renderStatus();
+  await new Promise((r) => setTimeout(r, 0));
+  expect(screen.queryByTestId("shutdown-banner")).toBeNull();
 });
 
 it("shows the restarted dialog; OK hides it and stores the id", async () => {
-  mockState({ shutdown: { id: 7, state: "restarted" }, agentsStopped: false });
+  mockState({ shutdown: { id: 7, state: "restarted" } });
   await renderStatus();
   const dialog = await screen.findByTestId("restarted-dialog");
   expect(dialog.textContent).toContain("The system has been restarted.");
@@ -55,14 +62,14 @@ it("shows the restarted dialog; OK hides it and stores the id", async () => {
 
 it("does not show the dialog again for an acknowledged id", async () => {
   window.localStorage.setItem(KEY, "7");
-  mockState({ shutdown: { id: 7, state: "restarted" }, agentsStopped: false });
+  mockState({ shutdown: { id: 7, state: "restarted" } });
   await renderStatus();
   await new Promise((r) => setTimeout(r, 0));
   expect(screen.queryByTestId("restarted-dialog")).toBeNull();
 });
 
 it("renders nothing when there is no shutdown", async () => {
-  mockState({ shutdown: null, agentsStopped: false });
+  mockState({ shutdown: null });
   await renderStatus();
   await new Promise((r) => setTimeout(r, 0));
   expect(screen.queryByTestId("shutdown-banner")).toBeNull();

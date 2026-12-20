@@ -54,7 +54,7 @@ public sealed class ShutdownRepository(IDbConnectionFactory connectionFactory) :
     // MariaDB rejects a subquery on the table being updated, hence the derived table.
     // The request is only consumed once no instance that started before it is still active; otherwise an
     // instance started earlier would miss the shutdown. A late-starting instance ignores the old request anyway,
-    // because IsShutdownRequested only reacts to requests newer than the instance start.
+    // because pausing is tracked separately in system_pause.
     // Instances whose heartbeat is older than 90 seconds count as dead (same rule as the dashboard's
     // GetLiveInstances), so a crashed container that never wrote 'Stopped' cannot block the request forever.
     private static string MarkRestartedSql(string startedAtExpression) =>
@@ -65,12 +65,16 @@ public sealed class ShutdownRepository(IDbConnectionFactory connectionFactory) :
         "WHERE ai.`state` IN ('Running', 'ShuttingDown') AND ai.`started_at` <= `system_shutdown`.`requested_at` " +
         "AND ai.`heartbeat_at` >= NOW(6) - INTERVAL 90 SECOND)";
 
-    public bool IsShutdownRequested(DateTime startedAt)
+    public bool IsPaused()
     {
         using var command = connectionFactory.CreateCommand(
-            "SELECT COUNT(*) FROM `system_shutdown` " +
-            "WHERE `id` = (SELECT MAX(`id`) FROM `system_shutdown`) AND `state` = 'requested' AND `requested_at` > @startedAt");
-        command.AddParameter("@startedAt", startedAt);
+            "SELECT " +
+            "(SELECT COUNT(*) FROM `system_pause` " +
+            "WHERE `id` = (SELECT MAX(`id`) FROM `system_pause`) AND `resumed_at` IS NULL) + " +
+            "(SELECT COUNT(*) FROM `system_shutdown` " +
+            "WHERE `id` = (SELECT MAX(`id`) FROM `system_shutdown`) AND `state` = 'requested')");
+        // The dashboard's request path only writes system_shutdown, so a pending (not yet restarted) request
+        // also counts as a pause; an explicit system_pause row is honoured as well.
         return Convert.ToInt64(command.ExecuteScalar()) > 0;
     }
 }

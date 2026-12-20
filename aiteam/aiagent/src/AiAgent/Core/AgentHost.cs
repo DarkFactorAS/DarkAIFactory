@@ -33,9 +33,11 @@ public sealed class AgentHost(
 
     private readonly string _instance = ResolveInstanceName(instanceName);
     private readonly TimeSpan _grace = shutdownGrace ?? TimeSpan.FromMinutes(10);
-    private CancellationTokenSource? _runCancellation;
+    private CancellationTokenSource? _work;
+    private IDisposable? _workRegistration;
+    private readonly List<(IDisposable[] Items, List<Task> Tasks)> _retired = [];
     private DateTime? _startedAt;
-    private volatile bool _shuttingDown;
+    private volatile bool _paused;
 
     private readonly IReadOnlyList<IAgentCapability> _capabilities = capabilities.ToList();
     private readonly Dictionary<long, (AgentLoop Loop, Task Task)> _loops = [];
@@ -64,42 +66,82 @@ public sealed class AgentHost(
             _names.TryGetValue(agentId, out var name) && !string.IsNullOrWhiteSpace(name) ? name : $"agent {agentId}",
             message));
 
-    /// <summary>True once a shutdown request was seen: no new work is picked up and the host exits when idle.</summary>
-    public bool ShutdownRequested => _shuttingDown;
+    /// <summary>True while a pause is active: no new work is picked up, but the process keeps running.</summary>
+    public bool Paused => _paused;
+
+    /// <summary>Creates the work token source (linked to the outer token) that the grace timer may cancel.</summary>
+    private CancellationTokenSource NewWork(CancellationToken outer)
+    {
+        var work = CancellationTokenSource.CreateLinkedTokenSource(outer);
+        var registration = work.Token.Register(() =>
+        {
+            if (_paused && !outer.IsCancellationRequested)
+            {
+                DFLogger.LogOutput(DFLogLevel.WARNING, "AgentHost",
+                    "Pause grace period expired; cancelling running work.");
+            }
+        });
+        _workRegistration = registration;
+        return work;
+    }
+
+    /// <summary>
+    /// Retires the current work source: it is disposed as soon as the loops that were started with its token
+    /// have completed, so pause/resume cycles do not accumulate token sources.
+    /// </summary>
+    private void RetireWork()
+    {
+        if (_work is null || _workRegistration is null)
+        {
+            return;
+        }
+
+        var tasks = _loops.Values.Select(entry => entry.Task).Where(task => !task.IsCompleted).ToList();
+        _retired.Add((new[] { _workRegistration, _work }, tasks));
+        _work = null;
+        _workRegistration = null;
+        DisposeFinishedRetired();
+    }
+
+    /// <summary>Disposes retired work sources whose loops have all completed.</summary>
+    private void DisposeFinishedRetired()
+    {
+        for (var i = _retired.Count - 1; i >= 0; i--)
+        {
+            var (items, tasks) = _retired[i];
+            if (!tasks.All(task => task.IsCompleted))
+            {
+                continue;
+            }
+
+            foreach (var item in items)
+            {
+                item.Dispose();
+            }
+
+            _retired.RemoveAt(i);
+        }
+    }
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _runCancellation = runCancellation;
-        using var graceLog = runCancellation.Token.Register(() =>
-        {
-            if (_shuttingDown && !cancellationToken.IsCancellationRequested)
-            {
-                DFLogger.LogOutput(DFLogLevel.WARNING, "AgentHost",
-                    "Shutdown grace period expired; cancelling running work.");
-            }
-        });
-        var runToken = runCancellation.Token;
+        _work = NewWork(cancellationToken);
         TryRegister();
         try
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                // Check for a shutdown request first, so a request recorded between cycles is seen before the scan
-                // and no new loop is started (Reconcile starts nothing while shutting down).
-                CheckShutdown(runCancellation);
+                // Check for a pause first, so a pause recorded between cycles is seen before the scan
+                // and no new loop is started (Reconcile starts nothing while paused).
+                CheckShutdown(cancellationToken);
+                DisposeFinishedRetired();
                 try
                 {
-                    Reconcile(runToken);
+                    Reconcile(_work.Token);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
                     DFLogger.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Scanning agents failed: {exception.Message}");
-                }
-
-                if (_shuttingDown && _loops.Values.All(entry => entry.Task.IsCompleted))
-                {
-                    break;
                 }
 
                 await Task.Delay(interval, cancellationToken);
@@ -110,6 +152,9 @@ public sealed class AgentHost(
         }
 
         await Task.WhenAll(_loops.Values.Select(entry => entry.Task));
+        RetireWork();
+        DisposeFinishedRetired();
+        _retired.Clear();
         foreach (var agentId in _leases.Keys.ToList())
         {
             ReleaseOwnership(agentId);
@@ -148,8 +193,8 @@ public sealed class AgentHost(
         }
     }
 
-    /// <summary>Heartbeats and checks for a shutdown request. Database errors are logged, never thrown.</summary>
-    private void CheckShutdown(CancellationTokenSource runCancellation)
+    /// <summary>Checks the pause, then heartbeats. Database errors are logged, never thrown.</summary>
+    private void CheckShutdown(CancellationToken cancellationToken)
     {
         if (shutdown is null)
         {
@@ -164,30 +209,53 @@ public sealed class AgentHost(
 
         try
         {
-            shutdown.Heartbeat(_instance, _shuttingDown ? "ShuttingDown" : "Running");
-            if (!_shuttingDown)
+            ApplyPause(shutdown.IsPaused(), cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            // Keep the previous pause state.
+            DFLogger.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Pause check failed: {exception.Message}");
+        }
+
+        try
+        {
+            var state = !_paused ? "Running"
+                : _loops.Values.Any(entry => !entry.Task.IsCompleted) ? "ShuttingDown" : "Paused";
+            shutdown.Heartbeat(_instance, state);
+            if (!_paused)
             {
                 // Retried every cycle: a request older than this instance may only be consumed once every instance
                 // that started before it has stopped, which can happen after this instance registered.
                 shutdown.MarkRestartedIfPending(startedAt);
             }
-
-            if (!_shuttingDown && shutdown.IsShutdownRequested(startedAt))
-            {
-                _shuttingDown = true;
-                DFLogger.LogOutput(DFLogLevel.INFO, "AgentHost", "Shutdown requested; no new work is picked up.");
-                foreach (var entry in _loops.Values)
-                {
-                    entry.Loop.Stop();
-                }
-
-                runCancellation.CancelAfter(_grace);
-                shutdown.Heartbeat(_instance, "ShuttingDown");
-            }
         }
         catch (Exception exception)
         {
-            DFLogger.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Shutdown check failed: {exception.Message}");
+            DFLogger.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Heartbeat failed: {exception.Message}");
+        }
+    }
+
+    private void ApplyPause(bool pauseActive, CancellationToken cancellationToken)
+    {
+        if (pauseActive && !_paused)
+        {
+            _paused = true;
+            DFLogger.LogOutput(DFLogLevel.INFO, "AgentHost", "Pause requested; no new work is picked up.");
+            foreach (var entry in _loops.Values)
+            {
+                entry.Loop.Stop();
+            }
+
+            _work?.CancelAfter(_grace);
+        }
+        else if (!pauseActive && _paused)
+        {
+            _paused = false;
+            DFLogger.LogOutput(DFLogLevel.INFO, "AgentHost", "Pause ended; resuming work.");
+            // Stop the old grace timer; loops still finishing keep their old token, which is disposed once they end.
+            _work?.CancelAfter(Timeout.InfiniteTimeSpan);
+            RetireWork();
+            _work = NewWork(cancellationToken);
         }
     }
 
@@ -238,8 +306,8 @@ public sealed class AgentHost(
                 continue;
             }
 
-            // Another container owns the agent, or this one already runs its share. While shutting down, nothing starts.
-            if (_shuttingDown || _loops.Count >= maxAgents || !TryTakeOwnership(agent.Id))
+            // Another container owns the agent, or this one already runs its share. While paused, nothing starts.
+            if (_paused || _loops.Count >= maxAgents || !TryTakeOwnership(agent.Id))
             {
                 continue;
             }

@@ -740,21 +740,31 @@ the same file aiagent builds its prompts from.
 ### System shutdown
 
 - `GET /api/system/shutdown` (public) returns `{ shutdown: { id, requestedAt, requestedBy, state, restartedAt } | null,
-  instances: [{ instance, startedAt, heartbeatAt, state }], agentsStopped }`. `instances` are the aiagent instances with a
-  heartbeat in the last 90 seconds that are not stopped; `agentsStopped` is true when the latest shutdown is `requested` and
-  no live instance started before it was requested. Times are UTC ISO strings. 500 `Unable to read the shutdown state.` on a
+  pause: { id, pausedAt, pausedBy, resumedAt, resumedBy } | null, instances: [{ instance, startedAt, heartbeatAt, state }],
+  agentsPaused }`. `instances` are the aiagent instances with a heartbeat in the last 90 seconds that are not stopped.
+  `agentsPaused` is true when the latest pause is active (`resumedAt` is null) and every live instance reports state
+  `Paused` (no live instances counts as true). Times are UTC ISO strings. 500 `Unable to read the shutdown state.` on a
   database error.
-- `POST /api/system/shutdown` (login required, no body) records a shutdown request by the logged-in user and returns 201
-  with the shutdown object; 409 `A shutdown is already in progress.` while one is `requested`; 500 `Unable to request a
-  shutdown.` on a database error. The dashboard only writes the request; it never touches Docker.
+- `POST /api/system/shutdown` (login required, no body) records a shutdown request and starts a pause (`system_pause` row) in
+  one transaction and returns 201 with the shutdown object; 409 `Agents are already paused.` while a request is `requested`
+  or a pause is active; 500 `Unable to request a shutdown.` on a database error.
+- `POST /api/system/resume` (login required, no body) ends the active pause (sets `resumed_at`/`resumed_by`) and closes the
+  pending shutdown request (`restarted`) in one transaction, and returns 200 with the pause object; 409 `Agents are not
+  paused.` when no pause is active; 500 `Unable to resume the agents.` on a database error.
 
-**Dashboard UI.** When logged in, the account menu has a **Shut down agents** button (power icon) above *Log out*. It opens a
-confirmation dialog ("Do you want to shut down the system? ...") with *Yes, shut down* and *Cancel*; an error from the server
-(for example the 409 above) is shown inside the dialog. While a shutdown is `requested` the button is disabled (title
-"Shutdown in progress") and every page shows a fixed banner "Shutdown in progress"; once all agents have stopped it reads
-"Shutdown in progress – all agents have stopped. Start the agents again to finish." When the agents are started again
-(`restarted`) a dialog "The system has been restarted." appears once per shutdown; OK stores the id in localStorage key
-`aidashboard.shutdownAcknowledged`. The state is polled every 30 seconds by `ShutdownProvider` (`js/systemShutdown.jsx`).
+A shutdown is intended as a persistent pause: the active pause is the newest `system_pause` row with `resumed_at` NULL. Pause
+and resume serialize on the named lock `aidashboard.system_shutdown.request`, and all timestamps use the database clock. The
+dashboard never touches Docker.
+
+The agent host reads `system_pause`, drains ongoing work and reports `Paused` while keeping the process running.
+Closing the pause resumes agent work.
+
+**Dashboard UI.** When logged in, the account menu has a **Pause agents** button above *Log out*. It opens a confirmation
+dialog with *Yes, pause* and *Cancel*; server errors are shown inside the dialog. While a pause is active, the pause button
+is disabled and **Resume** is available. A fixed banner reads "Draining…" until all live agents report paused, then "Paused".
+A successful resume acknowledges the associated shutdown. For an unacknowledged `restarted` shutdown, a dialog "The system
+has been restarted." appears once; OK stores the id in localStorage key `aidashboard.shutdownAcknowledged`. The state is
+polled every 30 seconds by `ShutdownProvider` (`js/systemShutdown.jsx`).
 
 Manual check: open Rules: every section is collapsed and shows its rule count; expand and collapse one (also with the
 keyboard); logged out it is read-only (no buttons), logged in it is editable; add a rule with an invalid key (error), a duplicate

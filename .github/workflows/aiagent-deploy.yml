@@ -259,7 +259,7 @@ jobs:
             --network-alias aiagent-runner \
             --label "darkfactor.aiagent.environment=$DEPLOY_ENVIRONMENT" \
             --label darkfactor.aiagent.role=runner \
-            --restart on-failure \
+            --restart unless-stopped \
             --init \
             --cap-drop ALL \
             --security-opt no-new-privileges:true \
@@ -312,7 +312,7 @@ jobs:
               --network "aiagent-$DEPLOY_ENVIRONMENT" \
               --label "darkfactor.aiagent.environment=$DEPLOY_ENVIRONMENT" \
               --label darkfactor.aiagent.role=orchestrator \
-              --restart on-failure \
+              --restart unless-stopped \
               --init \
               --cap-drop ALL \
               --security-opt no-new-privileges:true \
@@ -329,12 +329,18 @@ jobs:
               "$ORCHESTRATOR_IMAGE"
           done
 
-      - name: Verify orchestrators are running
+      - name: Verify runner and orchestrators are running
         run: |
+          # unless-stopped has no retry cap, so a crash loop never gives up. A non-zero
+          # RestartCount right after the start is how this step catches one. The runner is
+          # included because it could have started crash looping after its health check.
           sleep 15
           FAILED=0
+          NAMES="aiagent-runner-$DEPLOY_ENVIRONMENT"
           for INDEX in $(seq 1 "$AIAGENT_INSTANCES"); do
-            NAME="aiagent-$DEPLOY_ENVIRONMENT-$INDEX"
+            NAMES="$NAMES aiagent-$DEPLOY_ENVIRONMENT-$INDEX"
+          done
+          for NAME in $NAMES; do
             RUNNING=$(docker inspect --format '{{.State.Running}}' "$NAME")
             RESTARTS=$(docker inspect --format '{{.RestartCount}}' "$NAME")
             if [ "$RUNNING" != "true" ] || [ "$RESTARTS" != "0" ]; then

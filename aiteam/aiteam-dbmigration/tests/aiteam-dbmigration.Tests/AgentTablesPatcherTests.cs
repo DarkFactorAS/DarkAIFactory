@@ -12,7 +12,7 @@ public sealed class AgentTablesPatcherTests
         Assert.True(AgentTablesPatcher.Run(patcher));
 
         Assert.Equal("AgentTables", patcher.System);
-        Assert.Equal(28, patcher.Sql.Count);
+        Assert.Equal(30, patcher.Sql.Count);
         string[] tables =
         [
             "agent_definitions", "agent_capabilities", "agent_projects",
@@ -319,6 +319,51 @@ public sealed class AgentTablesPatcherTests
         // The original agent_pull_requests definition keeps its unique key and index.
         Assert.Contains("UNIQUE KEY `uq_agent_pull_requests_pr_url`", patcher.Sql[4]);
         Assert.Contains("KEY `ix_agent_pull_requests_jira_key` (`jira_key`)", patcher.Sql[4]);
+    }
+
+    [Fact]
+    public void Patcher_AddsSystemPauseTableAndPausedStateAfterExistingPatches()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(AgentTablesPatcher.Run(patcher));
+
+        // Existing patch numbers are positional and unchanged.
+        Assert.Equal(27, patcher.Numbers[26]);
+        Assert.Equal(28, patcher.Numbers[27]);
+        Assert.Contains("CREATE TABLE IF NOT EXISTS `system_shutdown`", patcher.Sql[26]);
+        Assert.Contains("CREATE TABLE IF NOT EXISTS `agent_instances`", patcher.Sql[27]);
+        Assert.Contains("ENUM('Running', 'ShuttingDown', 'Stopped')", patcher.Sql[27]);
+
+        Assert.Equal(29, patcher.Numbers[28]);
+        var pause = patcher.Sql[28];
+        Assert.Contains("CREATE TABLE IF NOT EXISTS `system_pause`", pause);
+        foreach (var column in new[] { "`id` BIGINT NOT NULL AUTO_INCREMENT",
+            "`paused_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)", "`paused_by` VARCHAR(255) NULL",
+            "`resumed_at` DATETIME(6) NULL", "`resumed_by` VARCHAR(255) NULL", "PRIMARY KEY (`id`)" })
+        {
+            Assert.Contains(column, pause);
+        }
+        Assert.DoesNotContain("DROP", pause);
+
+        Assert.Equal(30, patcher.Numbers[29]);
+        var state = patcher.Sql[29];
+        Assert.Contains("ALTER TABLE `agent_instances` MODIFY `state`", state);
+        Assert.Contains("ENUM('Running', 'ShuttingDown', 'Stopped', 'Paused') NOT NULL DEFAULT 'Running'", state);
+        Assert.DoesNotContain("DROP", state);
+    }
+
+    [Fact]
+    public void Patcher_RunningTwiceStaysIdempotent()
+    {
+        var first = new RecordingPatcher(0);
+        var second = new RecordingPatcher(0);
+        Assert.True(AgentTablesPatcher.Run(first));
+        Assert.True(AgentTablesPatcher.Run(second));
+
+        Assert.Equal(first.Sql, second.Sql);
+        Assert.Equal(first.Numbers, second.Numbers);
+        Assert.Contains("IF NOT EXISTS", first.Sql[28]);
+        Assert.StartsWith("ALTER TABLE `agent_instances` MODIFY", first.Sql[29].TrimStart());
     }
 
     private sealed class RecordingPatcher(int failingPatch) : IDBPatcher

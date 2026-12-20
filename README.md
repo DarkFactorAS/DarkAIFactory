@@ -116,6 +116,8 @@ fail there.
 `aiteam/.env.example`) and start everything with
 `docker compose -f aiteam/docker-compose.yml up -d --build --remove-orphans`.
 Log the runner in to Claude Code with `./login_claude.sh` (Windows: `login_claude.cmd`).
+`aiagent`, `aiagent-runner`, `aidashboard` and the database restart automatically (`unless-stopped`);
+`aiteam-dbmigration` and `adminer` do not.
 The GitHub token stored in the `settings` table needs Contents: write and
 Pull requests: write on the target repository (see [aiagent](aiteam/aiagent/README.md)).
 
@@ -136,9 +138,10 @@ that the orchestrators keep running. The orchestrator config comes from
 [AI Team - Deploy Config](.github/workflows/aiteam-deploy-config.yml); the runner needs a
 one-time Claude Code login per environment. See [aiagent](aiteam/aiagent/README.md#deploy).
 
-The aiagent containers use `--restart on-failure`, so a shutdown from the dashboard (exit code 0)
-keeps them stopped until the next deploy or a `docker start`. A crash still restarts them. After a
-host or Docker daemon reboot, containers that exited cleanly stay down.
+The aiagent containers use `--restart unless-stopped`, like the dashboard, so they come back after
+crashes and after a host or Docker daemon reboot. The dashboard's "Pause agents" pauses them in place
+(the processes keep running) until "Resume". There is no retry cap; crash loops show up in the
+dashboard's 90-second heartbeat liveness and in the deploy verification.
 
 The [AI dashboard](.github/workflows/aidashboard-deploy.yml) deployment workflow is pinned to Infrastructure `v1.10`. That tag no
 longer has `infrastructure-server-deploy.yml` (removed in `v1.8`), so the
