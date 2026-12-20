@@ -33,8 +33,20 @@ so sibling subtasks under the same parent are also ordered by the selected sort 
 (`data-testid="backlog-panel"`) in the left column directly below the agent slots, not in the center list, so each
 task appears in exactly one place. The panel uses the same cards, actions, detail level, project filter and sort as
 the center list; each card shows its own subtasks and subtasks are not listed separately. The panel has no height
-limit of its own (it scrolls with the column) and is not rendered when there are no Backlog tasks. The partition is
+limit of its own (it scrolls with the column). The panel heading is shown whenever at least one project is selected, even with no Backlog tasks (DFAI-654), and the panel is hidden when no project is selected. The partition is
 the pure helper `splitBacklog` in `js/backlogSplit.js` (tests: `js/backlogSplit.test.js`).
+
+**Backlog template bar (DFAI-658):** directly under the `Backlog` heading (`js/BacklogTemplateBar.jsx`) a `Templates:` label,
+template dropdown and a `Create Task` button (also for sparring templates) create a task from a template. The whole line
+sits in a section box like Filters and Agents (DFAI-659). The bar is shown only when at least one project is
+selected in Filters, the user is logged in with edit rights, and at least one task template exists. With exactly one
+selected project, `Create Task` creates the task in that project straight away; with two or more it opens a dialog to pick
+one of the selected projects (Escape, backdrop click, x and Cancel close it without creating a task; a server error is
+shown inside the dialog). The title, description and mode come from the template. `Created <KEY>` is shown next to the
+button and the AI task list refreshes. `task` templates start in the initial flow step, so they may not appear under
+Backlog; `sparring` templates start in Backlog.
+Manual check: select one project and create a task from a template; select two projects and create via the dialog
+(including Cancel); deselect all projects (bar hidden); log out (bar hidden); check light and dark themes.
 The dashboard's task view (no title, frame or gear since DFAI-376) polls this endpoint every 30 seconds
 (background refreshes keep the current list; a failed poll keeps the last list
 and shows the error).
@@ -434,18 +446,23 @@ the agent hides them too. Check keyboard focus on the icon, the logged-out view 
 
 ## HTTPS
 
-Outside Development, Kestrel listens with TLS only, on port 8080 (`Https:Port` to change it), so
-the Docker container and the production deploy (`--publish <port>:8080`) are reached at
-`https://<host>:<port>`. A plain `http://` request to that port gets a 307 redirect to the same
-host, port and path over `https://` (`Providers/PlainHttpRedirect.cs`), so Docker Desktop's port
-link, which always opens `http://`, lands on the HTTPS dashboard. `aiteam/docker-compose.yml`
-sets `Https__Port: 443` and publishes it as 8281 (`https://localhost:8281`). The certificate comes from
-`Kestrel:Certificates:Default` (for example the environment variables
+Outside Development, Kestrel listens with TLS on `Https:Port` (default 8080). `Http:Port` is an optional
+extra plain-HTTP listener; startup fails if it equals `Https:Port`.
+
+- Staging and production (`Config/appsettings.staging.json` and `appsettings.production.json`) set `Http:Port` 8080
+  (published by the deploy workflow as `--publish <port>:8080` and reached by the Cloudflare tunnel),
+  `Https:Port` 8443 (unpublished) and `ForwardedHeaders:TrustAll: true`.
+- `aiteam/docker-compose.yml` is unchanged: `Https__Port: 443`, published as 8281 (`https://localhost:8281`), HTTPS only.
+- Development (`dotnet run`, VS Code launch) is unchanged: plain HTTP on `ASPNETCORE_URLS` behind the Vite dev proxy.
+
+The certificate comes from `Kestrel:Certificates:Default` (for example the environment variables
 `Kestrel__Certificates__Default__Path` and `Kestrel__Certificates__Default__Password` with a
 mounted `.pfx`). Without one, the app generates a self-signed certificate at startup
 (`Providers/DashboardHttps.cs`): traffic is encrypted, but browsers show a certificate warning
-that has to be accepted once per start. Development (`dotnet run`, VS Code launch) keeps plain
-HTTP on `ASPNETCORE_URLS` behind the Vite dev proxy.
+that has to be accepted once per start.
+
+**Security note:** with `ForwardedHeaders:TrustAll`, any client that can reach the published port can send
+`X-Forwarded-Proto: https` and log in over plain HTTP. Restrict the port with a host firewall to the cloudflared host.
 
 ## Login
 
@@ -457,8 +474,8 @@ section of the appsettings (see [App configuration](../config/README.md)).
 
 - `POST /api/auth/login` (`username`, `password`, optional `rememberMe`) returns `{ username }` and sets the
   `aidashboard_auth` session cookie (HttpOnly, `SameSite=Strict`, Secure outside Development; 12 hours,
-  sliding). `rememberMe: true` makes it a 7-day sliding cookie; unchecked or missing keeps the 12-hour one. Login is accepted only when ASP.NET Core sees HTTPS outside Development (this app does not
-  process forwarded-protocol headers), so the app serves HTTPS itself there; see [HTTPS](#https). 400 for missing input or an
+  sliding). `rememberMe: true` makes it a 7-day sliding cookie; unchecked or missing keeps the 12-hour one. Login is accepted only when ASP.NET Core sees HTTPS outside Development; forwarded-protocol
+  headers are honoured only when `ForwardedHeaders:TrustAll` is true (see [HTTPS](#https)). 400 for missing input or an
   insecure request, 401 `Invalid username or password.` (same text for unknown user
   and wrong password), 502 if the account server fails, 503 if `AccountServer.Endpoint` is not set.
 - `GET /api/auth/me` returns `{ username }`, or 401 when not logged in.
@@ -773,7 +790,7 @@ Logging out while on Logs returns to the dashboard. Check the light and dark the
 
 ## Usage panel
 
-The "Usage" panel (right column, above Jira issues) polls `GET /api/usage` every minute and shows quota meters
+The "AI Usage" panel (right column, above Jira issues) polls `GET /api/usage` every minute and shows quota meters
 (logic ported from ThorDashboard's "Forbruk" tile):
 
 - **Claude**: 5-hour and weekly window. Tokens come from `agent_runs`. The runner parses Claude's `rate_limit_event`

@@ -90,6 +90,15 @@ test.each([
   await expect(call()).rejects.toMatchObject({ message: "Request failed (500)" });
 });
 
+test("createProject and updateProject send websiteUrl or null", async () => {
+  await api.createProject("A", "", "https://x/r.git", false, "https://example.com");
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).websiteUrl).toBe("https://example.com");
+  await api.updateProject(2, "A", "", "https://x/r.git", false, "");
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).websiteUrl).toBeNull();
+  await api.createProject("A", "", "https://x/r.git");
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).websiteUrl).toBeNull();
+});
+
 test("listAgents and listAgentMetrics", async () => {
   fetchMock.mockResolvedValueOnce({ ok: true, headers: { get: () => "Thu, 01 Jan 2026 12:00:00 GMT" }, json: async () => [{ id: 1 }] });
   expect(await api.listAgents()).toEqual({ agents: [{ id: 1 }], nowMs: NOW });

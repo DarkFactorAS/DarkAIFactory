@@ -46,6 +46,8 @@ the secret (marking the file as secret does not limit which services can read it
 (a copy of the shared file plus the `AccountServer` credentials), mounted read-only at
 `/app/Config` for the `aidashboard` service only (for example from a Compose override file
 or a secret store). `DataProtection:KeysPath` is also read by aidashboard from this file.
+Optional aidashboard settings: `Http:Port` opens an extra plain-HTTP listener (must differ from `Https:Port`), and
+`ForwardedHeaders:TrustAll` (true/false) makes it honour `X-Forwarded-Proto` from any client (see the aidashboard README, HTTPS).
 
 When upgrading from per-client directories, move one selected configuration for
 each environment directly into `aiteam/config` and reconcile any differing
