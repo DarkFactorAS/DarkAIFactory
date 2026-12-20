@@ -9,6 +9,11 @@ public sealed class AgentShutdownTests
         private readonly object _gate = new();
         public DateTime StartedAt { get; set; } = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
         public DateTime? RequestedAt { get; set; }
+        public volatile bool Paused;
+        public bool ThrowOnPause { get; set; }
+        public int PauseThrowCalls;
+        private readonly List<string> _states = [];
+        public List<string> States { get { lock (_gate) return [.. _states]; } }
         public bool Restarted { get; private set; }
         public string State { get; private set; } = "";
         public bool Throw { get; set; }
@@ -41,13 +46,19 @@ public sealed class AgentShutdownTests
         public void Heartbeat(string instance, string state)
         {
             Check();
-            lock (_gate) State = state;
+            lock (_gate) { State = state; _states.Add(state); }
         }
 
-        public bool IsShutdownRequested(DateTime startedAt)
+        public bool IsPaused()
         {
             Check();
-            lock (_gate) return !Restarted && RequestedAt is { } requested && requested > startedAt;
+            if (ThrowOnPause)
+            {
+                Interlocked.Increment(ref PauseThrowCalls);
+                throw new InvalidOperationException("pause query failed");
+            }
+
+            return Paused;
         }
 
         public string Current { get { lock (_gate) return State; } }
@@ -86,41 +97,149 @@ public sealed class AgentShutdownTests
 
     private static async Task Within(Task task) => await task.WaitAsync(TimeSpan.FromSeconds(10));
 
+    private static async Task Until(Func<bool> condition)
+    {
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (!condition() && DateTime.UtcNow < until)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(condition());
+    }
+
     [Fact]
-    public async Task NewerRequestStopsLoopsAndHostReturnsStopped()
+    public async Task PauseStopsLoopsStartsNoneAndHostKeepsRunning()
+    {
+        var repo = new FakeRepository { Capabilities = [AgentCapabilityKind.Jira] };
+        var capability = new BlockingCapability();
+        var shutdown = new FakeShutdown();
+        var host = Host(repo, [capability], shutdown, TimeSpan.FromSeconds(30));
+        using var cts = new CancellationTokenSource();
+        var run = host.RunAsync(cts.Token);
+        await Within(capability.Started.Task);
+        shutdown.Paused = true;
+        await Until(() => shutdown.Current == "ShuttingDown");
+        Assert.True(host.Paused);
+        capability.Release.SetResult();
+        await Until(() => shutdown.Current == "Paused");
+        await Task.Delay(100);
+        Assert.False(run.IsCompleted);
+        Assert.Equal("Paused", shutdown.Current);
+        Assert.True(capability.Completed);
+        cts.Cancel();
+        await Within(run);
+        Assert.Equal("Stopped", shutdown.Current);
+    }
+
+    [Fact]
+    public async Task InstanceStartingDuringPauseClaimsNothingAndReportsPaused()
+    {
+        var repo = new FakeRepository();
+        var shutdown = new FakeShutdown { Paused = true };
+        var host = Host(repo, [], shutdown);
+        using var cts = new CancellationTokenSource();
+        var run = host.RunAsync(cts.Token);
+        await Until(() => shutdown.Current == "Paused");
+        await Task.Delay(100);
+        Assert.DoesNotContain("Running", shutdown.States);
+        Assert.DoesNotContain("ShuttingDown", shutdown.States);
+        Assert.Throws<KeyNotFoundException>(() => host.LoopFor(1));
+        cts.Cancel();
+        await Within(run);
+    }
+
+    [Fact]
+    public async Task ClearingThePauseStartsLoopsAgainInTheSameRun()
+    {
+        var repo = new FakeRepository();
+        var shutdown = new FakeShutdown { Paused = true };
+        var host = Host(repo, [], shutdown);
+        using var cts = new CancellationTokenSource();
+        var run = host.RunAsync(cts.Token);
+        await Until(() => shutdown.Current == "Paused");
+        shutdown.Paused = false;
+        await Until(() => shutdown.Current == "Running" && !host.Paused);
+        await Until(() => { try { host.LoopFor(1); return true; } catch (KeyNotFoundException) { return false; } });
+        Assert.False(run.IsCompleted);
+        cts.Cancel();
+        await Within(run);
+    }
+
+    [Fact]
+    public async Task GraceExpiryCancelsWorkAndLoopsAfterResumeAreNotCancelled()
+    {
+        var repo = new FakeRepository { Capabilities = [AgentCapabilityKind.Jira] };
+        var first = new BlockingCapability();
+        var shutdown = new FakeShutdown();
+        var host = Host(repo, [first], shutdown, TimeSpan.FromMilliseconds(200));
+        using var cts = new CancellationTokenSource();
+        var run = host.RunAsync(cts.Token);
+        await Within(first.Started.Task);
+        shutdown.Paused = true;
+        await Until(() => first.Cancelled);
+        await Until(() => shutdown.Current == "Paused");
+        Assert.False(run.IsCompleted);
+
+        shutdown.Paused = false;
+        await Until(() => shutdown.Current == "Running");
+        await Task.Delay(500);
+        Assert.False(run.IsCompleted);
+        Assert.True(first.Started.Task.IsCompleted);
+        cts.Cancel();
+        await Within(run);
+    }
+
+    [Fact]
+    public async Task LoopStartedAfterResumeGetsFreshToken()
+    {
+        var repo = new FakeRepository { Capabilities = [AgentCapabilityKind.Jira] };
+        var capability = new BlockingCapability();
+        var shutdown = new FakeShutdown { Paused = true };
+        var host = Host(repo, [capability], shutdown, TimeSpan.FromMilliseconds(100));
+        using var cts = new CancellationTokenSource();
+        var run = host.RunAsync(cts.Token);
+        await Until(() => shutdown.Current == "Paused");
+        await Task.Delay(300); // longer than the grace
+        shutdown.Paused = false;
+        await Within(capability.Started.Task);
+        await Task.Delay(300);
+        Assert.False(capability.Cancelled);
+        capability.Release.SetResult();
+        await Until(() => capability.Completed);
+        cts.Cancel();
+        await Within(run);
+    }
+
+    [Fact]
+    public async Task PauseCheckErrorsAreLoggedAndKeepPreviousState()
+    {
+        var repo = new FakeRepository();
+        var shutdown = new FakeShutdown { Paused = true };
+        var host = Host(repo, [], shutdown);
+        using var cts = new CancellationTokenSource();
+        var run = host.RunAsync(cts.Token);
+        await Until(() => host.Paused);
+        shutdown.ThrowOnPause = true;
+        await Until(() => shutdown.PauseThrowCalls > 2);
+        Assert.False(run.IsCompleted);
+        Assert.True(host.Paused);
+        cts.Cancel();
+        await Within(run);
+    }
+
+    [Fact]
+    public async Task CancellingTheOuterTokenWritesStopped()
     {
         var repo = new FakeRepository();
         var shutdown = new FakeShutdown();
         var host = Host(repo, [], shutdown);
         using var cts = new CancellationTokenSource();
         var run = host.RunAsync(cts.Token);
-        var until = DateTime.UtcNow.AddSeconds(5);
-        while (!host.ShutdownRequested && DateTime.UtcNow < until)
-        {
-            shutdown.RequestedAt = shutdown.StartedAt.AddMinutes(1);
-            await Task.Delay(10);
-        }
-
-        await Within(run);
-        Assert.True(host.ShutdownRequested);
-        Assert.Equal("Stopped", shutdown.Current);
-        Assert.False(cts.IsCancellationRequested);
-    }
-
-    [Fact]
-    public void NoNewLoopsStartWhileShuttingDown()
-    {
-        var repo = new FakeRepository();
-        var shutdown = new FakeShutdown { RequestedAt = new DateTime(2026, 1, 1, 13, 0, 0, DateTimeKind.Utc) };
-        var host = Host(repo, [], shutdown);
-        using var cts = new CancellationTokenSource();
-        // A host that is not shutting down starts the loop; a shutting-down one must not.
-        Assert.Equal([1L], host.Reconcile(cts.Token));
-        var other = Host(repo, [], shutdown);
-        typeof(AgentHost).GetField("_shuttingDown", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .SetValue(other, true);
-        Assert.Empty(other.Reconcile(cts.Token));
+        await Until(() => shutdown.Current == "Running");
         cts.Cancel();
+        await Within(run);
+        Assert.Equal("Stopped", shutdown.Current);
     }
 
     [Fact]
@@ -133,56 +252,11 @@ public sealed class AgentShutdownTests
         var run = host.RunAsync(cts.Token);
         await Task.Delay(150);
         Assert.False(run.IsCompleted);
-        Assert.False(host.ShutdownRequested);
+        Assert.False(host.Paused);
         Assert.True(shutdown.Restarted);
         Assert.Equal("Running", shutdown.Current);
         cts.Cancel();
         await Within(run);
-        Assert.Equal("Stopped", shutdown.Current);
-    }
-
-    [Fact]
-    public async Task BlockedRunIsCancelledAfterGrace()
-    {
-        var repo = new FakeRepository { Capabilities = [AgentCapabilityKind.Jira] };
-        var capability = new BlockingCapability();
-        var shutdown = new FakeShutdown();
-        var host = Host(repo, [capability], shutdown, TimeSpan.FromMilliseconds(200));
-        using var cts = new CancellationTokenSource();
-        var run = host.RunAsync(cts.Token);
-        await Within(capability.Started.Task);
-        shutdown.RequestedAt = shutdown.StartedAt.AddMinutes(1);
-
-        await Within(run);
-        Assert.True(capability.Cancelled);
-        Assert.True(host.ShutdownRequested);
-        Assert.Equal("Stopped", shutdown.Current);
-    }
-
-    [Fact]
-    public async Task RunFinishingWithinGraceIsNotCancelled()
-    {
-        var repo = new FakeRepository { Capabilities = [AgentCapabilityKind.Jira] };
-        var capability = new BlockingCapability();
-        var shutdown = new FakeShutdown();
-        var host = Host(repo, [capability], shutdown, TimeSpan.FromSeconds(30));
-        using var cts = new CancellationTokenSource();
-        var run = host.RunAsync(cts.Token);
-        await Within(capability.Started.Task);
-        shutdown.RequestedAt = shutdown.StartedAt.AddMinutes(1);
-        var until = DateTime.UtcNow.AddSeconds(5);
-        while (!host.ShutdownRequested && DateTime.UtcNow < until)
-        {
-            await Task.Delay(10);
-        }
-
-        Assert.True(host.ShutdownRequested);
-        Assert.False(run.IsCompleted);
-        capability.Release.SetResult();
-
-        await Within(run);
-        Assert.True(capability.Completed);
-        Assert.False(capability.Cancelled);
         Assert.Equal("Stopped", shutdown.Current);
     }
 
@@ -197,13 +271,14 @@ public sealed class AgentShutdownTests
         await Task.Delay(200);
         Assert.False(run.IsCompleted);
         Assert.True(shutdown.ThrowCalls > 1, "registration is retried every cycle");
-        Assert.False(host.ShutdownRequested);
+        Assert.False(host.Paused);
 
-        // Registration succeeds again; a request newer than the start is then applied.
         shutdown.Throw = false;
-        shutdown.RequestedAt = shutdown.StartedAt.AddMinutes(1);
+        shutdown.Paused = true;
+        await Until(() => host.Paused);
+        Assert.False(run.IsCompleted);
+        cts.Cancel();
         await Within(run);
-        Assert.True(host.ShutdownRequested);
         Assert.Equal("Stopped", shutdown.Current);
     }
 }
