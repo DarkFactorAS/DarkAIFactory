@@ -294,4 +294,18 @@ public static class IntegrationSettingsPatcher
             """);
         return patcher.Successful();
     }
+
+    // DFAI-685: GitHub.ReviewEnabled (global; 'false' = review never blocks merge; default 'true').
+    public static bool RunReviewEnabled(IDBPatcher patcher)
+    {
+        const string system = "IntegrationSettingsReviewEnabled";
+        patcher.Init(system);
+        patcher.Patch(system, 1,
+            """
+            INSERT INTO `settings` (`client`, `name`, `value`) VALUES
+                ('shared', 'GitHub.ReviewEnabled', 'true')
+            ON DUPLICATE KEY UPDATE `value` = `settings`.`value`
+            """);
+        return patcher.Successful();
+    }
 }
