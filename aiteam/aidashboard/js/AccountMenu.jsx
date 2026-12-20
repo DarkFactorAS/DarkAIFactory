@@ -6,6 +6,8 @@ const BUTTON_CLASS =
   "flex items-center gap-3 rounded px-2 py-2 text-left focus:outline-none focus:ring-2 focus:ring-sky-400 text-slate-700 hover:bg-slate-200 dark:text-slate-200 dark:hover:bg-slate-800";
 
 const MENU_GAP = 8;
+// The agent host does not yet consume a resumed pause, so the Resume control stays hidden until it does.
+const RESUME_SUPPORTED = false;
 
 // Width of the `w-56` (14rem) popover in pixels.
 function menuWidth() {
@@ -201,7 +203,7 @@ export default function AccountMenu({ expanded }) {
             </svg>
             Pause agents
           </button>
-          {paused && (
+          {RESUME_SUPPORTED && paused && (
             <button
               type="button"
               data-testid="resume-button"
@@ -242,7 +244,7 @@ export default function AccountMenu({ expanded }) {
             className="w-full max-w-md rounded border border-slate-200 bg-white p-4 text-sm focus:outline-none text-slate-900 shadow-lg dark:border-slate-600 dark:bg-slate-800 dark:text-white"
           >
             <p>
-              Do you want to pause the agents? They stop picking up new work and finish their current work. Use Resume to let them continue.
+              Do you want to pause the agents? They stop picking up new work and finish their current work.
             </p>
             {shutdownError && (
               <p role="alert" className="mt-3 text-red-600 dark:text-red-400">
