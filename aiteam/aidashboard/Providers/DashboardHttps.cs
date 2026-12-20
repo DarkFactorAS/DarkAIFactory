@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 
 namespace AiDashboard.Auth;
@@ -15,8 +16,10 @@ namespace AiDashboard.Auth;
 /// Plain HTTP is not redirected. When <c>Http:Port</c> is set, Kestrel also opens a plain-HTTP listener on
 /// that port (used in staging and production behind the Cloudflare tunnel); it must differ from
 /// <c>Https:Port</c>, otherwise startup fails. Login over that port requires a trusted
-/// <c>X-Forwarded-Proto: https</c> header, because
-/// <see cref="AuthEndpoints"/> refuses non-HTTPS login and the cookies are Secure-only.
+/// <c>X-Forwarded-Proto: https</c> header from a trusted proxy, because
+/// <see cref="AuthEndpoints"/> refuses non-HTTPS login and the cookies are Secure-only. Forwarded headers
+/// are processed first in the pipeline, and only from loopback plus the addresses or CIDR networks listed in
+/// <c>Http:TrustedProxies</c> (array of IPs/CIDRs, e.g. the cloudflared container).
 /// Development keeps the normal URLs (plain HTTP behind the Vite dev proxy).
 /// </summary>
 public static class DashboardHttps
@@ -25,6 +28,7 @@ public static class DashboardHttps
     public const string CertificatePathKey = "Kestrel:Certificates:Default:Path";
     public const string PortKey = "Https:Port";
     public const string HttpPortKey = "Http:Port";
+    public const string TrustedProxiesKey = "Http:TrustedProxies";
 
     public static WebApplicationBuilder UseDashboardHttps(this WebApplicationBuilder builder)
     {
@@ -39,6 +43,11 @@ public static class DashboardHttps
         {
             throw new InvalidOperationException(
                 $"{HttpPortKey} and {PortKey} must differ, but both are {port}.");
+        }
+
+        if (httpPort is not null)
+        {
+            ConfigureForwardedHeaders(builder);
         }
 
         var hasConfiguredCertificate = !string.IsNullOrWhiteSpace(builder.Configuration[CertificatePathKey]);
@@ -64,6 +73,42 @@ public static class DashboardHttps
             }
         });
         return builder;
+    }
+
+    private static void ConfigureForwardedHeaders(WebApplicationBuilder builder)
+    {
+        var trusted = builder.Configuration.GetSection(TrustedProxiesKey).Get<string[]>() ?? [];
+        builder.Services.Configure<ForwardedHeadersOptions>(options =>
+        {
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedFor;
+            options.ForwardLimit = 1;
+            foreach (var entry in trusted.Where(e => !string.IsNullOrWhiteSpace(e)))
+            {
+                if (IPAddress.TryParse(entry.Trim(), out var address))
+                {
+                    options.KnownProxies.Add(address);
+                }
+                else if (System.Net.IPNetwork.TryParse(entry.Trim(), out var network))
+                {
+                    options.KnownIPNetworks.Add(network);
+                }
+                else
+                {
+                    throw new InvalidOperationException($"{TrustedProxiesKey} contains an invalid entry: '{entry}'.");
+                }
+            }
+        });
+        builder.Services.AddTransient<IStartupFilter, ForwardedHeadersStartupFilter>();
+    }
+
+    /// <summary>Runs forwarded-header processing before everything else Program adds, including authentication.</summary>
+    private sealed class ForwardedHeadersStartupFilter : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.UseForwardedHeaders();
+            next(app);
+        };
     }
 
     /// <summary>Self-signed server certificate for localhost and this machine, valid for one year.</summary>
