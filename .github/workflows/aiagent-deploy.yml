@@ -259,7 +259,7 @@ jobs:
             --network-alias aiagent-runner \
             --label "darkfactor.aiagent.environment=$DEPLOY_ENVIRONMENT" \
             --label darkfactor.aiagent.role=runner \
-            --restart on-failure \
+            --restart unless-stopped \
             --init \
             --cap-drop ALL \
             --security-opt no-new-privileges:true \
@@ -312,7 +312,7 @@ jobs:
               --network "aiagent-$DEPLOY_ENVIRONMENT" \
               --label "darkfactor.aiagent.environment=$DEPLOY_ENVIRONMENT" \
               --label darkfactor.aiagent.role=orchestrator \
-              --restart on-failure \
+              --restart unless-stopped \
               --init \
               --cap-drop ALL \
               --security-opt no-new-privileges:true \
@@ -331,6 +331,8 @@ jobs:
 
       - name: Verify orchestrators are running
         run: |
+          # unless-stopped has no retry cap, so a crash loop never gives up. A non-zero
+          # RestartCount right after the start is how this step catches one.
           sleep 15
           FAILED=0
           for INDEX in $(seq 1 "$AIAGENT_INSTANCES"); do

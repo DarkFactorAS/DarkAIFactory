@@ -39,7 +39,9 @@ services:
     volumes:
       - ${AITEAM_CONFIG_PATH:-./config}:/app/Config:ro
       - aiagent_workspaces:/workspaces
-    restart: "no"
+    # The dashboard's Pause keeps containers running (it never exits the process), so
+    # unless-stopped only matters for crashes and host or daemon reboots.
+    restart: unless-stopped
     init: true
     environment:
       DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-production}
@@ -69,7 +71,7 @@ services:
       # The runner receives only the CLI login and workspaces, never /app/Config.
       - aiteam_aiagent_claude_config:/claude-config
       - aiagent_workspaces:/workspaces
-    restart: "no"
+    restart: unless-stopped
     init: true
     environment:
       HOME: /tmp
@@ -119,7 +121,7 @@ services:
         published: "${AIDASHBOARD_PORT:-8281}"
         protocol: tcp
         app_protocol: https
-    restart: "no"
+    restart: unless-stopped
     init: true
     environment:
       Https__Port: 443
@@ -152,7 +154,7 @@ services:
 
   aiteam_database:
     image: mariadb:11
-    restart: "no"
+    restart: unless-stopped
     environment:
       MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?Set MARIADB_ROOT_PASSWORD}
       MARIADB_DATABASE: ${MARIADB_DATABASE:-aiteam}
