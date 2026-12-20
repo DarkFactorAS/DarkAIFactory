@@ -34,7 +34,8 @@ public sealed class AgentHost(
     private readonly string _instance = ResolveInstanceName(instanceName);
     private readonly TimeSpan _grace = shutdownGrace ?? TimeSpan.FromMinutes(10);
     private CancellationTokenSource? _work;
-    private readonly List<IDisposable> _retired = [];
+    private IDisposable? _workRegistration;
+    private readonly List<(IDisposable[] Items, List<Task> Tasks)> _retired = [];
     private DateTime? _startedAt;
     private volatile bool _paused;
 
@@ -80,9 +81,46 @@ public sealed class AgentHost(
                     "Pause grace period expired; cancelling running work.");
             }
         });
-        _retired.Add(registration);
-        _retired.Add(work);
+        _workRegistration = registration;
         return work;
+    }
+
+    /// <summary>
+    /// Retires the current work source: it is disposed as soon as the loops that were started with its token
+    /// have completed, so pause/resume cycles do not accumulate token sources.
+    /// </summary>
+    private void RetireWork()
+    {
+        if (_work is null || _workRegistration is null)
+        {
+            return;
+        }
+
+        var tasks = _loops.Values.Select(entry => entry.Task).Where(task => !task.IsCompleted).ToList();
+        _retired.Add((new[] { _workRegistration, _work }, tasks));
+        _work = null;
+        _workRegistration = null;
+        DisposeFinishedRetired();
+    }
+
+    /// <summary>Disposes retired work sources whose loops have all completed.</summary>
+    private void DisposeFinishedRetired()
+    {
+        for (var i = _retired.Count - 1; i >= 0; i--)
+        {
+            var (items, tasks) = _retired[i];
+            if (!tasks.All(task => task.IsCompleted))
+            {
+                continue;
+            }
+
+            foreach (var item in items)
+            {
+                item.Dispose();
+            }
+
+            _retired.RemoveAt(i);
+        }
     }
 
     public async Task RunAsync(CancellationToken cancellationToken)
@@ -96,6 +134,7 @@ public sealed class AgentHost(
                 // Check for a pause first, so a pause recorded between cycles is seen before the scan
                 // and no new loop is started (Reconcile starts nothing while paused).
                 CheckShutdown(cancellationToken);
+                DisposeFinishedRetired();
                 try
                 {
                     Reconcile(_work.Token);
@@ -113,11 +152,8 @@ public sealed class AgentHost(
         }
 
         await Task.WhenAll(_loops.Values.Select(entry => entry.Task));
-        foreach (var item in _retired)
-        {
-            item.Dispose();
-        }
-
+        RetireWork();
+        DisposeFinishedRetired();
         _retired.Clear();
         foreach (var agentId in _leases.Keys.ToList())
         {
@@ -216,8 +252,9 @@ public sealed class AgentHost(
         {
             _paused = false;
             DFLogger.LogOutput(DFLogLevel.INFO, "AgentHost", "Pause ended; resuming work.");
-            // Stop the old grace timer; loops still finishing keep their old token (disposed when the host ends).
+            // Stop the old grace timer; loops still finishing keep their old token, which is disposed once they end.
             _work?.CancelAfter(Timeout.InfiniteTimeSpan);
+            RetireWork();
             _work = NewWork(cancellationToken);
         }
     }
