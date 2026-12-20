@@ -239,8 +239,10 @@ function snippet(text, max = 80) {
 
 // Links a snippet, but leaves the last (possibly cut) word plain when truncated.
 function linkifySnippet(text) {
-  const value = snippet(text);
-  if (!value.endsWith("...")) return linkifyText(value);
+  const normalized = String(text ?? "").replace(/\s+/g, " ").trim();
+  const max = 80;
+  if (normalized.length <= max) return linkifyText(normalized);
+  const value = snippet(text, max);
   const body = value.slice(0, -3);
   const cut = body.search(/\s\S*$/);
   if (cut < 0) return value;
