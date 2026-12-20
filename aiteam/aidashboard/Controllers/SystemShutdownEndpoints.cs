@@ -4,7 +4,7 @@ using DFCommonLib.Logger;
 namespace AiDashboard.Tasks;
 
 /// <summary>
-/// Shutdown mode: GET reports the latest request and the live agent instances (public); POST records a new request
+/// Shutdown is a persistent pause: GET reports the latest request, the latest pause and the live agent instances (public); POST records a new request
 /// (login required). The dashboard only writes the request to the database; it never touches Docker.
 /// </summary>
 public static class SystemShutdownEndpoints
@@ -13,6 +13,7 @@ public static class SystemShutdownEndpoints
     {
         app.MapGet("/api/system/shutdown", Get);
         app.MapPost("/api/system/shutdown", Request).RequireAuthorization();
+        app.MapPost("/api/system/resume", Resume).RequireAuthorization();
     }
 
     public static IResult Get(ISystemShutdownRepository repository)
@@ -21,8 +22,8 @@ public static class SystemShutdownEndpoints
         {
             var latest = repository.GetLatest();
             var instances = repository.GetLiveInstances();
-            var stopped = latest is { State: "requested" } &&
-                !instances.Any(i => Utc(i.StartedAt) < Utc(latest.RequestedAt));
+            var pause = repository.GetLatestPause();
+            var paused = pause is { ResumedAt: null } && instances.All(i => i.State == "Paused");
             return Results.Ok(new
             {
                 shutdown = latest is null ? null : ToJson(latest),
@@ -33,7 +34,8 @@ public static class SystemShutdownEndpoints
                     heartbeatAt = Iso(i.HeartbeatAt),
                     state = i.State
                 }),
-                agentsStopped = stopped
+                pause = pause is null ? null : PauseJson(pause),
+                agentsPaused = paused
             });
         }
         catch (Exception ex)
@@ -48,7 +50,7 @@ public static class SystemShutdownEndpoints
         {
             var created = repository.Request(context.User.Identity?.Name);
             return created is null
-                ? Results.Conflict(new { error = "A shutdown is already in progress." })
+                ? Results.Conflict(new { error = "Agents are already paused." })
                 : Results.Json(ToJson(created), statusCode: StatusCodes.Status201Created);
         }
         catch (Exception ex)
@@ -56,6 +58,30 @@ public static class SystemShutdownEndpoints
             return Failed("Requesting a shutdown", ex, "Unable to request a shutdown.");
         }
     }
+
+    public static IResult Resume(ISystemShutdownRepository repository, HttpContext context)
+    {
+        try
+        {
+            var resumed = repository.Resume(context.User.Identity?.Name);
+            return resumed is null
+                ? Results.Conflict(new { error = "Agents are not paused." })
+                : Results.Ok(PauseJson(resumed));
+        }
+        catch (Exception ex)
+        {
+            return Failed("Resuming the agents", ex, "Unable to resume the agents.");
+        }
+    }
+
+    private static object PauseJson(SystemPauseView view) => new
+    {
+        id = view.Id,
+        pausedAt = Iso(view.PausedAt),
+        pausedBy = view.PausedBy,
+        resumedAt = view.ResumedAt is { } at ? Iso(at) : null,
+        resumedBy = view.ResumedBy
+    };
 
     private static object ToJson(SystemShutdownView view) => new
     {

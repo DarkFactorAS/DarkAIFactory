@@ -18,6 +18,7 @@ public sealed class SystemShutdownEndpointsTests
     {
         public SystemShutdownView? Latest { get; set; }
         public List<AgentInstanceView> Instances { get; } = [];
+        public SystemPauseView? Pause { get; set; }
         public bool Throw { get; set; }
         public string? RequestedBy { get; private set; }
 
@@ -25,11 +26,22 @@ public sealed class SystemShutdownEndpointsTests
 
         public IReadOnlyList<AgentInstanceView> GetLiveInstances() => Instances;
 
+        public SystemPauseView? GetLatestPause() => Pause;
+
+        public SystemPauseView? Resume(string? resumedBy)
+        {
+            if (Throw) throw new InvalidOperationException("db secret");
+            if (Pause is not { ResumedAt: null } p) return null;
+            if (Latest is { State: "requested" } l) Latest = l with { State = "restarted", RestartedAt = Requested.AddHours(2) };
+            return Pause = p with { ResumedAt = Requested.AddHours(1), ResumedBy = resumedBy };
+        }
+
         public SystemShutdownView? Request(string? requestedBy)
         {
             if (Throw) throw new InvalidOperationException("db secret");
             RequestedBy = requestedBy;
-            if (Latest is { State: "requested" }) return null;
+            if (Latest is { State: "requested" } || Pause is { ResumedAt: null }) return null;
+            Pause = new SystemPauseView(1, Requested, requestedBy, null, null);
             return Latest = new SystemShutdownView(1, Requested, requestedBy, "requested", null);
         }
     }
@@ -71,26 +83,83 @@ public sealed class SystemShutdownEndpointsTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var json = await Json(response);
         Assert.Equal(JsonValueKind.Null, json.GetProperty("shutdown").ValueKind);
-        Assert.False(json.GetProperty("agentsStopped").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("pause").ValueKind);
+        Assert.False(json.GetProperty("agentsPaused").GetBoolean());
+        Assert.False(json.TryGetProperty("agentsStopped", out _));
     }
 
     [Fact]
-    public async Task GetReportsAgentsStoppedOnlyWithoutOldLiveInstances()
+    public async Task GetReportsPauseAndAgentsPaused()
     {
         var (app, client, repo) = await StartAsync();
         await using var _a = app;
         using var _c = client;
         repo.Latest = new SystemShutdownView(1, Requested, "bob", "requested", null);
-        repo.Instances.Add(new AgentInstanceView("a1", Requested.AddMinutes(-10), Requested.AddSeconds(5), "ShuttingDown"));
+        repo.Pause = new SystemPauseView(1, Requested, "bob", null, null);
+        repo.Instances.Add(new AgentInstanceView("a1", Requested.AddMinutes(-10), Requested.AddSeconds(5), "Paused"));
+        repo.Instances.Add(new AgentInstanceView("a2", Requested.AddMinutes(-10), Requested.AddSeconds(5), "ShuttingDown"));
 
         var json = await Json(await client.GetAsync("/api/system/shutdown"));
-        Assert.False(json.GetProperty("agentsStopped").GetBoolean());
-        Assert.Equal("2026-01-01T12:00:00.000Z", json.GetProperty("shutdown").GetProperty("requestedAt").GetString());
-        Assert.Equal("a1", json.GetProperty("instances")[0].GetProperty("instance").GetString());
+        Assert.False(json.TryGetProperty("agentsStopped", out _));
+        Assert.False(json.GetProperty("agentsPaused").GetBoolean());
+        var pause = json.GetProperty("pause");
+        Assert.Equal("2026-01-01T12:00:00.000Z", pause.GetProperty("pausedAt").GetString());
+        Assert.Equal("bob", pause.GetProperty("pausedBy").GetString());
+        Assert.Equal(JsonValueKind.Null, pause.GetProperty("resumedAt").ValueKind);
+
+        repo.Instances.RemoveAt(1);
+        json = await Json(await client.GetAsync("/api/system/shutdown"));
+        Assert.True(json.GetProperty("agentsPaused").GetBoolean());
 
         repo.Instances.Clear();
         json = await Json(await client.GetAsync("/api/system/shutdown"));
-        Assert.True(json.GetProperty("agentsStopped").GetBoolean());
+        Assert.True(json.GetProperty("agentsPaused").GetBoolean());
+
+        repo.Pause = repo.Pause with { ResumedAt = Requested.AddHours(1), ResumedBy = "bob" };
+        json = await Json(await client.GetAsync("/api/system/shutdown"));
+        Assert.False(json.GetProperty("agentsPaused").GetBoolean());
+    }
+
+    private static HttpRequestMessage ResumePost(bool auth)
+    {
+        var message = new HttpRequestMessage(HttpMethod.Post, "/api/system/resume");
+        if (auth) message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TestAuthHandler.Token);
+        return message;
+    }
+
+    [Fact]
+    public async Task ResumeWithoutLoginIsUnauthorized()
+    {
+        var (app, client, _) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(ResumePost(false))).StatusCode);
+    }
+
+    [Fact]
+    public async Task ResumeWhenNotPausedIsConflict()
+    {
+        var (app, client, _) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(ResumePost(true));
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("Agents are not paused.", (await Json(response)).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task ResumeWhenPausedReturnsResumedPause()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        await client.SendAsync(Post(true));
+        var response = await client.SendAsync(ResumePost(true));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await Json(response);
+        Assert.Equal("test-user", json.GetProperty("resumedBy").GetString());
+        Assert.NotNull(json.GetProperty("resumedAt").GetString());
+        Assert.Equal("restarted", repo.Latest!.State);
     }
 
     [Fact]
@@ -114,6 +183,7 @@ public sealed class SystemShutdownEndpointsTests
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.Equal("test-user", repo.RequestedBy);
         Assert.Equal("requested", (await Json(response)).GetProperty("state").GetString());
+        Assert.NotNull(repo.Pause);
     }
 
     [Fact]
@@ -122,10 +192,10 @@ public sealed class SystemShutdownEndpointsTests
         var (app, client, repo) = await StartAsync();
         await using var _a = app;
         using var _c = client;
-        repo.Latest = new SystemShutdownView(1, Requested, "bob", "requested", null);
+        repo.Pause = new SystemPauseView(1, Requested, "bob", null, null);
         var response = await client.SendAsync(Post(true));
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal("A shutdown is already in progress.", (await Json(response)).GetProperty("error").GetString());
+        Assert.Equal("Agents are already paused.", (await Json(response)).GetProperty("error").GetString());
     }
 
     [Fact]
