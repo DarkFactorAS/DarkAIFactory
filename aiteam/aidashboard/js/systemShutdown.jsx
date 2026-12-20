@@ -27,6 +27,9 @@ const ShutdownContext = createContext({
 export function ShutdownProvider({ children }) {
   const [state, setState] = useState({ shutdown: null, pause: null, agentsPaused: false });
 
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
   // Monotonic request counter: only the most recently started GET may update
   // state, so a slow poll that resolves late cannot overwrite newer data.
   const latestRequest = useRef(0);
@@ -85,6 +88,10 @@ export function ShutdownProvider({ children }) {
       }
       throw new Error(message);
     }
+    // The backend closes the pending shutdown as `restarted` on resume. Acknowledge it up front so
+    // the "system has been restarted" dialog is not shown for a plain Resume.
+    const pending = stateRef.current.shutdown;
+    if (pending?.id != null) writeAcknowledged(pending.id);
     await refresh();
   }, [refresh]);
 
