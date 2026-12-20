@@ -168,7 +168,12 @@ else
             ? paths
             : AutoMergePolicy.DefaultAgentCodePaths,
         MergeRequestedLabel = reviewLabels.GetOrDefault("MergeRequestedLabel", "aiagent-merge-requested"),
-        FailureLabel = reviewLabels.GetOrDefault("FailureLabel", "aiagent-failed")
+        FailureLabel = reviewLabels.GetOrDefault("FailureLabel", "aiagent-failed"),
+        // A red build on a tracked pull request is diagnosed always; AIAGENT_CI_FIX=off stops the agent editing code for it.
+        FixCiFailures = !string.Equals(Env("AIAGENT_CI_FIX"), "off", StringComparison.OrdinalIgnoreCase),
+        CiFixMaxAttempts = int.TryParse(Env("AIAGENT_CI_FIX_ATTEMPTS"), out var ciAttempts) && ciAttempts is >= 1 and <= 10
+            ? ciAttempts
+            : CiFailurePolicy.DefaultMaxAttempts
     };
     // Project settings are loaded once and reused for a short time, so a review cycle with many
     // tracked pull requests does not query manager_projects once per pull request.

@@ -26,8 +26,11 @@ public sealed class CapabilityBuiltInRulesTests
             CapabilityRulesets.BuilderImplement => (
                 PromptBuilder.BuildImplementationPrompt(new BuilderIssue("DFAI-2", "Title", "Description"), "Plan"),
                 RunnerModes.Implement),
+            // The Review ruleset has two prompts: one review comment, or a red build.
             CapabilityRulesets.ReviewFixComments => (
-                ReviewPromptBuilder.Build([new ReviewComment(1, 10, 5, "src/a.cs", 3, "Fix it", "reviewer", "sha")]),
+                ReviewPromptBuilder.Build([new ReviewComment(1, 10, 5, "src/a.cs", 3, "Fix it", "reviewer", "sha")]) +
+                CiFixPromptBuilder.Build(
+                    [new CiFailedCheck(1, "build", "failure", CiFailureKind.Code, [], "", "error CS1002")], ["src/a.cs"]),
                 RunnerModes.Review),
             CapabilityRulesets.MergeMergeConflict => (
                 MergeConflictPromptBuilder.Build("DFAI-2", "main", "feature/x", ["a.cs"]),

@@ -536,6 +536,242 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
     }
 
     /// <summary>
+    /// Why the head of the pull request is red, as far as GitHub tells: every failed check run with its annotations,
+    /// output summary and (for GitHub Actions jobs) the end of its log, plus failing commit statuses. A code failure
+    /// is checked against the base branch so a build that was already red there is not blamed on the pull request.
+    /// Logs and annotations are best effort: a token without Actions read access still gets the check names.
+    /// </summary>
+    public async Task<CiFailureReport> GetCiFailureReportAsync(
+        StoredAgentPullRequest pullRequest, CancellationToken cancellationToken)
+    {
+        var path = RestPath(pullRequest);
+        var node = await SendRestAsync(HttpMethod.Get, path, null, cancellationToken)
+            ?? throw new InvalidDataException($"Pull request {pullRequest.PullRequest.PullRequestUrl} not found.");
+        var headSha = node["head"]?["sha"]?.GetValue<string>() ?? string.Empty;
+        var headRef = node["head"]?["ref"]?.GetValue<string>() ?? string.Empty;
+        var baseBranch = node["base"]?["ref"]?.GetValue<string>() ?? string.Empty;
+        var repoPath = path[..path.IndexOf("/pulls/", StringComparison.Ordinal)];
+
+        var runs = await ListCheckRunsAsync(repoPath, Uri.EscapeDataString(headSha), null, cancellationToken);
+        var pending = runs.Any(run =>
+            !string.Equals(run["status"]?.GetValue<string>(), "completed", StringComparison.OrdinalIgnoreCase));
+        var status = await SendRestAsync(HttpMethod.Get, $"{repoPath}/commits/{headSha}/status", null, cancellationToken);
+        pending |= (status?["total_count"]?.GetValue<int>() ?? 0) > 0
+            && string.Equals(status?["state"]?.GetValue<string>(), "pending", StringComparison.OrdinalIgnoreCase);
+        if (pending)
+        {
+            return new CiFailureReport(headSha, headRef, baseBranch, true, [], []);
+        }
+
+        var failed = new List<CiFailedCheck>();
+        foreach (var run in runs.Where(run => CiFailurePolicy.IsFailure(run["conclusion"]?.GetValue<string>())))
+        {
+            var id = run["id"]?.GetValue<long>() ?? 0;
+            var name = run["name"]?.GetValue<string>() ?? "check";
+            var conclusion = run["conclusion"]?.GetValue<string>() ?? string.Empty;
+            var kind = CiFailurePolicy.Classify(conclusion);
+            var isActions = string.Equals(run["app"]?["slug"]?.GetValue<string>(), "github-actions", StringComparison.OrdinalIgnoreCase);
+            var output = run["output"];
+            var summary = string.Join("\n", new[]
+                {
+                    output?["title"]?.GetValue<string>(), output?["summary"]?.GetValue<string>()
+                }.Where(text => !string.IsNullOrWhiteSpace(text)));
+            IReadOnlyList<CiAnnotation> annotations = [];
+            var log = string.Empty;
+            var failsOnBase = false;
+            if (kind == CiFailureKind.Code && id > 0)
+            {
+                annotations = await TryGetAnnotationsAsync(repoPath, id, cancellationToken);
+                log = isActions ? await TryGetJobLogExcerptAsync(repoPath, id, cancellationToken) : string.Empty;
+                failsOnBase = await FailsOnBaseAsync(repoPath, baseBranch, name, cancellationToken);
+            }
+
+            failed.Add(new CiFailedCheck(id, name, conclusion, kind, annotations, summary, log)
+            {
+                IsActionsJob = isActions,
+                FailsOnBase = failsOnBase
+            });
+        }
+
+        foreach (var commitStatus in status?["statuses"]?.AsArray() ?? [])
+        {
+            var state = commitStatus?["state"]?.GetValue<string>();
+            if (state is "failure" or "error")
+            {
+                failed.Add(new CiFailedCheck(
+                    0, commitStatus?["context"]?.GetValue<string>() ?? "status", state, CiFailureKind.External, [],
+                    commitStatus?["description"]?.GetValue<string>() ?? string.Empty, string.Empty));
+            }
+        }
+
+        var changedFiles = failed.Count == 0 ? [] : await ListChangedFilesAsync(path, cancellationToken);
+        return new CiFailureReport(headSha, headRef, baseBranch, false, failed, changedFiles);
+    }
+
+    /// <summary>
+    /// Re-runs the failed jobs of the workflow run that holds this Actions job, but only on its first attempt, so a
+    /// failure is re-run at most once. Returns false when it was already re-run or the run cannot be found.
+    /// </summary>
+    public async Task<bool> TryRerunFailedJobsAsync(
+        StoredAgentPullRequest pullRequest, long jobId, CancellationToken cancellationToken)
+    {
+        var repoPath = RepoPath(pullRequest);
+        var job = await SendRestAsync(HttpMethod.Get, $"{repoPath}/actions/jobs/{jobId}", null, cancellationToken);
+        var runId = job?["run_id"]?.GetValue<long>();
+        var attempt = job?["run_attempt"]?.GetValue<int>() ?? 1;
+        if (runId is null || attempt > 1)
+        {
+            return false;
+        }
+
+        await SendRestAsync(HttpMethod.Post, $"{repoPath}/actions/runs/{runId}/rerun-failed-jobs", new JsonObject(), cancellationToken);
+        return true;
+    }
+
+    /// <summary>True when an issue comment on the pull request contains <paramref name="marker"/>.</summary>
+    public async Task<bool> HasPullRequestCommentAsync(
+        StoredAgentPullRequest pullRequest, string marker, CancellationToken cancellationToken)
+    {
+        var commentsPath = RestPath(pullRequest).Replace("/pulls/", "/issues/", StringComparison.Ordinal) + "/comments";
+        for (var page = 1; ; page++)
+        {
+            var list = (await SendRestAsync(HttpMethod.Get, $"{commentsPath}?per_page={PageSize}&page={page}", null, cancellationToken))
+                ?.AsArray() ?? [];
+            if (list.Any(item => item?["body"]?.GetValue<string>()?.Contains(marker, StringComparison.Ordinal) == true))
+            {
+                return true;
+            }
+
+            if (list.Count < PageSize)
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>Posts a conversation comment on the pull request.</summary>
+    public async Task PostPullRequestCommentAsync(
+        StoredAgentPullRequest pullRequest, string body, CancellationToken cancellationToken)
+    {
+        var commentsPath = RestPath(pullRequest).Replace("/pulls/", "/issues/", StringComparison.Ordinal) + "/comments";
+        await SendRestAsync(HttpMethod.Post, commentsPath, new JsonObject { ["body"] = body }, cancellationToken);
+    }
+
+    private async Task<List<JsonNode>> ListCheckRunsAsync(
+        string repoPath, string reference, string? checkName, CancellationToken cancellationToken)
+    {
+        var runs = new List<JsonNode>();
+        var filter = checkName is null ? string.Empty : $"&check_name={Uri.EscapeDataString(checkName)}";
+        for (var page = 1; page <= 5; page++)
+        {
+            var result = await SendRestAsync(
+                HttpMethod.Get, $"{repoPath}/commits/{reference}/check-runs?per_page={PageSize}&page={page}{filter}", null,
+                cancellationToken);
+            var list = result?["check_runs"]?.AsArray() ?? [];
+            runs.AddRange(list.Where(item => item is not null)!);
+            if (list.Count < PageSize)
+            {
+                break;
+            }
+        }
+
+        return runs;
+    }
+
+    private async Task<bool> FailsOnBaseAsync(
+        string repoPath, string baseBranch, string checkName, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(baseBranch))
+        {
+            return false;
+        }
+
+        try
+        {
+            var runs = await ListCheckRunsAsync(repoPath, Uri.EscapeDataString(baseBranch), checkName, cancellationToken);
+            return runs.Any(run =>
+                string.Equals(run["status"]?.GetValue<string>(), "completed", StringComparison.OrdinalIgnoreCase)
+                && CiFailurePolicy.Classify(run["conclusion"]?.GetValue<string>()) == CiFailureKind.Code
+                && CiFailurePolicy.IsFailure(run["conclusion"]?.GetValue<string>()));
+        }
+        catch (HttpRequestException)
+        {
+            return false;
+        }
+    }
+
+    private async Task<IReadOnlyList<CiAnnotation>> TryGetAnnotationsAsync(
+        string repoPath, long checkRunId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var list = (await SendRestAsync(
+                    HttpMethod.Get, $"{repoPath}/check-runs/{checkRunId}/annotations?per_page={PageSize}", null, cancellationToken))
+                ?.AsArray() ?? [];
+            return list
+                .Where(item => item?["annotation_level"]?.GetValue<string>() is "failure" or "warning")
+                .OrderBy(item => item?["annotation_level"]?.GetValue<string>() == "failure" ? 0 : 1)
+                .Select(item => new CiAnnotation(
+                    item?["path"]?.GetValue<string>() ?? string.Empty,
+                    item?["start_line"]?.GetValue<int>(),
+                    item?["annotation_level"]?.GetValue<string>() ?? string.Empty,
+                    item?["message"]?.GetValue<string>() ?? string.Empty))
+                .Take(CiFailurePolicy.MaxAnnotationsPerCheck)
+                .ToList();
+        }
+        catch (HttpRequestException)
+        {
+            return [];
+        }
+    }
+
+    private async Task<string> TryGetJobLogExcerptAsync(string repoPath, long jobId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // GitHub answers with a redirect to a short-lived download URL; HttpClient follows it and drops the
+            // Authorization header on the way.
+            using var response = await _httpClient.GetAsync($"{repoPath}/actions/jobs/{jobId}/logs", cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                return string.Empty;
+            }
+
+            return CiFailurePolicy.LogExcerpt(await response.Content.ReadAsStringAsync(cancellationToken));
+        }
+        catch (HttpRequestException)
+        {
+            return string.Empty;
+        }
+    }
+
+    private async Task<IReadOnlyList<string>> ListChangedFilesAsync(string pullPath, CancellationToken cancellationToken)
+    {
+        var files = new List<string>();
+        for (var page = 1; page <= MaxListedFiles / PageSize; page++)
+        {
+            var list = (await SendRestAsync(HttpMethod.Get, $"{pullPath}/files?per_page={PageSize}&page={page}", null, cancellationToken))
+                ?.AsArray() ?? [];
+            files.AddRange(list
+                .Where(file => file?["status"]?.GetValue<string>() != "removed")
+                .Select(file => file?["filename"]?.GetValue<string>() ?? string.Empty)
+                .Where(file => file.Length > 0));
+            if (list.Count < PageSize)
+            {
+                break;
+            }
+        }
+
+        return files;
+    }
+
+    private static string RepoPath(StoredAgentPullRequest pullRequest)
+    {
+        var path = RestPath(pullRequest);
+        return path[..path.IndexOf("/pulls/", StringComparison.Ordinal)];
+    }
+
+    /// <summary>
     /// REST endpoints report GitHub App logins with a "[bot]" suffix (for example
     /// "copilot-pull-request-reviewer[bot]") while GraphQL omits it, so strip the suffix before comparing.
     /// </summary>
