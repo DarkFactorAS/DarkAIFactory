@@ -31,6 +31,7 @@ builder.Configuration
     .AddEnvironmentVariables()
     .AddCommandLine(args);
 builder.UseDashboardHttps();
+builder.AddDashboardForwardedHeaders();
 builder.Services.AddDashboardAuthentication(builder.Configuration["DataProtection:KeysPath"]);
 builder.Services.AddSingleton<IConfigurationHelper, ConfigurationHelper<DashboardAppSettings>>();
 builder.Services.AddDashboardAccountLogin();
@@ -97,6 +98,7 @@ builder.Services.AddScoped<IDoneTaskSource>(services => new TaskDoneSource(servi
 builder.Services.AddScoped<ICompletedDaySource>(services => new TaskDoneSource(services.GetRequiredService<ITaskStore>()));
 
 var app = builder.Build();
+app.UseDashboardForwardedHeaders();
 // Static files (the SPA shell and its assets) are public; they hold no data. They must run
 // before authorization, or the fallback policy would block them for logged-out users.
 app.UseDefaultFiles();
