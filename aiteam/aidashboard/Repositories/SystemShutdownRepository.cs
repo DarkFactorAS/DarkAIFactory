@@ -5,6 +5,8 @@ namespace AiDashboard.Shutdown;
 
 public sealed record SystemShutdownView(long Id, DateTime RequestedAt, string? RequestedBy, string State, DateTime? RestartedAt);
 
+public sealed record SystemPauseView(long Id, DateTime PausedAt, string? PausedBy, DateTime? ResumedAt, string? ResumedBy);
+
 public sealed record AgentInstanceView(string Instance, DateTime StartedAt, DateTime HeartbeatAt, string State);
 
 public interface ISystemShutdownRepository
@@ -18,8 +20,16 @@ public interface ISystemShutdownRepository
     /// </summary>
     IReadOnlyList<AgentInstanceView> GetLiveInstances();
 
-    /// <summary>Records a shutdown request. Null when one is already in state 'requested'.</summary>
+    /// <summary>The newest pause (highest id), or null when there is none.</summary>
+    SystemPauseView? GetLatestPause();
+
+    /// <summary>
+    /// Records a shutdown request and starts a pause atomically. Null when a request is 'requested' or a pause is active.
+    /// </summary>
     SystemShutdownView? Request(string? requestedBy);
+
+    /// <summary>Ends the active pause and closes the pending request. Null when no pause is active.</summary>
+    SystemPauseView? Resume(string? resumedBy);
 }
 
 /// <summary>
@@ -42,6 +52,16 @@ public sealed class SystemShutdownRepository(IDbConnectionFactory connectionFact
             $"SELECT {Columns} FROM `system_shutdown` ORDER BY `id` DESC LIMIT 1");
         using var reader = command.ExecuteReader();
         return reader.Read() ? Read(reader) : null;
+    }
+
+    private const string PauseColumns = "`id`, `paused_at`, `paused_by`, `resumed_at`, `resumed_by`";
+
+    public SystemPauseView? GetLatestPause()
+    {
+        using var command = connectionFactory.CreateCommand(
+            $"SELECT {PauseColumns} FROM `system_pause` ORDER BY `id` DESC LIMIT 1");
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadPause(reader) : null;
     }
 
     public IReadOnlyList<AgentInstanceView> GetLiveInstances()
@@ -72,7 +92,13 @@ public sealed class SystemShutdownRepository(IDbConnectionFactory connectionFact
         return Math.Max(MinLivenessSeconds, (long)scan * MissedScansBeforeStale);
     }
 
-    public SystemShutdownView? Request(string? requestedBy)
+    public SystemShutdownView? Request(string? requestedBy) =>
+        WithLock(connection => RequestLocked(connection, requestedBy));
+
+    public SystemPauseView? Resume(string? resumedBy) =>
+        WithLock(connection => ResumeLocked(connection, resumedBy));
+
+    private T WithLock<T>(Func<IDbConnection, T> action)
     {
         using var connection = connectionFactory.CreateConnection();
         if (connection.State != ConnectionState.Open) connection.Open();
@@ -90,7 +116,7 @@ public sealed class SystemShutdownRepository(IDbConnectionFactory connectionFact
 
         try
         {
-            return RequestLocked(connection, requestedBy);
+            return action(connection);
         }
         finally
         {
@@ -114,10 +140,25 @@ public sealed class SystemShutdownRepository(IDbConnectionFactory connectionFact
                 }
             }
 
+            using (var active = Command(connection, transaction, ActivePauseSql))
+            {
+                if (active.ExecuteScalar() is not null)
+                {
+                    transaction.Rollback();
+                    return null;
+                }
+            }
+
             using (var insert = Command(connection, transaction,
                 "INSERT INTO `system_shutdown` (`requested_by`) VALUES (@by)", ("@by", (object?)requestedBy ?? DBNull.Value)))
             {
                 insert.ExecuteNonQuery();
+            }
+
+            using (var pause = Command(connection, transaction,
+                "INSERT INTO `system_pause` (`paused_by`) VALUES (@by)", ("@by", (object?)requestedBy ?? DBNull.Value)))
+            {
+                pause.ExecuteNonQuery();
             }
 
             SystemShutdownView? created;
@@ -138,6 +179,63 @@ public sealed class SystemShutdownRepository(IDbConnectionFactory connectionFact
             throw;
         }
     }
+
+    // The active pause is the newest row, and only when it has not been resumed.
+    private const string ActivePauseSql =
+        "SELECT `id` FROM `system_pause` WHERE `id` = (SELECT MAX(`id`) FROM `system_pause`) AND `resumed_at` IS NULL FOR UPDATE";
+
+    private SystemPauseView? ResumeLocked(IDbConnection connection, string? resumedBy)
+    {
+        using var transaction = connection.BeginTransaction();
+        try
+        {
+            object? id;
+            using (var active = Command(connection, transaction, ActivePauseSql))
+            {
+                id = active.ExecuteScalar();
+            }
+
+            if (id is null || id is DBNull)
+            {
+                transaction.Rollback();
+                return null;
+            }
+
+            using (var update = Command(connection, transaction,
+                "UPDATE `system_pause` SET `resumed_at` = NOW(6), `resumed_by` = @by WHERE `id` = @id",
+                ("@by", (object?)resumedBy ?? DBNull.Value), ("@id", id)))
+            {
+                update.ExecuteNonQuery();
+            }
+
+            using (var close = Command(connection, transaction,
+                "UPDATE `system_shutdown` SET `state` = 'restarted', `restarted_at` = NOW(6) WHERE `state` = 'requested'"))
+            {
+                close.ExecuteNonQuery();
+            }
+
+            SystemPauseView? resumed;
+            using (var select = Command(connection, transaction,
+                $"SELECT {PauseColumns} FROM `system_pause` WHERE `id` = @id", ("@id", id)))
+            using (var reader = select.ExecuteReader())
+            {
+                resumed = reader.Read() ? ReadPause(reader) : null;
+            }
+
+            if (resumed is null) throw new InvalidOperationException("The resumed pause has no row.");
+            transaction.Commit();
+            return resumed;
+        }
+        catch
+        {
+            try { transaction.Rollback(); } catch { /* already finished */ }
+            throw;
+        }
+    }
+
+    private static SystemPauseView ReadPause(IDataReader reader) => new(
+        reader.GetInt64(0), reader.GetDateTime(1), reader.IsDBNull(2) ? null : reader.GetString(2),
+        reader.IsDBNull(3) ? null : reader.GetDateTime(3), reader.IsDBNull(4) ? null : reader.GetString(4));
 
     private static SystemShutdownView Read(IDataReader reader) => new(
         reader.GetInt64(0), reader.GetDateTime(1), reader.IsDBNull(2) ? null : reader.GetString(2),
