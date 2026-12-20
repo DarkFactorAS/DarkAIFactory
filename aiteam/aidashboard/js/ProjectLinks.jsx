@@ -18,12 +18,14 @@ export default function ProjectLinks() {
 
   useEffect(() => {
     let cancelled = false;
+    let latestRequest = 0;
     const load = async () => {
+      const requestId = ++latestRequest;
       try {
         const data = await getProjects();
-        if (!cancelled) setProjects(Array.isArray(data) ? data : []);
+        if (!cancelled && requestId === latestRequest) setProjects(Array.isArray(data) ? data : []);
       } catch {
-        if (!cancelled) setProjects([]);
+        if (!cancelled && requestId === latestRequest) setProjects([]);
       }
     };
     load();
