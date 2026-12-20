@@ -12,7 +12,11 @@ namespace AiDashboard.Auth;
 /// the one configured in <c>Kestrel:Certificates:Default</c> (Path/Password, or the matching
 /// <c>Kestrel__Certificates__Default__*</c> environment variables); without one, a self-signed
 /// certificate is generated at startup, so the connection is encrypted but browsers warn once.
-/// A plain-HTTP request on the same port is redirected to https:// (<see cref="PlainHttpRedirect"/>).
+/// Plain HTTP is not redirected. When <c>Http:Port</c> is set, Kestrel also opens a plain-HTTP listener on
+/// that port (used in staging and production behind the Cloudflare tunnel); it must differ from
+/// <c>Https:Port</c>, otherwise startup fails. Login over that port requires a trusted
+/// <c>X-Forwarded-Proto: https</c> header (see <see cref="DashboardForwardedHeaders"/>), because
+/// <see cref="AuthEndpoints"/> refuses non-HTTPS login and the cookies are Secure-only.
 /// Development keeps the normal URLs (plain HTTP behind the Vite dev proxy).
 /// </summary>
 public static class DashboardHttps
@@ -20,6 +24,7 @@ public static class DashboardHttps
     public const int DefaultPort = 8080;
     public const string CertificatePathKey = "Kestrel:Certificates:Default:Path";
     public const string PortKey = "Https:Port";
+    public const string HttpPortKey = "Http:Port";
 
     public static WebApplicationBuilder UseDashboardHttps(this WebApplicationBuilder builder)
     {
@@ -29,15 +34,21 @@ public static class DashboardHttps
         }
 
         var port = builder.Configuration.GetValue(PortKey, DefaultPort);
+        var httpPort = builder.Configuration.GetValue<int?>(HttpPortKey);
+        if (httpPort == port)
+        {
+            throw new InvalidOperationException(
+                $"{HttpPortKey} and {PortKey} must differ, but both are {port}.");
+        }
+
         var hasConfiguredCertificate = !string.IsNullOrWhiteSpace(builder.Configuration[CertificatePathKey]);
         X509Certificate2? selfSigned = hasConfiguredCertificate ? null : CreateSelfSignedCertificate();
 
         builder.WebHost.ConfigureKestrel(options =>
+        {
             options.ListenAnyIP(port, listen =>
             {
                 listen.Protocols = HttpProtocols.Http1AndHttp2;
-                // Plain http:// on this port (e.g. Docker Desktop's port link) is redirected to https://.
-                listen.Use(PlainHttpRedirect.Middleware);
                 if (selfSigned is null)
                 {
                     listen.UseHttps();
@@ -46,7 +57,12 @@ public static class DashboardHttps
                 {
                     listen.UseHttps(selfSigned);
                 }
-            }));
+            });
+            if (httpPort is { } plainPort)
+            {
+                options.ListenAnyIP(plainPort, listen => listen.Protocols = HttpProtocols.Http1AndHttp2);
+            }
+        });
         return builder;
     }
 

@@ -448,9 +448,9 @@ the agent hides them too. Check keyboard focus on the icon, the logged-out view 
 
 Outside Development, Kestrel listens with TLS only, on port 8080 (`Https:Port` to change it), so
 the Docker container and the production deploy (`--publish <port>:8080`) are reached at
-`https://<host>:<port>`. A plain `http://` request to that port gets a 307 redirect to the same
-host, port and path over `https://` (`Providers/PlainHttpRedirect.cs`), so Docker Desktop's port
-link, which always opens `http://`, lands on the HTTPS dashboard. `aiteam/docker-compose.yml`
+`https://<host>:<port>`. Plain `http://` is not redirected. Set `Http:Port` to open an additional
+plain-HTTP listener (staging/production behind the Cloudflare tunnel); login over it needs a
+trusted `X-Forwarded-Proto: https`. It must differ from `Https:Port`, or startup fails. `aiteam/docker-compose.yml`
 sets `Https__Port: 443` and publishes it as 8281 (`https://localhost:8281`). The certificate comes from
 `Kestrel:Certificates:Default` (for example the environment variables
 `Kestrel__Certificates__Default__Path` and `Kestrel__Certificates__Default__Password` with a
