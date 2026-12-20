@@ -740,13 +740,27 @@ the same file aiagent builds its prompts from.
 ### System shutdown
 
 - `GET /api/system/shutdown` (public) returns `{ shutdown: { id, requestedAt, requestedBy, state, restartedAt } | null,
-  instances: [{ instance, startedAt, heartbeatAt, state }], agentsStopped }`. `instances` are the aiagent instances with a
-  heartbeat in the last 90 seconds that are not stopped; `agentsStopped` is true when the latest shutdown is `requested` and
-  no live instance started before it was requested. Times are UTC ISO strings. 500 `Unable to read the shutdown state.` on a
+  pause: { id, pausedAt, pausedBy, resumedAt, resumedBy } | null, instances: [{ instance, startedAt, heartbeatAt, state }],
+  agentsPaused }`. `instances` are the aiagent instances with a heartbeat in the last 90 seconds that are not stopped.
+  `agentsPaused` is true when the latest pause is active (`resumedAt` is null) and every live instance reports state
+  `Paused` (no live instances counts as true). Times are UTC ISO strings. 500 `Unable to read the shutdown state.` on a
   database error.
-- `POST /api/system/shutdown` (login required, no body) records a shutdown request by the logged-in user and returns 201
-  with the shutdown object; 409 `A shutdown is already in progress.` while one is `requested`; 500 `Unable to request a
-  shutdown.` on a database error. The dashboard only writes the request; it never touches Docker.
+- `POST /api/system/shutdown` (login required, no body) records a shutdown request and starts a pause (`system_pause` row) in
+  one transaction and returns 201 with the shutdown object; 409 `Agents are already paused.` while a request is `requested`
+  or a pause is active; 500 `Unable to request a shutdown.` on a database error.
+- `POST /api/system/resume` (login required, no body) ends the active pause (sets `resumed_at`/`resumed_by`) and closes the
+  pending shutdown request (`restarted`) in one transaction, and returns 200 with the pause object; 409 `Agents are not
+  paused.` when no pause is active; 500 `Unable to resume the agents.` on a database error.
+
+A shutdown is intended as a persistent pause: the active pause is the newest `system_pause` row with `resumed_at` NULL. Pause
+and resume serialize on the named lock `aidashboard.system_shutdown.request`, and all timestamps use the database clock. The
+dashboard never touches Docker.
+
+**Agent side not implemented yet.** Only the dashboard backend exists. The agent host does not read `system_pause`, reports
+only `Running`, `ShuttingDown` or `Stopped` (never `Paused`), and does not resume work when a pause is closed. Until the
+agent-side pause/resume handling and state transitions are added, a pause can be created but `agentsPaused` stays false while
+agents shut down, and `POST /api/system/resume` does not restart agent work. The persistent-pause behavior described above
+(agents drain, report `Paused` and keep running until resumed) is the planned contract, not current behavior.
 
 **Dashboard UI.** When logged in, the account menu has a **Shut down agents** button (power icon) above *Log out*. It opens a
 confirmation dialog ("Do you want to shut down the system? ...") with *Yes, shut down* and *Cancel*; an error from the server
