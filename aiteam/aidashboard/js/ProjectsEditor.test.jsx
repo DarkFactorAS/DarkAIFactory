@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({
   post: { ok: true, status: 201, json: async () => ({ key: "DFAI-9" }) },
 }));
 const projects = [
-  { id: 1, projectKey: "DFAI", jiraProjectKey: "", targetRepositoryUrl: "https://github.com/o/r.git", autoMerge: false },
+  { id: 1, projectKey: "DFAI", jiraProjectKey: "", targetRepositoryUrl: "https://github.com/o/r.git", autoMerge: false, websiteUrl: "https://dfai.example.com" },
   { id: 2, projectKey: "OPS", jiraProjectKey: "", targetRepositoryUrl: "https://github.com/o/s.git", autoMerge: false },
 ];
 
@@ -104,4 +104,46 @@ it("reloads the templates when they change", async () => {
     window.dispatchEvent(new Event(TASK_TEMPLATES_CHANGED_EVENT));
   });
   await waitFor(() => expect(screen.getAllByRole("option", { name: "Chore" }).length).toBe(2));
+});
+
+const writes = (method) => apiFetch.mock.calls.filter(([u, o]) => u.startsWith("/api/settings/projects") && o?.method === method);
+
+it("renders the Website URL input and the website as plain text", async () => {
+  render(<ProjectsEditor canEdit />);
+  await screen.findByText("DFAI");
+  const input = screen.getByLabelText("Website URL");
+  expect(input.getAttribute("type")).toBe("url");
+  expect(input.getAttribute("placeholder")).toBe("https://example.com");
+  expect(screen.getByText("Website: https://dfai.example.com")).toBeTruthy();
+  expect(screen.queryByText(/Website: $/)).toBeNull();
+});
+
+it("creates a project with the entered website URL", async () => {
+  render(<ProjectsEditor canEdit />);
+  await screen.findByText("DFAI");
+  fireEvent.change(screen.getByLabelText("Project key"), { target: { value: "NEW" } });
+  fireEvent.change(screen.getByLabelText("Repository URL"), { target: { value: "https://github.com/o/n.git" } });
+  fireEvent.change(screen.getByLabelText("Website URL"), { target: { value: " https://new.example.com " } });
+  fireEvent.click(screen.getByText("Add project"));
+  await waitFor(() => expect(writes("POST")).toHaveLength(1));
+  expect(JSON.parse(writes("POST")[0][1].body).websiteUrl).toBe("https://new.example.com");
+});
+
+it("pre-fills the website URL when editing and sends the changed value", async () => {
+  render(<ProjectsEditor canEdit />);
+  fireEvent.click(await screen.findByLabelText("Edit DFAI"));
+  expect(screen.getByLabelText("Website URL").value).toBe("https://dfai.example.com");
+  fireEvent.change(screen.getByLabelText("Website URL"), { target: { value: "https://changed.example.com" } });
+  fireEvent.click(screen.getByText("Save project"));
+  await waitFor(() => expect(writes("PUT")).toHaveLength(1));
+  expect(JSON.parse(writes("PUT")[0][1].body).websiteUrl).toBe("https://changed.example.com");
+});
+
+it("sends null when the website URL is empty", async () => {
+  render(<ProjectsEditor canEdit />);
+  fireEvent.click(await screen.findByLabelText("Edit OPS"));
+  expect(screen.getByLabelText("Website URL").value).toBe("");
+  fireEvent.click(screen.getByText("Save project"));
+  await waitFor(() => expect(writes("PUT")).toHaveLength(1));
+  expect(JSON.parse(writes("PUT")[0][1].body).websiteUrl).toBeNull();
 });

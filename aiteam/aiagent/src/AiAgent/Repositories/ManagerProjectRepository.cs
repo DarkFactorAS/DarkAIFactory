@@ -8,7 +8,7 @@ internal sealed class ManagerProjectRepository(IDbConnectionFactory connectionFa
     public IReadOnlyList<ManagerProject> GetProjects()
     {
         using var command = connectionFactory.CreateCommand(
-            "SELECT id, project_key, jira_project_key, target_repository_url, auto_merge FROM manager_projects ORDER BY id");
+            "SELECT id, project_key, jira_project_key, target_repository_url, auto_merge, website_url FROM manager_projects ORDER BY id");
         using var reader = command.ExecuteReader();
         var projects = new List<ManagerProject>();
         while (reader.Read())
@@ -20,7 +20,11 @@ internal sealed class ManagerProjectRepository(IDbConnectionFactory connectionFa
                 reader.GetBoolean(reader.GetOrdinal("auto_merge")),
                 reader.IsDBNull(reader.GetOrdinal("jira_project_key"))
                     ? null
-                    : reader.GetString(reader.GetOrdinal("jira_project_key"))));
+                    : reader.GetString(reader.GetOrdinal("jira_project_key")),
+                reader.IsDBNull(reader.GetOrdinal("website_url"))
+                    || string.IsNullOrWhiteSpace(reader.GetString(reader.GetOrdinal("website_url")))
+                    ? null
+                    : reader.GetString(reader.GetOrdinal("website_url")).Trim()));
         }
 
         return projects;
