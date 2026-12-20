@@ -11,6 +11,7 @@ import ProjectSelector from "./ProjectSelector.jsx";
 import FiltersSection from "./FiltersSection.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
 import CompletedTasks from "./CompletedTasks.jsx";
+import ProjectLinks from "./ProjectLinks.jsx";
 import { bumpVersion } from "./versionBump.js";
 import ActiveStatusesEditor from "./ActiveStatusesEditor.jsx";
 import StatusOrderEditor from "./StatusOrderEditor.jsx";
@@ -643,6 +644,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           <UsagePanel />
           <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion(bumpVersion)} />
           <CompletedTasks />
+          <ProjectLinks />
         </div>
       </main>
       )}
