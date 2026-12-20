@@ -15,7 +15,7 @@ namespace AiDashboard.Auth;
 /// Plain HTTP is not redirected. When <c>Http:Port</c> is set, Kestrel also opens a plain-HTTP listener on
 /// that port (used in staging and production behind the Cloudflare tunnel); it must differ from
 /// <c>Https:Port</c>, otherwise startup fails. Login over that port requires a trusted
-/// <c>X-Forwarded-Proto: https</c> header (see <see cref="DashboardForwardedHeaders"/>), because
+/// <c>X-Forwarded-Proto: https</c> header, because
 /// <see cref="AuthEndpoints"/> refuses non-HTTPS login and the cookies are Secure-only.
 /// Development keeps the normal URLs (plain HTTP behind the Vite dev proxy).
 /// </summary>
