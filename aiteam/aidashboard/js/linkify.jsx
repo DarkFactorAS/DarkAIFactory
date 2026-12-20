@@ -17,6 +17,9 @@ export function linkifyText(text) {
       const ch = url[url.length - 1];
       if (!TRAILING.has(ch)) break;
       if (ch === ")" && count(url, ")") <= count(url, "(")) break;
+      // Within a query string or fragment, trailing punctuation is ambiguous
+      // (e.g. `?q=hello!`), so keep it as part of the URL.
+      if (ch !== ")" && /[?#]/.test(url.slice(0, -1))) break;
       url = url.slice(0, -1);
     }
     if (url.length === 0) continue;
