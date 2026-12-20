@@ -161,9 +161,26 @@ test("model orbs still render when no project is selected (DFAI-676)", async () 
 });
 
 test("no model orbs or dock when the disabled providers request fails (DFAI-676)", async () => {
-  routes["/api/llm-providers/disabled"] = () => json({}, 500);
+  let resolveDisabled;
+  let disabledRequested = false;
+  const pendingDisabled = new Promise((resolve) => {
+    resolveDisabled = resolve;
+  });
+  routes["/api/llm-providers/disabled"] = async () => {
+    disabledRequested = true;
+    await pendingDisabled;
+    return json({}, 500);
+  };
   render(<App />);
   await screen.findByText("Parent task");
+  await waitFor(() => expect(disabledRequested).toBe(true));
+  await act(async () => {
+    resolveDisabled();
+    await pendingDisabled;
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
   expect(screen.queryByTestId("orbs")).toBeNull();
   expect(screen.queryByTestId("model-orbs-dock")).toBeNull();
 });
