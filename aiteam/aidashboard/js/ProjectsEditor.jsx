@@ -54,6 +54,7 @@ export default function ProjectsEditor({ canEdit }) {
   const [key, setKey] = useState("");
   const [jiraKey, setJiraKey] = useState("");
   const [url, setUrl] = useState("");
+  const [websiteUrl, setWebsiteUrl] = useState("");
   const [autoMerge, setAutoMerge] = useState(false);
   const { templates, createFromTemplate: createTask } = useTaskTemplates();
   const [selectedTemplates, setSelectedTemplates] = useState({});
@@ -116,14 +117,15 @@ export default function ProjectsEditor({ canEdit }) {
     }
     const wasEditing = editingId;
     const ok = await run(() =>
-      wasEditing === null ? createProject(key.trim(), jiraKey.trim(), url.trim(), autoMerge)
-        : updateProject(wasEditing, key.trim(), jiraKey.trim(), url.trim(), autoMerge),
+      wasEditing === null ? createProject(key.trim(), jiraKey.trim(), url.trim(), autoMerge, websiteUrl.trim())
+        : updateProject(wasEditing, key.trim(), jiraKey.trim(), url.trim(), autoMerge, websiteUrl.trim()),
     );
     if (ok) {
       setEditingId(null);
       setKey("");
       setJiraKey("");
       setUrl("");
+      setWebsiteUrl("");
       setAutoMerge(false);
     }
   }
@@ -133,6 +135,7 @@ export default function ProjectsEditor({ canEdit }) {
     setKey(project.projectKey);
     setJiraKey(project.jiraProjectKey ?? "");
     setUrl(project.targetRepositoryUrl);
+    setWebsiteUrl(project.websiteUrl ?? "");
     setAutoMerge(project.autoMerge === true);
     setConfirmingId(null);
     setError(null);
@@ -143,6 +146,7 @@ export default function ProjectsEditor({ canEdit }) {
     setKey("");
     setJiraKey("");
     setUrl("");
+    setWebsiteUrl("");
     setAutoMerge(false);
     setError(null);
   }
@@ -165,6 +169,11 @@ export default function ProjectsEditor({ canEdit }) {
                   <div className="break-all text-xs text-slate-500 dark:text-slate-400">
                     {project.targetRepositoryUrl}
                   </div>
+                  {project.websiteUrl && (
+                    <div className="break-all text-xs text-slate-500 dark:text-slate-400">
+                      Website: {project.websiteUrl}
+                    </div>
+                  )}
                   <div className="text-xs text-slate-500 dark:text-slate-400">
                     Auto merge: {project.autoMerge ? "on" : "off"}
                   </div>
@@ -285,6 +294,18 @@ export default function ProjectsEditor({ canEdit }) {
             onChange={(e) => setUrl(e.target.value)}
             className={inputClass}
             placeholder="https://github.com/org/repo.git"
+          />
+          <label className="block text-xs font-semibold" htmlFor="project-website-url-input">
+            Website URL
+          </label>
+          <input
+            id="project-website-url-input"
+            type="url"
+            value={websiteUrl}
+            maxLength={MAX_URL_LENGTH}
+            onChange={(e) => setWebsiteUrl(e.target.value)}
+            className={inputClass}
+            placeholder="https://example.com"
           />
           <label className="flex items-center gap-1 text-xs font-semibold" htmlFor="project-auto-merge-input">
             <input
