@@ -34,7 +34,7 @@ export function modelState(agents, provider, nowMs, pollMs = POLL_INTERVAL_MS) {
   return { state: online.length > 0 ? "idle" : "off", running: 0 };
 }
 
-export default function ModelOrbs({ agents, nowMs, theme, disabledProviders = [] }) {
+export default function ModelOrbs({ agents, nowMs, theme, disabledProviders = [], orbSize = 120 }) {
   const disabled = disabledProviders.map((p) => String(p).trim().toLowerCase());
   const models = MODELS.filter((m) => !disabled.includes(m.provider.toLowerCase()));
   if (models.length === 0) return null;
@@ -63,7 +63,7 @@ export default function ModelOrbs({ agents, nowMs, theme, disabledProviders = []
                   />
                 )}
               </div>
-              <Orb state={state} rgb={m.rgb} intensity={running} theme={theme} label={`${m.provider}: ${text}`} />
+              <Orb state={state} rgb={m.rgb} intensity={running} theme={theme} label={`${m.provider}: ${text}`} size={orbSize} />
             </div>
           );
         })}

@@ -6,7 +6,13 @@ vi.mock("recharts", () => {
   const Box = ({ children }) => <div>{children}</div>;
   return { Bar: () => null, BarChart: Box, Cell: () => null, Legend: () => null, Pie: Box, PieChart: Box, ResponsiveContainer: Box, Tooltip: () => null, XAxis: () => null, YAxis: () => null };
 });
-vi.mock("./ModelOrbs.jsx", () => ({ default: ({ disabledProviders }) => <div data-testid="orbs">{disabledProviders.length}</div> }));
+const orbsProps = vi.hoisted(() => []);
+vi.mock("./ModelOrbs.jsx", () => ({
+  default: (props) => {
+    orbsProps.push(props);
+    return <div data-testid="orbs">{props.disabledProviders.length}</div>;
+  },
+}));
 vi.mock("./UsagePanel.jsx", () => ({ default: () => <div data-testid="usage" /> }));
 
 import App, { formatPercent, legendLabel } from "./App.jsx";
@@ -22,6 +28,7 @@ const tasks = () => [
   { key: "DF-3", summary: "Backlog task", status: "Backlog", statusKey: "Backlog", labels: [], projectKey: "DF" },
 ];
 beforeEach(() => {
+  orbsProps.length = 0;
   window.localStorage.clear();
   authed = true;
   calls = [];
@@ -126,6 +133,56 @@ test("no backlog panel when no project is selected (DFAI-654)", async () => {
   toggles.forEach((b) => b.getAttribute("aria-pressed") === "true" && fireEvent.click(b));
   await waitFor(() => expect(screen.queryByTestId("backlog-panel")).toBeNull());
   expect(screen.queryByTestId("backlog-host")).toBeNull();
+});
+
+test("model orbs sit at the sticky bottom of the left column below the backlog (DFAI-676)", async () => {
+  render(<App />);
+  await screen.findByText("Parent task");
+  const backlogPanel = await screen.findByTestId("backlog-panel");
+  const left = screen.getByTestId("left-column");
+  const right = screen.getByTestId("right-column");
+  const dock = await screen.findByTestId("model-orbs-dock");
+  expect(within(left).getByTestId("orbs")).toBeTruthy();
+  expect(within(left).getByTestId("model-orbs-dock")).toBe(dock);
+  expect(within(right).queryByTestId("orbs")).toBeNull();
+  expect(backlogPanel.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(left.lastElementChild).toBe(dock);
+  for (const cls of ["sticky", "bottom-0", "mt-auto", "hidden", "xl:block"]) expect(dock.className).toContain(cls);
+  expect(orbsProps[orbsProps.length - 1].orbSize).toBe(80);
+});
+
+test("model orbs still render when no project is selected (DFAI-676)", async () => {
+  render(<App />);
+  await screen.findByText("Parent task");
+  const toggles = await screen.findAllByTestId("project-selector-toggle");
+  toggles.forEach((b) => b.getAttribute("aria-pressed") === "true" && fireEvent.click(b));
+  await waitFor(() => expect(screen.queryByTestId("backlog-panel")).toBeNull());
+  expect(within(screen.getByTestId("left-column")).getByTestId("orbs")).toBeTruthy();
+});
+
+test("no model orbs or dock when the disabled providers request fails (DFAI-676)", async () => {
+  let resolveDisabled;
+  let disabledRequested = false;
+  const pendingDisabled = new Promise((resolve) => {
+    resolveDisabled = resolve;
+  });
+  routes["/api/llm-providers/disabled"] = async () => {
+    disabledRequested = true;
+    await pendingDisabled;
+    return json({}, 500);
+  };
+  render(<App />);
+  await screen.findByText("Parent task");
+  await waitFor(() => expect(disabledRequested).toBe(true));
+  await act(async () => {
+    resolveDisabled();
+    await pendingDisabled;
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(screen.queryByTestId("orbs")).toBeNull();
+  expect(screen.queryByTestId("model-orbs-dock")).toBeNull();
 });
 
 test("only backlog tasks shows the other-tasks hint", async () => {
