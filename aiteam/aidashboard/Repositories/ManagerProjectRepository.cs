@@ -4,7 +4,7 @@ using DFCommonLib.DataAccess;
 
 namespace AiDashboard.Projects;
 
-public sealed record ManagerProjectView(long Id, string ProjectKey, string? JiraProjectKey, string TargetRepositoryUrl, bool AutoMerge);
+public sealed record ManagerProjectView(long Id, string ProjectKey, string? JiraProjectKey, string TargetRepositoryUrl, bool AutoMerge, string? WebsiteUrl);
 
 public enum ProjectWriteStatus { Ok, NotFound, Duplicate, Referenced, KeyChanged }
 
@@ -13,8 +13,8 @@ public sealed record ProjectWriteResult(ProjectWriteStatus Status, ManagerProjec
 public interface IManagerProjectRepository
 {
     IReadOnlyList<ManagerProjectView> List();
-    ProjectWriteResult Create(string projectKey, string? jiraProjectKey, string url, bool autoMerge);
-    ProjectWriteResult Update(long id, string projectKey, string? jiraProjectKey, string url, bool autoMerge);
+    ProjectWriteResult Create(string projectKey, string? jiraProjectKey, string url, bool autoMerge, string? websiteUrl);
+    ProjectWriteResult Update(long id, string projectKey, string? jiraProjectKey, string url, bool autoMerge, string? websiteUrl);
     ProjectWriteResult Delete(long id);
 }
 
@@ -27,19 +27,20 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
     {
         var result = new List<ManagerProjectView>();
         using var command = connectionFactory.CreateCommand(
-            "SELECT id, project_key, jira_project_key, target_repository_url, auto_merge FROM manager_projects ORDER BY project_key, id");
+            "SELECT id, project_key, jira_project_key, target_repository_url, auto_merge, website_url FROM manager_projects ORDER BY project_key, id");
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
             result.Add(new ManagerProjectView(
                 reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : NullIfEmpty(reader.GetString(2)),
-                reader.GetString(3), reader.GetBoolean(4)));
+                reader.GetString(3), reader.GetBoolean(4),
+                reader.IsDBNull(5) ? null : NullIfEmpty(reader.GetString(5))));
         }
 
         return result;
     }
 
-    public ProjectWriteResult Create(string projectKey, string? jiraProjectKey, string url, bool autoMerge)
+    public ProjectWriteResult Create(string projectKey, string? jiraProjectKey, string url, bool autoMerge, string? websiteUrl)
     {
         ProjectWriteResult result = new(ProjectWriteStatus.Ok);
         try
@@ -47,13 +48,14 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
             InTransaction((connection, transaction) =>
             {
                 Run(connection, transaction,
-                    "INSERT INTO manager_projects (project_key, jira_project_key, target_repository_url, auto_merge) VALUES (@key, @jiraKey, @url, @autoMerge)",
-                    ("@key", projectKey), ("@jiraKey", jiraProjectKey ?? string.Empty), ("@url", url), ("@autoMerge", autoMerge));
+                    "INSERT INTO manager_projects (project_key, jira_project_key, target_repository_url, auto_merge, website_url) VALUES (@key, @jiraKey, @url, @autoMerge, @websiteUrl)",
+                    ("@key", projectKey), ("@jiraKey", jiraProjectKey ?? string.Empty), ("@url", url), ("@autoMerge", autoMerge),
+                    ("@websiteUrl", (object?)websiteUrl ?? DBNull.Value));
                 using var command = connection.CreateCommand();
                 command.Transaction = transaction;
                 command.CommandText = "SELECT LAST_INSERT_ID()";
                 var id = Convert.ToInt64(command.ExecuteScalar());
-                result = new(ProjectWriteStatus.Ok, new ManagerProjectView(id, projectKey, NullIfEmpty(jiraProjectKey), url, autoMerge));
+                result = new(ProjectWriteStatus.Ok, new ManagerProjectView(id, projectKey, NullIfEmpty(jiraProjectKey), url, autoMerge, websiteUrl));
             });
         }
         catch (DbException ex) when (IsDuplicate(ex))
@@ -64,7 +66,7 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
         return result;
     }
 
-    public ProjectWriteResult Update(long id, string projectKey, string? jiraProjectKey, string url, bool autoMerge)
+    public ProjectWriteResult Update(long id, string projectKey, string? jiraProjectKey, string url, bool autoMerge, string? websiteUrl)
     {
         ProjectWriteResult result = new(ProjectWriteStatus.Ok);
         try
@@ -86,10 +88,11 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
                 }
 
                 Run(connection, transaction,
-                    "UPDATE manager_projects SET jira_project_key = @jiraKey, target_repository_url = @url, auto_merge = @autoMerge WHERE id = @id",
-                    ("@jiraKey", jiraProjectKey ?? string.Empty), ("@url", url), ("@autoMerge", autoMerge), ("@id", id));
+                    "UPDATE manager_projects SET jira_project_key = @jiraKey, target_repository_url = @url, auto_merge = @autoMerge, website_url = @websiteUrl WHERE id = @id",
+                    ("@jiraKey", jiraProjectKey ?? string.Empty), ("@url", url), ("@autoMerge", autoMerge),
+                    ("@websiteUrl", (object?)websiteUrl ?? DBNull.Value), ("@id", id));
                 result = new(ProjectWriteStatus.Ok,
-                    new ManagerProjectView(id, projectKey, NullIfEmpty(jiraProjectKey), url, autoMerge));
+                    new ManagerProjectView(id, projectKey, NullIfEmpty(jiraProjectKey), url, autoMerge, websiteUrl));
             });
         }
         catch (DbException ex) when (IsDuplicate(ex))
