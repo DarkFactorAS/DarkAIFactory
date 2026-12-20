@@ -155,6 +155,15 @@ public sealed class SystemShutdownRepository(IDbConnectionFactory connectionFact
                 insert.ExecuteNonQuery();
             }
 
+            // Capture the shutdown id before the pause insert changes LAST_INSERT_ID().
+            object? shutdownId;
+            using (var idCmd = Command(connection, transaction, "SELECT LAST_INSERT_ID()"))
+            {
+                shutdownId = idCmd.ExecuteScalar();
+            }
+
+            if (shutdownId is null || shutdownId is DBNull) throw new InvalidOperationException("The inserted shutdown has no id.");
+
             using (var pause = Command(connection, transaction,
                 "INSERT INTO `system_pause` (`paused_by`) VALUES (@by)", ("@by", (object?)requestedBy ?? DBNull.Value)))
             {
@@ -163,7 +172,7 @@ public sealed class SystemShutdownRepository(IDbConnectionFactory connectionFact
 
             SystemShutdownView? created;
             using (var select = Command(connection, transaction,
-                $"SELECT {Columns} FROM `system_shutdown` WHERE `id` = LAST_INSERT_ID()"))
+                $"SELECT {Columns} FROM `system_shutdown` WHERE `id` = @id", ("@id", shutdownId)))
             using (var reader = select.ExecuteReader())
             {
                 created = reader.Read() ? Read(reader) : null;
