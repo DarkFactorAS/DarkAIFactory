@@ -61,9 +61,10 @@ when the schema changes. The workflow:
 3. Stops the old containers (orchestrators first, found by the `darkfactor.aiagent.*` labels), starts
    `aiagent-runner-<environment>` and waits for `/health`, then starts `aiagent-<environment>-1..N`.
 
-The containers use `--restart on-failure`: Docker restarts them after a crash (non-zero exit), but they do not come
-back by themselves after a host or Docker daemon reboot; rerun the deploy workflow to start them again. A
-shutdown request from the dashboard only pauses them; it never makes the process exit.
+The containers use `--restart unless-stopped`: Docker restarts them after a crash and after a host or Docker daemon
+reboot. There is no retry cap, so crash loops show up in the dashboard's 90-second heartbeat liveness and in the
+deploy verification (which fails on a non-running container or a non-zero `RestartCount`). The dashboard's Pause only
+pauses the containers in place until Resume; it never makes the process exit.
 
 The config is deployed by `aiteam-deploy-config.yml` (AI Team - Deploy Config, which also writes the dbmigration
 and dashboard config; manual run per environment; a change to
