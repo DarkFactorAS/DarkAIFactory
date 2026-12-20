@@ -63,6 +63,101 @@ public sealed class ScrumMasterCapabilityTests
         return (closer, checkedUrls);
     }
 
+    private sealed class RecordingTracker(ITaskTracker inner, string? parentKey = null, bool failComment = false)
+        : ITaskTracker
+    {
+        public List<(string Key, string Text)> Comments { get; } = [];
+
+        public async Task<IReadOnlyList<TrackedIssue>> SearchAsync(TaskQuery query, CancellationToken ct) =>
+            (await inner.SearchAsync(query, ct)).Select(issue => issue with { ParentKey = parentKey }).ToList();
+        public Task<TrackedIssue> GetIssueAsync(string key, CancellationToken ct) => inner.GetIssueAsync(key, ct);
+        public Task<IReadOnlyList<string>> GetCommentsAsync(string key, CancellationToken ct) => inner.GetCommentsAsync(key, ct);
+        public Task AddLabelAsync(string key, string label, CancellationToken ct) => inner.AddLabelAsync(key, label, ct);
+        public Task RemoveLabelAsync(string key, string label, CancellationToken ct) => inner.RemoveLabelAsync(key, label, ct);
+        public Task AddBlockerLabelAsync(string key, string label, CancellationToken ct) => inner.AddBlockerLabelAsync(key, label, ct);
+        public Task RemoveBlockerLabelAsync(string key, string label, CancellationToken ct) => inner.RemoveBlockerLabelAsync(key, label, ct);
+        public Task AddCommentAsync(string key, string text, CancellationToken ct)
+        {
+            if (failComment)
+            {
+                throw new InvalidOperationException("comment failed");
+            }
+
+            Comments.Add((key, text));
+            return Task.CompletedTask;
+        }
+        public Task TransitionToAsync(string key, string status, CancellationToken ct) => inner.TransitionToAsync(key, status, ct);
+    }
+
+    private static async Task<(InMemoryTaskStore Store, RecordingTracker Tracker, IReadOnlyList<string> Closed)> CloseWithWebsite(
+        Func<string, string?>? resolve, string? parentKey = null, bool failComment = false, bool merged = true)
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1", TaskFlowSteps.InReview);
+        var prs = new FakePullRequests();
+        prs.Records.Add(new(1, "DFAI-1", "https://github.com/o/r", 1, "u1"));
+        var tracker = new RecordingTracker(new DbTaskTracker(store), parentKey, failComment);
+        var closer = new PullRequestCloser(tracker, prs, (_, _) => Task.FromResult(merged), null, resolve);
+        var closed = await closer.CloseMergedAsync("DFAI", TaskFlowSteps.InReview, TaskFlowSteps.Done, default);
+        return (store, tracker, closed);
+    }
+
+    [Fact]
+    public async Task MainTaskGetsTestLinkCommentWhenClosed()
+    {
+        var (store, tracker, closed) = await CloseWithWebsite(_ => "https://example.com");
+
+        Assert.Equal([("DFAI-1", TaskFlowSteps.Done)], store.Moves);
+        Assert.Equal(["DFAI-1"], closed);
+        Assert.Equal([("DFAI-1", "The changes can be tested at https://example.com after the next deploy.")], tracker.Comments);
+    }
+
+    [Fact]
+    public async Task SubTaskGetsNoTestLinkComment()
+    {
+        var (store, tracker, _) = await CloseWithWebsite(_ => "https://example.com", parentKey: "DFAI-0");
+
+        Assert.Equal([("DFAI-1", TaskFlowSteps.Done)], store.Moves);
+        Assert.Empty(tracker.Comments);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task NoUrlMeansNoComment(string? url)
+    {
+        var (store, tracker, _) = await CloseWithWebsite(_ => url);
+        Assert.Equal([("DFAI-1", TaskFlowSteps.Done)], store.Moves);
+        Assert.Empty(tracker.Comments);
+
+        (store, tracker, _) = await CloseWithWebsite(null);
+        Assert.Equal([("DFAI-1", TaskFlowSteps.Done)], store.Moves);
+        Assert.Empty(tracker.Comments);
+    }
+
+    [Fact]
+    public async Task CommentOrResolverFailureDoesNotBlockTheMove()
+    {
+        var (store, _, closed) = await CloseWithWebsite(_ => "https://example.com", failComment: true);
+        Assert.Equal([("DFAI-1", TaskFlowSteps.Done)], store.Moves);
+        Assert.Equal(["DFAI-1"], closed);
+
+        (store, _, closed) = await CloseWithWebsite(_ => throw new InvalidOperationException("resolver failed"));
+        Assert.Equal([("DFAI-1", TaskFlowSteps.Done)], store.Moves);
+        Assert.Equal(["DFAI-1"], closed);
+    }
+
+    [Fact]
+    public async Task NotFullyMergedTaskGetsNoComment()
+    {
+        var (store, tracker, closed) = await CloseWithWebsite(_ => "https://example.com", merged: false);
+
+        Assert.Empty(store.Moves);
+        Assert.Empty(closed);
+        Assert.Empty(tracker.Comments);
+    }
+
     [Fact]
     public async Task StoredMergedRowsAreNotCheckedOnGitHub()
     {
