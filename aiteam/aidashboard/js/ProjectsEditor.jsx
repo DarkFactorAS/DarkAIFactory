@@ -10,6 +10,8 @@ import { useTaskTemplates } from "./useTaskTemplates.js";
 
 const KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,254}$/;
 const MAX_URL_LENGTH = 2048;
+// Matches the server's MaxWebsiteUrlLength.
+const MAX_WEBSITE_URL_LENGTH = 512;
 
 // Client-side check matching the server rules. Returns an error message or null.
 export function validateProject(key, jiraKey, url) {
@@ -302,7 +304,7 @@ export default function ProjectsEditor({ canEdit }) {
             id="project-website-url-input"
             type="url"
             value={websiteUrl}
-            maxLength={MAX_URL_LENGTH}
+            maxLength={MAX_WEBSITE_URL_LENGTH}
             onChange={(e) => setWebsiteUrl(e.target.value)}
             className={inputClass}
             placeholder="https://example.com"
