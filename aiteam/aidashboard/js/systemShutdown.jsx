@@ -6,8 +6,14 @@ const ACK_KEY = "aidashboard.shutdownAcknowledged";
 const URL = "/api/system/shutdown";
 const RESUME_URL = "/api/system/resume";
 
+// The agent host does not yet implement pause/resume: it only handles the legacy shutdown request
+// and never reports a `Paused` state, and resuming cannot restart agents that have exited. Keep the
+// pause UI disabled until the agent-side implementation ships, otherwise the backend's
+// "empty live-instance list => agentsPaused" fallback would show "Paused" for exited agents.
+const PAUSE_RESUME_SUPPORTED = false;
+
 // An active pause has a pause record that has not been resumed yet.
-const isPaused = (pause) => !!pause && !pause.resumedAt;
+const isPaused = (pause) => PAUSE_RESUME_SUPPORTED && !!pause && !pause.resumedAt;
 
 const ShutdownContext = createContext({
   shutdown: null,
@@ -83,7 +89,13 @@ export function ShutdownProvider({ children }) {
   }, [refresh]);
 
   const value = useMemo(
-    () => ({ ...state, paused: isPaused(state.pause), requestShutdown, resume }),
+    () => ({
+      ...state,
+      agentsPaused: PAUSE_RESUME_SUPPORTED && state.agentsPaused,
+      paused: isPaused(state.pause),
+      requestShutdown,
+      resume,
+    }),
     [state, requestShutdown, resume],
   );
   return <ShutdownContext.Provider value={value}>{children}</ShutdownContext.Provider>;
