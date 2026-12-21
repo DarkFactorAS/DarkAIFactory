@@ -9,7 +9,6 @@ using AiDashboard.Rules;
 using AiDashboard.Stats;
 using AiDashboard.Tasks;
 using AiDashboard.Usage;
-using AiDashboard.Speech;
 using AiTeam.Configuration;
 using AiTeam.Tasks;
 using DFCommonLib.Config;
@@ -56,6 +55,7 @@ builder.Services.AddScoped<ITeamNameStore, TeamNameStore>();
 builder.Services.AddScoped<IWaitingAlertMinutesStore, WaitingAlertMinutesStore>();
 builder.Services.AddScoped<IStuckTaskMinutesStore, StuckTaskMinutesStore>();
 builder.Services.AddScoped<IReviewEnabledStore, ReviewEnabledStore>();
+builder.Services.AddScoped<ISpeechLanguageStore, SpeechLanguageStore>();
 builder.Services.AddScoped<WorkflowLabelRepository>();
 builder.Services.AddScoped<IAgentDefinitionRepository, AgentDefinitionRepository>();
 builder.Services.AddScoped<IAgentMetricsRepository, AgentMetricsRepository>();
@@ -72,10 +72,8 @@ builder.Services.AddHttpClient();
 builder.Services.AddScoped<ILlmUsageRepository, LlmUsageRepository>();
 builder.Services.AddScoped<IUsageService, UsageService>();
 builder.Services.AddScoped<ICopilotQuotaSource, CopilotQuotaSource>();
-builder.Services.AddSingleton(WhisperOptions.From(builder.Configuration));
 builder.Services.AddSingleton(AutoPauseOptions.From(builder.Configuration));
 builder.Services.AddHostedService<AiDashboard.Usage.ProviderAutoPauseService>();
-builder.Services.AddSingleton<IWhisperTranscriber, WhisperTranscriber>();
 builder.Services.AddScoped<ITaskStore, TaskStore>();
 builder.Services.AddScoped<IActiveAiTaskService>(services => new ActiveAiTaskService(
     services.GetRequiredService<ITaskStore>(),
@@ -172,7 +170,6 @@ TaskTemplateEndpoints.Map(app);
 CapabilityRuleEndpoints.Map(app);
 SystemShutdownEndpoints.Map(app);
 UsageEndpoints.Map(app);
-TranscribeEndpoints.Map(app);
 
 // SPA fallback (public: the app shows its login page); unknown /api routes stay 404.
 app.MapFallback(context =>

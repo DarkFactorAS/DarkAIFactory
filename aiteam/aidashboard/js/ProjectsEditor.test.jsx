@@ -147,3 +147,39 @@ it("sends null when the website URL is empty", async () => {
   await waitFor(() => expect(writes("PUT")).toHaveLength(1));
   expect(JSON.parse(writes("PUT")[0][1].body).websiteUrl).toBeNull();
 });
+
+it("allows editing the key and warns only when it changes", async () => {
+  render(<ProjectsEditor canEdit />);
+  fireEvent.click(await screen.findByLabelText("Edit DFAI"));
+  const input = screen.getByLabelText("Project key");
+  expect(input.readOnly).toBe(false);
+  expect(screen.queryByTestId("rename-warning")).toBeNull();
+  fireEvent.change(input, { target: { value: " newk " } });
+  expect(screen.getByTestId("rename-warning").textContent).toContain("DFAI-n becomes NEWK-n");
+  fireEvent.change(input, { target: { value: "DFAI" } });
+  expect(screen.queryByTestId("rename-warning")).toBeNull();
+});
+
+it("saves a renamed project with the new key and unchanged jira key", async () => {
+  render(<ProjectsEditor canEdit />);
+  fireEvent.click(await screen.findByLabelText("Edit DFAI"));
+  fireEvent.change(screen.getByLabelText("Project key"), { target: { value: "NEWK" } });
+  fireEvent.click(screen.getByText("Save project"));
+  await waitFor(() => expect(writes("PUT")).toHaveLength(1));
+  const body = JSON.parse(writes("PUT")[0][1].body);
+  expect(body.projectKey).toBe("NEWK");
+  expect(body.jiraProjectKey).toBeNull();
+});
+
+it("shows the Busy error of a rejected rename", async () => {
+  const busy = "System must be paused";
+  apiFetch.mockImplementationOnce(async () => ({ ok: true, status: 200, json: async () => projects }));
+  render(<ProjectsEditor canEdit />);
+  fireEvent.click(await screen.findByLabelText("Edit DFAI"));
+  fireEvent.change(screen.getByLabelText("Project key"), { target: { value: "NEWK" } });
+  const impl = apiFetch.getMockImplementation();
+  apiFetch.mockImplementation(async (url, options) =>
+    options?.method === "PUT" ? { ok: false, status: 409, json: async () => ({ error: busy }) } : impl(url, options));
+  fireEvent.click(screen.getByText("Save project"));
+  expect((await screen.findByRole("alert")).textContent).toContain(busy);
+});

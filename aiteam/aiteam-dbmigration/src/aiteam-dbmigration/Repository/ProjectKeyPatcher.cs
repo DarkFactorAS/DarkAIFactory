@@ -10,7 +10,7 @@ namespace dbmigration.Repository;
 /// table with a <c>project_key</c> column gets a cascading foreign key to <c>manager_projects(project_key)</c>.
 /// The database is shared with other schemas, so every patch names its tables directly instead of scanning
 /// information_schema for them, and uses local variables only: MySql.Data rejects session (<c>@</c>) variables unless
-/// the connection string allows user variables. Every patch is idempotent, so a fresh database (already created with the new schema) and a re-run change nothing.
+/// the connection string allows user variables. Patch 9 (DFAI-684) adds ON UPDATE CASCADE to those foreign keys for project renames. Every patch is idempotent, so a fresh database (already created with the new schema) and a re-run change nothing.
 /// </summary>
 public static class ProjectKeyPatcher
 {
@@ -93,7 +93,9 @@ public static class ProjectKeyPatcher
             DeleteOrphansSql(),
             // 6. FOREIGN KEY (project_key) REFERENCES manager_projects(project_key) ON DELETE CASCADE on every child
             // table, named directly. An existing non-cascading foreign key (legacy agent_projects) is replaced.
-            AddCascadingForeignKeysSql()
+            AddCascadingForeignKeysSql(),
+            // 9. (DFAI-684) ON UPDATE CASCADE, so renaming manager_projects.project_key does not fail with error 1451.
+            AddUpdateCascadeSql()
         ];
 
         for (var i = 0; i < patches.Length; i++)
@@ -144,6 +146,34 @@ public static class ProjectKeyPatcher
                 """;
         });
         return "BEGIN NOT ATOMIC\n" + string.Join("\n", blocks) + "\nEND";
+    }
+
+    /// <summary>True when <paramref name="table"/> has a foreign key to manager_projects(project_key) that cascades both delete and update.</summary>
+    private static string HasDeleteUpdateCascadeForeignKey(string table) =>
+        HasCascadingForeignKey(table).Replace("r.`DELETE_RULE` = 'CASCADE')", "r.`DELETE_RULE` = 'CASCADE' AND r.`UPDATE_RULE` = 'CASCADE')");
+
+    private static string AddUpdateCascadeSql()
+    {
+        var blocks = ChildTables.Select(table =>
+        {
+            var drop = LegacyForeignKeys.TryGetValue(table, out var legacy)
+                ? $"    ALTER TABLE `{table}` DROP FOREIGN KEY IF EXISTS `{legacy}`;\n"
+                : string.Empty;
+            return $"""
+            {drop}    IF NOT {HasDeleteUpdateCascadeForeignKey(table)} THEN
+                    ALTER TABLE `{table}` DROP FOREIGN KEY IF EXISTS `fk_{table}_project_key`;
+                    DELETE FROM `{table}` WHERE `project_key` IS NOT NULL
+                        AND NOT EXISTS (SELECT 1 FROM `manager_projects` m WHERE m.`project_key` = `{table}`.`project_key`);
+                    SET deleted = ROW_COUNT();
+                    IF deleted > 0 THEN
+                        INSERT INTO `project_key_migration_log` (`table_name`, `orphans_deleted`) VALUES ('{table}', deleted);
+                    END IF;
+                    ALTER TABLE `{table}` ADD CONSTRAINT `fk_{table}_project_key` FOREIGN KEY (`project_key`)
+                        REFERENCES `manager_projects` (`project_key`) ON DELETE CASCADE ON UPDATE CASCADE;
+                END IF;
+            """;
+        });
+        return "BEGIN NOT ATOMIC\n    DECLARE deleted BIGINT DEFAULT 0;\n" + string.Join("\n", blocks) + "\nEND";
     }
 
     private static string DeleteOrphansSql()

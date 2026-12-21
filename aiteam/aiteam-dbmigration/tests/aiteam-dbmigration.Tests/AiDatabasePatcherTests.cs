@@ -128,7 +128,7 @@ public sealed class AiDatabasePatcherTests
                 "patch:IntegrationSettingsStuckTask:2", "successful",
                 "init:ProjectKey"
             ]);
-            expectedCalls.AddRange(Enumerable.Range(1, 8)
+            expectedCalls.AddRange(Enumerable.Range(1, 9)
                 .SelectMany(number => new[] { $"patch:ProjectKey:{number}", "successful" }));
             expectedCalls.AddRange([
                 "init:StepEnteredAt",
@@ -141,7 +141,10 @@ public sealed class AiDatabasePatcherTests
                 "init:ManagerProjectWebsite",
                 "patch:ManagerProjectWebsite:1", "successful",
                 "init:IntegrationSettingsReviewEnabled",
-                "patch:IntegrationSettingsReviewEnabled:1", "successful"
+                "patch:IntegrationSettingsReviewEnabled:1", "successful",
+                "init:IntegrationSettingsSpeechLanguage",
+                "patch:IntegrationSettingsSpeechLanguage:1", "successful",
+                "patch:IntegrationSettingsSpeechLanguage:2", "successful"
             ]);
         }
 

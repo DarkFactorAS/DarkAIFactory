@@ -7,7 +7,7 @@ namespace AiDashboard.Tasks;
 public sealed record ManagerProjectRequest(string? ProjectKey, string? JiraProjectKey, string? TargetRepositoryUrl, bool AutoMerge = false,
     string? WebsiteUrl = null);
 
-// CRUD of the manager_projects table (project_key identity, optional jira_project_key). Listing is public (non-secret); writes require a session.
+// CRUD of the manager_projects table (project_key identity, optional jira_project_key; the key can be renamed while the system is paused). Listing is public (non-secret); writes require a session.
 public static partial class ManagerProjectEndpoints
 {
     public const int MaxUrlLength = 2048;
@@ -103,7 +103,7 @@ public static partial class ManagerProjectEndpoints
         {
             ProjectWriteStatus.NotFound => Results.NotFound(new { error = "Project not found." }),
             ProjectWriteStatus.Duplicate => Results.Conflict(new { error = "A project with this project key already exists." }),
-            ProjectWriteStatus.KeyChanged => Results.BadRequest(new { error = "The project key cannot be changed." }),
+            ProjectWriteStatus.Busy => Results.Conflict(new { error = "Pause the system and wait for running tasks to finish before renaming the project." }),
             ProjectWriteStatus.Referenced => Results.Conflict(new
             {
                 error = "The project still has plans; remove them first."
