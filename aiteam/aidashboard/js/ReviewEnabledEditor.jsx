@@ -56,7 +56,7 @@ export default function ReviewEnabledEditor() {
           GitHub review enabled
         </label>
       </div>
-      <p className="text-xs text-slate-500 dark:text-slate-400">Stores the shared GitHub review setting. It is not yet used by the review agent, so it does not currently change review or merge behavior.</p>
+      <p className="text-xs text-slate-500 dark:text-slate-400">Shared GitHub review setting used by the review agent. When disabled, review results no longer block automatic merges.</p>
       {error && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">
           {error}
