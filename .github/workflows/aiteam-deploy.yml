@@ -47,7 +47,8 @@ jobs:
     needs: [migrate]
     permissions:
       contents: read
-      packages: read
+      # write: nested build-images job pushes two images to GHCR
+      packages: write
       actions: write
     uses: ./.github/workflows/aiagent-deploy.yml
     with:
