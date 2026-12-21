@@ -51,7 +51,7 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
         string ReadClientOptional(string name) =>
             values.TryGetValue((client, name), out var value) ? value : string.Empty;
 
-        return new IntegrationSettings
+        var settings = new IntegrationSettings
         {
             PollIntervalSeconds = pollIntervalSeconds,
             Jira = new JiraSettings
@@ -80,6 +80,12 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
                 AgentModel = ReadClientOptional("Claude.AgentModel")
             }
         };
+
+        LogRedactor.RegisterSecret(settings.Jira.JiraApiToken);
+        LogRedactor.RegisterSecret(settings.GitHub.AgentGitHubToken);
+        LogRedactor.RegisterSecret(settings.GitHub.GitHubRepositoryToken);
+        LogRedactor.RegisterSecret(settings.Claude.AnthropicApiKey);
+        return settings;
     }
 
     private static void ValidateClient(string client)
