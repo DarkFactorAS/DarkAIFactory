@@ -163,7 +163,15 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
         var paused = latestPauseId is not null && Count(connection, transaction,
             "SELECT COUNT(*) FROM system_pause WHERE id = @pauseId AND resumed_at IS NULL",
             ("@pauseId", latestPauseId.Value)) == 1;
-        if (!paused || Count(connection, transaction,
+        // The row lock above does not stop agents from admitting runs (AgentHost reads the pause without it). An
+        // agent only reports 'Paused' once it has observed the pause and its loops have ended, so any live instance
+        // still 'Running' or 'ShuttingDown' (heartbeat within 90 s, the same liveness rule the agents use) could
+        // still start a run on the old key; refuse until every live instance has settled into 'Paused'.
+        if (!paused
+            || Count(connection, transaction,
+                "SELECT COUNT(*) FROM agent_instances WHERE state IN ('Running', 'ShuttingDown') " +
+                "AND heartbeat_at >= NOW(6) - INTERVAL 90 SECOND") > 0
+            || Count(connection, transaction,
                 "SELECT COUNT(*) FROM agent_runs WHERE finished_at IS NULL AND issue_key REGEXP @activePattern",
                 ("@activePattern", activePattern)) > 0)
         {
