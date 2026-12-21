@@ -9,6 +9,8 @@ vi.mock("./agentApi.js", () => ({
   saveStuckTaskMinutes: vi.fn(),
   getReviewEnabled: vi.fn(),
   saveReviewEnabled: vi.fn(),
+  getSpeechLanguage: vi.fn(),
+  saveSpeechLanguage: vi.fn(),
   saveTeamName: vi.fn(),
   getTeamName: vi.fn(),
 }));
@@ -30,14 +32,15 @@ afterEach(cleanup);
 
 // App is too heavy to render here, so the config block is checked in two parts:
 // the App source declares the sections in the expected order, and the editors render with the expected inputs.
-it("App.jsx declares Team name, Alerts and GitHub review first on the config page", () => {
+it("App.jsx declares Team name, Alerts, GitHub review and Speech first on the config page", () => {
   const src = readFileSync("js/App.jsx", "utf8");
   const block = src.slice(src.indexOf('activePage === "config" && ('));
   const ids = [...block.matchAll(/testId="(config-section-[a-z-]+)"/g)].map((m) => m[1]);
-  expect(ids.slice(0, 4)).toEqual([
+  expect(ids.slice(0, 5)).toEqual([
     "config-section-team-name",
     "config-section-alerts",
     "config-section-github-review",
+    "config-section-speech",
     "config-section-active-statuses",
   ]);
 });
