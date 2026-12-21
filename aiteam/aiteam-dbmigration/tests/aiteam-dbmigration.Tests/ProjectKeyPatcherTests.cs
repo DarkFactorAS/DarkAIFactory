@@ -13,7 +13,21 @@ public sealed class ProjectKeyPatcherTests
         Assert.True(ProjectKeyPatcher.Run(patcher));
 
         Assert.Equal("ProjectKey", patcher.System);
-        Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8], patcher.PatchIds);
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8, 9], patcher.PatchIds);
+    }
+
+    [Fact]
+    public void Patcher_AddsUpdateCascadeOnce()
+    {
+        var sql = Sql();
+
+        Assert.Contains("ON DELETE CASCADE ON UPDATE CASCADE", sql[8]);
+        Assert.Contains("`UPDATE_RULE` = 'CASCADE'", sql[8]);
+        Assert.Contains("DROP FOREIGN KEY IF EXISTS `fk_agent_projects_manager_project`", sql[8]);
+        Assert.Contains("ADD CONSTRAINT `fk_agent_projects_project_key`", sql[8]);
+        Assert.Contains("ADD CONSTRAINT `fk_agent_tasks_project_key`", sql[8]);
+        Assert.DoesNotContain("CURSOR", sql[8]);
+        Assert.DoesNotContain("EXECUTE IMMEDIATE", sql[8]);
     }
 
     [Fact]

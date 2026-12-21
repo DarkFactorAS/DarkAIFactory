@@ -8,7 +8,7 @@ import {
 } from "./agentApi.js";
 import { useTaskTemplates } from "./useTaskTemplates.js";
 
-const KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,254}$/;
+const KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
 const MAX_URL_LENGTH = 2048;
 // Matches the server's MaxWebsiteUrlLength.
 const MAX_WEBSITE_URL_LENGTH = 512;
@@ -109,6 +109,13 @@ export default function ProjectsEditor({ canEdit }) {
       setBusy(false);
     }
   }
+
+  const originalKey = editingId === null ? null : projects.find((p) => p.id === editingId)?.projectKey;
+  const newKey = key.trim().toUpperCase();
+  const renameWarning =
+    originalKey && newKey && newKey !== originalKey
+      ? `Renaming changes all task keys (${originalKey}-n becomes ${newKey}-n). Git branches, pull requests and text in comments keep the old key. The system must be paused and no tasks may be running.`
+      : null;
 
   async function submit(event) {
     event.preventDefault();
@@ -269,12 +276,16 @@ export default function ProjectsEditor({ canEdit }) {
           <input
             id="project-key-input"
             value={key}
-            readOnly={editingId !== null}
-            maxLength={255}
+            maxLength={64}
             onChange={(e) => setKey(e.target.value)}
             className={inputClass}
             placeholder="ABC"
           />
+          {renameWarning && (
+            <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="rename-warning">
+              {renameWarning}
+            </p>
+          )}
           <label className="block text-xs font-semibold" htmlFor="project-jira-key-input">
             Jira key
           </label>
