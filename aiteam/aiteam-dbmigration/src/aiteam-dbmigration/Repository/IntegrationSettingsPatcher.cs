@@ -308,4 +308,44 @@ public static class IntegrationSettingsPatcher
             """);
         return patcher.Successful();
     }
+
+    // DFAI-701: Dashboard.SpeechLanguage (BCP 47 Web Speech language for the mic; nb-NO or en-US; default nb-NO). Runs after RunStuckTaskMinutes, which owns the previous ck_settings_scope constraint.
+    public static bool RunSpeechLanguage(IDBPatcher patcher)
+    {
+        const string system = "IntegrationSettingsSpeechLanguage";
+        patcher.Init(system);
+        patcher.Patch(system, 1,
+            """
+            ALTER TABLE `settings`
+                DROP CONSTRAINT `ck_settings_scope`,
+                ADD CONSTRAINT `ck_settings_scope` CHECK (
+                    (`client` = 'shared' AND `name` NOT IN
+                        ('GitHub.GitHubRepositoryToken', 'Claude.AnthropicApiKey', 'Claude.AgentModel',
+                         'GitHub.AgentModel', 'Jira.JiraPickupLabel', 'Jira.JiraAnalyzedLabel',
+                         'Dashboard.AiLabels', 'Dashboard.ActiveStatuses', 'Dashboard.CardLabels', 'Dashboard.TeamName',
+                         'Dashboard.WaitingAlertMinutes', 'Dashboard.StatusOrder', 'Dashboard.StuckTaskMinutes',
+                         'Dashboard.SpeechLanguage'))
+                    OR
+                    (`client` = 'aidashboard' AND `name` IN
+                        ('Dashboard.AiLabels', 'Dashboard.ActiveStatuses', 'Dashboard.CardLabels',
+                         'Dashboard.TeamName', 'Dashboard.WaitingAlertMinutes', 'Dashboard.StatusOrder',
+                         'Dashboard.StuckTaskMinutes', 'Dashboard.SpeechLanguage'))
+                    OR
+                    (`client` = 'aiagent' AND `name` IN
+                        ('GitHub.GitHubRepositoryToken', 'Claude.AnthropicApiKey'))
+                )
+            """);
+        if (!patcher.Successful())
+        {
+            return false;
+        }
+
+        patcher.Patch(system, 2,
+            """
+            INSERT INTO `settings` (`client`, `name`, `value`) VALUES
+                ('aidashboard', 'Dashboard.SpeechLanguage', 'nb-NO')
+            ON DUPLICATE KEY UPDATE `value` = `settings`.`value`
+            """);
+        return patcher.Successful();
+    }
 }
