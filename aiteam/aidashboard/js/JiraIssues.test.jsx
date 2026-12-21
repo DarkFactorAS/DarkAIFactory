@@ -145,7 +145,7 @@ test("useJiraBaseUrl loads once and resets after failure", async () => {
   expect(request).toHaveBeenCalledTimes(2);
 });
 
-test("DFAI-686 narrow screen locks the panel collapsed even when saved expanded", () => {
+test("DFAI-692 narrow screen locks the panel collapsed even when saved expanded", () => {
   mockMatchMedia(true);
   render(<JiraIssuesPanel tasksVersion={0} />);
   const toggle = screen.getByTestId("jira-issues-toggle");
@@ -155,7 +155,7 @@ test("DFAI-686 narrow screen locks the panel collapsed even when saved expanded"
   expect(screen.getByTestId("jira-issues-body").hidden).toBe(true);
 });
 
-test("DFAI-686 narrow screen click does nothing and never writes storage", () => {
+test("DFAI-692 narrow screen click does nothing and never writes storage", () => {
   mockMatchMedia(true);
   render(<JiraIssuesPanel tasksVersion={0} />);
   fireEvent.click(screen.getByTestId("jira-issues-toggle"));
@@ -169,7 +169,7 @@ test("DFAI-686 narrow screen click does nothing and never writes storage", () =>
   expect(window.localStorage.getItem(JIRA_PANEL_COLLAPSED_STORAGE_KEY)).toBeNull();
 });
 
-test("DFAI-686 wide screen expands and collapses and writes storage", () => {
+test("DFAI-692 wide screen expands and collapses and writes storage", () => {
   mockMatchMedia(false);
   window.localStorage.clear();
   render(<JiraIssuesPanel tasksVersion={0} />);
@@ -184,7 +184,7 @@ test("DFAI-686 wide screen expands and collapses and writes storage", () => {
   expect(window.localStorage.getItem(JIRA_PANEL_COLLAPSED_STORAGE_KEY)).toBe("true");
 });
 
-test("DFAI-686 going from narrow to wide shows the saved expanded state", () => {
+test("DFAI-692 going from narrow to wide shows the saved expanded state", () => {
   const { listeners } = mockMatchMedia(true);
   render(<JiraIssuesPanel tasksVersion={0} />);
   expect(screen.getByTestId("jira-issues-toggle").getAttribute("aria-expanded")).toBe("false");
