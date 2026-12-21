@@ -6,7 +6,7 @@ namespace AiDashboard.Projects;
 
 public sealed record ManagerProjectView(long Id, string ProjectKey, string? JiraProjectKey, string TargetRepositoryUrl, bool AutoMerge, string? WebsiteUrl);
 
-public enum ProjectWriteStatus { Ok, NotFound, Duplicate, Referenced, KeyChanged }
+public enum ProjectWriteStatus { Ok, NotFound, Duplicate, Referenced, Busy }
 
 public sealed record ProjectWriteResult(ProjectWriteStatus Status, ManagerProjectView? Project = null);
 
@@ -15,10 +15,12 @@ public interface IManagerProjectRepository
     IReadOnlyList<ManagerProjectView> List();
     ProjectWriteResult Create(string projectKey, string? jiraProjectKey, string url, bool autoMerge, string? websiteUrl);
     ProjectWriteResult Update(long id, string projectKey, string? jiraProjectKey, string url, bool autoMerge, string? websiteUrl);
+    ProjectWriteResult Rename(long id, string newKey);
     ProjectWriteResult Delete(long id);
 }
 
-// Maintains the manager_projects table. project_key is the identity (unique, immutable); jira_project_key is optional
+// Maintains the manager_projects table. project_key is the identity (unique); it can be renamed
+// (with a cascading rewrite of task keys) only while the system is paused and no run is in progress (DFAI-684); jira_project_key is optional
 // and stored as an empty string when absent. Child tables keyed by project_key are removed by the database cascade;
 // agent_plans is referenced by id, so deleting a project that still has plans reports Referenced.
 public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFactory) : IManagerProjectRepository
@@ -73,18 +75,22 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
         {
             InTransaction((connection, transaction) =>
             {
-                var oldKey = ScalarString(connection, transaction,
+                var existing = ScalarString(connection, transaction,
                     "SELECT project_key FROM manager_projects WHERE id = @id FOR UPDATE", ("@id", id));
-                if (oldKey is null)
+                if (existing is null)
                 {
                     result = new(ProjectWriteStatus.NotFound);
                     return;
                 }
 
-                if (!string.Equals(oldKey, projectKey, StringComparison.Ordinal))
+                if (!string.Equals(existing, projectKey, StringComparison.Ordinal))
                 {
-                    result = new(ProjectWriteStatus.KeyChanged);
-                    return;
+                    RenameCore(connection, transaction, id, projectKey, out var status);
+                    if (status != ProjectWriteStatus.Ok)
+                    {
+                        result = new(status);
+                        return;
+                    }
                 }
 
                 Run(connection, transaction,
@@ -101,6 +107,141 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
         }
 
         return result;
+    }
+
+    public ProjectWriteResult Rename(long id, string newKey)
+    {
+        ProjectWriteResult result = new(ProjectWriteStatus.Ok);
+        try
+        {
+            InTransaction((connection, transaction) =>
+            {
+                var view = RenameCore(connection, transaction, id, newKey, out var status);
+                result = new(status, view);
+            });
+        }
+        catch (DbException ex) when (IsDuplicate(ex))
+        {
+            return new(ProjectWriteStatus.Duplicate);
+        }
+
+        return result;
+    }
+
+    // Patterns are safe to build by concatenation: keys are validated against ^[A-Z][A-Z0-9_]{0,63}$ and are always
+    // passed as parameters. Nothing is written before the NotFound/Busy/Duplicate checks have passed.
+    private static ManagerProjectView? RenameCore(
+        IDbConnection connection, IDbTransaction transaction, long id, string newKey, out ProjectWriteStatus status)
+    {
+        var oldKey = ScalarString(connection, transaction,
+            "SELECT project_key FROM manager_projects WHERE id = @id FOR UPDATE", ("@id", id));
+        if (oldKey is null)
+        {
+            status = ProjectWriteStatus.NotFound;
+            return null;
+        }
+
+        if (string.Equals(oldKey, newKey, StringComparison.Ordinal))
+        {
+            status = ProjectWriteStatus.Ok;
+            return SelectView(connection, transaction, id);
+        }
+
+        var oldPattern = "^" + oldKey + "-[0-9]+$";
+        // Runs may be recorded under the project's Jira key rather than the dashboard key.
+        var jiraKey = ScalarString(connection, transaction,
+            "SELECT jira_project_key FROM manager_projects WHERE id = @id", ("@id", id));
+        var activePattern = !string.IsNullOrEmpty(jiraKey) && System.Text.RegularExpressions.Regex.IsMatch(jiraKey, "^[A-Za-z][A-Za-z0-9_]*$")
+            ? "^(" + oldKey + "|" + jiraKey + ")-[0-9]+$"
+            : oldPattern;
+        var newPattern = "^" + newKey + "-[0-9]+$";
+
+        // Lock the latest pause row for the whole transaction (locking read sees the latest committed state), so a
+        // concurrent Resume must wait until the rename commits instead of letting agents start mid-rewrite.
+        var latestPauseId = NullableLong(connection, transaction,
+            "SELECT id FROM system_pause ORDER BY id DESC LIMIT 1 FOR UPDATE");
+        var paused = latestPauseId is not null && Count(connection, transaction,
+            "SELECT COUNT(*) FROM system_pause WHERE id = @pauseId AND resumed_at IS NULL",
+            ("@pauseId", latestPauseId.Value)) == 1;
+        if (!paused || Count(connection, transaction,
+                "SELECT COUNT(*) FROM agent_runs WHERE finished_at IS NULL AND issue_key REGEXP @activePattern",
+                ("@activePattern", activePattern)) > 0)
+        {
+            status = ProjectWriteStatus.Busy;
+            return null;
+        }
+
+        if (Count(connection, transaction,
+                "SELECT COUNT(*) FROM manager_projects WHERE project_key = @new AND id <> @id",
+                ("@new", newKey), ("@id", id)) > 0
+            || Count(connection, transaction,
+                "SELECT COUNT(*) FROM agent_tasks WHERE task_key REGEXP @newPattern", ("@newPattern", newPattern)) > 0)
+        {
+            status = ProjectWriteStatus.Duplicate;
+            return null;
+        }
+
+        // The foreign-key cascade updates agent_projects and agent_tasks.project_key.
+        Run(connection, transaction, "UPDATE manager_projects SET project_key = @new WHERE id = @id",
+            ("@new", newKey), ("@id", id));
+
+        // project_key is independent of jira_project_key, so only keys of local tasks (rows in agent_tasks) are
+        // rewritten in the referencing tables; Jira keys are left alone. agent_tasks is updated last so the
+        // referencing tables can still be matched against the old task keys.
+        foreach (var (table, column) in new[]
+                 {
+                     ("agent_pull_requests", "jira_key"), ("agent_plans", "jira_key"),
+                     ("agent_runs", "issue_key")
+                 })
+        {
+            Run(connection, transaction,
+                $"UPDATE {table} SET {column} = CONCAT(@new, SUBSTRING({column}, CHAR_LENGTH(@old) + 1)) " +
+                $"WHERE {column} REGEXP @oldPattern " +
+                $"AND {column} IN (SELECT task_key FROM agent_tasks WHERE task_key REGEXP @oldPattern)",
+                ("@new", newKey), ("@old", oldKey), ("@oldPattern", oldPattern));
+        }
+
+        Run(connection, transaction,
+            "UPDATE agent_tasks SET task_key = CONCAT(@new, SUBSTRING(task_key, CHAR_LENGTH(@old) + 1)) WHERE task_key REGEXP @oldPattern",
+            ("@new", newKey), ("@old", oldKey), ("@oldPattern", oldPattern));
+
+        var oldCounter = NullableLong(connection, transaction,
+            "SELECT last_number FROM task_key_counters WHERE project_key = @key FOR UPDATE", ("@key", oldKey));
+        if (oldCounter is not null)
+        {
+            Run(connection, transaction,
+                "INSERT INTO task_key_counters (project_key, last_number) VALUES (@new, @last) " +
+                "ON DUPLICATE KEY UPDATE last_number = GREATEST(last_number, VALUES(last_number))",
+                ("@new", newKey), ("@last", oldCounter.Value));
+            Run(connection, transaction, "DELETE FROM task_key_counters WHERE project_key = @key", ("@key", oldKey));
+        }
+
+        status = ProjectWriteStatus.Ok;
+        return SelectView(connection, transaction, id);
+    }
+
+    private static ManagerProjectView? SelectView(IDbConnection connection, IDbTransaction transaction, long id)
+    {
+        using var command = Build(connection, transaction,
+            "SELECT id, project_key, jira_project_key, target_repository_url, auto_merge, website_url FROM manager_projects WHERE id = @id",
+            [("@id", id)]);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read())
+        {
+            return null;
+        }
+
+        return new ManagerProjectView(
+            reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : NullIfEmpty(reader.GetString(2)),
+            reader.GetString(3), reader.GetBoolean(4), reader.IsDBNull(5) ? null : NullIfEmpty(reader.GetString(5)));
+    }
+
+    private static long? NullableLong(
+        IDbConnection connection, IDbTransaction transaction, string sql, params (string Name, object Value)[] values)
+    {
+        using var command = Build(connection, transaction, sql, values);
+        var value = command.ExecuteScalar();
+        return value is null or DBNull ? null : Convert.ToInt64(value);
     }
 
     public ProjectWriteResult Delete(long id)
