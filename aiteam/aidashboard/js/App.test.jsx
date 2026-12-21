@@ -14,10 +14,6 @@ vi.mock("./ModelOrbs.jsx", () => ({
   },
 }));
 vi.mock("./UsagePanel.jsx", () => ({ default: () => <div data-testid="usage" /> }));
-vi.mock("./JiraIssues.jsx", async () => {
-  const actual = await vi.importActual("./JiraIssues.jsx");
-  return { ...actual, default: () => <div data-testid="jira-issues-panel" /> };
-});
 
 import App, { formatPercent, legendLabel } from "./App.jsx";
 
@@ -290,7 +286,12 @@ test("agent polling keeps the clock moving and recovers after errors", async () 
   expect(calls.filter((c) => c === "GET /api/agents").length).toBeGreaterThan(2);
 });
 
+const enableJira = () => {
+  routes["/api/jira/issues"] = () => json({ enabled: true, issues: [{ key: "DF-100", summary: "Open issue", status: "To Do", url: "http://j/browse/DF-100" }] });
+};
+
 test("Jira issues panel is in the left column, not the right (DFAI-686)", async () => {
+  enableJira();
   render(<App />);
   await screen.findByText("Parent task");
   const panel = await screen.findByTestId("jira-issues-panel");
@@ -299,6 +300,7 @@ test("Jira issues panel is in the left column, not the right (DFAI-686)", async 
 });
 
 test("Jira issues panel sits between the backlog and the model orbs dock (DFAI-686)", async () => {
+  enableJira();
   render(<App />);
   await screen.findByText("Parent task");
   const backlog = await screen.findByTestId("backlog-panel");
@@ -308,11 +310,14 @@ test("Jira issues panel sits between the backlog and the model orbs dock (DFAI-6
   expect(panel.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
-test("Jira issues panel still renders in the left column with no project selected (DFAI-686)", async () => {
+test("Jira issues panel is hidden in the left column once no project is selected (DFAI-686)", async () => {
+  enableJira();
   render(<App />);
   await screen.findByText("Parent task");
+  await screen.findByTestId("jira-issues-panel");
   const toggles = await screen.findAllByTestId("project-selector-toggle");
   toggles.forEach((b) => b.getAttribute("aria-pressed") === "true" && fireEvent.click(b));
   await waitFor(() => expect(screen.queryByTestId("backlog-panel")).toBeNull());
-  expect(within(screen.getByTestId("left-column")).getByTestId("jira-issues-panel")).toBeTruthy();
+  await waitFor(() => expect(screen.queryByTestId("jira-issues-panel")).toBeNull());
+  expect(within(screen.getByTestId("left-column")).queryByTestId("jira-issues-panel")).toBeNull();
 });
