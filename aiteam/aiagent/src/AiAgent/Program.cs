@@ -183,6 +183,8 @@ else
             .Select(project => project.ProjectKey)
             .ToHashSet(StringComparer.OrdinalIgnoreCase),
         TimeSpan.FromSeconds(Math.Max(1, pollSeconds)));
+    var reviewEnabled = new CachedReviewEnabled(
+        () => new IntegrationSettingsRepository(connectionFactory).LoadReviewEnabled(), TimeSpan.FromSeconds(60));
     capabilities = capabilities.Append(new ReviewCapability(
         gitHubOptions,
         new AgentPullRequestRepository(connectionFactory),
@@ -192,7 +194,8 @@ else
         createTaskTracker: () => new DbTaskTracker(taskStore),
         recorder: runRecorder,
         plans: new AgentPlanRepository(connectionFactory),
-        isAutoMergeEnabled: key => autoMergeKeys.Get().Contains(key)));
+        isAutoMergeEnabled: key => autoMergeKeys.Get().Contains(key),
+        isReviewEnabled: () => reviewEnabled.Get()));
     capabilities = capabilities.Append(new MergeCapability(
         gitHubOptions,
         new AgentPullRequestRepository(connectionFactory),
@@ -241,6 +244,36 @@ internal sealed class CachedAutoMergeKeys(Func<HashSet<string>> load, TimeSpan l
                 loadedAtUtc = DateTime.UtcNow;
             }
             return keys;
+        }
+    }
+}
+
+/// <summary>Caches the global GitHub.ReviewEnabled setting; any failure counts as enabled.</summary>
+internal sealed class CachedReviewEnabled(Func<bool> load, TimeSpan lifetime)
+{
+    private readonly object gate = new();
+    private bool value = true;
+    private DateTime loadedAtUtc = DateTime.MinValue;
+
+    public bool Get()
+    {
+        lock (gate)
+        {
+            if (DateTime.UtcNow - loadedAtUtc >= lifetime)
+            {
+                try
+                {
+                    value = load();
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    DFLogger.LogOutput(DFLogLevel.WARNING, "Review",
+                        $"could not read GitHub.ReviewEnabled; review is treated as enabled: {exception.Message}");
+                    value = true;
+                }
+                loadedAtUtc = DateTime.UtcNow;
+            }
+            return value;
         }
     }
 }

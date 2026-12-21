@@ -20,6 +20,7 @@ import CardLabelsEditor from "./CardLabelsEditor.jsx";
 import AiLabelsEditor from "./AiLabelsEditor.jsx";
 import TeamNameEditor from "./TeamNameEditor.jsx";
 import AlertThresholdsEditor from "./AlertThresholdsEditor.jsx";
+import ReviewEnabledEditor from "./ReviewEnabledEditor.jsx";
 import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
 import { pageForAuthState, pageRequiresLogin } from "./navPages.js";
@@ -582,6 +583,9 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
               </CollapsibleSection>
               <CollapsibleSection title="Alerts" testId="config-section-alerts">
                 <AlertThresholdsEditor />
+              </CollapsibleSection>
+              <CollapsibleSection title="GitHub review" testId="config-section-github-review">
+                <ReviewEnabledEditor />
               </CollapsibleSection>
               <CollapsibleSection title="Active statuses" testId="config-section-active-statuses">
                 <ActiveStatusesEditor onCancel={() => setActivePage(null)} onSaved={() => setTasksVersion(bumpVersion)} />

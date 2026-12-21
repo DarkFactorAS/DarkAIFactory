@@ -166,10 +166,15 @@ public static class AutoMergePolicy
 
     public static bool IsSubTaskPullRequest(PullRequestMergeInfo info) => IsSubTaskPullRequest(info.BaseBranch);
 
-    /// <summary>Returns null when the pull request may be merged, otherwise the reason it may not.</summary>
+    /// <summary>
+    /// Returns null when the pull request may be merged, otherwise the reason it may not. When GitHub review is
+    /// turned off (<paramref name="reviewEnabled"/> false), missing review comments, missing approval and
+    /// unresolved or failed review comments do not block; every other check still applies.
+    /// </summary>
     public static string? BlockReason(
         PullRequestMergeInfo info, int totalThreads, int unresolvedThreads, int failedCount,
-        IReadOnlyList<string> agentCodePaths, bool closerLookRequested = false)
+        IReadOnlyList<string> agentCodePaths, bool closerLookRequested = false,
+        bool reviewEnabled = true)
     {
         if (info.IsDraft)
         {
@@ -196,14 +201,14 @@ public static class AutoMergePolicy
             return $"builds are not green: {info.ChecksProblem}";
         }
 
-        if (totalThreads == 0 && !info.ReviewerApproved)
+        if (reviewEnabled && totalThreads == 0 && !info.ReviewerApproved)
         {
             return closerLookRequested
                 ? "the pull request needs a closer look and has no review comments and no reviewer approval"
                 : "the pull request has no review comments and no reviewer approval";
         }
 
-        if (unresolvedThreads != 0 || failedCount != 0)
+        if (reviewEnabled && (unresolvedThreads != 0 || failedCount != 0))
         {
             return "review comments are not all resolved";
         }

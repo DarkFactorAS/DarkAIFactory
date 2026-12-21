@@ -51,7 +51,8 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
                 AgentGitHubToken = Read("shared", "GitHub.AgentGitHubToken"),
                 // The dashboard performs no GitHub operations, so these per-client rows are optional.
                 GitHubRepositoryToken = ReadClientOptional("GitHub.GitHubRepositoryToken"),
-                AgentModel = ReadClientOptional("GitHub.AgentModel")
+                AgentModel = ReadClientOptional("GitHub.AgentModel"),
+                ReviewEnabled = ParseReviewEnabled(ReadSharedOptional("GitHub.ReviewEnabled"))
             },
             Dashboard = new DashboardSettings
             {
@@ -70,6 +71,10 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
             }
         };
     }
+
+    // Only an explicit "false" disables the review; missing, empty, "true" or garbage all mean enabled.
+    public static bool ParseReviewEnabled(string value) =>
+        !string.Equals(value?.Trim(), "false", StringComparison.OrdinalIgnoreCase);
 
     // Shared by the startup loader and the dashboard editor: split, trim, drop empties and duplicates.
     public static IReadOnlyList<string> ParseAiLabels(string value) =>
@@ -149,10 +154,27 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
             minutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
-    private void SaveDashboardSetting(string name, string value)
+    // Writes only settings[shared, GitHub.ReviewEnabled].
+    public void SaveSharedReviewEnabled(bool enabled) =>
+        SaveSetting("shared", "GitHub.ReviewEnabled", enabled ? "true" : "false");
+
+    private void SaveDashboardSetting(string name, string value) => SaveSetting("aidashboard", name, value);
+
+    // The client is one of two hard-coded literals (never user input), so it is written into the SQL text.
+    private void SaveSetting(string client, string name, string value)
     {
-        using (var update = connectionFactory.CreateCommand(
-            "UPDATE `settings` SET `value` = @value WHERE `client` = 'aidashboard' AND `name` = @name"))
+        var (updateSql, insertSql) = client switch
+        {
+            "aidashboard" => (
+                "UPDATE `settings` SET `value` = @value WHERE `client` = 'aidashboard' AND `name` = @name",
+                "INSERT INTO `settings` (`client`, `name`, `value`) VALUES ('aidashboard', @name, @value)"),
+            "shared" => (
+                "UPDATE `settings` SET `value` = @value WHERE `client` = 'shared' AND `name` = @name",
+                "INSERT INTO `settings` (`client`, `name`, `value`) VALUES ('shared', @name, @value)"),
+            _ => throw new ArgumentException("Unknown settings client.", nameof(client))
+        };
+
+        using (var update = connectionFactory.CreateCommand(updateSql))
         {
             update.AddParameter("@value", value);
             update.AddParameter("@name", name);
@@ -162,8 +184,7 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
             }
         }
 
-        using var insert = connectionFactory.CreateCommand(
-            "INSERT INTO `settings` (`client`, `name`, `value`) VALUES ('aidashboard', @name, @value)");
+        using var insert = connectionFactory.CreateCommand(insertSql);
         insert.AddParameter("@name", name);
         insert.AddParameter("@value", value);
         insert.ExecuteNonQuery();
