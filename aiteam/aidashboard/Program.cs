@@ -73,6 +73,7 @@ builder.Services.AddScoped<ILlmUsageRepository, LlmUsageRepository>();
 builder.Services.AddScoped<IUsageService, UsageService>();
 builder.Services.AddScoped<ICopilotQuotaSource, CopilotQuotaSource>();
 builder.Services.AddSingleton(AutoPauseOptions.From(builder.Configuration));
+builder.Services.AddSingleton(AppVersion.FromEntryAssembly());
 builder.Services.AddHostedService<AiDashboard.Usage.ProviderAutoPauseService>();
 builder.Services.AddScoped<ITaskStore, TaskStore>();
 builder.Services.AddScoped<IActiveAiTaskService>(services => new ActiveAiTaskService(
@@ -117,6 +118,8 @@ DFLogger.LogOutput(
     "Startup",
     $"Connecting to database '{appSettings.DatabaseConnection.Database}' " +
     $"at {appSettings.DatabaseConnection.Server}:{appSettings.DatabaseConnection.Port}.");
+var version = app.Services.GetRequiredService<AppVersion>();
+DFLogger.LogOutput(DFLogLevel.INFO, "Startup", $"AI Dashboard version {version}.");
 
 // Load credentials server-side only; never expose them in page responses.
 _ = app.Services.GetRequiredService<IntegrationSettings>();
@@ -169,6 +172,7 @@ LogEndpoints.Map(app);
 TaskTemplateEndpoints.Map(app);
 CapabilityRuleEndpoints.Map(app);
 SystemShutdownEndpoints.Map(app);
+VersionEndpoints.Map(app);
 UsageEndpoints.Map(app);
 
 // SPA fallback (public: the app shows its login page); unknown /api routes stay 404.
