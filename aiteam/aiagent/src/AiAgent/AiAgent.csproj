@@ -14,6 +14,7 @@
     <Compile Include="../../../shared/CapabilityBuiltInRules.cs" Link="Core/CapabilityBuiltInRules.cs" />
     <!-- The task store (agent_tasks, flow steps, flags, comments, links) shared with aidashboard. -->
     <Compile Include="../../../shared/TaskStore.cs" Link="Core/TaskStore.cs" />
+    <Compile Include="../../../shared/AppVersion.cs" Link="Core/AppVersion.cs" />
     <Using Include="AiTeam.Tasks" />
     <Content Include="../../../config/appsettings.*.json" Link="Config/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
