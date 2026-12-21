@@ -53,11 +53,8 @@ public sealed class ReviewCapability(
 
     public async Task RunCycleAsync(AgentContext context, CancellationToken cancellationToken)
     {
-        if (!IsReviewEnabled())
-        {
-            return;
-        }
-
+        // GitHub review OFF does not stop the cycle: reviews are still requested and fixed; it only stops
+        // review results from blocking the merge (see LogIfReadyToMergeAsync).
         // Every tracked pull request in the agent's projects, not only the ones this agent opened: with separate
         // agents the builder opens the pull request and the reviewer fixes its comments. The per-issue claim keeps
         // two reviewers off the same pull request.
@@ -206,20 +203,22 @@ public sealed class ReviewCapability(
     /// received at least one review comment thread, the reviewer left the approval phrase, or a comment said it
     /// "Needs a closer look" (DFAI-647: that is a review verdict too; the dashboard then offers Force Merge, while
     /// <see cref="AutoMergePolicy.BlockReason"/> keeps such a pull request without threads or approval from being
-    /// merged automatically).
+    /// merged automatically). When GitHub review is turned off (<paramref name="reviewEnabled"/> false), review
+    /// results never block: the pull request is always ready as far as the review is concerned.
     /// </summary>
     internal static bool IsReadyToMerge(
         int totalThreads, int unresolvedThreads, int failedCount, bool reviewerApproved = false,
-        bool closerLookRequested = false) =>
-        unresolvedThreads == 0 && failedCount == 0 && (totalThreads > 0 || reviewerApproved || closerLookRequested);
+        bool closerLookRequested = false, bool reviewEnabled = true) =>
+        !reviewEnabled || unresolvedThreads == 0 && failedCount == 0 && (totalThreads > 0 || reviewerApproved || closerLookRequested);
 
     /// <summary>
     /// A pull request may be considered for automatic merge when no review thread is unresolved and no fix
     /// failed. Unlike <see cref="IsReadyToMerge"/>, it does not require a review thread: an approved pull
     /// request without threads is still eligible, and <see cref="AutoMergePolicy.BlockReason"/> decides the rest.
+    /// When GitHub review is turned off (<paramref name="reviewEnabled"/> false), every pull request is a candidate.
     /// </summary>
-    internal static bool IsMergeCandidate(int unresolvedThreads, int failedCount) =>
-        unresolvedThreads == 0 && failedCount == 0;
+    internal static bool IsMergeCandidate(int unresolvedThreads, int failedCount, bool reviewEnabled = true) =>
+        !reviewEnabled || unresolvedThreads == 0 && failedCount == 0;
 
     private async Task TrySyncCloserLookLabelAsync(
         ReviewGitHubClient client, StoredAgentPullRequest pullRequest, CancellationToken cancellationToken)
@@ -382,6 +381,7 @@ public sealed class ReviewCapability(
         ReviewGitHubClient client, StoredAgentPullRequest pullRequest, int failedCount,
         CancellationToken cancellationToken)
     {
+        var reviewEnabled = IsReviewEnabled();
         // Read the head before counting so the counts can be tied to the commit they were checked against.
         var projectAutoMerge = IsAutoMergeEnabled(pullRequest.PullRequest.JiraKey);
         string? checkedHead = null;
@@ -412,21 +412,27 @@ public sealed class ReviewCapability(
         }
 
         var prefix = $"PR #{pullRequest.PullRequest.PullRequestNumber} ({pullRequest.PullRequest.JiraKey})";
-        var candidate = IsMergeCandidate(threads.Unresolved, failedCount);
-        var readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount);
+        if (!reviewEnabled)
+        {
+            Log($"{prefix}: GitHub review is turned off; review comments do not block the merge.");
+        }
+
+        var candidate = IsMergeCandidate(threads.Unresolved, failedCount, reviewEnabled);
+        var readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, reviewEnabled: reviewEnabled);
         PullRequestMergeInfo? info = null;
         if (candidate && autoMergeEnabled)
         {
             try
             {
                 info = await client.GetMergeInfoAsync(pullRequest, options.ApprovalPhrase, cancellationToken);
-                if (info.ReviewerApproved
+                if (reviewEnabled
+                    && info.ReviewerApproved
                     && !await IsLatestReviewerReviewApprovalAsync(pullRequest, cancellationToken))
                 {
                     info = info with { ReviewerApproved = false };
                 }
 
-                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, info.ReviewerApproved);
+                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, info.ReviewerApproved, reviewEnabled: reviewEnabled);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -439,7 +445,7 @@ public sealed class ReviewCapability(
             {
                 var approved = await client.HasReviewerApprovalAsync(pullRequest, options.ApprovalPhrase, cancellationToken)
                     && await IsLatestReviewerReviewApprovalAsync(pullRequest, cancellationToken);
-                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, approved);
+                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, approved, reviewEnabled: reviewEnabled);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -455,7 +461,7 @@ public sealed class ReviewCapability(
             try
             {
                 closerLookRequested = await client.HasCloserLookCommentAsync(pullRequest, cancellationToken);
-                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, closerLookRequested: closerLookRequested);
+                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, closerLookRequested: closerLookRequested, reviewEnabled: reviewEnabled);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -505,7 +511,7 @@ public sealed class ReviewCapability(
                 return;
             }
 
-            if (info.BehindBy > 0 && !info.IsDraft && (info.ReviewerApproved || threads.Total > 0))
+            if (info.BehindBy > 0 && !info.IsDraft && (!reviewEnabled || info.ReviewerApproved || threads.Total > 0))
             {
                 await client.UpdateBranchAsync(pullRequest, info.HeadSha, cancellationToken);
                 Log($"{prefix}: branch was {info.BehindBy} commit(s) behind '{info.BaseBranch}'; updated it. Merging after the builds are green.");
@@ -528,7 +534,7 @@ public sealed class ReviewCapability(
             }
 
             var reason = AutoMergePolicy.BlockReason(
-                info, threads.Total, threads.Unresolved, failedCount, options.AgentCodePaths, closerLookRequested);
+                info, threads.Total, threads.Unresolved, failedCount, options.AgentCodePaths, closerLookRequested, reviewEnabled);
             if (reason is not null)
             {
                 Log($"{prefix}: not merged automatically: {reason}.");

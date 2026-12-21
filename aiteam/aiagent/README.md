@@ -280,6 +280,14 @@ A failing build or test makes the runner return a non-zero exit code, and the ru
 
 Dashboard-requested merges are handled by the separate Merge capability (see "Dashboard merge requests" below); an agent needs both Review (comments, auto merge) and Merge (merge button) enabled.
 
+`GitHub.ReviewEnabled` (one global switch, read through the cached review-enabled lookup) controls whether the review
+blocks the merge. ON (default): a pull request is ready only with review threads, reviewer approval or a closer-look
+comment, with no unresolved threads and no failed fixes. OFF: the Copilot review request, comment scanning, fixing and the
+closer-look label still run, but missing threads or approval, a closer-look comment, unresolved threads and failed fixes
+never block readiness or the automatic merge, so a pull request may merge before the review arrives. Draft, merge queue,
+mergeable state, behind base, red builds, parent-task PRs, agent-code paths and the human-gated check still block.
+Auto merge versus Merge button still follows the project's `auto_merge` setting (sub-task PRs always auto-merge).
+
 Registered only when `GitHub.GitHubRepositoryToken` is set. For each open pull
 request in `agent_pull_requests` in the agent's projects, whichever agent opened it (so a Review-only agent fixes
 the pull requests of a Builder agent), it collects unresolved, current inline comments by `AIAGENT_REVIEWER_LOGIN`

@@ -674,6 +674,76 @@ public sealed partial class ReviewCapabilityTests
     public void CloserLookCommentMakesAPullRequestWithoutThreadsReady(int total, int unresolved, int failed, bool closerLook, bool expected) =>
         Assert.Equal(expected, ReviewCapability.IsReadyToMerge(total, unresolved, failed, closerLookRequested: closerLook));
 
+    [Theory]
+    [InlineData(0, 0, 0)]
+    [InlineData(2, 1, 0)]
+    [InlineData(1, 0, 1)]
+    public void ReviewOffIsAlwaysReadyAndAlwaysACandidate(int total, int unresolved, int failed)
+    {
+        Assert.True(ReviewCapability.IsReadyToMerge(total, unresolved, failed, reviewEnabled: false));
+        Assert.True(ReviewCapability.IsMergeCandidate(unresolved, failed, reviewEnabled: false));
+    }
+
+    [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(1, 0, false)]
+    [InlineData(0, 1, false)]
+    [InlineData(0, 0, true)]
+    public void ReviewOnKeepsTheCandidateFormula(int unresolved, int failed, bool expectedIgnored)
+    {
+        _ = expectedIgnored;
+        Assert.Equal(unresolved == 0 && failed == 0, ReviewCapability.IsMergeCandidate(unresolved, failed, reviewEnabled: true));
+    }
+
+    private async Task<(PrRepo Repo, LabelJira Jira, AutoMergeStub Stub)> RunReviewSwitchCycleAsync(
+        Func<bool> isReviewEnabled, bool autoMerge)
+    {
+        var repo = new PrRepo();
+        var jira = new LabelJira();
+        var stub = new AutoMergeStub(queueRequired: false, noThreads: true, closerLook: false);
+        var capability = new ReviewCapability(
+            new ReviewOptions("t", "reviewer", 3) { ApprovalPhrase = "" }, repo, new FakeStore(),
+            new FakeGit([]), new RunnerClient(new Uri("http://runner.invalid"), new GraphQlStub()), stub,
+            createTaskTracker: () => jira, plans: new UngatedPlans(), isAutoMergeEnabled: _ => autoMerge,
+            isReviewEnabled: isReviewEnabled);
+        var context = new AgentContext(
+            new AgentDefinition(1, "a", "r", "b", "Claude", null, true, false), ["DFAI"], new NoLock());
+        await capability.RunCycleAsync(context, CancellationToken.None);
+        return (repo, jira, stub);
+    }
+
+    [Fact]
+    public async Task ReviewOffAddsTheReadyLabelWithoutThreads()
+    {
+        var (_, jira, stub) = await RunReviewSwitchCycleAsync(() => false, autoMerge: false);
+        Assert.Contains(("DFAI-1", "aiagent-ready-to-merge"), jira.Added);
+        Assert.Equal(0, stub.MergeRequests);
+    }
+
+    [Fact]
+    public async Task ReviewOffMergesAGreenPullRequestWithoutReview()
+    {
+        var (_, jira, stub) = await RunReviewSwitchCycleAsync(() => false, autoMerge: true);
+        Assert.Contains(("DFAI-1", "aiagent-ready-to-merge"), jira.Added);
+        Assert.Equal(1, stub.MergeRequests);
+    }
+
+    [Fact]
+    public async Task ReviewOnKeepsTodaysResultWithoutThreads()
+    {
+        var (_, jira, stub) = await RunReviewSwitchCycleAsync(() => true, autoMerge: true);
+        Assert.DoesNotContain(("DFAI-1", "aiagent-ready-to-merge"), jira.Added);
+        Assert.Equal(0, stub.MergeRequests);
+    }
+
+    [Fact]
+    public async Task ReviewSwitchThrowingIsTreatedAsOn()
+    {
+        var (_, jira, stub) = await RunReviewSwitchCycleAsync(() => throw new InvalidOperationException("boom"), autoMerge: true);
+        Assert.DoesNotContain(("DFAI-1", "aiagent-ready-to-merge"), jira.Added);
+        Assert.Equal(0, stub.MergeRequests);
+    }
+
     private sealed class GraphQlStub(string state = "OPEN", bool allResolved = false) : HttpMessageHandler
     {
         public List<string> Requests { get; } = [];
@@ -1568,6 +1638,30 @@ public class AutoMergePolicyTests
 
     private static string? Reason(PullRequestMergeInfo info, int total = 2, int unresolved = 0, int failed = 0) =>
         AutoMergePolicy.BlockReason(info, total, unresolved, failed, AutoMergePolicy.DefaultAgentCodePaths);
+
+    private static string? ReasonOff(PullRequestMergeInfo info, int total = 0, int unresolved = 0, int failed = 0) =>
+        AutoMergePolicy.BlockReason(info, total, unresolved, failed, AutoMergePolicy.DefaultAgentCodePaths, reviewEnabled: false);
+
+    [Fact]
+    public void ReviewOff_CleanPullRequestWithoutThreadsOrApprovalMayBeMerged() =>
+        Assert.Null(ReasonOff(Info(files: "src/a.cs")));
+
+    [Fact]
+    public void ReviewOff_UnresolvedOrFailedCommentsDoNotBlock()
+    {
+        Assert.Null(ReasonOff(Info(files: "src/a.cs"), total: 2, unresolved: 1));
+        Assert.Null(ReasonOff(Info(files: "src/a.cs"), total: 2, failed: 1));
+    }
+
+    [Fact]
+    public void ReviewOff_OtherChecksStillBlock()
+    {
+        Assert.NotNull(ReasonOff(Info(draft: true, files: "src/a.cs")));
+        Assert.NotNull(ReasonOff(Info(state: "dirty", files: "src/a.cs")));
+        Assert.NotNull(ReasonOff(Info(files: "src/a.cs") with { BehindBy = 2 }));
+        Assert.NotNull(ReasonOff(Info(files: "src/a.cs") with { ChecksProblem = "red" }));
+        Assert.NotNull(ReasonOff(Info(files: "aiteam/aiagent/src/Foo.cs")));
+    }
 
     [Fact]
     public void CloserLookWithoutThreadsOrApprovalIsNotMergedAutomatically()
