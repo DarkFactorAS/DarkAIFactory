@@ -96,6 +96,7 @@ jobs:
             echo "orchestrator_image=$PREFIX-image:$GITHUB_SHA"
             echo "runner_image=$PREFIX-runner-image:$GITHUB_SHA"
             echo "prefix=$PREFIX"
+            echo "version=${GITHUB_SHA::7}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Checkout repository
@@ -125,6 +126,8 @@ jobs:
           secrets: |
             nuget_username=${{ secrets.NUGET_USERNAME || vars.NUGET_USERNAME }}
             nuget_token=${{ secrets.NUGET_TOKEN }}
+          build-args: APP_VERSION=${{ steps.names.outputs.version }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=aiagent
           cache-to: type=gha,mode=max,scope=aiagent
 
@@ -141,6 +144,8 @@ jobs:
           secrets: |
             nuget_username=${{ secrets.NUGET_USERNAME || vars.NUGET_USERNAME }}
             nuget_token=${{ secrets.NUGET_TOKEN }}
+          build-args: APP_VERSION=${{ steps.names.outputs.version }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=aiagent
           cache-to: type=gha,mode=max,scope=aiagent
 
