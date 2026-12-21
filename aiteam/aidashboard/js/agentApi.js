@@ -272,6 +272,11 @@ export const getReviewEnabled = () => request("/api/settings/review-enabled");
 export const saveReviewEnabled = (reviewEnabled) =>
   request("/api/settings/review-enabled", { method: "PUT", body: JSON.stringify({ reviewEnabled }) });
 
+export const getSpeechLanguage = () => request("/api/settings/speech-language");
+
+export const saveSpeechLanguage = (speechLanguage) =>
+  request("/api/settings/speech-language", { method: "PUT", body: JSON.stringify({ speechLanguage }) });
+
 export const PROJECTS_CHANGED_EVENT = "aidashboard:projects-changed";
 
 export const getProjects = () => request("/api/settings/projects");
