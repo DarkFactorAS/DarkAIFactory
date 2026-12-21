@@ -62,9 +62,9 @@ public sealed class AgentHost(
 
     /// <summary>Logs a line about one agent, prefixed with its name (or "agent {id}" when unknown).</summary>
     private void LogAgent(DFLogLevel level, long agentId, string message) =>
-        DFLogger.LogOutput(level, "AgentHost", AgentLog.Format(
+        AgentLog.LogOutputFor(
             _names.TryGetValue(agentId, out var name) && !string.IsNullOrWhiteSpace(name) ? name : $"agent {agentId}",
-            message));
+            level, "AgentHost", message);
 
     /// <summary>True while a pause is active: no new work is picked up, but the process keeps running.</summary>
     public bool Paused => _paused;
@@ -77,7 +77,7 @@ public sealed class AgentHost(
         {
             if (_paused && !outer.IsCancellationRequested)
             {
-                DFLogger.LogOutput(DFLogLevel.WARNING, "AgentHost",
+                AgentLog.LogOutput(DFLogLevel.WARNING, "AgentHost",
                     "Pause grace period expired; cancelling running work.");
             }
         });
@@ -141,7 +141,7 @@ public sealed class AgentHost(
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    DFLogger.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Scanning agents failed: {exception.Message}");
+                    AgentLog.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Scanning agents failed: {exception.Message}");
                 }
 
                 await Task.Delay(interval, cancellationToken);
@@ -168,7 +168,7 @@ public sealed class AgentHost(
             }
             catch (Exception exception)
             {
-                DFLogger.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Writing Stopped heartbeat failed: {exception.Message}");
+                AgentLog.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Writing Stopped heartbeat failed: {exception.Message}");
             }
         }
     }
@@ -189,7 +189,7 @@ public sealed class AgentHost(
         }
         catch (Exception exception)
         {
-            DFLogger.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Registering instance '{_instance}' failed: {exception.Message}");
+            AgentLog.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Registering instance '{_instance}' failed: {exception.Message}");
         }
     }
 
@@ -214,7 +214,7 @@ public sealed class AgentHost(
         catch (Exception exception)
         {
             // Keep the previous pause state.
-            DFLogger.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Pause check failed: {exception.Message}");
+            AgentLog.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Pause check failed: {exception.Message}");
         }
 
         try
@@ -231,7 +231,7 @@ public sealed class AgentHost(
         }
         catch (Exception exception)
         {
-            DFLogger.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Heartbeat failed: {exception.Message}");
+            AgentLog.LogOutput(DFLogLevel.ERROR, "AgentHost", $"Heartbeat failed: {exception.Message}");
         }
     }
 
@@ -240,7 +240,7 @@ public sealed class AgentHost(
         if (pauseActive && !_paused)
         {
             _paused = true;
-            DFLogger.LogOutput(DFLogLevel.INFO, "AgentHost", "Pause requested; no new work is picked up.");
+            AgentLog.LogOutput(DFLogLevel.INFO, "AgentHost", "Pause requested; no new work is picked up.");
             foreach (var entry in _loops.Values)
             {
                 entry.Loop.Stop();
@@ -251,7 +251,7 @@ public sealed class AgentHost(
         else if (!pauseActive && _paused)
         {
             _paused = false;
-            DFLogger.LogOutput(DFLogLevel.INFO, "AgentHost", "Pause ended; resuming work.");
+            AgentLog.LogOutput(DFLogLevel.INFO, "AgentHost", "Pause ended; resuming work.");
             // Stop the old grace timer; loops still finishing keep their old token, which is disposed once they end.
             _work?.CancelAfter(Timeout.InfiniteTimeSpan);
             RetireWork();

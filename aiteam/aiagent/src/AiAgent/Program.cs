@@ -55,7 +55,7 @@ builder.Services.AddSingleton<IAgentCapability>(services =>
 using var host = builder.Build();
 var appSettings = host.Services.GetRequiredService<IConfigurationHelper>().Settings as AgentSettings
     ?? throw new InvalidOperationException("Expected typed agent JSON settings.");
-DFLogger.LogOutput(
+AgentLog.LogOutput(
     DFLogLevel.INFO,
     "Startup",
     $"AiAgent orchestrator started for environment '{builder.Environment.EnvironmentName}', version {host.Services.GetRequiredService<AppVersion>().Value}.");
@@ -129,7 +129,7 @@ var scrumMasterCapability = new ScrumMasterCapability(
     resolveWebsite: key => resolveWebsiteCached(key));
 if (JiraCapabilityConfig.TryFrom(new IntegrationSettingsRepository(connectionFactory).Load("aiagent", pollSeconds)) is null)
 {
-    DFLogger.LogOutput(DFLogLevel.INFO, "Startup", "Jira is not configured; tasks are kept in the database only.");
+    AgentLog.LogOutput(DFLogLevel.INFO, "Startup", "Jira is not configured; tasks are kept in the database only.");
 }
 using var runnerClient = new RunnerClient();
 var capabilities = host.Services.GetServices<IAgentCapability>().Append(new PlanningCapability(
@@ -145,7 +145,7 @@ var capabilities = host.Services.GetServices<IAgentCapability>().Append(new Plan
 var reviewSettings = new IntegrationSettingsRepository(connectionFactory).Load("aiagent", pollSeconds);
 if (string.IsNullOrWhiteSpace(reviewSettings.GitHub.GitHubRepositoryToken))
 {
-    DFLogger.LogOutput(
+    AgentLog.LogOutput(
         DFLogLevel.WARNING,
         "Startup",
         "GitHub.GitHubRepositoryToken is not set; the Review capability is not registered.");
@@ -211,7 +211,7 @@ var agentsPerInstance = AgentsPerInstancePolicy.Resolve(
     appSettings.AgentsPerInstance, Environment.GetEnvironmentVariable("AIAGENT_AGENTS_PER_INSTANCE"), out var agentsPerInstanceWarning);
 if (agentsPerInstanceWarning is not null)
 {
-    DFLogger.LogOutput(DFLogLevel.WARNING, "Startup", agentsPerInstanceWarning);
+    AgentLog.LogOutput(DFLogLevel.WARNING, "Startup", agentsPerInstanceWarning);
 }
 var agentHost = new AgentHost(
     agentRepository,
@@ -223,9 +223,9 @@ var agentHost = new AgentHost(
     maxAgents: agentsPerInstance,
     rules: new CapabilityRuleRepository(connectionFactory),
     shutdown: new ShutdownRepository(connectionFactory));
-DFLogger.LogOutput(DFLogLevel.INFO, "Startup",
+AgentLog.LogOutput(DFLogLevel.INFO, "Startup",
     $"This instance runs up to {agentsPerInstance} agent(s) not owned by another instance.");
-DFLogger.LogOutput(DFLogLevel.WARNING, "Startup",
+AgentLog.LogOutput(DFLogLevel.WARNING, "Startup",
     "AIAGENT_RUNNER_MAX_JOBS on the runner should be at least AIAGENT_INSTANCES x AIAGENT_AGENTS_PER_INSTANCE.");
 await agentHost.RunAsync(cancellation.Token);
 
@@ -269,7 +269,7 @@ internal sealed class CachedReviewEnabled(Func<bool> load, TimeSpan lifetime)
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    DFLogger.LogOutput(DFLogLevel.WARNING, "Review",
+                    AgentLog.LogOutput(DFLogLevel.WARNING, "Review",
                         $"could not read GitHub.ReviewEnabled; review is treated as enabled: {exception.Message}");
                     value = true;
                 }
