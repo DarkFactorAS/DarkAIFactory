@@ -1,3 +1,4 @@
+using AiAgent.Core;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
@@ -40,6 +41,8 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
         _httpClient.BaseAddress = configuration.BaseUrl;
         var credentials = Convert.ToBase64String(
             Encoding.UTF8.GetBytes($"{configuration.Email}:{configuration.ApiToken}"));
+        LogRedactor.RegisterSecret(configuration.ApiToken);
+        LogRedactor.RegisterSecret(credentials);
         _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", credentials);
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("DarkFactor-AiAgent/1.0");

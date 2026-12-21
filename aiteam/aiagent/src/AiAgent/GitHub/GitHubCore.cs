@@ -17,6 +17,14 @@ public sealed partial class GitHubCore(
     IAgentPullRequestRepository pullRequests,
     HttpMessageHandler? httpHandler = null)
 {
+    private readonly string registeredToken = RegisterToken(token);
+
+    private static string RegisterToken(string token)
+    {
+        AiAgent.Core.LogRedactor.RegisterSecret(token);
+        return token;
+    }
+
     // Base revision recorded right after branching, before the runner touches the checkout.
     private readonly ConcurrentDictionary<string, string> baseRevisions = new(StringComparer.Ordinal);
 

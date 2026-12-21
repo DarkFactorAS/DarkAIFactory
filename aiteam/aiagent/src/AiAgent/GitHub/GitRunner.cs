@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using AiAgent.Core;
 
 namespace AiAgent.GitHub;
 
@@ -16,6 +17,17 @@ public sealed class GitRunner(string token, string? metadataRoot = null) : IGitR
 {
     private readonly string metadataRoot = Path.GetFullPath(
         metadataRoot ?? Path.Combine(Path.GetTempPath(), "aiagent-git-metadata"));
+
+    // The token may not come from IntegrationSettingsRepository.Load, so register it (and the base64
+    // form sent in the Authorization header) before git output or command lines can reach a log.
+    private readonly string registeredToken = RegisterToken(token);
+
+    private static string RegisterToken(string token)
+    {
+        LogRedactor.RegisterSecret(token);
+        LogRedactor.RegisterSecret(Convert.ToBase64String(Encoding.UTF8.GetBytes($"x-access-token:{token}")));
+        return token;
+    }
 
     public async Task<GitResult> RunAsync(
         string workingDirectory, IReadOnlyList<string> arguments, bool withCredentials,
@@ -124,7 +136,7 @@ public sealed class GitRunner(string token, string? metadataRoot = null) : IGitR
         var error = (await stderr).Trim();
         if (process.ExitCode != 0 && !(allowExitCodeOne && process.ExitCode == 1))
         {
-            var details = error.Length > 2000 ? error[..2000] : error;
+            var details = LogRedactor.Redact(error.Length > 2000 ? error[..2000] : error);
             throw new InvalidOperationException(
                 $"Git {arguments[0]} failed with exit code {process.ExitCode}." +
                 (details.Length == 0 ? string.Empty : $" Details: {details}"));
