@@ -29,6 +29,7 @@ export default function SpeechLanguageEditor() {
   async function handleSave(event) {
     event.preventDefault();
     if (saving) return;
+    editedRef.current = true;
     setSaving(true);
     setError(null);
     try {
