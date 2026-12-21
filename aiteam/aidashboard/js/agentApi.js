@@ -267,6 +267,11 @@ export const getStuckTaskMinutes = () => request("/api/settings/stuck-task-minut
 export const saveStuckTaskMinutes = (stuckTaskMinutes) =>
   request("/api/settings/stuck-task-minutes", { method: "PUT", body: JSON.stringify({ stuckTaskMinutes }) });
 
+export const getReviewEnabled = () => request("/api/settings/review-enabled");
+
+export const saveReviewEnabled = (reviewEnabled) =>
+  request("/api/settings/review-enabled", { method: "PUT", body: JSON.stringify({ reviewEnabled }) });
+
 export const PROJECTS_CHANGED_EVENT = "aidashboard:projects-changed";
 
 export const getProjects = () => request("/api/settings/projects");
