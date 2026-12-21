@@ -22,15 +22,19 @@ const WEB_ERRORS = {
 };
 
 // Language for Web Speech: the team setting, or the browser language when it cannot be loaded.
+// Returns null while the setting is loading; Web Speech does not start until it is known.
 export function useSpeechLanguage() {
-  const [lang, setLang] = useState(() => navigator.language || "en-US");
+  const [lang, setLang] = useState(null);
   useEffect(() => {
     let cancelled = false;
     getSpeechLanguage()
       .then((body) => {
-        if (!cancelled && typeof body?.speechLanguage === "string" && body.speechLanguage) setLang(body.speechLanguage);
+        if (cancelled) return;
+        setLang(typeof body?.speechLanguage === "string" && body.speechLanguage ? body.speechLanguage : navigator.language || "en-US");
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setLang(navigator.language || "en-US");
+      });
     return () => {
       cancelled = true;
     };
@@ -50,7 +54,7 @@ export function useWebSpeech(onFinal, lang) {
   useEffect(() => () => recRef.current?.abort(), []);
 
   const start = useCallback(() => {
-    if (!Recognition || recRef.current) return;
+    if (!Recognition || recRef.current || !lang) return;
     setError(null);
     const rec = new Recognition();
     rec.lang = lang;
@@ -82,7 +86,7 @@ export function useWebSpeech(onFinal, lang) {
 
   const stop = useCallback(() => recRef.current?.stop(), []);
 
-  return { supported: webSpeechSupported, listening, interim, error, start, stop };
+  return { supported: webSpeechSupported, loading: !lang, listening, interim, error, start, stop };
 }
 
 // ---------- whisper.cpp ----------
