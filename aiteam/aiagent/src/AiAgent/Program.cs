@@ -28,7 +28,7 @@ Directory.SetCurrentDirectory(AppContext.BaseDirectory);
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddSingleton<IConfigurationHelper, ConfigurationHelper<AgentSettings>>();
 builder.Services.AddSingleton(AppVersion.FromEntryAssembly());
-new DFServices(builder.Services).SetupLogger().SetupMySql().LogToConsole(DFLogLevel.INFO);
+new DFServices(builder.Services).SetupLogger().SetupMySql().LogToConsole(DFLogLevel.INFO).LogToMySQL(DFLogLevel.WARNING);
 builder.Services.AddScoped<IntegrationSettingsRepository>();
 builder.Services.AddScoped<ILlmProviderRepository, LlmProviderRepository>();
 builder.Services.AddSingleton<IAgentRunRepository>(services =>

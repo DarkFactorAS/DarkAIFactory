@@ -118,6 +118,11 @@ CI: `.github/workflows/aiagent-ci-docker.yml` and `.github/workflows/aiteam-ci-d
 Log lines written while an agent runs start with `[AgentName] ` (the agent's name in the database), so
 concurrent agents can be told apart. Startup lines, host-wide lines and the `--runner-server` process have no prefix.
 
+The agent logs to the console at INFO and to the `logtable` table in MySQL at WARNING (WARNING and ERROR lines only).
+If MySQL is unreachable, DarkFactor.Common.Lib catches the failed write and prints one `[EXCEPTION][DFLogger]` line
+to the console; the agent keeps running and does not retry in a loop. The `--runner-server` process does not set up the
+logger and writes nothing to `logtable`.
+
 ## Shutdown
 
 An operator can request a graceful shutdown of all containers from the dashboard. The request is recorded in
