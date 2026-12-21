@@ -14,6 +14,10 @@ vi.mock("./ModelOrbs.jsx", () => ({
   },
 }));
 vi.mock("./UsagePanel.jsx", () => ({ default: () => <div data-testid="usage" /> }));
+vi.mock("./JiraIssues.jsx", async () => {
+  const actual = await vi.importActual("./JiraIssues.jsx");
+  return { ...actual, default: () => <div data-testid="jira-issues-panel" /> };
+});
 
 import App, { formatPercent, legendLabel } from "./App.jsx";
 
@@ -284,4 +288,31 @@ test("agent polling keeps the clock moving and recovers after errors", async () 
     vi.advanceTimersByTime(31000);
   });
   expect(calls.filter((c) => c === "GET /api/agents").length).toBeGreaterThan(2);
+});
+
+test("Jira issues panel is in the left column, not the right (DFAI-686)", async () => {
+  render(<App />);
+  await screen.findByText("Parent task");
+  const panel = await screen.findByTestId("jira-issues-panel");
+  expect(within(screen.getByTestId("left-column")).getByTestId("jira-issues-panel")).toBe(panel);
+  expect(within(screen.getByTestId("right-column")).queryByTestId("jira-issues-panel")).toBeNull();
+});
+
+test("Jira issues panel sits between the backlog and the model orbs dock (DFAI-686)", async () => {
+  render(<App />);
+  await screen.findByText("Parent task");
+  const backlog = await screen.findByTestId("backlog-panel");
+  const dock = await screen.findByTestId("model-orbs-dock");
+  const panel = screen.getByTestId("jira-issues-panel");
+  expect(backlog.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(panel.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("Jira issues panel still renders in the left column with no project selected (DFAI-686)", async () => {
+  render(<App />);
+  await screen.findByText("Parent task");
+  const toggles = await screen.findAllByTestId("project-selector-toggle");
+  toggles.forEach((b) => b.getAttribute("aria-pressed") === "true" && fireEvent.click(b));
+  await waitFor(() => expect(screen.queryByTestId("backlog-panel")).toBeNull());
+  expect(within(screen.getByTestId("left-column")).getByTestId("jira-issues-panel")).toBeTruthy();
 });
