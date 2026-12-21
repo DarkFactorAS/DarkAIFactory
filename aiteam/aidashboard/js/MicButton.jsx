@@ -13,7 +13,7 @@ export default function MicButton({ onText, onStart }) {
   toggleRef.current = () => {
     if (active) {
       web.stop();
-    } else if (webSpeechSupported) {
+    } else if (webSpeechSupported && lang) {
       web.start();
       onStart?.();
     }
@@ -30,9 +30,12 @@ export default function MicButton({ onText, onStart }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const title = webSpeechSupported
-    ? `${active ? "Stop" : "Speak"} – ⌘⇧M`
-    : "This browser does not support speech recognition";
+  const loading = webSpeechSupported && !lang;
+  const title = !webSpeechSupported
+    ? "This browser does not support speech recognition"
+    : loading
+      ? "Loading speech settings…"
+      : `${active ? "Stop" : "Speak"} – ⌘⇧M`;
 
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -40,7 +43,7 @@ export default function MicButton({ onText, onStart }) {
         type="button"
         data-testid="mic-button"
         onClick={() => toggleRef.current()}
-        disabled={!webSpeechSupported}
+        disabled={!webSpeechSupported || (!active && !lang)}
         title={title}
         aria-label={title}
         aria-pressed={active}
