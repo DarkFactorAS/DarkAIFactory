@@ -53,6 +53,11 @@ public sealed class ReviewCapability(
 
     public async Task RunCycleAsync(AgentContext context, CancellationToken cancellationToken)
     {
+        if (!IsReviewEnabled())
+        {
+            return;
+        }
+
         // Every tracked pull request in the agent's projects, not only the ones this agent opened: with separate
         // agents the builder opens the pull request and the reviewer fixes its comments. The per-issue claim keeps
         // two reviewers off the same pull request.
