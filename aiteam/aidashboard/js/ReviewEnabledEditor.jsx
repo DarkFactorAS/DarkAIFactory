@@ -45,6 +45,7 @@ export default function ReviewEnabledEditor() {
           data-testid="settings-review-enabled"
           type="checkbox"
           checked={checked}
+          disabled={saving}
           onChange={(e) => {
             editedRef.current = true;
             setChecked(e.target.checked);
