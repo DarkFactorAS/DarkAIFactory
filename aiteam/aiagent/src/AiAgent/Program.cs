@@ -9,6 +9,7 @@ using AiAgent.GitHub;
 using AiAgent.Metrics;
 using AiAgent.Repositories;
 using AiAgent.Runner;
+using AiTeam.Tasks;
 using DFCommonLib.Config;
 using DFCommonLib.Logger;
 using DFCommonLib.Utils;
@@ -26,6 +27,7 @@ if (args is ["--runner-server"])
 Directory.SetCurrentDirectory(AppContext.BaseDirectory);
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddSingleton<IConfigurationHelper, ConfigurationHelper<AgentSettings>>();
+builder.Services.AddSingleton(AppVersion.FromEntryAssembly());
 new DFServices(builder.Services).SetupLogger().SetupMySql().LogToConsole(DFLogLevel.INFO);
 builder.Services.AddScoped<IntegrationSettingsRepository>();
 builder.Services.AddScoped<ILlmProviderRepository, LlmProviderRepository>();
@@ -56,7 +58,7 @@ var appSettings = host.Services.GetRequiredService<IConfigurationHelper>().Setti
 DFLogger.LogOutput(
     DFLogLevel.INFO,
     "Startup",
-    $"AiAgent orchestrator started for environment '{builder.Environment.EnvironmentName}'.");
+    $"AiAgent orchestrator started for environment '{builder.Environment.EnvironmentName}', version {host.Services.GetRequiredService<AppVersion>().Value}.");
 
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, eventArgs) =>
