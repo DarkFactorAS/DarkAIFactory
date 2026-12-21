@@ -43,7 +43,7 @@ vi.mock("./speech.js", async () => {
     pickEngine: () => "web",
     loadSpeechPref: () => "auto",
     saveSpeechPref: () => {},
-    webSpeechLang: () => "en-US",
+    useSpeechLanguage: () => "en-US",
     webSpeechSupported: true,
   };
 });

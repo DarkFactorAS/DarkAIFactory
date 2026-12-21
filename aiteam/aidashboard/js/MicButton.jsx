@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import VoiceOverlay from "./VoiceOverlay.jsx";
-import { loadSpeechPref, pickEngine, saveSpeechPref, useWebSpeech, useWhisper, webSpeechLang, webSpeechSupported } from "./speech.js";
+import { loadSpeechPref, pickEngine, saveSpeechPref, useSpeechLanguage, useWebSpeech, useWhisper, webSpeechSupported } from "./speech.js";
 
 const LABEL = { web: "Web Speech", whisper: "whisper.cpp" };
 
@@ -10,7 +10,8 @@ const LABEL = { web: "Web Speech", whisper: "whisper.cpp" };
 export default function MicButton({ onText, onStart }) {
   const [pref, setPref] = useState(loadSpeechPref);
   const whisper = useWhisper(onText);
-  const web = useWebSpeech(onText, webSpeechLang(whisper.status?.language));
+  const lang = useSpeechLanguage();
+  const web = useWebSpeech(onText, lang);
 
   const engine = pickEngine(pref, whisper.ready);
   const active = web.listening || whisper.phase === "recording";

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getSpeechLanguage } from "./agentApi.js";
 import { apiFetch } from "./auth.jsx";
 import { startRecording } from "./wav.js";
 
@@ -20,9 +21,22 @@ const WEB_ERRORS = {
   "language-not-supported": "The language is not supported by this browser.",
 };
 
-// whisper language codes → BCP 47 for Web Speech; unknown codes fall back to the browser language.
-const WEB_LANG = { no: "nb-NO", nb: "nb-NO", nn: "nn-NO", en: "en-US", sv: "sv-SE", da: "da-DK", de: "de-DE" };
-export const webSpeechLang = (whisperLang) => WEB_LANG[whisperLang] ?? navigator.language ?? "en-US";
+// Language for Web Speech: the team setting, or the browser language when it cannot be loaded.
+export function useSpeechLanguage() {
+  const [lang, setLang] = useState(() => navigator.language || "en-US");
+  useEffect(() => {
+    let cancelled = false;
+    getSpeechLanguage()
+      .then((body) => {
+        if (!cancelled && typeof body?.speechLanguage === "string" && body.speechLanguage) setLang(body.speechLanguage);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return lang;
+}
 
 // Speech to text in the browser. onFinal is called for every finished sentence.
 export function useWebSpeech(onFinal, lang) {
