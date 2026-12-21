@@ -20,13 +20,14 @@ public sealed class GitRunner(string token, string? metadataRoot = null) : IGitR
 
     // The token may not come from IntegrationSettingsRepository.Load, so register it (and the base64
     // form sent in the Authorization header) before git output or command lines can reach a log.
-    private readonly string registeredToken = RegisterToken(token);
+    private readonly string authorizationValue = BuildAuthorizationValue(token);
 
-    private static string RegisterToken(string token)
+    private static string BuildAuthorizationValue(string token)
     {
+        var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes($"x-access-token:{token}"));
         LogRedactor.RegisterSecret(token);
-        LogRedactor.RegisterSecret(Convert.ToBase64String(Encoding.UTF8.GetBytes($"x-access-token:{token}")));
-        return token;
+        LogRedactor.RegisterSecret(encoded);
+        return $"AUTHORIZATION: basic {encoded}";
     }
 
     public async Task<GitResult> RunAsync(
@@ -94,8 +95,7 @@ public sealed class GitRunner(string token, string? metadataRoot = null) : IGitR
         {
             startInfo.Environment["GIT_CONFIG_COUNT"] = "1";
             startInfo.Environment["GIT_CONFIG_KEY_0"] = "http.https://github.com/.extraheader";
-            startInfo.Environment["GIT_CONFIG_VALUE_0"] =
-                $"AUTHORIZATION: basic {Convert.ToBase64String(Encoding.UTF8.GetBytes($"x-access-token:{token}"))}";
+            startInfo.Environment["GIT_CONFIG_VALUE_0"] = authorizationValue;
         }
 
         foreach (var fixedArgument in new[]
