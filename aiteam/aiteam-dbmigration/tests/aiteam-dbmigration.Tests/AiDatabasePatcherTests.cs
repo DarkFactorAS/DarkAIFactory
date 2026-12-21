@@ -139,7 +139,9 @@ public sealed class AiDatabasePatcherTests
                 "init:TaskTemplates",
                 "patch:TaskTemplates:1", "successful",
                 "init:ManagerProjectWebsite",
-                "patch:ManagerProjectWebsite:1", "successful"
+                "patch:ManagerProjectWebsite:1", "successful",
+                "init:IntegrationSettingsReviewEnabled",
+                "patch:IntegrationSettingsReviewEnabled:1", "successful"
             ]);
         }
 
