@@ -375,7 +375,7 @@ public sealed class ReviewFixFlow(
             }
             catch (Exception exception)
             {
-                DFLogger.LogOutput(DFLogLevel.WARNING, Category,
+                AgentLog.LogOutput(DFLogLevel.WARNING, Category,
                     $"PR #{pullRequest.PullRequest.PullRequestNumber}: could not reply in the review thread " +
                     $"for comment {comment.Id}: {exception.Message}");
             }

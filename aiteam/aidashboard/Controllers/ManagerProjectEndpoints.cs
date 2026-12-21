@@ -121,7 +121,7 @@ public static partial class ManagerProjectEndpoints
         }
         catch (Exception ex)
         {
-            DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"{action} failed ({ex.GetType().Name}).");
+            DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"{action} failed ({ex.GetType().Name}).");
             return Results.Json(new { error = $"{action} failed." }, statusCode: StatusCodes.Status500InternalServerError);
         }
     }

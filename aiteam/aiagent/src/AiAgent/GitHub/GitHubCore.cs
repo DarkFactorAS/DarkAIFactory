@@ -17,6 +17,14 @@ public sealed partial class GitHubCore(
     IAgentPullRequestRepository pullRequests,
     HttpMessageHandler? httpHandler = null)
 {
+    private readonly string registeredToken = RegisterToken(token);
+
+    private static string RegisterToken(string token)
+    {
+        AiAgent.Core.LogRedactor.RegisterSecret(token);
+        return token;
+    }
+
     // Base revision recorded right after branching, before the runner touches the checkout.
     private readonly ConcurrentDictionary<string, string> baseRevisions = new(StringComparer.Ordinal);
 
@@ -172,7 +180,7 @@ public sealed partial class GitHubCore(
         var path = $"/repos/{Uri.EscapeDataString(owner)}/{Uri.EscapeDataString(repo)}";
         using var client = httpHandler is null ? new HttpClient() : new HttpClient(httpHandler, disposeHandler: false);
         client.BaseAddress = new Uri("https://api.github.com");
-        client.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", registeredToken);
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         client.DefaultRequestHeaders.UserAgent.ParseAdd("DarkFactor-AiAgent/1.0");
 

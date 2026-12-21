@@ -212,7 +212,7 @@ public static class CompletedTasksEndpoint
         catch (Exception ex)
         {
             // Log only the exception type; messages and URLs could carry credential material.
-            DFLogger.LogOutput(DFLogLevel.ERROR, "CompletedTasks",
+            DashboardLog.LogOutput(DFLogLevel.ERROR, "CompletedTasks",
                 $"Failed to load completed tasks ({ex.GetType().Name}).");
             return Results.Json(
                 new { error = "Unable to load completed tasks." },
@@ -354,7 +354,7 @@ public static class CompletedTasksEndpoint
 
     private static IResult DatabaseFailure(Exception ex)
     {
-        DFLogger.LogOutput(DFLogLevel.ERROR, "CompletedTasks",
+        DashboardLog.LogOutput(DFLogLevel.ERROR, "CompletedTasks",
             $"Failed to load completed task usage ({ex.GetType().Name}).");
         return Results.Problem("Unable to load completed tasks.", statusCode: StatusCodes.Status500InternalServerError);
     }

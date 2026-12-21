@@ -169,7 +169,7 @@ public static class TaskFlowEndpoints
         }
         catch (Exception ex)
         {
-            DFLogger.LogOutput(DFLogLevel.ERROR, "TaskFlow", $"Flow request failed ({ex.GetType().Name}).");
+            DashboardLog.LogOutput(DFLogLevel.ERROR, "TaskFlow", $"Flow request failed ({ex.GetType().Name}).");
             return Results.Json(new { error = "Unable to process the flow request." },
                 statusCode: StatusCodes.Status500InternalServerError);
         }

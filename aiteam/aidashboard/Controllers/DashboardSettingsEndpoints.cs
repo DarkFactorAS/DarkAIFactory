@@ -249,7 +249,7 @@ public static class DashboardSettingsEndpoints
             }
             catch (Exception ex)
             {
-                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving waitingAlertMinutes failed ({ex.GetType().Name}).");
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving waitingAlertMinutes failed ({ex.GetType().Name}).");
                 return Results.Json(new { error = "Unable to save waitingAlertMinutes." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
@@ -287,7 +287,7 @@ public static class DashboardSettingsEndpoints
             }
             catch (Exception ex)
             {
-                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving speechLanguage failed ({ex.GetType().Name}).");
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving speechLanguage failed ({ex.GetType().Name}).");
                 return Results.Json(new { error = "Unable to save speechLanguage." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
@@ -317,7 +317,7 @@ public static class DashboardSettingsEndpoints
             }
             catch (Exception ex)
             {
-                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving stuckTaskMinutes failed ({ex.GetType().Name}).");
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving stuckTaskMinutes failed ({ex.GetType().Name}).");
                 return Results.Json(new { error = "Unable to save stuckTaskMinutes." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
@@ -347,7 +347,7 @@ public static class DashboardSettingsEndpoints
             }
             catch (Exception ex)
             {
-                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving reviewEnabled failed ({ex.GetType().Name}).");
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving reviewEnabled failed ({ex.GetType().Name}).");
                 return Results.Json(new { error = "Unable to save reviewEnabled." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
@@ -385,7 +385,7 @@ public static class DashboardSettingsEndpoints
             }
             catch (Exception ex)
             {
-                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving team name failed ({ex.GetType().Name}).");
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving team name failed ({ex.GetType().Name}).");
                 return Results.Json(new { error = "Unable to save the team name." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
@@ -428,7 +428,7 @@ public static class DashboardSettingsEndpoints
             }
             catch (Exception ex)
             {
-                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving card labels failed ({ex.GetType().Name}).");
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving card labels failed ({ex.GetType().Name}).");
                 return Results.Json(new { error = "Unable to save the card labels." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
@@ -483,7 +483,7 @@ public static class DashboardSettingsEndpoints
             }
             catch (Exception ex)
             {
-                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving status order failed ({ex.GetType().Name}).");
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving status order failed ({ex.GetType().Name}).");
                 return Results.Json(new { error = "Unable to save the status order." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
@@ -527,7 +527,7 @@ public static class DashboardSettingsEndpoints
             }
             catch (Exception ex)
             {
-                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving active statuses failed ({ex.GetType().Name}).");
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving active statuses failed ({ex.GetType().Name}).");
                 return Results.Json(new { error = "Unable to save the statuses." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
@@ -570,7 +570,7 @@ public static class DashboardSettingsEndpoints
             }
             catch (Exception ex)
             {
-                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving AI labels failed ({ex.GetType().Name}).");
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving AI labels failed ({ex.GetType().Name}).");
                 return Results.Json(new { error = "Unable to save the AI labels." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
