@@ -4,6 +4,7 @@ using AiAgent.GitHub;
 
 namespace AiAgent.Tests;
 
+[Collection("LogRedactor")]
 public sealed class GitRunnerTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "gitrunner-test-" + Guid.NewGuid().ToString("N"));
@@ -48,14 +49,20 @@ public sealed class GitRunnerTests : IDisposable
     {
         AiAgent.Core.LogRedactor.ResetForTests();
         const string token = "tok_NotAGitHubShape_1234567890";
-        var runner = new GitRunner(token, MetadataRoot);
-        var url = $"https://x-access-token:{token}@127.0.0.1:1/none/repo.git";
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runner.RunAsync(Work, ["clone", "--", url, Path.Combine(Work, "repo")], false, CancellationToken.None));
-        Assert.DoesNotContain(token, exception.Message);
-        var line = AiAgent.Core.AgentLog.Prepare("Test", $"failed: {url} {token} {exception.Message}");
-        Assert.DoesNotContain(token, line);
-        AiAgent.Core.LogRedactor.ResetForTests();
+        try
+        {
+            var runner = new GitRunner(token, MetadataRoot);
+            var url = $"https://x-access-token:{token}@127.0.0.1:1/none/repo.git";
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                runner.RunAsync(Work, ["clone", "--", url, Path.Combine(Work, "repo")], false, CancellationToken.None));
+            Assert.DoesNotContain(token, exception.Message);
+            var line = AiAgent.Core.AgentLog.Prepare("Test", $"failed: {url} {token} {exception.Message}");
+            Assert.DoesNotContain(token, line);
+        }
+        finally
+        {
+            AiAgent.Core.LogRedactor.ResetForTests();
+        }
     }
 
     [Fact]
