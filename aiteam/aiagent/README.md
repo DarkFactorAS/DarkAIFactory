@@ -115,8 +115,9 @@ CI: `.github/workflows/aiagent-ci-docker.yml` and `.github/workflows/aiteam-ci-d
 
 ## Logging
 
-Log lines written while an agent runs start with `[AgentName] ` (the agent's name in the database), so
-concurrent agents can be told apart. Startup lines, host-wide lines and the `--runner-server` process have no prefix.
+Every log line written through `AgentLog` starts with `[aiagent]`. Startup and host-wide lines use only that
+prefix (`[aiagent] ...`). Lines written while an agent runs use `[aiagent][AgentName] ...` (the agent's name in the
+database), so concurrent agents can be told apart.
 
 The agent logs to the console at INFO and to the `logtable` table in MySQL at WARNING (WARNING and ERROR lines only).
 If MySQL is unreachable, DarkFactor.Common.Lib catches the failed write and prints one `[EXCEPTION][DFLogger]` line
