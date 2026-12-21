@@ -193,21 +193,15 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
         Run(connection, transaction, "UPDATE manager_projects SET project_key = @new WHERE id = @id",
             ("@new", newKey), ("@id", id));
 
-        // project_key is independent of jira_project_key, so only keys of local tasks (rows in agent_tasks) are
-        // rewritten in the referencing tables; Jira keys are left alone. agent_tasks is updated last so the
-        // referencing tables can still be matched against the old task keys.
-        foreach (var (table, column) in new[]
-                 {
-                     ("agent_pull_requests", "jira_key"), ("agent_plans", "jira_key"),
-                     ("agent_runs", "issue_key")
-                 })
-        {
-            Run(connection, transaction,
-                $"UPDATE {table} SET {column} = CONCAT(@new, SUBSTRING({column}, CHAR_LENGTH(@old) + 1)) " +
-                $"WHERE {column} REGEXP @oldPattern " +
-                $"AND {column} IN (SELECT task_key FROM agent_tasks WHERE task_key REGEXP @oldPattern)",
-                ("@new", newKey), ("@old", oldKey), ("@oldPattern", oldPattern));
-        }
+        // project_key is independent of jira_project_key. agent_plans.jira_key and agent_pull_requests.jira_key hold
+        // Jira issue identifiers and are never rewritten. agent_runs.issue_key is rewritten only when it refers to a
+        // purely local task (agent_tasks.jira_key IS NULL); Jira-backed task keys mirror the Jira key and stay as is.
+        // agent_tasks is updated last so agent_runs can still be matched against the old task keys.
+        Run(connection, transaction,
+            "UPDATE agent_runs SET issue_key = CONCAT(@new, SUBSTRING(issue_key, CHAR_LENGTH(@old) + 1)) " +
+            "WHERE issue_key REGEXP @oldPattern " +
+            "AND issue_key IN (SELECT task_key FROM agent_tasks WHERE jira_key IS NULL AND task_key REGEXP @oldPattern)",
+            ("@new", newKey), ("@old", oldKey), ("@oldPattern", oldPattern));
 
         Run(connection, transaction,
             "UPDATE agent_tasks SET task_key = CONCAT(@new, SUBSTRING(task_key, CHAR_LENGTH(@old) + 1)) WHERE task_key REGEXP @oldPattern",
