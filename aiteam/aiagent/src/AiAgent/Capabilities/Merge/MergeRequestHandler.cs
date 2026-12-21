@@ -396,11 +396,8 @@ public sealed class MergeRequestHandler(
 
     private string Redact(string text)
     {
-        if (!string.IsNullOrEmpty(options.RepositoryToken))
-        {
-            text = text.Replace(options.RepositoryToken, "***", StringComparison.Ordinal);
-        }
-
+        LogRedactor.RegisterSecret(options.RepositoryToken);
+        text = LogRedactor.Redact(text);
         return text.Length > 1500 ? text[..1500] : text;
     }
 

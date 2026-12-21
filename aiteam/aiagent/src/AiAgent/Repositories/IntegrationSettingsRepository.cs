@@ -51,7 +51,7 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
         string ReadClientOptional(string name) =>
             values.TryGetValue((client, name), out var value) ? value : string.Empty;
 
-        return new IntegrationSettings
+        var settings = new IntegrationSettings
         {
             PollIntervalSeconds = pollIntervalSeconds,
             Jira = new JiraSettings
@@ -80,6 +80,29 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
                 AgentModel = ReadClientOptional("Claude.AgentModel")
             }
         };
+
+        RegisterSecret(settings.Jira.JiraApiToken);
+        RegisterSecret(settings.GitHub.AgentGitHubToken);
+        RegisterSecret(settings.GitHub.GitHubRepositoryToken);
+        RegisterSecret(settings.Claude.AnthropicApiKey);
+        return settings;
+    }
+
+    // Consumers may trim these values before use, so register both the raw and trimmed forms.
+    private static void RegisterSecret(string? secret)
+    {
+        if (string.IsNullOrEmpty(secret))
+        {
+            LogRedactor.RegisterSecret(secret);
+            return;
+        }
+
+        LogRedactor.RegisterSecret(secret);
+        var trimmed = secret.Trim();
+        if (!string.Equals(trimmed, secret, StringComparison.Ordinal))
+        {
+            LogRedactor.RegisterSecret(trimmed);
+        }
     }
 
     private static void ValidateClient(string client)
