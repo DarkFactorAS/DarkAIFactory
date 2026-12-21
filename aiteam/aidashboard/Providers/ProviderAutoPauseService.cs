@@ -15,7 +15,7 @@ public sealed class ProviderAutoPauseService(IServiceScopeFactory scopeFactory, 
     {
         if (!options.Enabled)
         {
-            DFLogger.LogOutput(DFLogLevel.INFO, Category, "Provider auto-pause is disabled");
+            DashboardLog.LogOutput(DFLogLevel.INFO, Category, "Provider auto-pause is disabled");
             return;
         }
 
@@ -38,7 +38,7 @@ public sealed class ProviderAutoPauseService(IServiceScopeFactory scopeFactory, 
                 }
                 catch (Exception ex)
                 {
-                    DFLogger.LogOutput(DFLogLevel.ERROR, Category, ex.Message);
+                    DashboardLog.LogOutput(DFLogLevel.ERROR, Category, ex.Message);
                 }
             }
             while (await timer.WaitForNextTickAsync(stoppingToken));
@@ -83,7 +83,7 @@ public sealed class ProviderAutoPauseService(IServiceScopeFactory scopeFactory, 
                 continue;
             }
 
-            DFLogger.LogOutput(DFLogLevel.INFO, Category,
+            DashboardLog.LogOutput(DFLogLevel.INFO, Category,
                 $"Provider '{item.Provider}' auto-paused: {reason}; bar resets {meter.ResetsAt?.ToString("o") ?? "unknown"}");
         }
     }

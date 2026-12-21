@@ -98,7 +98,7 @@ public static class SystemShutdownEndpoints
 
     private static IResult Failed(string action, Exception ex, string message)
     {
-        DFLogger.LogOutput(DFLogLevel.ERROR, "Shutdown", $"{action} failed ({ex.GetType().Name}).");
+        DashboardLog.LogOutput(DFLogLevel.ERROR, "Shutdown", $"{action} failed ({ex.GetType().Name}).");
         return Results.Json(new { error = message }, statusCode: StatusCodes.Status500InternalServerError);
     }
 }

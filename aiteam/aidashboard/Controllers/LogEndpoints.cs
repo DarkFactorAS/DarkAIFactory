@@ -114,7 +114,7 @@ public static class LogEndpoints
 
     private static IResult Failed(Exception ex)
     {
-        DFLogger.LogOutput(DFLogLevel.ERROR, "Logs", $"Loading logs failed ({ex.GetType().Name}).");
+        DashboardLog.LogOutput(DFLogLevel.ERROR, "Logs", $"Loading logs failed ({ex.GetType().Name}).");
         return Results.Json(new { error = "Loading logs failed." }, statusCode: StatusCodes.Status500InternalServerError);
     }
 }

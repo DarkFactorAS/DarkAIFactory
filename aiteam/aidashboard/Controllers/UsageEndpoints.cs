@@ -29,7 +29,7 @@ public static class UsageEndpoints
         }
         catch (Exception ex) when (ex is DbException or InvalidOperationException)
         {
-            DFLogger.LogOutput(DFLogLevel.ERROR, "Usage", ex.Message);
+            DashboardLog.LogOutput(DFLogLevel.ERROR, "Usage", ex.Message);
             return Results.Problem("Unable to load usage.", statusCode: StatusCodes.Status502BadGateway);
         }
     }
