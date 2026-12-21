@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using AiTeam.Tasks;
 using Microsoft.Extensions.Logging;
 
 namespace AiAgent.Runner;
@@ -150,7 +151,12 @@ internal static class RunnerServer
         return app;
     }
 
-    public static Task RunAsync() => Build().RunAsync();
+    public static Task RunAsync()
+    {
+        var app = Build();
+        app.Logger.LogInformation("AiAgent runner version {Version}.", AppVersion.Current.Value);
+        return app.RunAsync();
+    }
 
     /// <summary>
     /// Builds the projects that contain changed files and runs the test projects that depend on them. Returns the
