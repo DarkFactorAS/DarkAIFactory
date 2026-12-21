@@ -4,6 +4,8 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 
 const startRecording = vi.hoisted(() => vi.fn());
 vi.mock("./wav.js", () => ({ startRecording }));
+const getSpeechLanguage = vi.hoisted(() => vi.fn());
+vi.mock("./agentApi.js", () => ({ getSpeechLanguage }));
 vi.mock("./auth.jsx", () => ({ apiFetch: (...a) => fetch(...a) }));
 
 class FakeRecognition {
@@ -30,10 +32,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-test("webSpeechLang and pickEngine", () => {
+test("pickEngine", () => {
   expect(speech.webSpeechSupported).toBe(true);
-  expect(speech.webSpeechLang("no")).toBe("nb-NO");
-  expect(speech.webSpeechLang("xx")).toBe(navigator.language);
   expect(speech.pickEngine("web", true, true)).toBe("web");
   expect(speech.pickEngine("web", true, false)).toBeNull();
   expect(speech.pickEngine("whisper", true, true)).toBe("whisper");
@@ -151,4 +151,26 @@ test("useWhisper tolerates a failing status request and server error text", asyn
   await act(async () => result.current.stop());
   expect(result.current.error).toBe("bad audio");
   expect(result.current.status).toBeNull();
+});
+
+test.each(["en-US", "nb-NO"])("useSpeechLanguage returns the configured %s", async (value) => {
+  getSpeechLanguage.mockResolvedValue({ speechLanguage: value });
+  const { result } = renderHook(() => speech.useSpeechLanguage());
+  await waitFor(() => expect(result.current).toBe(value));
+});
+
+test.each([["rejects", () => getSpeechLanguage.mockRejectedValue(new Error("x"))], ["is empty", () => getSpeechLanguage.mockResolvedValue({ speechLanguage: "" })]])(
+  "useSpeechLanguage falls back to navigator.language when the request %s",
+  async (_n, setup) => {
+    setup();
+    const { result } = renderHook(() => speech.useSpeechLanguage());
+    await act(async () => {});
+    expect(result.current).toBe(navigator.language || "en-US");
+  },
+);
+
+test("useWebSpeech sets rec.lang to the lang argument", () => {
+  const { result } = renderHook(() => speech.useWebSpeech(vi.fn(), "nb-NO"));
+  act(() => result.current.start());
+  expect(FakeRecognition.last.lang).toBe("nb-NO");
 });
