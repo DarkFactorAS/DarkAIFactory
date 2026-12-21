@@ -34,7 +34,8 @@ jobs:
     name: Migrate database
     permissions:
       contents: read
-      packages: read
+      # write: nested build-image job pushes the migration image to GHCR
+      packages: write
       actions: write
     uses: ./.github/workflows/aiteam-dbmigration-deploy.yml
     with:
@@ -46,7 +47,8 @@ jobs:
     needs: [migrate]
     permissions:
       contents: read
-      packages: read
+      # write: nested build-images job pushes two images to GHCR
+      packages: write
       actions: write
     uses: ./.github/workflows/aiagent-deploy.yml
     with:
@@ -58,7 +60,8 @@ jobs:
     needs: [migrate]
     permissions:
       contents: read
-      packages: read
+      # write: nested build-aidashboard-image job pushes the dashboard image to GHCR
+      packages: write
       actions: write
     uses: ./.github/workflows/aidashboard-deploy.yml
     with:
