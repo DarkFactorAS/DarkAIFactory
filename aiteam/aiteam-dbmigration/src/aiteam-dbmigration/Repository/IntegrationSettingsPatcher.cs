@@ -309,7 +309,7 @@ public static class IntegrationSettingsPatcher
         return patcher.Successful();
     }
 
-    // DFAI-696: Dashboard.SpeechLanguage (BCP 47 Web Speech language for the mic; nb-NO or en-US; default nb-NO). Runs after RunStuckTaskMinutes, which owns the previous ck_settings_scope constraint.
+    // DFAI-701: Dashboard.SpeechLanguage (BCP 47 Web Speech language for the mic; nb-NO or en-US; default nb-NO). Runs after RunStuckTaskMinutes, which owns the previous ck_settings_scope constraint.
     public static bool RunSpeechLanguage(IDBPatcher patcher)
     {
         const string system = "IntegrationSettingsSpeechLanguage";
