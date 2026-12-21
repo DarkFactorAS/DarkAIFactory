@@ -150,8 +150,13 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
         var oldPattern = "^" + oldKey + "-[0-9]+$";
         var newPattern = "^" + newKey + "-[0-9]+$";
 
-        var paused = Count(connection, transaction,
-            "SELECT COUNT(*) FROM system_pause WHERE id = (SELECT MAX(id) FROM system_pause) AND resumed_at IS NULL") == 1;
+        // Lock the latest pause row for the whole transaction (locking read sees the latest committed state), so a
+        // concurrent Resume must wait until the rename commits instead of letting agents start mid-rewrite.
+        var latestPauseId = NullableLong(connection, transaction,
+            "SELECT id FROM system_pause ORDER BY id DESC LIMIT 1 FOR UPDATE");
+        var paused = latestPauseId is not null && Count(connection, transaction,
+            "SELECT COUNT(*) FROM system_pause WHERE id = @pauseId AND resumed_at IS NULL",
+            ("@pauseId", latestPauseId.Value)) == 1;
         if (!paused || Count(connection, transaction,
                 "SELECT COUNT(*) FROM agent_runs WHERE finished_at IS NULL AND issue_key REGEXP @oldPattern",
                 ("@oldPattern", oldPattern)) > 0)
