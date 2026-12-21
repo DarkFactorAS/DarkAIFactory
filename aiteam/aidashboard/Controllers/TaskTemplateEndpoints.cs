@@ -82,7 +82,7 @@ public static class TaskTemplateEndpoints
         }
         catch (Exception ex)
         {
-            DFLogger.LogOutput(DFLogLevel.ERROR, "Templates", $"{action} failed ({ex.GetType().Name}).");
+            DashboardLog.LogOutput(DFLogLevel.ERROR, "Templates", $"{action} failed ({ex.GetType().Name}).");
             return Results.Json(new { error = $"{action} failed." }, statusCode: StatusCodes.Status500InternalServerError);
         }
     }

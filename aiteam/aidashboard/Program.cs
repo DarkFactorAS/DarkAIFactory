@@ -1,3 +1,4 @@
+using AiDashboard;
 using System.Text.Json;
 using AiDashboard.Agents;
 using AiDashboard.Auth;
@@ -108,18 +109,18 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 var appSettings = app.Services.GetRequiredService<IConfigurationHelper>().Settings;
-DFLogger.LogOutput(
+DashboardLog.LogOutput(
     DFLogLevel.INFO,
     "Startup",
     $"Loading configuration for environment '{builder.Environment.EnvironmentName.ToLowerInvariant()}': " +
     $"Config/appsettings.{builder.Environment.EnvironmentName.ToLowerInvariant()}.json");
-DFLogger.LogOutput(
+DashboardLog.LogOutput(
     DFLogLevel.INFO,
     "Startup",
     $"Connecting to database '{appSettings.DatabaseConnection.Database}' " +
     $"at {appSettings.DatabaseConnection.Server}:{appSettings.DatabaseConnection.Port}.");
 var version = app.Services.GetRequiredService<AppVersion>();
-DFLogger.LogOutput(DFLogLevel.INFO, "Startup", $"AI Dashboard version {version}.");
+DashboardLog.LogOutput(DFLogLevel.INFO, "Startup", $"AI Dashboard version {version}.");
 
 // Load credentials server-side only; never expose them in page responses.
 _ = app.Services.GetRequiredService<IntegrationSettings>();
@@ -151,7 +152,7 @@ app.MapGet("/api/tasks/active-ai", async (
             JsonException or KeyNotFoundException ||
         ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
     {
-        DFLogger.LogOutput(DFLogLevel.ERROR, "ActiveAiTasks", ex.Message);
+        DashboardLog.LogOutput(DFLogLevel.ERROR, "ActiveAiTasks", ex.Message);
         return Results.Problem("Unable to load active AI tasks.", statusCode: StatusCodes.Status502BadGateway);
     }
 });

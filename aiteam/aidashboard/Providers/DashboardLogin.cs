@@ -48,7 +48,7 @@ public sealed class AccountServerLogin(IAccountClient accountClient, IConfigurat
         var server = (configuration.Settings as DashboardAppSettings)?.AccountServer;
         if (server is null || string.IsNullOrWhiteSpace(server.Endpoint))
         {
-            DFLogger.LogOutput(DFLogLevel.ERROR, "Login", "AccountServer.Endpoint is not configured.");
+            DashboardLog.LogOutput(DFLogLevel.ERROR, "Login", "AccountServer.Endpoint is not configured.");
             return new DashboardLoginResult(DashboardLoginStatus.NotConfigured);
         }
 
@@ -66,7 +66,7 @@ public sealed class AccountServerLogin(IAccountClient accountClient, IConfigurat
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            DFLogger.LogOutput(DFLogLevel.ERROR, "Login", $"Account server login failed: {ex.GetType().Name}");
+            DashboardLog.LogOutput(DFLogLevel.ERROR, "Login", $"Account server login failed: {ex.GetType().Name}");
             return new DashboardLoginResult(DashboardLoginStatus.Unavailable);
         }
 
@@ -91,7 +91,7 @@ public sealed class AccountServerLogin(IAccountClient accountClient, IConfigurat
                 // Anything else is a server or transport problem (the account client maps an
                 // unreachable server or a rejected OAuth2 client to an error code, not an exception).
                 // Reporting it as a wrong password would hide the real cause.
-                DFLogger.LogOutput(DFLogLevel.ERROR, "Login", $"Account server returned {data.errorCode}");
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Login", $"Account server returned {data.errorCode}");
                 return new DashboardLoginResult(DashboardLoginStatus.Unavailable);
         }
     }
