@@ -16,9 +16,12 @@ RUN --mount=type=secret,id=nuget_username,env=NUGET_USERNAME \
 
 COPY aiteam/aidashboard/ ./
 COPY aiteam/shared/ /src/shared/
-RUN dotnet publish aidashboard.csproj --configuration Release --no-restore --output /app/publish
+ARG APP_VERSION=dev
+RUN dotnet publish aidashboard.csproj --configuration Release --no-restore --output /app/publish -p:InformationalVersion=$APP_VERSION -p:IncludeSourceRevisionInInformationalVersion=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:11.0
+ARG APP_VERSION=dev
+ENV APP_VERSION=$APP_VERSION
 WORKDIR /app
 COPY --from=build /app/publish/ .
 COPY --from=client /client/dist/ ./wwwroot/
