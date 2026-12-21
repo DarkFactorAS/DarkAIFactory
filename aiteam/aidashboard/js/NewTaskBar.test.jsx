@@ -39,10 +39,6 @@ vi.mock("./speech.js", async () => {
         },
       };
     },
-    useWhisper: () => ({ ready: false, phase: "idle", seconds: 0, error: null, status: null, start: vi.fn(), stop: vi.fn() }),
-    pickEngine: () => "web",
-    loadSpeechPref: () => "auto",
-    saveSpeechPref: () => {},
     useSpeechLanguage: () => "en-US",
     webSpeechSupported: true,
   };
@@ -67,12 +63,6 @@ it("opens on a click on the bar and focuses Title", () => {
   open();
   expect(screen.getByLabelText("Description")).toBeTruthy();
   expect(document.activeElement).toBe(screen.getByLabelText("Title"));
-});
-
-it("does not open when the engine select is clicked", () => {
-  render(<NewTaskBar />);
-  fireEvent.click(screen.getByTestId("speech-engine-select"));
-  expect(screen.queryByLabelText("Title")).toBeNull();
 });
 
 it("collapses via the chevron but not on a click in the Description", () => {
