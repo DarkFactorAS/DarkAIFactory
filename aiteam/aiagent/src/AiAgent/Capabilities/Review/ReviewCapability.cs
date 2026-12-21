@@ -25,7 +25,8 @@ public sealed class ReviewCapability(
     Func<ITaskTracker>? createTaskTracker = null,
     AiAgent.Metrics.IAgentRunRecorder? recorder = null,
     IAgentPlanRepository? plans = null,
-    Func<string, bool>? isAutoMergeEnabled = null) : IAgentCapability
+    Func<string, bool>? isAutoMergeEnabled = null,
+    Func<bool>? isReviewEnabled = null) : IAgentCapability
 {
     private const string Category = "Review";
     internal const string ReadyToMergeLabel = "aiagent-ready-to-merge";
@@ -52,6 +53,11 @@ public sealed class ReviewCapability(
 
     public async Task RunCycleAsync(AgentContext context, CancellationToken cancellationToken)
     {
+        if (!IsReviewEnabled())
+        {
+            return;
+        }
+
         // Every tracked pull request in the agent's projects, not only the ones this agent opened: with separate
         // agents the builder opens the pull request and the reviewer fixes its comments. The per-issue claim keeps
         // two reviewers off the same pull request.
@@ -552,6 +558,21 @@ public sealed class ReviewCapability(
     }
 
     internal const string AutoMergeDisabledReason = "automatic merge is turned off (the auto-merge setting of the project is off)";
+
+    /// <summary>The global review switch; on when it is not wired or cannot be read.</summary>
+    private bool IsReviewEnabled()
+    {
+        try
+        {
+            return isReviewEnabled?.Invoke() ?? true;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"could not read GitHub.ReviewEnabled; review is treated as enabled: {exception.Message}");
+            return true;
+        }
+    }
 
     /// <summary>The auto-merge setting of the project the issue belongs to; off when it cannot be read.</summary>
     private bool IsAutoMergeEnabled(string issueKey)

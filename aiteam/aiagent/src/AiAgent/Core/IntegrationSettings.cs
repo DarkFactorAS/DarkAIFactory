@@ -27,6 +27,7 @@ public sealed class GitHubSettings
     public string AgentGitHubToken { get; set; } = string.Empty;
     public string GitHubRepositoryToken { get; set; } = string.Empty;
     public string AgentModel { get; set; } = string.Empty;
+    public bool ReviewEnabled { get; set; } = true;
 }
 
 public sealed class ClaudeSettings
