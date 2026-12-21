@@ -31,11 +31,18 @@ public sealed class AppVersion
     }
 
     /// <summary>Version of the entry assembly, falling back to the <c>APP_VERSION</c> environment variable.</summary>
-    public static AppVersion FromEntryAssembly()
+    public static AppVersion FromEntryAssembly() =>
+        FromAssembly(Assembly.GetEntryAssembly(), Environment.GetEnvironmentVariable);
+
+    /// <summary>
+    /// Test seam for <see cref="FromEntryAssembly"/>: resolves the version from the given assembly's
+    /// informational version, falling back to <c>APP_VERSION</c> read through <paramref name="getEnvironmentVariable"/>.
+    /// </summary>
+    public static AppVersion FromAssembly(Assembly? assembly, Func<string, string?> getEnvironmentVariable)
     {
-        var informational = Assembly.GetEntryAssembly()
+        var informational = assembly
             ?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        return new AppVersion(informational, Environment.GetEnvironmentVariable("APP_VERSION"));
+        return new AppVersion(informational, getEnvironmentVariable("APP_VERSION"));
     }
 
     /// <summary>Lazily created <see cref="FromEntryAssembly"/> instance for code without DI.</summary>
