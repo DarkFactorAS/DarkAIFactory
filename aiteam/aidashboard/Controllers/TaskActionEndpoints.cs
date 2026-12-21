@@ -534,7 +534,7 @@ public static class TaskActionEndpoints
         }
         catch (Exception ex)
         {
-            DFLogger.LogOutput(DFLogLevel.ERROR, source, $"Task request failed ({ex.GetType().Name}).");
+            DashboardLog.LogOutput(DFLogLevel.ERROR, source, $"Task request failed ({ex.GetType().Name}).");
             return Results.Problem("Unable to update the task.", statusCode: StatusCodes.Status500InternalServerError);
         }
     }
@@ -547,7 +547,7 @@ public static class TaskActionEndpoints
         }
         catch (Exception ex)
         {
-            DFLogger.LogOutput(DFLogLevel.ERROR, source, $"Task request failed ({ex.GetType().Name}).");
+            DashboardLog.LogOutput(DFLogLevel.ERROR, source, $"Task request failed ({ex.GetType().Name}).");
             return Results.Problem("Unable to load the task configuration.", statusCode: StatusCodes.Status500InternalServerError);
         }
     }

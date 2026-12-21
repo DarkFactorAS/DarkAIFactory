@@ -86,7 +86,7 @@ public static class LlmProviderEndpoints
                 return Results.NotFound();
             }
 
-            DFLogger.LogOutput(DFLogLevel.INFO, "LlmProviders",
+            DashboardLog.LogOutput(DFLogLevel.INFO, "LlmProviders",
                 $"Provider '{name}' auto-pause resumed manually; suppressed until {suppressedUntil:o}");
             return Results.Ok(ToResponse(updated));
         });
@@ -102,7 +102,7 @@ public static class LlmProviderEndpoints
         }
         catch (Exception ex)
         {
-            DFLogger.LogOutput(DFLogLevel.ERROR, "LlmProviders", $"LLM provider request failed ({ex.GetType().Name}): {ex.Message}");
+            DashboardLog.LogOutput(DFLogLevel.ERROR, "LlmProviders", $"LLM provider request failed ({ex.GetType().Name}): {ex.Message}");
             return Results.Json(new { error = "Unable to process the LLM provider request." },
                 statusCode: StatusCodes.Status500InternalServerError);
         }
