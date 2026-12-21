@@ -187,8 +187,8 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
 
         foreach (var (table, column) in new[]
                  {
-                     ("agent_tasks", "task_key"), ("agent_pull_requests", "jira_key"), ("pull_requests", "jira_key"),
-                     ("agent_plans", "jira_key"), ("manager_plans", "jira_key"), ("agent_runs", "issue_key")
+                     ("agent_tasks", "task_key"), ("agent_pull_requests", "jira_key"),
+                     ("agent_plans", "jira_key"), ("agent_runs", "issue_key")
                  })
         {
             Run(connection, transaction,
