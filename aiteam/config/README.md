@@ -86,7 +86,7 @@ column. Names use the former JSON section/property notation, for example
 - `aiagent`: exactly `GitHub.GitHubRepositoryToken` and `Claude.AnthropicApiKey`
   (optional; empty uses the Claude Code CLI login). `Claude.*` names are never
   allowed on `shared`.
-- `aidashboard`: exactly `Dashboard.AiLabels`, `Dashboard.ActiveStatuses`, `Dashboard.StatusOrder` (comma-separated Jira status names in display order, empty = default order; edited via `/api/settings/status-order`), `Dashboard.CardLabels`, `Dashboard.TeamName` and `Dashboard.WaitingAlertMinutes` (integer minutes, default 60) and `Dashboard.StuckTaskMinutes` (integer minutes >= 1, default 10; threshold for flagging a task as taking a long time) and `Dashboard.SpeechLanguage` (BCP 47 language for the dashboard mic's Web Speech recognition; allowed `nb-NO` or `en-US`, default `nb-NO`; edited via `/api/settings/speech-language`).
+- `aidashboard`: exactly `Dashboard.AiLabels`, `Dashboard.ActiveStatuses`, `Dashboard.StatusOrder` (comma-separated Jira status names in display order, empty = default order; edited via `/api/settings/status-order`), `Dashboard.CardLabels`, `Dashboard.TeamName` and `Dashboard.WaitingAlertMinutes` (integer minutes, default 60) and `Dashboard.StuckTaskMinutes` (integer minutes >= 1, default 10; threshold for flagging a task as taking a long time) and `Dashboard.SpeechLanguage` (BCP 47 language for the dashboard mic's Web Speech recognition; allowed `nb-NO` or `en-US`, default `nb-NO`).
   Each client reads its own rows; no fallback to another client or shared
   row is allowed. Missing rows fail explicitly.
 
