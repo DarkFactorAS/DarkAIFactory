@@ -304,7 +304,9 @@ the field lives in the same "Alerts" section of the Config page (`js/AlertThresh
 `GET /api/settings/speech-language` returns `{ "speechLanguage": "nb-NO" }` (default `nb-NO`). `PUT` (authenticated) takes
 `{ "speechLanguage": "en-US" }`, accepts only `nb-NO` or `en-US` (case-insensitive, stored in canonical spelling), rejects
 anything else (including a missing or null value) with 400, and writes only `settings[aidashboard, Dashboard.SpeechLanguage]`.
-It is edited in the "Speech" section of the Config page and used by the New task bar mic.
+This is an API-only setting for now: the dashboard UI does not yet have a "Speech" config editor, and the New task bar
+mic does not read it (it still derives the Web Speech language from the whisper status/browser locale, see
+[Speech to text](#speech-to-text)).
 
 Projects (DFAI-252): the Config page has a "Projects" section (`js/ProjectsEditor.jsx`) that lists, adds, edits and
 removes `manager_projects` rows. `GET /api/settings/projects` (public) returns `[{ id, projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge }]` (`projectKey` is the identity, `jiraProjectKey` is optional and `null` when empty);
