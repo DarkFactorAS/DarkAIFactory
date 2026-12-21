@@ -118,4 +118,18 @@ public sealed class DashboardSettings
         get => _stuckTaskMinutes;
         set => _stuckTaskMinutes = value < 1 ? DefaultStuckTaskMinutes : value;
     }
+
+    public const string DefaultSpeechLanguage = "nb-NO";
+
+    public static readonly IReadOnlyList<string> SupportedSpeechLanguages = ["nb-NO", "en-US"];
+
+    // Team speech-recognition language. Stores the canonical spelling of a supported code
+    // (case-insensitive match); null, empty or unsupported values fall back to the default.
+    private volatile string _speechLanguage = DefaultSpeechLanguage;
+
+    public string SpeechLanguage
+    {
+        get => _speechLanguage;
+        set => _speechLanguage = IntegrationSettingsRepository.ParseSpeechLanguage(value);
+    }
 }

@@ -62,7 +62,8 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
                 CardLabels = ParseAiLabels(ReadClientOptional("Dashboard.CardLabels")),
                 TeamName = ReadClientOptional("Dashboard.TeamName").Trim(),
                 WaitingAlertMinutes = ParseWaitingAlertMinutes(ReadClientOptional("Dashboard.WaitingAlertMinutes")),
-                StuckTaskMinutes = ParseStuckTaskMinutes(ReadClientOptional("Dashboard.StuckTaskMinutes"))
+                StuckTaskMinutes = ParseStuckTaskMinutes(ReadClientOptional("Dashboard.StuckTaskMinutes")),
+                SpeechLanguage = ParseSpeechLanguage(ReadClientOptional("Dashboard.SpeechLanguage"))
             },
             Claude = new ClaudeSettings
             {
@@ -110,6 +111,14 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
             ? minutes
             : DashboardSettings.DefaultStuckTaskMinutes;
 
+    // Trims and matches case-insensitively; returns the canonical spelling, or the default when empty/unknown.
+    public static string ParseSpeechLanguage(string? value) =>
+        FindSpeechLanguage(value) ?? DashboardSettings.DefaultSpeechLanguage;
+
+    private static string? FindSpeechLanguage(string? value) =>
+        DashboardSettings.SupportedSpeechLanguages.FirstOrDefault(l =>
+            string.Equals(l, value?.Trim(), StringComparison.OrdinalIgnoreCase));
+
     // Writes only settings[aidashboard, Dashboard.AiLabels]; no generic settings write is exposed.
     public void SaveDashboardAiLabels(IReadOnlyList<string> labels) =>
         SaveDashboardSetting("Dashboard.AiLabels", string.Join(",", NormalizeAiLabels(labels)));
@@ -152,6 +161,14 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
 
         SaveDashboardSetting("Dashboard.StuckTaskMinutes",
             minutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    // Writes only settings[aidashboard, Dashboard.SpeechLanguage]; rejects unsupported codes.
+    public void SaveDashboardSpeechLanguage(string language)
+    {
+        var canonical = FindSpeechLanguage(language)
+            ?? throw new ArgumentException("Unsupported speech language.", nameof(language));
+        SaveDashboardSetting("Dashboard.SpeechLanguage", canonical);
     }
 
     // Writes only settings[shared, GitHub.ReviewEnabled].
