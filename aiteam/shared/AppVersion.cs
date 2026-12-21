@@ -4,9 +4,12 @@ using System.Text.RegularExpressions;
 namespace AiTeam.Tasks;
 
 /// <summary>
-/// The running application's version. The deploy workflows inject it as the short (7-character)
-/// commit SHA, either through the assembly informational version or the <c>APP_VERSION</c>
-/// environment variable. Local builds have neither and show <c>dev</c>.
+/// The running application's version, expected to be the short (7-character) commit SHA. It is read
+/// from the assembly informational version or the <c>APP_VERSION</c> environment variable, but only
+/// if the build or deployment supplies one of them (for example the short <c>GITHUB_SHA</c> passed
+/// as a Docker build argument / runtime env var, or set as the informational version during publish).
+/// Nothing in the Dockerfile or deploy workflows does this yet. Without it, the default SDK
+/// informational version is rejected and the value is <c>dev</c>.
 /// Depends only on built-in .NET so that single file can be linked into other projects.
 /// </summary>
 public sealed class AppVersion
