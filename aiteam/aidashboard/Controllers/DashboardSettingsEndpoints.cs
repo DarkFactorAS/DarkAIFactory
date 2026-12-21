@@ -77,6 +77,18 @@ public sealed class WaitingAlertMinutesStore(IntegrationSettingsRepository repos
     public void Save(int minutes) => repository.SaveDashboardWaitingAlertMinutes(minutes);
 }
 
+public sealed record ReviewEnabledRequest(bool? ReviewEnabled);
+
+public interface IReviewEnabledStore
+{
+    void Save(bool enabled);
+}
+
+public sealed class ReviewEnabledStore(IntegrationSettingsRepository repository) : IReviewEnabledStore
+{
+    public void Save(bool enabled) => repository.SaveSharedReviewEnabled(enabled);
+}
+
 public sealed record StuckTaskMinutesRequest(int? StuckTaskMinutes);
 
 public interface IStuckTaskMinutesStore
@@ -153,6 +165,22 @@ public static class DashboardSettingsEndpoints
 
             var store = context.RequestServices.GetRequiredService<IStuckTaskMinutesStore>();
             return PutStuckTaskMinutes(settings, store, request);
+        }).RequireAuthorization();
+        app.MapGet("/api/settings/review-enabled", GetReviewEnabled);
+        app.MapPut("/api/settings/review-enabled", async (HttpContext context, IntegrationSettings settings) =>
+        {
+            ReviewEnabledRequest? request;
+            try
+            {
+                request = await context.Request.ReadFromJsonAsync<ReviewEnabledRequest>();
+            }
+            catch (JsonException)
+            {
+                return Results.BadRequest(new { error = "reviewEnabled must be true or false." });
+            }
+
+            var store = context.RequestServices.GetRequiredService<IReviewEnabledStore>();
+            return PutReviewEnabled(settings, store, request);
         }).RequireAuthorization();
         app.MapGet("/api/settings/team-name", GetTeamName);
         app.MapPut("/api/settings/team-name", async (HttpContext context, IntegrationSettings settings) =>
@@ -232,6 +260,36 @@ public static class DashboardSettingsEndpoints
         }
 
         return Results.Ok(new { stuckTaskMinutes = minutes });
+    }
+
+    public static IResult GetReviewEnabled(IntegrationSettings settings) =>
+        Results.Ok(new { reviewEnabled = settings.GitHub.ReviewEnabled });
+
+    public static IResult PutReviewEnabled(
+        IntegrationSettings settings, IReviewEnabledStore store, ReviewEnabledRequest? request)
+    {
+        if (request?.ReviewEnabled is not { } enabled)
+        {
+            return Results.BadRequest(new { error = "reviewEnabled must be true or false." });
+        }
+
+        lock (SaveLock)
+        {
+            try
+            {
+                store.Save(enabled);
+            }
+            catch (Exception ex)
+            {
+                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving reviewEnabled failed ({ex.GetType().Name}).");
+                return Results.Json(new { error = "Unable to save reviewEnabled." },
+                    statusCode: StatusCodes.Status500InternalServerError);
+            }
+
+            settings.GitHub.ReviewEnabled = enabled;
+        }
+
+        return Results.Ok(new { reviewEnabled = enabled });
     }
 
     public static IResult GetTeamName(IntegrationSettings settings) =>
