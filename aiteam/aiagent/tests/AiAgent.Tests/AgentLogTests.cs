@@ -2,8 +2,13 @@ using AiAgent.Core;
 
 namespace AiAgent.Tests;
 
-public sealed class AgentLogTests
+[Collection("LogRedactor")]
+public sealed class AgentLogTests : IDisposable
 {
+    public AgentLogTests() => LogRedactor.ResetForTests();
+
+    public void Dispose() => LogRedactor.ResetForTests();
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
