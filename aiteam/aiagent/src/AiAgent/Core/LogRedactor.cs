@@ -12,7 +12,9 @@ public static class LogRedactor
     private const string Mask = "***";
 
     private static readonly object Gate = new();
-    private static readonly HashSet<string> Secrets = new(StringComparer.Ordinal);
+    private const int MaxSecrets = 64;
+    // Insertion-ordered (oldest first) and bounded by MaxSecrets.
+    private static readonly List<string> Secrets = new();
     private static string[] sortedSecrets = [];
 
     private const RegexOptions Opts = RegexOptions.Compiled | RegexOptions.CultureInvariant;
@@ -33,10 +35,22 @@ public static class LogRedactor
 
         lock (Gate)
         {
-            if (Secrets.Add(value))
+            if (Secrets.Count > 0 && Secrets[^1] == value)
             {
-                sortedSecrets = Secrets.OrderByDescending(s => s.Length).ToArray();
+                return;
             }
+
+            // Move to most-recent position so rotated-out secrets age out first.
+            Secrets.Remove(value);
+            Secrets.Add(value);
+
+            // Bound memory: drop the oldest secrets (e.g. rotated credentials).
+            if (Secrets.Count > MaxSecrets)
+            {
+                Secrets.RemoveRange(0, Secrets.Count - MaxSecrets);
+            }
+
+            sortedSecrets = Secrets.OrderByDescending(s => s.Length).ToArray();
         }
     }
 
