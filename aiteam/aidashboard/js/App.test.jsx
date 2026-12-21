@@ -285,3 +285,39 @@ test("agent polling keeps the clock moving and recovers after errors", async () 
   });
   expect(calls.filter((c) => c === "GET /api/agents").length).toBeGreaterThan(2);
 });
+
+const enableJira = () => {
+  routes["/api/jira/issues"] = () => json({ enabled: true, issues: [{ key: "DF-100", summary: "Open issue", status: "To Do", url: "http://j/browse/DF-100" }] });
+};
+
+test("Jira issues panel is in the left column, not the right (DFAI-686)", async () => {
+  enableJira();
+  render(<App />);
+  await screen.findByText("Parent task");
+  const panel = await screen.findByTestId("jira-issues-panel");
+  expect(within(screen.getByTestId("left-column")).getByTestId("jira-issues-panel")).toBe(panel);
+  expect(within(screen.getByTestId("right-column")).queryByTestId("jira-issues-panel")).toBeNull();
+});
+
+test("Jira issues panel sits between the backlog and the model orbs dock (DFAI-686)", async () => {
+  enableJira();
+  render(<App />);
+  await screen.findByText("Parent task");
+  const backlog = await screen.findByTestId("backlog-panel");
+  const dock = await screen.findByTestId("model-orbs-dock");
+  const panel = screen.getByTestId("jira-issues-panel");
+  expect(backlog.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(panel.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("Jira issues panel is hidden in the left column once no project is selected (DFAI-686)", async () => {
+  enableJira();
+  render(<App />);
+  await screen.findByText("Parent task");
+  await screen.findByTestId("jira-issues-panel");
+  const toggles = await screen.findAllByTestId("project-selector-toggle");
+  toggles.forEach((b) => b.getAttribute("aria-pressed") === "true" && fireEvent.click(b));
+  await waitFor(() => expect(screen.queryByTestId("backlog-panel")).toBeNull());
+  await waitFor(() => expect(screen.queryByTestId("jira-issues-panel")).toBeNull());
+  expect(within(screen.getByTestId("left-column")).queryByTestId("jira-issues-panel")).toBeNull();
+});

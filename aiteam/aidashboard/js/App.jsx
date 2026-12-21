@@ -630,6 +630,8 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
               <div ref={setBacklogHost} data-testid="backlog-host" className="contents" />
             </section>
           )}
+          {/* DFAI-686: Jira issues sit below the Backlog and above the model orbs. */}
+          <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion(bumpVersion)} />
           {/* DFAI-676: model orbs sit below the Backlog and stick to the bottom of the window (desktop only). Fail closed: no orbs until the disabled-provider list is known. */}
           {Array.isArray(disabledProviders.data) && PROVIDERS.some((p) => !disabledProviders.data.map((d) => String(d).trim().toLowerCase()).includes(p.toLowerCase())) && (
             <div data-testid="model-orbs-dock" className="hidden xl:block sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950">
@@ -646,7 +648,6 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         </div>
         <div data-testid="right-column" className="space-y-6">
           <UsagePanel />
-          <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion(bumpVersion)} />
           <CompletedTasks />
           <ProjectLinks />
         </div>
