@@ -25,10 +25,14 @@ RUN --mount=type=secret,id=nuget_username,env=NUGET_USERNAME \
     dotnet restore src/AiAgent/AiAgent.csproj
 COPY aiteam/aiagent/src/AiAgent/ src/AiAgent/
 COPY aiteam/config/ /config/
-COPY aiteam/shared/CapabilityBuiltInRules.cs aiteam/shared/TaskStore.cs /shared/
-RUN dotnet publish src/AiAgent/AiAgent.csproj --configuration Release --no-restore --output /app/publish
+COPY aiteam/shared/CapabilityBuiltInRules.cs aiteam/shared/TaskStore.cs aiteam/shared/AppVersion.cs /shared/
+ARG APP_VERSION=dev
+RUN dotnet publish src/AiAgent/AiAgent.csproj --configuration Release --no-restore --output /app/publish \
+    -p:InformationalVersion=$APP_VERSION -p:IncludeSourceRevisionInInformationalVersion=false
 
 FROM base AS agent-runtime
+ARG APP_VERSION=dev
+ENV APP_VERSION=$APP_VERSION
 WORKDIR /app
 COPY --from=build /app/publish/ .
 RUN mkdir -p /workspaces /claude-config && chown app:app /workspaces /claude-config
