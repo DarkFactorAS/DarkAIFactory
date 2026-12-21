@@ -9,7 +9,7 @@ RUN apt-get update \
     && rm /tmp/copilot-install \
     && rm -rf /var/lib/apt/lists/*
 RUN curl --fail -sSL https://dot.net/v1/dotnet-install.sh --output /tmp/dotnet-install.sh \
-    && bash /tmp/dotnet-install.sh --channel 10.0 --install-dir /usr/share/dotnet \
+    && bash /tmp/dotnet-install.sh --channel 10.0 --install-dir /usr/share/dotnet --skip-non-versioned-files \
     && rm /tmp/dotnet-install.sh
 ENV DISABLE_AUTOUPDATER=1 \
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
