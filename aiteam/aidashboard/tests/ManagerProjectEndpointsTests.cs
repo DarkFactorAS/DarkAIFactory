@@ -32,10 +32,21 @@ public sealed class ManagerProjectEndpointsTests
         {
             var existing = Items.FirstOrDefault(p => p.Id == id);
             if (existing is null) return new(ProjectWriteStatus.NotFound);
-            if (existing.ProjectKey != key) return new(ProjectWriteStatus.KeyChanged);
+            if (existing.ProjectKey != key && Items.Any(p => p.ProjectKey == key)) return new(ProjectWriteStatus.Duplicate);
             var updated = new ManagerProjectView(id, key, jiraKey, url, autoMerge, websiteUrl);
             Items[Items.IndexOf(existing)] = updated;
             return new(ProjectWriteStatus.Ok, updated);
+        }
+
+        public ProjectWriteResult Rename(long id, string newKey)
+        {
+            var existing = Items.FirstOrDefault(p => p.Id == id);
+            if (existing is null) return new(ProjectWriteStatus.NotFound);
+            if (existing.ProjectKey == newKey) return new(ProjectWriteStatus.Ok, existing);
+            if (Items.Any(p => p.ProjectKey == newKey)) return new(ProjectWriteStatus.Duplicate);
+            var renamed = existing with { ProjectKey = newKey };
+            Items[Items.IndexOf(existing)] = renamed;
+            return new(ProjectWriteStatus.Ok, renamed);
         }
 
         public ProjectWriteResult Delete(long id)
@@ -285,15 +296,15 @@ public sealed class ManagerProjectEndpointsTests
     }
 
     [Fact]
-    public async Task ProjectKeyIsImmutableOnUpdate()
+    public async Task ProjectKeyCanBeRenamedOnUpdate()
     {
         var (app, client, repo) = await StartAsync();
         await using var _a = app;
         using var _c = client;
         var response = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true,
             new { projectKey = "NEW", jiraProjectKey = "ABC", targetRepositoryUrl = "https://example.com/a.git" }));
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("ABC", repo.Items[0].ProjectKey);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("NEW", repo.Items[0].ProjectKey);
     }
 
     [Fact]

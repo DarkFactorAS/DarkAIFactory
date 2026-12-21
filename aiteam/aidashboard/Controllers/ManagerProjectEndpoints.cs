@@ -103,7 +103,7 @@ public static partial class ManagerProjectEndpoints
         {
             ProjectWriteStatus.NotFound => Results.NotFound(new { error = "Project not found." }),
             ProjectWriteStatus.Duplicate => Results.Conflict(new { error = "A project with this project key already exists." }),
-            ProjectWriteStatus.KeyChanged => Results.BadRequest(new { error = "The project key cannot be changed." }),
+            ProjectWriteStatus.Busy => Results.Conflict(new { error = "The project can only be renamed while the system is paused and no run for the project is in progress." }),
             ProjectWriteStatus.Referenced => Results.Conflict(new
             {
                 error = "The project still has plans; remove them first."
