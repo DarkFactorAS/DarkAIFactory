@@ -128,7 +128,7 @@ public sealed class AiDatabasePatcherTests
                 "patch:IntegrationSettingsStuckTask:2", "successful",
                 "init:ProjectKey"
             ]);
-            expectedCalls.AddRange(Enumerable.Range(1, 8)
+            expectedCalls.AddRange(Enumerable.Range(1, 9)
                 .SelectMany(number => new[] { $"patch:ProjectKey:{number}", "successful" }));
             expectedCalls.AddRange([
                 "init:StepEnteredAt",
