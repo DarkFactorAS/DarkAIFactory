@@ -34,9 +34,8 @@ public sealed class GitHubSettings
     public string AgentGitHubToken { get; set; } = string.Empty;
     public string GitHubRepositoryToken { get; set; } = string.Empty;
     public string AgentModel { get; set; } = string.Empty;
-    // Global switch settings[shared, GitHub.ReviewEnabled]. Loaded into the dashboard's settings object only;
-    // the agent has its own IntegrationSettings model and does not read this flag yet, so changing it does not
-    // currently affect whether reviews block or merges proceed.
+    // Global switch settings[shared, GitHub.ReviewEnabled]. The agent reads it through LoadReviewEnabled
+    // and uses it to change merge gating, so changing it affects whether reviews block or merges proceed.
     public bool ReviewEnabled { get; set; } = true;
 }
 
