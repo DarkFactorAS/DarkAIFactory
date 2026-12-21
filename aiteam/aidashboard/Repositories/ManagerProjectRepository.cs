@@ -148,6 +148,12 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
         }
 
         var oldPattern = "^" + oldKey + "-[0-9]+$";
+        // Runs may be recorded under the project's Jira key rather than the dashboard key.
+        var jiraKey = ScalarString(connection, transaction,
+            "SELECT jira_project_key FROM manager_projects WHERE id = @id", ("@id", id));
+        var activePattern = !string.IsNullOrEmpty(jiraKey) && System.Text.RegularExpressions.Regex.IsMatch(jiraKey, "^[A-Za-z][A-Za-z0-9_]*$")
+            ? "^(" + oldKey + "|" + jiraKey + ")-[0-9]+$"
+            : oldPattern;
         var newPattern = "^" + newKey + "-[0-9]+$";
 
         // Lock the latest pause row for the whole transaction (locking read sees the latest committed state), so a
@@ -158,8 +164,8 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
             "SELECT COUNT(*) FROM system_pause WHERE id = @pauseId AND resumed_at IS NULL",
             ("@pauseId", latestPauseId.Value)) == 1;
         if (!paused || Count(connection, transaction,
-                "SELECT COUNT(*) FROM agent_runs WHERE finished_at IS NULL AND issue_key REGEXP @oldPattern",
-                ("@oldPattern", oldPattern)) > 0)
+                "SELECT COUNT(*) FROM agent_runs WHERE finished_at IS NULL AND issue_key REGEXP @activePattern",
+                ("@activePattern", activePattern)) > 0)
         {
             status = ProjectWriteStatus.Busy;
             return null;
