@@ -1,4 +1,4 @@
-# Shared base: .NET SDK, Node, Python, Claude Code CLI and Copilot CLI.
+# Shared base: .NET SDK 11 (default) and the latest .NET 10.0 SDK, Node, Python, Claude Code CLI and Copilot CLI.
 FROM mcr.microsoft.com/dotnet/sdk:11.0 AS base
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends bash ca-certificates curl git nodejs npm python3 python3-pip \
@@ -8,6 +8,9 @@ RUN apt-get update \
     && bash /tmp/copilot-install \
     && rm /tmp/copilot-install \
     && rm -rf /var/lib/apt/lists/*
+RUN curl --fail -sSL https://dot.net/v1/dotnet-install.sh --output /tmp/dotnet-install.sh \
+    && bash /tmp/dotnet-install.sh --channel 10.0 --install-dir /usr/share/dotnet --skip-non-versioned-files \
+    && rm /tmp/dotnet-install.sh
 ENV DISABLE_AUTOUPDATER=1 \
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
     CLAUDE_CONFIG_DIR=/claude-config \
