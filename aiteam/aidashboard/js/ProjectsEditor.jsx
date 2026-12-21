@@ -8,7 +8,7 @@ import {
 } from "./agentApi.js";
 import { useTaskTemplates } from "./useTaskTemplates.js";
 
-const KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,254}$/;
+const KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
 const MAX_URL_LENGTH = 2048;
 // Matches the server's MaxWebsiteUrlLength.
 const MAX_WEBSITE_URL_LENGTH = 512;
@@ -276,7 +276,7 @@ export default function ProjectsEditor({ canEdit }) {
           <input
             id="project-key-input"
             value={key}
-            maxLength={255}
+            maxLength={64}
             onChange={(e) => setKey(e.target.value)}
             className={inputClass}
             placeholder="ABC"
