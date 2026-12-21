@@ -301,6 +301,13 @@ the field lives in the same "Alerts" section of the Config page (`js/AlertThresh
 `settings[shared, GitHub.ReviewEnabled]`. When it is `false` the Copilot review still runs but never blocks a merge
 (the agent picks up changes within 60 seconds).
 
+`GET /api/settings/speech-language` returns `{ "speechLanguage": "nb-NO" }` (default `nb-NO`). `PUT` (authenticated) takes
+`{ "speechLanguage": "en-US" }`, accepts only `nb-NO` or `en-US` (case-insensitive, stored in canonical spelling), rejects
+anything else (including a missing or null value) with 400, and writes only `settings[aidashboard, Dashboard.SpeechLanguage]`.
+The dashboard has a "Speech" editor on the Config page (rendered from `js/App.jsx`), and the New task bar mic reads the
+setting via `getSpeechLanguage()` in `js/speech.js` to set the browser Web Speech recognition language, falling back to the
+browser locale if it cannot be loaded (see [Speech to text](#speech-to-text)).
+
 Projects (DFAI-252): the Config page has a "Projects" section (`js/ProjectsEditor.jsx`) that lists, adds, edits and
 removes `manager_projects` rows. `GET /api/settings/projects` (public) returns `[{ id, projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge }]` (`projectKey` is the identity, `jiraProjectKey` is optional and `null` when empty);
 `POST` and `PUT` also accept `autoMerge` (boolean, default false; the Auto merge checkbox of the Projects editor): the Review capability merges pull requests automatically only for projects where it is on (sub-task pull requests into a parent branch are always merged automatically once ready). `POST /api/settings/projects`, `PUT /api/settings/projects/{id}` and `DELETE /api/settings/projects/{id}` need a login (401
@@ -523,7 +530,7 @@ default. The chevron toggle next to the heading expands and collapses them; the 
 
 The create-task form (`NewTaskBar` in `js/TaskEditor.jsx`: project, title, description) is an always-visible bar on the dashboard; the task form
 itself has no overlay, backdrop, Esc, × or Cancel flow. It starts collapsed: clicking anywhere on the collapsed bar
-(except the mic and the speech-engine select) opens the inline form and focuses Title; the chevron collapses it again.
+(except the mic) opens the inline form and focuses Title; the chevron collapses it again.
 The mic opens a centred voice overlay (`js/VoiceOverlay.jsx`) with a pulsing graphic and also opens the form; Space
 (or Esc, or the Stop button) ends the speech session. The footer row has the “⌘↵ to create” hint at the left and the
 submit button at the bottom right. After a task is created successfully the fields are cleared, the title field is
@@ -844,24 +851,10 @@ Bars with basis `none` or unknown percent, and Copilot Unlimited, never trigger 
 
 ## Speech to text
 
-The New task bar has a microphone with a speech-engine dropdown (same as the prompt bar in ThorDashboard; dictated
-text is appended to the description; Cmd/Ctrl+Shift+M starts and stops):
+The New task bar has a microphone that uses the browser's Web Speech API (Chrome/Edge/Safari; no server setup).
+Dictated text is appended to the description; Cmd/Ctrl+Shift+M starts and stops.
 
-- **Web Speech**: the browser's speech recognition (Chrome/Edge/Safari); no server setup.
-- **whisper.cpp**: the browser records 16 kHz mono WAV and posts it to `POST /api/transcribe` (logged in only,
-  max 25 MB); `GET /api/transcribe/status` says whether it is ready.
-  - `Whisper__ServerUrl`: a running `whisper-server`, e.g. on the Docker host:
-    `whisper-server -m models/ggml-small.bin --port 8178` and `WHISPER_SERVER_URL=http://host.docker.internal:8178`
-    for Compose. Recommended in Docker (Metal on the Mac host is much faster).
-  - Without a server URL the local `whisper-cli` is run (`Whisper__Bin`, default `whisper-cli`; `Whisper__Model`,
-    default `models/ggml-small.bin` next to the executable), as in ThorDashboard (`brew install whisper-cpp`).
-  - `Whisper__Language` (default `no`) is used by whisper and mapped to the Web Speech language (`no` → `nb-NO`).
-- **Auto** (default) uses whisper.cpp when it is ready, otherwise Web Speech.
+The recognition language is the team setting `Dashboard.SpeechLanguage` (`nb-NO` or `en-US`, default `nb-NO`), chosen in
+the "Speech" section of the Config page. It falls back to the browser language if it cannot be loaded.
 
-### Global project selection
-
-`js/useProjectSelection.jsx` (`ProjectSelectionProvider`, `useProjectSelection()`) shares the project filter across the
-dashboard. It exposes `projects` (keys from the anonymous `/api/settings/projects`, so it works logged out), `selected`,
-`isSelected`, `toggle`, `setSelected`, `selectAll` and `deselectAll`. The All pill toggles: all on → all off, otherwise → all on. All projects are on by default. The switched-off projects are
-stored in `localStorage` under `aidashboard.projectSelection`; on first use `aidashboard.jiraHiddenProjects` is migrated
-(copied, the old key is left in place). The New task bar's own choice is a separate key, `aidashboard.projectKey`; it is overridden by the global selection when exactly one project is on. The logic lives in `js/projectSelectionStore.js`; run its tests with `npm test`.
+whisper.cpp support was removed (DFAI-696); the `WHISPER_SERVER_URL`, `WHISPER_LANG` and `Whisper__*` environment variables are no longer used and can be removed from deployment `.env` files.

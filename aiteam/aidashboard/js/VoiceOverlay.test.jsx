@@ -6,7 +6,7 @@ afterEach(cleanup);
 
 const setup = (props = {}) => {
   const onStop = vi.fn();
-  const result = render(<VoiceOverlay busy={false} engineLabel="Web Speech" seconds={null} interim="" onStop={onStop} {...props} />);
+  const result = render(<VoiceOverlay engineLabel="Web Speech" interim="" onStop={onStop} {...props} />);
   return { onStop, ...result };
 };
 
@@ -25,14 +25,6 @@ it("stops on Space and Escape but not on a repeated Space", () => {
   expect(onStop).toHaveBeenCalledTimes(2);
   fireEvent.keyDown(window, { key: " ", code: "Space", repeat: true });
   expect(onStop).toHaveBeenCalledTimes(2);
-});
-
-it("shows Transcribing… without the pulse and ignores Space while busy", () => {
-  const { onStop } = setup({ busy: true });
-  expect(screen.getByText("Transcribing…")).toBeTruthy();
-  expect(screen.queryByTestId("voice-pulse")).toBeNull();
-  fireEvent.keyDown(window, { key: " ", code: "Space" });
-  expect(onStop).not.toHaveBeenCalled();
 });
 
 it("stops listening for Space after unmount", () => {

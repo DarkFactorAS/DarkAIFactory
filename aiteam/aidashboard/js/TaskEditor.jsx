@@ -234,7 +234,7 @@ export function NewTaskBar({ onCreated }) {
   // A click anywhere on the collapsed bar opens it; the mic, engine select and chevron keep their own behaviour.
   const onBarClick = (e) => {
     if (!canEdit || expanded) return;
-    if (e.target.closest('[data-testid="mic-button"], [data-testid="speech-engine-select"], [data-testid="description-expand-toggle"]')) return;
+    if (e.target.closest('[data-testid="mic-button"], [data-testid="description-expand-toggle"]')) return;
     setExpanded(true);
   };
 
