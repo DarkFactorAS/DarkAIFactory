@@ -185,16 +185,25 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
         Run(connection, transaction, "UPDATE manager_projects SET project_key = @new WHERE id = @id",
             ("@new", newKey), ("@id", id));
 
+        // project_key is independent of jira_project_key, so only keys of local tasks (rows in agent_tasks) are
+        // rewritten in the referencing tables; Jira keys are left alone. agent_tasks is updated last so the
+        // referencing tables can still be matched against the old task keys.
         foreach (var (table, column) in new[]
                  {
-                     ("agent_tasks", "task_key"), ("agent_pull_requests", "jira_key"),
-                     ("agent_plans", "jira_key"), ("agent_runs", "issue_key")
+                     ("agent_pull_requests", "jira_key"), ("agent_plans", "jira_key"),
+                     ("agent_runs", "issue_key")
                  })
         {
             Run(connection, transaction,
-                $"UPDATE {table} SET {column} = CONCAT(@new, SUBSTRING({column}, CHAR_LENGTH(@old) + 1)) WHERE {column} REGEXP @oldPattern",
+                $"UPDATE {table} SET {column} = CONCAT(@new, SUBSTRING({column}, CHAR_LENGTH(@old) + 1)) " +
+                $"WHERE {column} REGEXP @oldPattern " +
+                $"AND {column} IN (SELECT task_key FROM agent_tasks WHERE task_key REGEXP @oldPattern)",
                 ("@new", newKey), ("@old", oldKey), ("@oldPattern", oldPattern));
         }
+
+        Run(connection, transaction,
+            "UPDATE agent_tasks SET task_key = CONCAT(@new, SUBSTRING(task_key, CHAR_LENGTH(@old) + 1)) WHERE task_key REGEXP @oldPattern",
+            ("@new", newKey), ("@old", oldKey), ("@oldPattern", oldPattern));
 
         var oldCounter = NullableLong(connection, transaction,
             "SELECT last_number FROM task_key_counters WHERE project_key = @key FOR UPDATE", ("@key", oldKey));
