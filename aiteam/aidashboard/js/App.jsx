@@ -26,6 +26,7 @@ import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
 import { pageForAuthState, pageRequiresLogin } from "./navPages.js";
 import { ShutdownProvider, ShutdownStatus } from "./systemShutdown.jsx";
+import AppVersion from "./AppVersion.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
 import { POLL_INTERVAL_MS, PROVIDERS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, getStatusOrder, getWaitingAlertMinutes, listAgents, listFlowSteps, mergeTask, workingCapabilitiesByKey, workingIssueKeys } from "./agentApi.js";
@@ -548,7 +549,8 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
             {title}
           </button>
         </h1>
-        <div className="hidden lg:flex lg:justify-end">
+        <div className="mt-1 flex justify-center lg:mt-0 lg:justify-end">
+          <AppVersion />
         </div>
       </header>
       <div data-testid="dashboard-scroll" className="min-h-0 flex-1 overflow-y-auto">
