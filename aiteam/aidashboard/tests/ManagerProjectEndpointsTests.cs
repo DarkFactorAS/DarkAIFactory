@@ -17,6 +17,7 @@ public sealed class ManagerProjectEndpointsTests
     {
         public List<ManagerProjectView> Items { get; } = [new(1, "ABC", "ABC", "https://example.com/a.git", false, "https://example.com")];
         public HashSet<long> Referenced { get; } = [];
+        public bool Busy { get; set; }
 
         public IReadOnlyList<ManagerProjectView> List() => Items.ToList();
 
@@ -32,6 +33,7 @@ public sealed class ManagerProjectEndpointsTests
         {
             var existing = Items.FirstOrDefault(p => p.Id == id);
             if (existing is null) return new(ProjectWriteStatus.NotFound);
+            if (existing.ProjectKey != key && Busy) return new(ProjectWriteStatus.Busy);
             if (existing.ProjectKey != key && Items.Any(p => p.ProjectKey == key)) return new(ProjectWriteStatus.Duplicate);
             var updated = new ManagerProjectView(id, key, jiraKey, url, autoMerge, websiteUrl);
             Items[Items.IndexOf(existing)] = updated;
@@ -305,6 +307,63 @@ public sealed class ManagerProjectEndpointsTests
             new { projectKey = "NEW", jiraProjectKey = "ABC", targetRepositoryUrl = "https://example.com/a.git" }));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("NEW", repo.Items[0].ProjectKey);
+    }
+
+    [Fact]
+    public async Task RenameReturnsNewKeyAndKeepsJiraKey()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true,
+            new { projectKey = " new ", jiraProjectKey = "ABC", targetRepositoryUrl = "https://example.com/a.git" }));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("NEW", json.RootElement.GetProperty("projectKey").GetString());
+        Assert.Equal("ABC", json.RootElement.GetProperty("jiraProjectKey").GetString());
+        Assert.Equal("NEW", repo.Items[0].ProjectKey);
+    }
+
+    [Fact]
+    public async Task RenameWhileBusyIsConflictWithPauseMessage()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        repo.Busy = true;
+        var response = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true,
+            new { projectKey = "NEW", jiraProjectKey = "ABC", targetRepositoryUrl = "https://example.com/a.git" }));
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("Pause the system and wait for running tasks to finish before renaming the project.",
+            await response.Content.ReadAsStringAsync());
+        Assert.Equal("ABC", repo.Items[0].ProjectKey);
+    }
+
+    [Fact]
+    public async Task RenameToExistingKeyIsConflict()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        repo.Items.Add(new(2, "TWO", "TWO", "https://example.com/t.git", false, null));
+        var response = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true,
+            new { projectKey = "TWO", jiraProjectKey = "ABC", targetRepositoryUrl = "https://example.com/a.git" }));
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("project key already exists", await response.Content.ReadAsStringAsync());
+        Assert.Equal("ABC", repo.Items[0].ProjectKey);
+    }
+
+    [Fact]
+    public async Task RenameToInvalidKeyIsBadRequest()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        var response = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true,
+            new { projectKey = "1-bad", jiraProjectKey = "ABC", targetRepositoryUrl = "https://example.com/a.git" }));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("The project key must start with a letter", await response.Content.ReadAsStringAsync());
+        Assert.Equal("ABC", repo.Items[0].ProjectKey);
     }
 
     [Fact]
