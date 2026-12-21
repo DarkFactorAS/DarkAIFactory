@@ -101,6 +101,18 @@ public sealed class StuckTaskMinutesStore(IntegrationSettingsRepository reposito
     public void Save(int minutes) => repository.SaveDashboardStuckTaskMinutes(minutes);
 }
 
+public sealed record SpeechLanguageRequest(string? SpeechLanguage);
+
+public interface ISpeechLanguageStore
+{
+    void Save(string language);
+}
+
+public sealed class SpeechLanguageStore(IntegrationSettingsRepository repository) : ISpeechLanguageStore
+{
+    public void Save(string language) => repository.SaveDashboardSpeechLanguage(language);
+}
+
 // Read/write of the single setting Dashboard.AiLabels (client 'aidashboard').
 public static class DashboardSettingsEndpoints
 {
@@ -166,6 +178,22 @@ public static class DashboardSettingsEndpoints
             var store = context.RequestServices.GetRequiredService<IStuckTaskMinutesStore>();
             return PutStuckTaskMinutes(settings, store, request);
         }).RequireAuthorization();
+        app.MapGet("/api/settings/speech-language", GetSpeechLanguage);
+        app.MapPut("/api/settings/speech-language", async (HttpContext context, IntegrationSettings settings) =>
+        {
+            SpeechLanguageRequest? request;
+            try
+            {
+                request = await context.Request.ReadFromJsonAsync<SpeechLanguageRequest>();
+            }
+            catch (JsonException)
+            {
+                return Results.BadRequest(new { error = SpeechLanguageError });
+            }
+
+            var store = context.RequestServices.GetRequiredService<ISpeechLanguageStore>();
+            return PutSpeechLanguage(settings, store, request);
+        }).RequireAuthorization();
         app.MapGet("/api/settings/review-enabled", GetReviewEnabled);
         app.MapPut("/api/settings/review-enabled", async (HttpContext context, IntegrationSettings settings) =>
         {
@@ -230,6 +258,44 @@ public static class DashboardSettingsEndpoints
         }
 
         return Results.Ok(new { waitingAlertMinutes = minutes });
+    }
+
+    private static string SpeechLanguageError =>
+        $"speechLanguage must be one of: {string.Join(", ", DashboardSettings.SupportedSpeechLanguages)}.";
+
+    public static IResult GetSpeechLanguage(IntegrationSettings settings) =>
+        Results.Ok(new { speechLanguage = settings.Dashboard.SpeechLanguage });
+
+    public static IResult PutSpeechLanguage(
+        IntegrationSettings settings, ISpeechLanguageStore store, SpeechLanguageRequest? request)
+    {
+        var requested = request?.SpeechLanguage?.Trim();
+        var canonical = requested is null
+            ? null
+            : DashboardSettings.SupportedSpeechLanguages.FirstOrDefault(l =>
+                string.Equals(l, requested, StringComparison.OrdinalIgnoreCase));
+        if (canonical is null)
+        {
+            return Results.BadRequest(new { error = SpeechLanguageError });
+        }
+
+        lock (SaveLock)
+        {
+            try
+            {
+                store.Save(canonical);
+            }
+            catch (Exception ex)
+            {
+                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving speechLanguage failed ({ex.GetType().Name}).");
+                return Results.Json(new { error = "Unable to save speechLanguage." },
+                    statusCode: StatusCodes.Status500InternalServerError);
+            }
+
+            settings.Dashboard.SpeechLanguage = canonical;
+        }
+
+        return Results.Ok(new { speechLanguage = canonical });
     }
 
     public static IResult GetStuckTaskMinutes(IntegrationSettings settings) =>
