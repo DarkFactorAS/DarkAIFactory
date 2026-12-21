@@ -9,8 +9,25 @@ Scaffold for the new agent (DFAI-154, stage 1). It replaces the removed legacy a
   `Repositories`, `Metrics`. `Core` and `Repositories` hold code copied from `aiteam/shared`
   (namespaces `AiAgent.Core` / `AiAgent.Repositories`); `aiteam/shared` itself is not modified.
 - `tests/AiAgent.Tests` – xUnit tests: `dotnet test aiteam/aiagent/tests/AiAgent.Tests/AiAgent.Tests.csproj`.
-- `Dockerfile` – multi-stage, shared `base` layer (.NET SDK, Node, Python, Claude Code CLI,
+- `Dockerfile` – multi-stage, shared `base` layer (.NET SDK 11 + 10.0, Node, Python, Claude Code CLI,
   Copilot CLI) with targets `orchestrator` and `runner`.
+
+## .NET SDKs in the agent image
+
+The image is based on `mcr.microsoft.com/dotnet/sdk:11.0`, so SDK 11 is the default (DFAI-683).
+It also contains the latest .NET 10.0 SDK, installed with `dotnet-install.sh --channel 10.0` into
+`/usr/share/dotnet`, including the `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` 10.0 runtimes.
+No other workloads are installed.
+
+Without a `global.json`, `dotnet` uses the highest SDK (11). Projects that target `net10.0` build fine
+with SDK 11 and run on the 10.0 runtime. To force SDK 10, a repository pins it in `global.json`:
+
+```json
+{ "sdk": { "version": "10.0.100", "rollForward": "latestFeature" } }
+```
+
+Docker caches the install layer. New 10.0 patch releases only arrive when the `sdk:11.0` base image
+changes or the image is rebuilt with `docker build --no-cache`.
 
 ## Compose
 
