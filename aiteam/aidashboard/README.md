@@ -594,11 +594,15 @@ Optional query parameter `range`: `last24Hours` (default), `last7Days`, `last7We
 Optional `projects` is a comma-separated list of configured project keys (case-insensitive); unknown or empty keys return 400.
 When omitted, all builder projects are included. Selected projects without a builder yield no tasks.
 The view shows a vertical bar chart of tasks completed per local day for the last 7 days, with weekday letters under the bars
-(today's letter is bold, blue and underlined, its column has `aria-current="date"` and its bar label ends in "(today)")
-and a tooltip with the AI time, cost and task count of the day. Clicking a day opens a list of that day's tasks (key plus the title on the same line, capped to 20 characters with `…`, full title on hover), which can be closed
+(today's letter is bold, blue and underlined, its column has `aria-current="date"` and its bar label ends in "(today)").
+A toggle button next to the heading (its label and tooltip name the next view) cycles days → weeks → months → days (not persisted, resets to days on reload):
+the week view shows the last 7 ISO weeks (Monday start) labelled with week numbers, the month view the last 7 months labelled with the month's first letter;
+the current week/month keeps the bold blue underlined label but has no `aria-current`. Changing view closes an open list.
+The "All tasks" button and overlay exist in day view only. Day view refreshes on the 30 s poll, week and month views every 5 minutes.
+Each bar has a tooltip with the AI time, cost and task count. Clicking a bar opens a list of that bucket's tasks (key plus the title on the same line, capped to 20 characters with `…`, full title on hover), which can be closed
 with "×". Clicking a key opens the read-only task details dialog (`js/TaskDetail.jsx` with `readOnly`): title, description, status, Jira link
 and conversation. No Edit, Move to, Start, merge/approve, comment input or other mutating control is shown, even when logged in; it only calls GET endpoints. Esc, ×, or a backdrop click closes it.
-The "Completed tasks" section sits in the right column (below the Jira issues panel) and refreshes on the 30 s poll.
+The "Completed tasks" section sits in the right column (below the Jira issues panel) and refreshes as described above.
 
 `GET /api/tasks/completed/detail?day=yyyy-MM-dd` (public read, no login; DFAI-522) returns the master tasks completed on that day,
 each with all of its subtasks: `[{"key", "title", "description", "costUsd", "aiDurationMs", "completedAt", "subtasks": [{"key", "title", "costUsd", "aiDurationMs"}]}]`,
