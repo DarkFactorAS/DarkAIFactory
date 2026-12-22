@@ -1,8 +1,9 @@
 // Pure helpers for the "completed tasks" charts (7 local days, 7 ISO weeks,
 // 7 local months). No React imports. Buckets are only complete if the caller
 // supplies tasks covering the whole bucket range (about 7 weeks / 7 months);
-// the current server ranges (`last24Hours`, `last7Days`) do not, so older
-// week/month buckets will be empty or partial with that payload.
+// the short server ranges (`last24Hours`, `last7Days`) are insufficient on
+// their own, so older week/month buckets will be empty or partial unless the
+// caller also supplies `last7Weeks` / `last7Months` data.
 
 const DAYS = 7;
 const LETTERS = ["S", "M", "T", "W", "T", "F", "S"]; // indexed by Date#getDay() (0 = Sunday)
