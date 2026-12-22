@@ -1,6 +1,8 @@
 // Pure helpers for the "completed tasks" charts (7 local days, 7 ISO weeks,
-// 7 local months). No React imports. The server windows for weeks and months
-// are deliberately longer than the buckets, so those buckets are complete.
+// 7 local months). No React imports. Buckets are only complete if the caller
+// supplies tasks covering the whole bucket range (about 7 weeks / 7 months);
+// the current server ranges (`last24Hours`, `last7Days`) do not, so older
+// week/month buckets will be empty or partial with that payload.
 
 const DAYS = 7;
 const LETTERS = ["S", "M", "T", "W", "T", "F", "S"]; // indexed by Date#getDay() (0 = Sunday)
@@ -16,9 +18,8 @@ const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
  * last entry = today).
  *
  * NOTE: the server window for days is 7×24h, not 7 local calendar days, so the
- * oldest local day may be partial and therefore undercount. (The server windows
- * for weeks and months are deliberately longer than the buckets, so those
- * buckets are complete.)
+ * oldest local day may be partial and therefore undercount. Week and month
+ * bucketing require callers to supply a longer window of tasks.
  */
 export function bucketByLocalDay(tasks, now = new Date()) {
   const buckets = [];
