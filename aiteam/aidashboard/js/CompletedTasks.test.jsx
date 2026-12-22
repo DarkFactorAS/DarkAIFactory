@@ -75,6 +75,7 @@ test("shows an error", async () => {
 
 const toggle = () => screen.getByTestId("completed-range-toggle");
 const lastUrl = () => fetchMock.mock.calls.at(-1)[0];
+const currentMonthLabel = () => new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" });
 
 test("toggle cycles days, weeks, months, days and keeps projects", async () => {
   selection.value = { isSelected: () => true, selected: ["DF"] };
@@ -99,7 +100,7 @@ test("toggle cycles days, weeks, months, days and keeps projects", async () => {
   expect(lastUrl()).toContain("&projects=DF");
   expect(toggle().getAttribute("aria-label")).toBe("Show last 7 days");
   await waitFor(() => expect(screen.getAllByTestId("completed-day-letter")[0].textContent).toMatch(/^[A-Z]$/));
-  expect(screen.getAllByTestId("completed-day-bar").at(-1).getAttribute("aria-label")).toContain("December 2026 (this month)");
+  expect(screen.getAllByTestId("completed-day-bar").at(-1).getAttribute("aria-label")).toContain(`${currentMonthLabel()} (this month)`);
 
   fireEvent.click(toggle());
   await waitFor(() => expect(lastUrl()).toContain("range=last7Days"));
@@ -127,7 +128,7 @@ test("changing mode closes the panel; week and month panels have no All tasks", 
   fireEvent.click(toggle());
   await waitFor(() => expect(screen.getAllByTestId("completed-day-bar").at(-1).getAttribute("aria-label")).toContain("(this month)"));
   fireEvent.click(screen.getAllByTestId("completed-day-bar").at(-1));
-  expect(screen.getByRole("heading", { level: 3 }).textContent).toBe("December 2026");
+  expect(screen.getByRole("heading", { level: 3 }).textContent).toBe(currentMonthLabel());
   expect(screen.queryByTestId("completed-day-all-tasks")).toBeNull();
 });
 
