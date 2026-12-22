@@ -20,7 +20,6 @@ import CardLabelsEditor from "./CardLabelsEditor.jsx";
 import AiLabelsEditor from "./AiLabelsEditor.jsx";
 import TeamNameEditor from "./TeamNameEditor.jsx";
 import AlertThresholdsEditor from "./AlertThresholdsEditor.jsx";
-import ReviewEnabledEditor from "./ReviewEnabledEditor.jsx";
 import SpeechLanguageEditor from "./SpeechLanguageEditor.jsx";
 import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
@@ -586,9 +585,6 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
               </CollapsibleSection>
               <CollapsibleSection title="Alerts" testId="config-section-alerts">
                 <AlertThresholdsEditor />
-              </CollapsibleSection>
-              <CollapsibleSection title="GitHub review" testId="config-section-github-review">
-                <ReviewEnabledEditor />
               </CollapsibleSection>
               <CollapsibleSection title="Speech" testId="config-section-speech">
                 <SpeechLanguageEditor />
