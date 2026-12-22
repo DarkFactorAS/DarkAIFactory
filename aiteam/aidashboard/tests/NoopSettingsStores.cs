@@ -19,7 +19,6 @@ internal static class NoopSettingsStores
         services.TryAddSingleton<ITeamNameStore>(new TeamName());
         services.TryAddSingleton<IWaitingAlertMinutesStore>(new Minutes());
         services.TryAddSingleton<IStuckTaskMinutesStore>(new StuckMinutes());
-        services.TryAddSingleton<IReviewEnabledStore>(new ReviewEnabled());
         services.TryAddSingleton<ISpeechLanguageStore>(new SpeechLanguage());
         return services;
     }
@@ -30,7 +29,6 @@ internal static class NoopSettingsStores
     private sealed class CardLabels : ICardLabelsStore { public void Save(IReadOnlyList<string> labels) { } }
     private sealed class TeamName : ITeamNameStore { public void Save(string teamName) { } }
     private sealed class Minutes : IWaitingAlertMinutesStore { public void Save(int minutes) { } }
-    private sealed class ReviewEnabled : IReviewEnabledStore { public void Save(bool enabled) { } }
     private sealed class SpeechLanguage : ISpeechLanguageStore { public void Save(string language) { } }
     private sealed class StuckMinutes : IStuckTaskMinutesStore { public void Save(int minutes) { } }
 }

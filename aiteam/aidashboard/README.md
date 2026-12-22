@@ -296,11 +296,6 @@ and Log out. The popover opens to the right of the menu (fixed position) and clo
 the field lives in the same "Alerts" section of the Config page (`js/AlertThresholdsEditor.jsx`,
 `data-testid="config-section-alerts"`), logged in only.
 
-`GET /api/settings/review-enabled` returns `{ "reviewEnabled": true|false }` (default `true`, also when the row is missing).
-`PUT` (authenticated) takes `{ "reviewEnabled": true|false }`, rejects a missing, null or non-boolean value with 400, and writes only
-`settings[shared, GitHub.ReviewEnabled]`. When it is `false` the Copilot review still runs but never blocks a merge
-(the agent picks up changes within 60 seconds).
-
 `GET /api/settings/speech-language` returns `{ "speechLanguage": "nb-NO" }` (default `nb-NO`). `PUT` (authenticated) takes
 `{ "speechLanguage": "en-US" }`, accepts only `nb-NO` or `en-US` (case-insensitive, stored in canonical spelling), rejects
 anything else (including a missing or null value) with 400, and writes only `settings[aidashboard, Dashboard.SpeechLanguage]`.
@@ -309,8 +304,9 @@ setting via `getSpeechLanguage()` in `js/speech.js` to set the browser Web Speec
 browser locale if it cannot be loaded (see [Speech to text](#speech-to-text)).
 
 Projects (DFAI-252): the Config page has a "Projects" section (`js/ProjectsEditor.jsx`) that lists, adds, edits and
-removes `manager_projects` rows. `GET /api/settings/projects` (public) returns `[{ id, projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge }]` (`projectKey` is the identity, `jiraProjectKey` is optional and `null` when empty);
-`POST` and `PUT` also accept `autoMerge` (boolean, default false; the Auto merge checkbox of the Projects editor): the Review capability merges pull requests automatically only for projects where it is on (sub-task pull requests into a parent branch are always merged automatically once ready). `POST /api/settings/projects`, `PUT /api/settings/projects/{id}` and `DELETE /api/settings/projects/{id}` need a login (401
+removes `manager_projects` rows. `GET /api/settings/projects` (public) returns `[{ id, projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge, reviewEnabled }]` (`projectKey` is the identity, `jiraProjectKey` is optional and `null` when empty);
+`POST` and `PUT` also accept `autoMerge` (boolean, default false; the Auto merge checkbox of the Projects editor): the Review capability merges pull requests automatically only for projects where it is on (sub-task pull requests into a parent branch are always merged automatically once ready).
+`POST` and `PUT` also accept `reviewEnabled` (boolean, default `true`, also when omitted; the 'GitHub review blocks merge' checkbox). When it is `false` the Copilot review still runs but its comments/approval do not block the merge for that project. `POST /api/settings/projects`, `PUT /api/settings/projects/{id}` and `DELETE /api/settings/projects/{id}` need a login (401
 otherwise). Both keys are trimmed and uppercased and must match `^[A-Z][A-Z0-9_]{0,254}$`; an empty `jiraProjectKey` is
 accepted (the project is then skipped by the Jira board and the Jira mirror); the URL must be an absolute
 `https://` URL without user-info, at most 2048 characters (400 otherwise). A duplicate `projectKey` returns 409
