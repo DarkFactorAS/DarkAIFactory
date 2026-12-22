@@ -3,9 +3,9 @@ using DFCommonLib.DataAccess;
 namespace dbmigration.Repository;
 
 /// <summary>
-/// DFAI-727: the GitHub review switch is a per-project setting (<c>manager_projects.review_enabled</c>) instead of
-/// the global setting <c>shared/GitHub.ReviewEnabled</c>. The global value is copied into every project (only a
-/// stored 'false', trimmed and ignoring case, turns review off) and the global row is removed. The patch is
+/// DFAI-727: adds a per-project GitHub review switch (<c>manager_projects.review_enabled</c>).
+/// The global value is copied into every project (only a stored 'false', trimmed and ignoring case, turns review off)
+/// and the global row is retained for existing consumers. The patch is
 /// idempotent and must run after <c>IntegrationSettingsPatcher.RunReviewEnabled</c>, which seeds the row.
 /// </summary>
 public static class ManagerProjectReviewEnabledPatcher
@@ -31,14 +31,6 @@ public static class ManagerProjectReviewEnabledPatcher
                 SELECT 1 FROM `settings`
                 WHERE `client` = 'shared' AND `name` = 'GitHub.ReviewEnabled'
                   AND LOWER(TRIM(`value`)) = 'false')
-            """))
-        {
-            return false;
-        }
-
-        if (!patcher.Patch(system, 3,
-            """
-            DELETE FROM `settings` WHERE `client` = 'shared' AND `name` = 'GitHub.ReviewEnabled'
             """))
         {
             return false;

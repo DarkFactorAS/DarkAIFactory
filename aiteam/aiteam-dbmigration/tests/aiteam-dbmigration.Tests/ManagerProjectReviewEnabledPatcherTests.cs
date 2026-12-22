@@ -13,7 +13,7 @@ public sealed class ManagerProjectReviewEnabledPatcherTests
         Assert.True(ManagerProjectReviewEnabledPatcher.Run(patcher));
 
         Assert.Equal("ManagerProjectReviewEnabled", patcher.System);
-        Assert.Equal([1, 2, 3], patcher.PatchIds);
+        Assert.Equal([1, 2], patcher.PatchIds);
         Assert.Contains("ALTER TABLE `manager_projects`", patcher.Sql[0]);
         Assert.Contains("ADD COLUMN IF NOT EXISTS `review_enabled` BOOLEAN NOT NULL DEFAULT TRUE", patcher.Sql[0]);
         Assert.DoesNotContain("DROP", patcher.Sql[0]);
@@ -35,13 +35,12 @@ public sealed class ManagerProjectReviewEnabledPatcherTests
     }
 
     [Fact]
-    public void Patcher_RemovesGlobalSetting()
+    public void Patcher_PreservesGlobalSetting()
     {
         var patcher = new RecordingPatcher(succeed: true);
         ManagerProjectReviewEnabledPatcher.Run(patcher);
 
-        Assert.Contains("DELETE FROM `settings`", patcher.Sql[2]);
-        Assert.Contains("`client` = 'shared' AND `name` = 'GitHub.ReviewEnabled'", patcher.Sql[2]);
+        Assert.All(patcher.Sql, sql => Assert.DoesNotContain("DELETE FROM `settings`", sql));
     }
 
     [Fact]
@@ -52,8 +51,8 @@ public sealed class ManagerProjectReviewEnabledPatcherTests
         Assert.True(ManagerProjectReviewEnabledPatcher.Run(patcher));
         Assert.True(ManagerProjectReviewEnabledPatcher.Run(patcher));
 
-        Assert.Equal([1, 2, 3, 1, 2, 3], patcher.PatchIds);
-        Assert.Equal(patcher.Sql.Take(3), patcher.Sql.Skip(3));
+        Assert.Equal([1, 2, 1, 2], patcher.PatchIds);
+        Assert.Equal(patcher.Sql.Take(2), patcher.Sql.Skip(2));
     }
 
     [Fact]

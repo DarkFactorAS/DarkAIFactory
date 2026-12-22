@@ -147,8 +147,7 @@ public sealed class AiDatabasePatcherTests
                 "patch:IntegrationSettingsSpeechLanguage:2", "successful",
                 "init:ManagerProjectReviewEnabled",
                 "patch:ManagerProjectReviewEnabled:1",
-                "patch:ManagerProjectReviewEnabled:2",
-                "patch:ManagerProjectReviewEnabled:3", "successful"
+                "patch:ManagerProjectReviewEnabled:2", "successful"
             ]);
         }
 
