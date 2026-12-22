@@ -590,7 +590,7 @@ The JS bundle is built with `npm install && npm run build` in `aiteam/aidashboar
 `GET /api/tasks/completed` (public read, no login) returns the most recently completed tasks that AI agents
 touched: `[{"key", "summary", "completedAt", "costUsd", "aiDurationMs", "wallClockMs", "agents": [...], "wontFix"}]`.
 A red "Wont Fix" label is shown right after the task key when the task carries the `aiagent-wontfix` flag (`wontFix: true`).
-Optional query parameter `range`: `last24Hours` (default) or `last7Days`; any other value (including the former `allTime`) returns 400.
+Optional query parameter `range`: `last24Hours` (default), `last7Days`, `last7Weeks` (56 days) or `last7Months` (220 days); the two longer windows exceed 7 weeks/months so the client can group by full calendar week (Monday start) or month. Any other value (including the former `allTime`) returns 400 with `range must be 'last24Hours', 'last7Days', 'last7Weeks' or 'last7Months'.`
 Optional `projects` is a comma-separated list of configured project keys (case-insensitive); unknown or empty keys return 400.
 When omitted, all builder projects are included. Selected projects without a builder yield no tasks.
 The view shows a vertical bar chart of tasks completed per local day for the last 7 days, with weekday letters under the bars
