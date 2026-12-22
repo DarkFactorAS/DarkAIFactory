@@ -1,4 +1,9 @@
-// Pure helper for the "completed tasks" 7-day chart. No React imports.
+// Pure helpers for the "completed tasks" charts (7 local days, 7 ISO weeks,
+// 7 local months). No React imports. Buckets are only complete if the caller
+// supplies tasks covering the whole bucket range (about 7 weeks / 7 months);
+// the short server ranges (`last24Hours`, `last7Days`) are insufficient on
+// their own, so older week/month buckets will be empty or partial unless the
+// caller also supplies `last7Weeks` / `last7Months` data.
 
 const DAYS = 7;
 const LETTERS = ["S", "M", "T", "W", "T", "F", "S"]; // indexed by Date#getDay() (0 = Sunday)
@@ -13,8 +18,9 @@ const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
  * Buckets completed tasks into the last 7 LOCAL calendar days (oldest first,
  * last entry = today).
  *
- * NOTE: the server window is 7×24h, not 7 local calendar days, so the oldest
- * local day may be partial and therefore undercount.
+ * NOTE: the server window for days is 7×24h, not 7 local calendar days, so the
+ * oldest local day may be partial and therefore undercount. Week and month
+ * bucketing require callers to supply a longer window of tasks.
  */
 export function bucketByLocalDay(tasks, now = new Date()) {
   const buckets = [];
@@ -53,6 +59,80 @@ export function bucketByLocalDay(tasks, now = new Date()) {
     bucket.tasks.sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime());
   }
   return buckets;
+}
+
+const MONTH_LETTERS = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
+
+/** Monday 00:00 local of the week containing `d` (local date arithmetic, DST safe). */
+const mondayOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
+
+/** ISO-8601 week number and week-year for a Monday (local date). */
+function isoWeekOf(monday) {
+  // The Thursday of the week decides the ISO year. Work in UTC to avoid DST effects.
+  const thu = Date.UTC(monday.getFullYear(), monday.getMonth(), monday.getDate() + 3);
+  const year = new Date(thu).getUTCFullYear();
+  const dayOfYear = Math.round((thu - Date.UTC(year, 0, 1)) / 86400000);
+  return { week: Math.floor(dayOfYear / 7) + 1, year };
+}
+
+function emptyBucket(dateKey, date, letter, label, isToday) {
+  return { dateKey, date, letter, label, isToday, count: 0, costUsd: 0, aiDurationMs: 0, tasks: [] };
+}
+
+function fillBuckets(tasks, buckets, keyOf) {
+  const byKey = new Map(buckets.map((b) => [b.dateKey, b]));
+  for (const task of tasks ?? []) {
+    if (!task || task.completedAt == null) continue;
+    const completed = new Date(task.completedAt);
+    if (Number.isNaN(completed.getTime())) continue;
+    const bucket = byKey.get(keyOf(completed));
+    if (!bucket) continue;
+    bucket.count += 1;
+    bucket.costUsd += num(task.costUsd);
+    bucket.aiDurationMs += num(task.aiDurationMs);
+    bucket.tasks.push(task);
+  }
+  for (const bucket of buckets) {
+    bucket.tasks.sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime());
+  }
+  return buckets;
+}
+
+/**
+ * Buckets completed tasks into the last 7 ISO weeks (Monday 00:00 local start),
+ * oldest first; the last entry is the current week.
+ */
+export function bucketByIsoWeek(tasks, now = new Date()) {
+  const monday = mondayOf(now);
+  const buckets = [];
+  for (let i = DAYS - 1; i >= 0; i--) {
+    const date = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() - 7 * i);
+    const { week, year } = isoWeekOf(date);
+    buckets.push(emptyBucket(toDateKey(date), date, String(week), `Week ${week}, ${year}`, i === 0));
+  }
+  return fillBuckets(tasks, buckets, (d) => toDateKey(mondayOf(d)));
+}
+
+/**
+ * Buckets completed tasks into the current local calendar month and the 6
+ * before it, oldest first; the last entry is the current month.
+ */
+export function bucketByLocalMonth(tasks, now = new Date()) {
+  const toMonthKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+  const buckets = [];
+  for (let i = DAYS - 1; i >= 0; i--) {
+    const date = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    buckets.push(
+      emptyBucket(
+        toMonthKey(date),
+        date,
+        MONTH_LETTERS[date.getMonth()],
+        date.toLocaleDateString("en-GB", { month: "long", year: "numeric" }),
+        i === 0,
+      ),
+    );
+  }
+  return fillBuckets(tasks, buckets, toMonthKey);
 }
 
 const TITLE_MAX = 20;

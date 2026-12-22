@@ -160,6 +160,47 @@ public sealed class CompletedTasksTests
         Assert.NotNull(importedDone.CompletedAt);
     }
 
+    [Theory]
+    [InlineData("last7Weeks", 56)]
+    [InlineData("last7Months", 220)]
+    public async Task Long_ranges_pass_their_window(string range, int days)
+    {
+        var done = new FakeDone();
+
+        await Handle(done, new FakeAgents("DFAI"), new FakeTasks(), range);
+
+        Assert.Equal(TimeSpan.FromDays(days), done.LastWindow);
+    }
+
+    [Theory]
+    [InlineData("last7Days", 50, false)]
+    [InlineData("last7Weeks", 50, true)]
+    [InlineData("last7Months", 50, true)]
+    [InlineData("last7Days", 200, false)]
+    [InlineData("last7Weeks", 200, false)]
+    [InlineData("last7Months", 200, true)]
+    public async Task Old_task_is_returned_only_inside_the_range(string range, int daysAgo, bool expected)
+    {
+        var issues = new List<DoneIssue> { new("DFAI-X", "old", DateTimeOffset.UtcNow.AddDays(-daysAgo)) };
+        var done = new FakeDone(issues);
+
+        var result = await Handle(done, new FakeAgents("DFAI"), new FakeTasks([Totals("DFAI-X")]), range);
+
+        var list = Assert.IsAssignableFrom<IValueHttpResult>(result).Value as List<CompletedTask>;
+        Assert.Equal(expected, list!.Any(t => t.Key == "DFAI-X"));
+    }
+
+    [Fact]
+    public async Task Invalid_range_returns_400_with_new_message()
+    {
+        var result = await Handle(new FakeDone(), new FakeAgents("DFAI"), new FakeTasks(), "allTime");
+
+        Assert.Equal(StatusCodes.Status400BadRequest, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
+        var value = Assert.IsAssignableFrom<IValueHttpResult>(result).Value;
+        Assert.Contains("range must be 'last24Hours', 'last7Days', 'last7Weeks' or 'last7Months'.",
+            System.Text.Json.JsonSerializer.Serialize(value, new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+    }
+
     [Fact]
     public async Task Invalid_range_returns_400_without_loading_tasks()
     {

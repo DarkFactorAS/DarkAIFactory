@@ -163,6 +163,11 @@ public static class CompletedTasksEndpoint
     public static readonly TimeSpan Last24Hours = TimeSpan.FromHours(24);
     public static readonly TimeSpan Last7Days = TimeSpan.FromDays(RecentDays);
 
+    // Deliberately longer than 7 weeks / 7 months so the client always gets complete calendar
+    // weeks (Monday start) and months, even with timezone offsets up to +-14 h.
+    public static readonly TimeSpan Last7Weeks = TimeSpan.FromDays(56);
+    public static readonly TimeSpan Last7Months = TimeSpan.FromDays(220);
+
     public static async Task<IResult> HandleAsync(
         IDoneTaskSource jira,
         IAgentDefinitionRepository agents,
@@ -171,12 +176,29 @@ public static class CompletedTasksEndpoint
         string? range = null,
         string? projects = null)
     {
-        if (range is not (null or "last24Hours" or "last7Days"))
+        TimeSpan window;
+        switch (range)
         {
-            return Results.BadRequest(new { error = "range must be 'last24Hours' or 'last7Days'." });
+            case null:
+            case "last24Hours":
+                window = Last24Hours;
+                break;
+            case "last7Days":
+                window = Last7Days;
+                break;
+            case "last7Weeks":
+                window = Last7Weeks;
+                break;
+            case "last7Months":
+                window = Last7Months;
+                break;
+            default:
+                return Results.BadRequest(new
+                {
+                    error = "range must be 'last24Hours', 'last7Days', 'last7Weeks' or 'last7Months'."
+                });
         }
 
-        var window = range == "last7Days" ? Last7Days : Last24Hours;
         IReadOnlyList<string> projectKeys;
         try
         {
