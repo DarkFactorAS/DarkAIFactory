@@ -435,6 +435,22 @@ public static class AgentTablesPatcher
             // DFAI-671: add the 'Paused' instance state. MODIFY is re-runnable and preserves existing rows.
             """
             ALTER TABLE `agent_instances` MODIFY `state` ENUM('Running', 'ShuttingDown', 'Stopped', 'Paused') NOT NULL DEFAULT 'Running'
+            """,
+            // DFAI-721: Claude "measure now" probe requests (dashboard writes, aiagent claims). Times UTC.
+            """
+            CREATE TABLE IF NOT EXISTS `llm_probe_requests` (
+              `id` BIGINT NOT NULL AUTO_INCREMENT,
+              `provider` VARCHAR(32) NOT NULL,
+              `requested_at` DATETIME(6) NOT NULL,
+              `requested_by` VARCHAR(255) NULL,
+              `claimed_by` VARCHAR(255) NULL,
+              `claimed_at` DATETIME(6) NULL,
+              `completed_at` DATETIME(6) NULL,
+              `status` ENUM('pending','running','done','failed','busy') NOT NULL DEFAULT 'pending',
+              `error` VARCHAR(300) NULL,
+              PRIMARY KEY (`id`),
+              KEY `ix_llm_probe_requests_status_requested` (`status`, `requested_at`)
+            )
             """
         ];
 
