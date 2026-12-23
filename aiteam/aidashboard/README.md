@@ -834,7 +834,19 @@ The panel is collapsible via its header button (`aria-expanded`) and collapsed b
 meter is >= 80 % (on initial load or a later poll) until the user toggles it; the user's choice then wins until
 reload and is not persisted. When collapsed, a hint in the header shows the highest percent.
 
-`llm_rate_limits` is created by the `AgentTables` migration in aiteam-dbmigration.
+"↻ Measure now" button (`data-testid="usage-measure"`, right of the title, also visible when the panel is
+collapsed; only shown when logged in): measures on demand instead of waiting for the next run.
+
+- Copilot is fetched live from GitHub, at most once per 30 s.
+- Claude runs a tiny Haiku probe through aiagent → runner, which costs a little quota. The dashboard polls the probe
+  every 2 s for at most 90 s, then reloads the meters. `Claude: busy, try later` means the runner was busy with other
+  work and no probe ran; `Claude: measurement failed` means the probe failed (the error is in the tooltip);
+  `Claude: no answer yet, try later` means it was still pending after 90 s.
+- API: `POST /api/usage/measure` (starts a measurement, returns `claudeProbe`) and
+  `GET /api/usage/measure/{id}` (probe status: `pending`, `running`, `done`, `busy`, `failed`).
+
+`llm_rate_limits` is created by the `AgentTables` migration in aiteam-dbmigration; `llm_probe_requests` is created by
+AgentTables 31.
 
 ### Auto-pause
 
