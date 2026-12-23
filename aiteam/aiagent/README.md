@@ -282,6 +282,24 @@ prompt (`Capabilities/Merge/MergeConflictPromptBuilder`) names the issue key, ba
 files, asks the LLM to resolve the markers keeping the intent of both sides and to edit only those files. `merge` has
 the same write permissions as `review` (pushes and `gh` stay denied) and is validated like it.
 
+### Runner probe
+
+`POST /probe` (no body, no parameters; anything sent is ignored) measures the Claude rate limits. It runs `claude` with
+the fixed prompt `Reply OK`, model `haiku`, `--max-turns 1` and every tool denied, in an empty temporary directory
+under the workspace root, with a 60 second timeout (504 on timeout). It returns the same JSON shape as `/run`, including
+`rateLimits` from Claude's `rate_limit_event`, also when Claude reports an error. It takes a job slot (429 when none is
+free) and costs a little Claude quota per call.
+
+### Probe request worker (`Metrics/ProbeRequestWorker`)
+
+Every orchestrator replica runs a `ProbeRequestWorker` next to the agent host. Every 5 seconds it first expires stale
+requests (`pending` or `running` for more than 5 minutes become `failed`, "No answer within 5 minutes."), then, unless
+the system is paused or shut down (the whole tick is skipped), claims the oldest `pending` Claude row of
+`llm_probe_requests` with one atomic `UPDATE ... ORDER BY requested_at, id LIMIT 1`, so only one of the replicas gets it.
+The claimer calls the runner's `/probe` and stores the rate limits under provider `claude`. The row ends as `done`,
+`busy` (runner has no free slot), or `failed` (error text of at most 300 characters; no data in the reply, or any other
+error). Database errors are logged as WARNING and never stop the loop.
+
 ### Build and test validation (Builder, Review and merge)
 
 After the LLM run in `implement`, `review` and `merge` mode, aiagent-runner works out what to validate from the files the
