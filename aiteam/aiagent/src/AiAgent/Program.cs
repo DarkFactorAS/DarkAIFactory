@@ -231,7 +231,22 @@ AgentLog.LogOutput(DFLogLevel.INFO, "Startup",
     $"This instance runs up to {agentsPerInstance} agent(s) not owned by another instance.");
 AgentLog.LogOutput(DFLogLevel.WARNING, "Startup",
     "AIAGENT_RUNNER_MAX_JOBS on the runner should be at least AIAGENT_INSTANCES x AIAGENT_AGENTS_PER_INSTANCE.");
-await agentHost.RunAsync(cancellation.Token);
+var probeWorker = new ProbeRequestWorker(
+    new ProbeRequestRepository(connectionFactory),
+    runnerClient,
+    () =>
+    {
+        try
+        {
+            return new ShutdownRepository(connectionFactory).IsPaused();
+        }
+        catch
+        {
+            return false;
+        }
+    },
+    AgentHost.ResolveInstanceName(null));
+await Task.WhenAll(agentHost.RunAsync(cancellation.Token), probeWorker.RunAsync(cancellation.Token));
 
 /// <summary>Caches a set of project keys (auto-merge on, or review off) for a short time to avoid one query per pull request.</summary>
 internal sealed class CachedAutoMergeKeys(Func<HashSet<string>> load, TimeSpan lifetime)
