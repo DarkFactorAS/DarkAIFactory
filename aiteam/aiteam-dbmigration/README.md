@@ -91,6 +91,7 @@ Existing migration systems and IDs are retained; new upgrades append patches:
 | `TaskTracker` | 25-26 | `agent_task_comments.author_type` (`Agent`, `User`, `System`) and `reply_to_id` (the answered comment, `ON DELETE SET NULL`); earlier dashboard notes become `System` |
 | `TaskTemplates` | 1 | `task_templates` (`CREATE TABLE IF NOT EXISTS`; DFAI-600): global task templates shared by all projects (`id`, `name` unique ignoring case, `description` MEDIUMTEXT, `mode` ENUM('task','sparring') default `task`, `created_at`, `updated_at`) |
 | `IntegrationSettingsReviewEnabled` | 1 | DFAI-685: seeds the global setting `settings('shared','GitHub.ReviewEnabled','true')` (`ON DUPLICATE KEY UPDATE` keeps an existing value, so an existing `false` stays; `false` = review never blocks merge); `ck_settings_scope` is unchanged |
+| `ManagerProjectReviewEnabled` | 2 | DFAI-727: adds `manager_projects.review_enabled` (`BOOLEAN NOT NULL DEFAULT TRUE`, `ADD COLUMN IF NOT EXISTS`); copies the global `GitHub.ReviewEnabled` setting into every project (only a stored `false`, trimmed and case-insensitive, turns review off) and retains the global row for existing consumers; runs after `IntegrationSettingsReviewEnabled` |
 
 Existing databases reuse their migration history. Already applied patches are
 skipped; configured values, mappings and plans are preserved. Back up the database
