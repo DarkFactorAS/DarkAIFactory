@@ -10,6 +10,9 @@ namespace AiDashboard.Usage;
 /// estimates in between from a budget calibrated against earlier measurements. Copilot: the premium-request quota
 /// GitHub reports for the agents' token. Providers disabled in <c>llm_providers</c> are left out of the answer and
 /// their quota is not fetched; if all are disabled the array is empty.
+/// <c>POST /api/usage/measure</c> (login required) is the "Measure now" button: it queues a Claude probe (unless
+/// Claude is disabled), refreshes Copilot live (at most every 30 seconds) and answers with the usage and the probe;
+/// <c>GET /api/usage/measure/{id}</c> (login required) reports the probe so the browser can poll it.
 /// </summary>
 public static class UsageEndpoints
 {
@@ -18,7 +21,57 @@ public static class UsageEndpoints
     public const string Monthly = "monthly";
     private static readonly TimeSpan History = TimeSpan.FromDays(8);
 
-    public static void Map(IEndpointRouteBuilder app) => app.MapGet("/api/usage", HandleAsync);
+    public static void Map(IEndpointRouteBuilder app)
+    {
+        app.MapGet("/api/usage", HandleAsync);
+        app.MapPost("/api/usage/measure", MeasureAsync).RequireAuthorization();
+        app.MapGet("/api/usage/measure/{id:long}", GetProbe).RequireAuthorization();
+    }
+
+    public static async Task<IResult> MeasureAsync(
+        IUsageService usage, IProbeRequestRepository probes, ILlmProviderRepository providers,
+        HttpContext context, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var claudeDisabled = providers.List()
+                .Any(p => p.Disabled && string.Equals(p.Provider, Claude, StringComparison.OrdinalIgnoreCase));
+            var probe = claudeDisabled ? null : probes.RequestClaude(context.User.Identity?.Name);
+            var result = await usage.GetAsync(cancellationToken, forceRefresh: true);
+            return Results.Ok(new { usage = result.ToArray(), claudeProbe = probe is null ? null : ProbeJson(probe) });
+        }
+        catch (Exception ex) when (ex is DbException or InvalidOperationException)
+        {
+            DashboardLog.LogOutput(DFLogLevel.ERROR, "Usage", ex.Message);
+            return Results.Problem("Unable to measure usage.", statusCode: StatusCodes.Status502BadGateway);
+        }
+    }
+
+    public static IResult GetProbe(long id, IProbeRequestRepository probes)
+    {
+        try
+        {
+            var probe = probes.Get(id);
+            return probe is null ? Results.NotFound() : Results.Ok(ProbeJson(probe));
+        }
+        catch (Exception ex) when (ex is DbException or InvalidOperationException)
+        {
+            DashboardLog.LogOutput(DFLogLevel.ERROR, "Usage", ex.Message);
+            return Results.Problem("Unable to load the probe.", statusCode: StatusCodes.Status502BadGateway);
+        }
+    }
+
+    private static object ProbeJson(ProbeRequestView probe) => new
+    {
+        id = probe.Id,
+        status = probe.Status,
+        error = probe.Error,
+        requestedAt = Iso(probe.RequestedAt),
+        completedAt = probe.CompletedAt is { } at ? Iso(at) : null
+    };
+
+    private static string Iso(DateTime value) =>
+        DateTime.SpecifyKind(value, DateTimeKind.Utc).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'");
 
     public static async Task<IResult> HandleAsync(IUsageService usage, CancellationToken cancellationToken)
     {

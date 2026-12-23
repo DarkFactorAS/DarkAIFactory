@@ -9,6 +9,12 @@ const mockReload = vi.fn();
 const mockResume = vi.fn();
 vi.mock("./llmModelApi.js", () => ({ resumeLlmProviderAutoPause: (p) => mockResume(p) }));
 
+let mockCanEdit = true;
+vi.mock("./auth.jsx", () => ({ useAuth: () => ({ canEdit: mockCanEdit }) }));
+const mockMeasure = vi.fn();
+const mockProbe = vi.fn();
+vi.mock("./usageApi.js", () => ({ measureUsage: () => mockMeasure(), getUsageProbe: (id) => mockProbe(id) }));
+
 import UsagePanel from "./UsagePanel.jsx";
 
 const NOW = Date.parse("2026-01-01T12:00:00Z");
@@ -147,4 +153,81 @@ it("shows no pause UI without pause flags", () => {
   renderPaused({});
   expect(screen.queryByTestId("usage-resume-Claude")).toBeNull();
   expect(screen.queryByTestId("usage-paused-Claude")).toBeNull();
+});
+
+// --- Measure now ---
+
+function renderMeasure() {
+  mockData = [{ provider: "Claude", meters: [fiveHour()] }];
+  mockReload.mockClear();
+  mockMeasure.mockReset();
+  mockProbe.mockReset();
+  render(<UsagePanel />);
+}
+
+it("renders the measure button next to, not inside, the collapse button", () => {
+  mockCanEdit = true;
+  renderMeasure();
+  const measure = screen.getByTestId("usage-measure");
+  const toggle = screen.getByRole("button", { name: /AI Usage/ });
+  expect(toggle.contains(measure)).toBe(false);
+  expect(measure.parentElement.parentElement).toBe(toggle.parentElement);
+});
+
+it("hides the measure button when canEdit is false", () => {
+  mockCanEdit = false;
+  renderMeasure();
+  expect(screen.queryByTestId("usage-measure")).toBeNull();
+  mockCanEdit = true;
+});
+
+it("posts a measurement without toggling the panel and disables the button meanwhile", async () => {
+  mockCanEdit = true;
+  renderMeasure();
+  let resolve;
+  mockMeasure.mockReturnValue(new Promise((r) => (resolve = r)));
+  const toggle = screen.getByRole("button", { name: /AI Usage/ });
+  const before = toggle.getAttribute("aria-expanded");
+  fireEvent.click(screen.getByTestId("usage-measure"));
+  expect(mockMeasure).toHaveBeenCalled();
+  expect(screen.getByTestId("usage-measure").disabled).toBe(true);
+  expect(screen.getByTestId("usage-measure").textContent).toBe("Measuring…");
+  expect(toggle.getAttribute("aria-expanded")).toBe(before);
+  resolve({});
+  await waitFor(() => expect(screen.getByTestId("usage-measure").disabled).toBe(false));
+});
+
+it("reloads usage when the probe goes from pending to done", async () => {
+  renderMeasure();
+  mockMeasure.mockResolvedValue({ claudeProbe: { id: "p1", status: "pending" } });
+  mockProbe.mockResolvedValue({ id: "p1", status: "done" });
+  fireEvent.click(screen.getByTestId("usage-measure"));
+  await waitFor(() => expect(mockReload).toHaveBeenCalledTimes(2), { timeout: 5000 });
+  expect(mockProbe).toHaveBeenCalledWith("p1");
+  expect(screen.queryByTestId("usage-measure-status")).toBeNull();
+});
+
+it("shows busy status", async () => {
+  renderMeasure();
+  mockMeasure.mockResolvedValue({ claudeProbe: { id: "p1", status: "running" } });
+  mockProbe.mockResolvedValue({ id: "p1", status: "busy" });
+  fireEvent.click(screen.getByTestId("usage-measure"));
+  expect((await screen.findByTestId("usage-measure-status", {}, { timeout: 5000 })).textContent).toBe("Claude: busy, try later");
+});
+
+it("shows failed status with the error as title", async () => {
+  renderMeasure();
+  mockMeasure.mockResolvedValue({ claudeProbe: { id: "p1", status: "pending" } });
+  mockProbe.mockResolvedValue({ id: "p1", status: "failed", error: "boom" });
+  fireEvent.click(screen.getByTestId("usage-measure"));
+  const status = await screen.findByTestId("usage-measure-status", {}, { timeout: 5000 });
+  expect(status.textContent).toBe("Claude: measurement failed");
+  expect(status.getAttribute("title")).toBe("boom");
+});
+
+it("shows a request error as an alert", async () => {
+  renderMeasure();
+  mockMeasure.mockRejectedValue(new Error("nope"));
+  fireEvent.click(screen.getByTestId("usage-measure"));
+  expect((await screen.findByRole("alert")).textContent).toBe("nope");
 });

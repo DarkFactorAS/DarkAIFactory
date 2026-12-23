@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useAuth } from "./auth.jsx";
+import { getUsageProbe, measureUsage } from "./usageApi.js";
 import useApiData from "./useApiData.js";
 import { resumeLlmProviderAutoPause } from "./llmModelApi.js";
 import { isUsageExpanded, maxPercent } from "./usageExpand.js";
@@ -8,6 +10,9 @@ import { isUsageExpanded, maxPercent } from "./usageExpand.js";
 // usage since the last measurement (or tokens against a calibrated budget), "none" shows only the raw usage.
 
 const USAGE_POLL_MS = 60000;
+const PROBE_POLL_MS = 2000;
+const PROBE_MAX_MS = 90000;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const WINDOW_LABEL = { five_hour: "5 hours", weekly: "Week", monthly: "Month" };
 const PROVIDER_TEXT = { Claude: "text-emerald-600 dark:text-emerald-300", Copilot: "text-indigo-600 dark:text-indigo-300" };
 
@@ -191,18 +196,59 @@ export default function UsagePanel() {
     }
   };
 
+  const { canEdit } = useAuth();
+  const [measuring, setMeasuring] = useState(false);
+  const [measureStatus, setMeasureStatus] = useState(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const measure = async () => {
+    setMeasuring(true);
+    setMeasureStatus(null);
+    try {
+      const result = await measureUsage();
+      if (!mounted.current) return;
+      reload?.();
+      let probe = result?.claudeProbe;
+      const deadline = Date.now() + PROBE_MAX_MS;
+      while (probe && (probe.status === "pending" || probe.status === "running")) {
+        if (Date.now() >= deadline) {
+          setMeasureStatus({ kind: "timeout", text: "Claude: no answer yet, try later" });
+          return;
+        }
+        await sleep(PROBE_POLL_MS);
+        if (!mounted.current) return;
+        probe = await getUsageProbe(probe.id);
+        if (!mounted.current) return;
+      }
+      if (probe?.status === "done") reload?.();
+      else if (probe?.status === "busy") setMeasureStatus({ kind: "busy", text: "Claude: busy, try later" });
+      else if (probe?.status === "failed")
+        setMeasureStatus({ kind: "failed", text: "Claude: measurement failed", title: probe.error ?? undefined });
+    } catch (e) {
+      if (mounted.current) setMeasureStatus({ kind: "error", text: e.message });
+    } finally {
+      if (mounted.current) setMeasuring(false);
+    }
+  };
+
   // Disabled providers are left out by the backend; with none left there is nothing to show.
   if (!loading && !error && providers.length === 0) return null;
 
   return (
     <section data-testid="usage-panel" className="rounded-lg bg-white p-4 shadow dark:bg-slate-800">
-      <h2 className="mb-3 text-lg font-semibold">
+      <h2 className="mb-3 flex items-center justify-between gap-2 text-lg font-semibold">
         <button
           type="button"
           aria-expanded={expanded}
           aria-controls="usage-panel-body"
           onClick={() => setUserChoice(!expanded)}
-          className="flex w-full items-center gap-2 text-left"
+          className="flex flex-1 items-center gap-2 text-left"
         >
           <span aria-hidden="true" className="text-xs">{expanded ? "▾" : "▸"}</span>
           <span>AI Usage</span>
@@ -217,6 +263,33 @@ export default function UsagePanel() {
             </span>
           )}
         </button>
+        {canEdit && (
+          <span className="flex items-center gap-2">
+            {measureStatus &&
+              (measureStatus.kind === "error" ? (
+                <span role="alert" data-testid="usage-measure-status" className="text-xs font-normal text-red-600 dark:text-red-400">
+                  {measureStatus.text}
+                </span>
+              ) : (
+                <span
+                  data-testid="usage-measure-status"
+                  title={measureStatus.title}
+                  className="text-xs font-normal text-amber-600 dark:text-amber-400"
+                >
+                  {measureStatus.text}
+                </span>
+              ))}
+            <button
+              type="button"
+              data-testid="usage-measure"
+              disabled={measuring}
+              onClick={measure}
+              className="rounded border border-slate-300 px-1.5 text-xs font-normal disabled:opacity-50 dark:border-slate-600"
+            >
+              {measuring ? "Measuring…" : "↻ Measure now"}
+            </button>
+          </span>
+        )}
       </h2>
       {loading && <p className="text-sm text-slate-500 dark:text-slate-400">Loading...</p>}
       {error && (
