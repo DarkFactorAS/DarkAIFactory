@@ -13,6 +13,14 @@ internal static class RunnerPolicy
     // The orchestrator pushes and opens pull requests itself; the model must never do so.
     private static readonly string[] AlwaysDeniedTools = ["Bash(git push:*)", "Bash(gh:*)"];
 
+    /// <summary>Fixed prompt of the rate-limit probe; nothing from a request ever reaches it.</summary>
+    public const string ProbePrompt = "Reply OK";
+
+    public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(60);
+
+    private static readonly string[] ProbeDeniedTools =
+        ["Read", "Glob", "Grep", "Bash", "Edit", "MultiEdit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task"];
+
     public static string WorkspaceRoot =>
         Path.GetFullPath(Environment.GetEnvironmentVariable("AIAGENT_WORKSPACE_ROOT") ?? DefaultWorkspaceRoot);
 
@@ -107,6 +115,23 @@ internal static class RunnerPolicy
         }
 
         foreach (var tool in AlwaysDeniedTools)
+        {
+            arguments.Add("--disallowedTools");
+            arguments.Add(tool);
+        }
+
+        return arguments;
+    }
+
+    /// <summary>Arguments of the fixed, tool-less haiku probe that reads Claude's rate_limit_event.</summary>
+    public static IReadOnlyList<string> BuildClaudeProbeArguments()
+    {
+        var arguments = new List<string>
+        {
+            "-p", "--output-format", "stream-json", "--verbose", "--model", "haiku",
+            "--max-turns", "1", "--permission-mode", "default"
+        };
+        foreach (var tool in ProbeDeniedTools.Concat(AlwaysDeniedTools))
         {
             arguments.Add("--disallowedTools");
             arguments.Add(tool);

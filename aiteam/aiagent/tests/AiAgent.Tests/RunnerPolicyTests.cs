@@ -155,4 +155,19 @@ public sealed class RunnerPolicyTests
         gate.SetResult();
         Assert.Equal(0, (await first).ExitCode);
     }
+
+    [Fact]
+    public void ProbeArgumentsAreFixedAndToolFree()
+    {
+        string[] expected =
+        [
+            "-p", "--output-format", "stream-json", "--verbose", "--model", "haiku", "--max-turns", "1",
+            "--permission-mode", "default",
+            .. new[] { "Read", "Glob", "Grep", "Bash", "Edit", "MultiEdit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Bash(git push:*)", "Bash(gh:*)" }
+                .SelectMany(t => new[] { "--disallowedTools", t })
+        ];
+        Assert.Equal(expected, RunnerPolicy.BuildClaudeProbeArguments());
+        Assert.Equal("Reply OK", RunnerPolicy.ProbePrompt);
+        Assert.Equal(TimeSpan.FromSeconds(60), RunnerPolicy.ProbeTimeout);
+    }
 }
