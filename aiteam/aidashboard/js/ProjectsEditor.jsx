@@ -58,6 +58,7 @@ export default function ProjectsEditor({ canEdit }) {
   const [url, setUrl] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [autoMerge, setAutoMerge] = useState(false);
+  const [reviewEnabled, setReviewEnabled] = useState(true);
   const { templates, createFromTemplate: createTask } = useTaskTemplates();
   const [selectedTemplates, setSelectedTemplates] = useState({});
   const [creatingId, setCreatingId] = useState(null);
@@ -126,8 +127,8 @@ export default function ProjectsEditor({ canEdit }) {
     }
     const wasEditing = editingId;
     const ok = await run(() =>
-      wasEditing === null ? createProject(key.trim(), jiraKey.trim(), url.trim(), autoMerge, websiteUrl.trim())
-        : updateProject(wasEditing, key.trim(), jiraKey.trim(), url.trim(), autoMerge, websiteUrl.trim()),
+      wasEditing === null ? createProject(key.trim(), jiraKey.trim(), url.trim(), autoMerge, websiteUrl.trim(), reviewEnabled)
+        : updateProject(wasEditing, key.trim(), jiraKey.trim(), url.trim(), autoMerge, websiteUrl.trim(), reviewEnabled),
     );
     if (ok) {
       setEditingId(null);
@@ -136,6 +137,7 @@ export default function ProjectsEditor({ canEdit }) {
       setUrl("");
       setWebsiteUrl("");
       setAutoMerge(false);
+      setReviewEnabled(true);
     }
   }
 
@@ -146,6 +148,7 @@ export default function ProjectsEditor({ canEdit }) {
     setUrl(project.targetRepositoryUrl);
     setWebsiteUrl(project.websiteUrl ?? "");
     setAutoMerge(project.autoMerge === true);
+    setReviewEnabled(project.reviewEnabled !== false);
     setConfirmingId(null);
     setError(null);
   }
@@ -157,6 +160,7 @@ export default function ProjectsEditor({ canEdit }) {
     setUrl("");
     setWebsiteUrl("");
     setAutoMerge(false);
+    setReviewEnabled(true);
     setError(null);
   }
 
@@ -184,7 +188,7 @@ export default function ProjectsEditor({ canEdit }) {
                     </div>
                   )}
                   <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Auto merge: {project.autoMerge ? "on" : "off"}
+                    Auto merge: {project.autoMerge ? "on" : "off"} · Review: {project.reviewEnabled !== false ? "on" : "off"}
                   </div>
                 </div>
                 {canEdit && (
@@ -328,6 +332,15 @@ export default function ProjectsEditor({ canEdit }) {
               onChange={(e) => setAutoMerge(e.target.checked)}
             />
             Auto merge
+          </label>
+          <label className="flex items-center gap-1 text-xs font-semibold" htmlFor="project-review-enabled-input">
+            <input
+              id="project-review-enabled-input"
+              type="checkbox"
+              checked={reviewEnabled}
+              onChange={(e) => setReviewEnabled(e.target.checked)}
+            />
+            GitHub review blocks merge
           </label>
           <div className="flex gap-2">
             <button type="submit" disabled={busy} className={buttonClass}>

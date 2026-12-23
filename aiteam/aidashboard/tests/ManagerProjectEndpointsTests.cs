@@ -15,27 +15,27 @@ public sealed class ManagerProjectEndpointsTests
 {
     private sealed class FakeRepository : IManagerProjectRepository
     {
-        public List<ManagerProjectView> Items { get; } = [new(1, "ABC", "ABC", "https://example.com/a.git", false, "https://example.com")];
+        public List<ManagerProjectView> Items { get; } = [new(1, "ABC", "ABC", "https://example.com/a.git", false, true, "https://example.com")];
         public HashSet<long> Referenced { get; } = [];
         public bool Busy { get; set; }
 
         public IReadOnlyList<ManagerProjectView> List() => Items.ToList();
 
-        public ProjectWriteResult Create(string key, string? jiraKey, string url, bool autoMerge, string? websiteUrl)
+        public ProjectWriteResult Create(string key, string? jiraKey, string url, bool autoMerge, bool reviewEnabled, string? websiteUrl)
         {
             if (Items.Any(p => p.ProjectKey == key)) return new(ProjectWriteStatus.Duplicate);
-            var project = new ManagerProjectView(Items.Max(p => p.Id) + 1, key, jiraKey, url, autoMerge, websiteUrl);
+            var project = new ManagerProjectView(Items.Max(p => p.Id) + 1, key, jiraKey, url, autoMerge, reviewEnabled, websiteUrl);
             Items.Add(project);
             return new(ProjectWriteStatus.Ok, project);
         }
 
-        public ProjectWriteResult Update(long id, string key, string? jiraKey, string url, bool autoMerge, string? websiteUrl)
+        public ProjectWriteResult Update(long id, string key, string? jiraKey, string url, bool autoMerge, bool reviewEnabled, string? websiteUrl)
         {
             var existing = Items.FirstOrDefault(p => p.Id == id);
             if (existing is null) return new(ProjectWriteStatus.NotFound);
             if (existing.ProjectKey != key && Busy) return new(ProjectWriteStatus.Busy);
             if (existing.ProjectKey != key && Items.Any(p => p.ProjectKey == key)) return new(ProjectWriteStatus.Duplicate);
-            var updated = new ManagerProjectView(id, key, jiraKey, url, autoMerge, websiteUrl);
+            var updated = new ManagerProjectView(id, key, jiraKey, url, autoMerge, reviewEnabled, websiteUrl);
             Items[Items.IndexOf(existing)] = updated;
             return new(ProjectWriteStatus.Ok, updated);
         }
@@ -98,6 +98,49 @@ public sealed class ManagerProjectEndpointsTests
         Assert.Equal("ABC", json[0].GetProperty("jiraProjectKey").GetString());
         Assert.False(json[0].GetProperty("autoMerge").GetBoolean());
         Assert.Equal("https://example.com", json[0].GetProperty("websiteUrl").GetString());
+    }
+
+    [Fact]
+    public async Task ReviewEnabledFalseRoundTripsThroughCreateUpdateAndList()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        object Payload(string key, bool enabled) => new
+        {
+            projectKey = key, jiraProjectKey = key, targetRepositoryUrl = "https://example.com/r.git", reviewEnabled = enabled
+        };
+
+        var created = await client.SendAsync(Send(HttpMethod.Post, "/api/settings/projects", true, Payload("REV", false)));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.False((await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reviewEnabled").GetBoolean());
+        Assert.False(repo.Items.Single(p => p.ProjectKey == "REV").ReviewEnabled);
+
+        var list = await client.GetFromJsonAsync<JsonElement>("/api/settings/projects");
+        Assert.True(list[0].GetProperty("reviewEnabled").GetBoolean());
+        Assert.False(list[1].GetProperty("reviewEnabled").GetBoolean());
+
+        var updated = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true, Payload("ABC", false)));
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        Assert.False((await updated.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reviewEnabled").GetBoolean());
+        Assert.False(repo.Items[0].ReviewEnabled);
+    }
+
+    [Fact]
+    public async Task ReviewEnabledDefaultsToTrueWhenOmitted()
+    {
+        var (app, client, repo) = await StartAsync();
+        await using var _a = app;
+        using var _c = client;
+        repo.Items[0] = repo.Items[0] with { ReviewEnabled = false };
+
+        var created = await client.SendAsync(Send(HttpMethod.Post, "/api/settings/projects", true, Body("NEW", "https://example.com/n.git")));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.True(repo.Items.Single(p => p.ProjectKey == "NEW").ReviewEnabled);
+
+        var updated = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true, Body("ABC", "https://example.com/a.git")));
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        Assert.True(repo.Items[0].ReviewEnabled);
     }
 
     private static object WebBody(string key, string? website) => new
@@ -345,7 +388,7 @@ public sealed class ManagerProjectEndpointsTests
         var (app, client, repo) = await StartAsync();
         await using var _a = app;
         using var _c = client;
-        repo.Items.Add(new(2, "TWO", "TWO", "https://example.com/t.git", false, null));
+        repo.Items.Add(new(2, "TWO", "TWO", "https://example.com/t.git", false, true, null));
         var response = await client.SendAsync(Send(HttpMethod.Put, "/api/settings/projects/1", true,
             new { projectKey = "TWO", jiraProjectKey = "ABC", targetRepositoryUrl = "https://example.com/a.git" }));
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);

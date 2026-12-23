@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({
 }));
 const projects = [
   { id: 1, projectKey: "DFAI", jiraProjectKey: "", targetRepositoryUrl: "https://github.com/o/r.git", autoMerge: false, websiteUrl: "https://dfai.example.com" },
-  { id: 2, projectKey: "OPS", jiraProjectKey: "", targetRepositoryUrl: "https://github.com/o/s.git", autoMerge: false },
+  { id: 2, projectKey: "OPS", jiraProjectKey: "", targetRepositoryUrl: "https://github.com/o/s.git", autoMerge: false, reviewEnabled: false },
 ];
 
 vi.mock("./auth.jsx", () => ({
@@ -146,6 +146,32 @@ it("sends null when the website URL is empty", async () => {
   fireEvent.click(screen.getByText("Save project"));
   await waitFor(() => expect(writes("PUT")).toHaveLength(1));
   expect(JSON.parse(writes("PUT")[0][1].body).websiteUrl).toBeNull();
+});
+
+it("shows the review checkbox checked for a new project and sends false when toggled off", async () => {
+  render(<ProjectsEditor canEdit />);
+  await screen.findByText("DFAI");
+  const box = screen.getByLabelText("GitHub review blocks merge");
+  expect(box.checked).toBe(true);
+  fireEvent.click(box);
+  fireEvent.change(screen.getByLabelText("Project key"), { target: { value: "NEW" } });
+  fireEvent.change(screen.getByLabelText("Repository URL"), { target: { value: "https://github.com/o/n.git" } });
+  fireEvent.click(screen.getByText("Add project"));
+  await waitFor(() => expect(writes("POST")).toHaveLength(1));
+  expect(JSON.parse(writes("POST")[0][1].body).reviewEnabled).toBe(false);
+  await waitFor(() => expect(screen.getByLabelText("GitHub review blocks merge").checked).toBe(true));
+});
+
+it("reflects reviewEnabled when editing and in the list", async () => {
+  render(<ProjectsEditor canEdit />);
+  fireEvent.click(await screen.findByLabelText("Edit OPS"));
+  expect(screen.getByLabelText("GitHub review blocks merge").checked).toBe(false);
+  fireEvent.click(screen.getByText("Cancel edit"));
+  expect(screen.getByLabelText("GitHub review blocks merge").checked).toBe(true);
+  fireEvent.click(screen.getByLabelText("Edit DFAI"));
+  expect(screen.getByLabelText("GitHub review blocks merge").checked).toBe(true);
+  expect(screen.getAllByText(/Review: on/)).toHaveLength(1);
+  expect(screen.getAllByText(/Review: off/)).toHaveLength(1);
 });
 
 it("allows editing the key and warns only when it changes", async () => {

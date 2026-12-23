@@ -40,8 +40,6 @@ const calls = [
   [() => api.saveWaitingAlertMinutes(5), "PUT", "/api/settings/waiting-alert-minutes"],
   [() => api.getStuckTaskMinutes(), "GET", "/api/settings/stuck-task-minutes"],
   [() => api.saveStuckTaskMinutes(5), "PUT", "/api/settings/stuck-task-minutes"],
-  [() => api.getReviewEnabled(), "GET", "/api/settings/review-enabled"],
-  [() => api.saveReviewEnabled(false), "PUT", "/api/settings/review-enabled"],
   [() => api.getSpeechLanguage(), "GET", "/api/settings/speech-language"],
   [() => api.saveSpeechLanguage("en-US"), "PUT", "/api/settings/speech-language"],
   [() => api.getProjects(), "GET", "/api/settings/projects"],
@@ -101,6 +99,17 @@ test("createProject and updateProject send websiteUrl or null", async () => {
   expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).websiteUrl).toBeNull();
   await api.createProject("A", "", "https://x/r.git");
   expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).websiteUrl).toBeNull();
+});
+
+test("createProject and updateProject send reviewEnabled (default true)", async () => {
+  await api.createProject("A", "", "https://x/r.git");
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).reviewEnabled).toBe(true);
+  await api.createProject("A", "", "https://x/r.git", false, "", false);
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).reviewEnabled).toBe(false);
+  await api.updateProject(2, "A", "", "https://x/r.git");
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).reviewEnabled).toBe(true);
+  await api.updateProject(2, "A", "", "https://x/r.git", true, "", false);
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).reviewEnabled).toBe(false);
 });
 
 test("listAgents and listAgentMetrics", async () => {

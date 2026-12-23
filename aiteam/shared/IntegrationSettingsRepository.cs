@@ -51,8 +51,7 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
                 AgentGitHubToken = Read("shared", "GitHub.AgentGitHubToken"),
                 // The dashboard performs no GitHub operations, so these per-client rows are optional.
                 GitHubRepositoryToken = ReadClientOptional("GitHub.GitHubRepositoryToken"),
-                AgentModel = ReadClientOptional("GitHub.AgentModel"),
-                ReviewEnabled = ParseReviewEnabled(ReadSharedOptional("GitHub.ReviewEnabled"))
+                AgentModel = ReadClientOptional("GitHub.AgentModel")
             },
             Dashboard = new DashboardSettings
             {
@@ -72,10 +71,6 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
             }
         };
     }
-
-    // Only an explicit "false" disables the review; missing, empty, "true" or garbage all mean enabled.
-    public static bool ParseReviewEnabled(string value) =>
-        !string.Equals(value?.Trim(), "false", StringComparison.OrdinalIgnoreCase);
 
     // Shared by the startup loader and the dashboard editor: split, trim, drop empties and duplicates.
     public static IReadOnlyList<string> ParseAiLabels(string value) =>
@@ -170,10 +165,6 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
             ?? throw new ArgumentException("Unsupported speech language.", nameof(language));
         SaveDashboardSetting("Dashboard.SpeechLanguage", canonical);
     }
-
-    // Writes only settings[shared, GitHub.ReviewEnabled].
-    public void SaveSharedReviewEnabled(bool enabled) =>
-        SaveSetting("shared", "GitHub.ReviewEnabled", enabled ? "true" : "false");
 
     private void SaveDashboardSetting(string name, string value) => SaveSetting("aidashboard", name, value);
 
