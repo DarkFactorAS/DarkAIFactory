@@ -267,11 +267,6 @@ export const getStuckTaskMinutes = () => request("/api/settings/stuck-task-minut
 export const saveStuckTaskMinutes = (stuckTaskMinutes) =>
   request("/api/settings/stuck-task-minutes", { method: "PUT", body: JSON.stringify({ stuckTaskMinutes }) });
 
-export const getReviewEnabled = () => request("/api/settings/review-enabled");
-
-export const saveReviewEnabled = (reviewEnabled) =>
-  request("/api/settings/review-enabled", { method: "PUT", body: JSON.stringify({ reviewEnabled }) });
-
 export const getSpeechLanguage = () => request("/api/settings/speech-language");
 
 export const saveSpeechLanguage = (speechLanguage) =>
@@ -281,16 +276,16 @@ export const PROJECTS_CHANGED_EVENT = "aidashboard:projects-changed";
 
 export const getProjects = () => request("/api/settings/projects");
 
-export const createProject = (projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge = false, websiteUrl = "") =>
+export const createProject = (projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge = false, websiteUrl = "", reviewEnabled = true) =>
   request("/api/settings/projects", {
     method: "POST",
-    body: JSON.stringify({ projectKey, jiraProjectKey: jiraProjectKey || null, targetRepositoryUrl, autoMerge, websiteUrl: websiteUrl || null }),
+    body: JSON.stringify({ projectKey, jiraProjectKey: jiraProjectKey || null, targetRepositoryUrl, autoMerge, websiteUrl: websiteUrl || null, reviewEnabled }),
   });
 
-export const updateProject = (id, projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge = false, websiteUrl = "") =>
+export const updateProject = (id, projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge = false, websiteUrl = "", reviewEnabled = true) =>
   request(`/api/settings/projects/${id}`, {
     method: "PUT",
-    body: JSON.stringify({ projectKey, jiraProjectKey: jiraProjectKey || null, targetRepositoryUrl, autoMerge, websiteUrl: websiteUrl || null }),
+    body: JSON.stringify({ projectKey, jiraProjectKey: jiraProjectKey || null, targetRepositoryUrl, autoMerge, websiteUrl: websiteUrl || null, reviewEnabled }),
   });
 
 // DELETE answers 204 (no body), which the shared request() helper cannot parse.

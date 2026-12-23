@@ -185,8 +185,12 @@ else
             .Select(project => project.ProjectKey)
             .ToHashSet(StringComparer.OrdinalIgnoreCase),
         TimeSpan.FromSeconds(Math.Max(1, pollSeconds)));
-    var reviewEnabled = new CachedReviewEnabled(
-        () => new IntegrationSettingsRepository(connectionFactory).LoadReviewEnabled(), TimeSpan.FromSeconds(60));
+    var reviewDisabledKeys = new CachedAutoMergeKeys(
+        () => new ManagerProjectRepository(connectionFactory).GetProjects()
+            .Where(project => !project.ReviewEnabled)
+            .Select(project => project.ProjectKey)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase),
+        TimeSpan.FromSeconds(Math.Max(1, pollSeconds)));
     capabilities = capabilities.Append(new ReviewCapability(
         gitHubOptions,
         new AgentPullRequestRepository(connectionFactory),
@@ -197,7 +201,7 @@ else
         recorder: runRecorder,
         plans: new AgentPlanRepository(connectionFactory),
         isAutoMergeEnabled: key => autoMergeKeys.Get().Contains(key),
-        isReviewEnabled: () => reviewEnabled.Get()));
+        isReviewEnabled: key => !reviewDisabledKeys.Get().Contains(key)));
     capabilities = capabilities.Append(new MergeCapability(
         gitHubOptions,
         new AgentPullRequestRepository(connectionFactory),
@@ -229,7 +233,7 @@ AgentLog.LogOutput(DFLogLevel.WARNING, "Startup",
     "AIAGENT_RUNNER_MAX_JOBS on the runner should be at least AIAGENT_INSTANCES x AIAGENT_AGENTS_PER_INSTANCE.");
 await agentHost.RunAsync(cancellation.Token);
 
-/// <summary>Caches the set of auto-merge project keys for a short time to avoid one query per pull request.</summary>
+/// <summary>Caches a set of project keys (auto-merge on, or review off) for a short time to avoid one query per pull request.</summary>
 internal sealed class CachedAutoMergeKeys(Func<HashSet<string>> load, TimeSpan lifetime)
 {
     private readonly object gate = new();
@@ -242,40 +246,24 @@ internal sealed class CachedAutoMergeKeys(Func<HashSet<string>> load, TimeSpan l
         {
             if (DateTime.UtcNow - loadedAtUtc >= lifetime)
             {
-                keys = load();
+                try
+                {
+                    keys = load();
+                }
+                catch (Exception ex)
+                {
+                    // Cache the empty default for the lifetime so an outage neither repeats the query for every
+                    // pull request nor logs per pull request. Empty means auto-merge off (fail closed) and no
+                    // project review-disabled (fail open).
+                    keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    AgentLog.LogOutput(
+                        DFLogLevel.WARNING,
+                        "Startup",
+                        $"Loading project settings failed; using defaults until the next refresh: {ex.Message}");
+                }
                 loadedAtUtc = DateTime.UtcNow;
             }
             return keys;
-        }
-    }
-}
-
-/// <summary>Caches the global GitHub.ReviewEnabled setting; any failure counts as enabled.</summary>
-internal sealed class CachedReviewEnabled(Func<bool> load, TimeSpan lifetime)
-{
-    private readonly object gate = new();
-    private bool value = true;
-    private DateTime loadedAtUtc = DateTime.MinValue;
-
-    public bool Get()
-    {
-        lock (gate)
-        {
-            if (DateTime.UtcNow - loadedAtUtc >= lifetime)
-            {
-                try
-                {
-                    value = load();
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    AgentLog.LogOutput(DFLogLevel.WARNING, "Review",
-                        $"could not read GitHub.ReviewEnabled; review is treated as enabled: {exception.Message}");
-                    value = true;
-                }
-                loadedAtUtc = DateTime.UtcNow;
-            }
-            return value;
         }
     }
 }

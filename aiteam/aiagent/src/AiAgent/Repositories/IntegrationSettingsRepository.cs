@@ -21,19 +21,6 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
         return FromValues(client, values, pollIntervalSeconds);
     }
 
-    /// <summary>Reads the global review switch; a missing row means enabled.</summary>
-    public bool LoadReviewEnabled()
-    {
-        using var command = connectionFactory.CreateCommand(
-            "SELECT `value` FROM `settings` WHERE `client` = 'shared' AND `name` = 'GitHub.ReviewEnabled'");
-        using var reader = command.ExecuteReader();
-        return !reader.Read() || ParseReviewEnabled(reader.IsDBNull(0) ? string.Empty : reader.GetString(0));
-    }
-
-    /// <summary>False only for "false" (case-insensitive, trimmed); everything else counts as enabled.</summary>
-    internal static bool ParseReviewEnabled(string value) =>
-        !string.Equals((value ?? string.Empty).Trim(), "false", StringComparison.OrdinalIgnoreCase);
-
     internal static IntegrationSettings FromValues(
         string client, IReadOnlyDictionary<(string Client, string Name), string> values,
         int pollIntervalSeconds = 30)
@@ -71,8 +58,7 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
                 GitHubRepositoryToken = Read(client, "GitHub.GitHubRepositoryToken"),
                 AgentModel = values.TryGetValue((client, "GitHub.AgentModel"), out var agentModel)
                     ? agentModel
-                    : string.Empty,
-                ReviewEnabled = ParseReviewEnabled(ReadOptional("GitHub.ReviewEnabled", "true"))
+                    : string.Empty
             },
             Claude = new ClaudeSettings
             {

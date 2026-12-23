@@ -55,7 +55,6 @@ builder.Services.AddScoped<ICardLabelsStore, CardLabelsStore>();
 builder.Services.AddScoped<ITeamNameStore, TeamNameStore>();
 builder.Services.AddScoped<IWaitingAlertMinutesStore, WaitingAlertMinutesStore>();
 builder.Services.AddScoped<IStuckTaskMinutesStore, StuckTaskMinutesStore>();
-builder.Services.AddScoped<IReviewEnabledStore, ReviewEnabledStore>();
 builder.Services.AddScoped<ISpeechLanguageStore, SpeechLanguageStore>();
 builder.Services.AddScoped<WorkflowLabelRepository>();
 builder.Services.AddScoped<IAgentDefinitionRepository, AgentDefinitionRepository>();

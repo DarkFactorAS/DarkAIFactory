@@ -100,6 +100,7 @@ public class AiDatabasePatcher : StartupDatabasePatcher
             && TaskTemplatesPatcher.Run(_dbPatcher)
             && ManagerProjectWebsitePatcher.Run(_dbPatcher)
             && IntegrationSettingsPatcher.RunReviewEnabled(_dbPatcher)
-            && IntegrationSettingsPatcher.RunSpeechLanguage(_dbPatcher);
+            && IntegrationSettingsPatcher.RunSpeechLanguage(_dbPatcher)
+            && ManagerProjectReviewEnabledPatcher.Run(_dbPatcher);
     }
 }
