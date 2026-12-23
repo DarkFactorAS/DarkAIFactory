@@ -94,7 +94,7 @@ public sealed class ProbeRequestWorkerTests : IDisposable
         var worker = new ProbeRequestWorker(repo, new FakeProbe(() => Reply(Limit)), () => false, "a", TimeSpan.FromMilliseconds(10));
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var run = worker.RunAsync(cts.Token);
-        while (repo.Rows[1] != "done" && !cts.IsCancellationRequested)
+        while (repo.GetStatus(1) != "done" && !cts.IsCancellationRequested)
         {
             await Task.Delay(10);
         }
@@ -167,6 +167,14 @@ public sealed class ProbeRequestWorkerTests : IDisposable
         public Dictionary<long, string> Rows { get; } = [];
         public Dictionary<long, string?> Errors { get; } = [];
         public int ThrowOnExpire { get; set; }
+
+        public string? GetStatus(long id)
+        {
+            lock (_gate)
+            {
+                return Rows.TryGetValue(id, out var status) ? status : null;
+            }
+        }
 
         public long? ClaimNext(string instance)
         {
