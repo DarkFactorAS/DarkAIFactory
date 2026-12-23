@@ -436,7 +436,7 @@ public static class AgentTablesPatcher
             """
             ALTER TABLE `agent_instances` MODIFY `state` ENUM('Running', 'ShuttingDown', 'Stopped', 'Paused') NOT NULL DEFAULT 'Running'
             """,
-            // DFAI-721: Claude "measure now" probe requests (dashboard writes, aiagent claims). Times UTC.
+            // DFAI-732: Claude "measure now" probe requests (dashboard writes, aiagent claims). Times UTC.
             """
             CREATE TABLE IF NOT EXISTS `llm_probe_requests` (
               `id` BIGINT NOT NULL AUTO_INCREMENT,
