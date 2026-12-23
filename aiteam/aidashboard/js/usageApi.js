@@ -6,7 +6,9 @@ async function usageRequest(url, options) {
     let message = `Request failed (${response.status})`;
     try {
       const body = await response.json();
+      // Endpoints return either { error } or ASP.NET ProblemDetails ({ detail }).
       if (body?.error) message = body.error;
+      else if (body?.detail) message = body.detail;
     } catch {
       // keep generic message
     }
