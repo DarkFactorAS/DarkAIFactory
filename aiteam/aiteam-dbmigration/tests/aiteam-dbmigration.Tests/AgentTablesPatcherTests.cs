@@ -12,7 +12,7 @@ public sealed class AgentTablesPatcherTests
         Assert.True(AgentTablesPatcher.Run(patcher));
 
         Assert.Equal("AgentTables", patcher.System);
-        Assert.Equal(30, patcher.Sql.Count);
+        Assert.Equal(31, patcher.Sql.Count);
         string[] tables =
         [
             "agent_definitions", "agent_capabilities", "agent_projects",
@@ -364,6 +364,39 @@ public sealed class AgentTablesPatcherTests
         Assert.Equal(first.Numbers, second.Numbers);
         Assert.Contains("IF NOT EXISTS", first.Sql[28]);
         Assert.StartsWith("ALTER TABLE `agent_instances` MODIFY", first.Sql[29].TrimStart());
+    }
+
+    [Fact]
+    public void Patcher_AddsLlmProbeRequestsTableWithStatusEnumAndIndex()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(AgentTablesPatcher.Run(patcher));
+
+        Assert.Equal(31, patcher.Numbers[30]);
+        var sql = patcher.Sql[30];
+        Assert.Contains("CREATE TABLE IF NOT EXISTS `llm_probe_requests`", sql);
+        foreach (var column in new[] { "`id` BIGINT NOT NULL AUTO_INCREMENT", "`provider` VARCHAR(32) NOT NULL",
+            "`requested_at` DATETIME(6) NOT NULL", "`requested_by` VARCHAR(255) NULL",
+            "`claimed_by` VARCHAR(255) NULL", "`claimed_at` DATETIME(6) NULL", "`completed_at` DATETIME(6) NULL",
+            "`status` ENUM('pending','running','done','failed','busy') NOT NULL DEFAULT 'pending'",
+            "`error` VARCHAR(300) NULL", "PRIMARY KEY (`id`)",
+            "KEY `ix_llm_probe_requests_status_requested` (`status`, `requested_at`)" })
+        {
+            Assert.Contains(column, sql);
+        }
+        Assert.DoesNotContain("DROP", sql);
+    }
+
+    [Fact]
+    public void Patcher_LlmProbeRequestsPatchIsIdempotentWhenRunTwice()
+    {
+        var first = new RecordingPatcher(0);
+        var second = new RecordingPatcher(0);
+        Assert.True(AgentTablesPatcher.Run(first));
+        Assert.True(AgentTablesPatcher.Run(second));
+
+        Assert.Equal(first.Sql[30], second.Sql[30]);
+        Assert.StartsWith("CREATE TABLE IF NOT EXISTS `llm_probe_requests`", first.Sql[30].TrimStart());
     }
 
     private sealed class RecordingPatcher(int failingPatch) : IDBPatcher
