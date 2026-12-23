@@ -272,6 +272,7 @@ export default function UsagePanel() {
                 </span>
               ) : (
                 <span
+                  role="status"
                   data-testid="usage-measure-status"
                   title={measureStatus.title}
                   className="text-xs font-normal text-amber-600 dark:text-amber-400"
