@@ -242,7 +242,8 @@ var probeWorker = new ProbeRequestWorker(
         }
         catch
         {
-            return false;
+            // Fail closed: if the pause state cannot be read, treat the worker as paused so no new work starts.
+            return true;
         }
     },
     AgentHost.ResolveInstanceName(null));
