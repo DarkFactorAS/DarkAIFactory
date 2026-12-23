@@ -303,7 +303,7 @@ A failing build or test makes the runner return a non-zero exit code, and the ru
 
 Dashboard-requested merges are handled by the separate Merge capability (see "Dashboard merge requests" below); an agent needs both Review (comments, auto merge) and Merge (merge button) enabled.
 
-`GitHub.ReviewEnabled` (one global switch, read through the cached review-enabled lookup) controls whether the review
+`manager_projects.review_enabled` (per project, default on, edited in the dashboard Projects editor; an unknown project or a failed lookup counts as on) controls whether the review
 blocks the merge. ON (default): a pull request is ready only with review threads, reviewer approval or a closer-look
 comment, with no unresolved threads and no failed fixes. OFF: the Copilot review request, comment scanning, fixing and the
 closer-look label still run, but missing threads or approval, a closer-look comment, unresolved threads and failed fixes
@@ -365,11 +365,11 @@ comments until the next cycle.
   names the failed checks and hands the build over.
 - Automatic merge (opt-in per project: `manager_projects.auto_merge`, off by default, set in the dashboard Projects settings): a ready pull request is merged when it is not a draft, GitHub
   reports `mergeable_state` `clean` (checks and branch protection are never bypassed), every check run and commit
-  status on the head is green (success/skipped/neutral), and, while `GitHub.ReviewEnabled` is on, it has at least one
+  status on the head is green (success/skipped/neutral), and, while the project's review setting is on, it has at least one
   review thread or the reviewer (`ReviewerLogin`) recommended approval (review body or PR comment containing
   `Approval recommended`, not older than the latest non-merge commit). A pull request without threads or approval whose
   comments say "Needs a closer look" is marked ready (`aiagent-ready-to-merge`, shown as Force Merge on the dashboard,
-  DFAI-647) but is never merged automatically while `GitHub.ReviewEnabled` is on. When `GitHub.ReviewEnabled` is off, the
+  DFAI-647) but is never merged automatically while the project's review setting is on. When the project's review setting is off, the
   review threads, approval and closer-look comment are not required and do not block the automatic merge (see
   "Review capability" above). A branch behind its base is updated through GitHub's update-branch API (no force
   push) and merged in a later cycle once the builds are green again. It is never merged when its head branch is a parent branch (`aiagent/parent/<KEY>`, a task with

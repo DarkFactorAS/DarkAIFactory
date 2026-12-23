@@ -696,7 +696,7 @@ public sealed partial class ReviewCapabilityTests
     }
 
     private async Task<(PrRepo Repo, LabelJira Jira, AutoMergeStub Stub)> RunReviewSwitchCycleAsync(
-        Func<bool> isReviewEnabled, bool autoMerge)
+        Func<string, bool>? isReviewEnabled, bool autoMerge)
     {
         var repo = new PrRepo();
         var jira = new LabelJira();
@@ -715,7 +715,7 @@ public sealed partial class ReviewCapabilityTests
     [Fact]
     public async Task ReviewOffAddsTheReadyLabelWithoutThreads()
     {
-        var (_, jira, stub) = await RunReviewSwitchCycleAsync(() => false, autoMerge: false);
+        var (_, jira, stub) = await RunReviewSwitchCycleAsync(_ => false, autoMerge: false);
         Assert.Contains(("DFAI-1", "aiagent-ready-to-merge"), jira.Added);
         Assert.Equal(0, stub.MergeRequests);
     }
@@ -723,7 +723,7 @@ public sealed partial class ReviewCapabilityTests
     [Fact]
     public async Task ReviewOffMergesAGreenPullRequestWithoutReview()
     {
-        var (_, jira, stub) = await RunReviewSwitchCycleAsync(() => false, autoMerge: true);
+        var (_, jira, stub) = await RunReviewSwitchCycleAsync(_ => false, autoMerge: true);
         Assert.Contains(("DFAI-1", "aiagent-ready-to-merge"), jira.Added);
         Assert.Equal(1, stub.MergeRequests);
     }
@@ -731,7 +731,7 @@ public sealed partial class ReviewCapabilityTests
     [Fact]
     public async Task ReviewOnKeepsTodaysResultWithoutThreads()
     {
-        var (_, jira, stub) = await RunReviewSwitchCycleAsync(() => true, autoMerge: true);
+        var (_, jira, stub) = await RunReviewSwitchCycleAsync(_ => true, autoMerge: true);
         Assert.DoesNotContain(("DFAI-1", "aiagent-ready-to-merge"), jira.Added);
         Assert.Equal(0, stub.MergeRequests);
     }
@@ -739,7 +739,32 @@ public sealed partial class ReviewCapabilityTests
     [Fact]
     public async Task ReviewSwitchThrowingIsTreatedAsOn()
     {
-        var (_, jira, stub) = await RunReviewSwitchCycleAsync(() => throw new InvalidOperationException("boom"), autoMerge: true);
+        var (_, jira, stub) = await RunReviewSwitchCycleAsync(_ => throw new InvalidOperationException("boom"), autoMerge: true);
+        Assert.DoesNotContain(("DFAI-1", "aiagent-ready-to-merge"), jira.Added);
+        Assert.Equal(0, stub.MergeRequests);
+    }
+
+    [Fact]
+    public async Task ReviewIsJudgedPerProject()
+    {
+        var asked = new List<string>();
+        // Project A (OTHER) has review off, project B (DFAI) has review on; the pull request belongs to DFAI.
+        var (_, jira, stub) = await RunReviewSwitchCycleAsync(
+            key => { asked.Add(key); return key != "OTHER"; }, autoMerge: true);
+        Assert.All(asked, key => Assert.Equal("DFAI", key));
+        Assert.DoesNotContain(("DFAI-1", "aiagent-ready-to-merge"), jira.Added);
+        Assert.Equal(0, stub.MergeRequests);
+
+        // Same pull request, but now its own project (DFAI) has review off while another project has it on.
+        (_, jira, stub) = await RunReviewSwitchCycleAsync(key => key != "DFAI", autoMerge: true);
+        Assert.Contains(("DFAI-1", "aiagent-ready-to-merge"), jira.Added);
+        Assert.Equal(1, stub.MergeRequests);
+    }
+
+    [Fact]
+    public async Task ReviewSettingNotWiredIsTreatedAsOn()
+    {
+        var (_, jira, stub) = await RunReviewSwitchCycleAsync(null, autoMerge: true);
         Assert.DoesNotContain(("DFAI-1", "aiagent-ready-to-merge"), jira.Added);
         Assert.Equal(0, stub.MergeRequests);
     }
