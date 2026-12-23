@@ -129,7 +129,8 @@ internal static class RunnerPolicy
         var arguments = new List<string>
         {
             "-p", "--output-format", "stream-json", "--verbose", "--model", "haiku",
-            "--max-turns", "1", "--permission-mode", "default"
+            "--max-turns", "1", "--permission-mode", "default",
+            "--tools", "", "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}"
         };
         foreach (var tool in ProbeDeniedTools.Concat(AlwaysDeniedTools))
         {

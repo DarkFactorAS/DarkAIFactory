@@ -163,6 +163,7 @@ public sealed class RunnerPolicyTests
         [
             "-p", "--output-format", "stream-json", "--verbose", "--model", "haiku", "--max-turns", "1",
             "--permission-mode", "default",
+            "--tools", "", "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}",
             .. new[] { "Read", "Glob", "Grep", "Bash", "Edit", "MultiEdit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Bash(git push:*)", "Bash(gh:*)" }
                 .SelectMany(t => new[] { "--disallowedTools", t })
         ];
