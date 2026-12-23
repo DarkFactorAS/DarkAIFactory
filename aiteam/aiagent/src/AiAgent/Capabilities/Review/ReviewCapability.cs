@@ -26,7 +26,7 @@ public sealed class ReviewCapability(
     AiAgent.Metrics.IAgentRunRecorder? recorder = null,
     IAgentPlanRepository? plans = null,
     Func<string, bool>? isAutoMergeEnabled = null,
-    Func<bool>? isReviewEnabled = null) : IAgentCapability
+    Func<string, bool>? isReviewEnabled = null) : IAgentCapability
 {
     private const string Category = "Review";
     internal const string ReadyToMergeLabel = "aiagent-ready-to-merge";
@@ -381,7 +381,7 @@ public sealed class ReviewCapability(
         ReviewGitHubClient client, StoredAgentPullRequest pullRequest, int failedCount,
         CancellationToken cancellationToken)
     {
-        var reviewEnabled = IsReviewEnabled();
+        var reviewEnabled = IsReviewEnabled(pullRequest.PullRequest.JiraKey);
         // Read the head before counting so the counts can be tied to the commit they were checked against.
         var projectAutoMerge = IsAutoMergeEnabled(pullRequest.PullRequest.JiraKey);
         string? checkedHead = null;
@@ -565,17 +565,17 @@ public sealed class ReviewCapability(
 
     internal const string AutoMergeDisabledReason = "automatic merge is turned off (the auto-merge setting of the project is off)";
 
-    /// <summary>The global review switch; on when it is not wired or cannot be read.</summary>
-    private bool IsReviewEnabled()
+    /// <summary>The project's review setting; on when it is not wired or cannot be read.</summary>
+    private bool IsReviewEnabled(string issueKey)
     {
         try
         {
-            return isReviewEnabled?.Invoke() ?? true;
+            return isReviewEnabled?.Invoke(ProjectKeyOf(issueKey)) ?? true;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             AgentLog.LogOutput(DFLogLevel.WARNING, Category,
-                $"could not read GitHub.ReviewEnabled; review is treated as enabled: {exception.Message}");
+                $"{issueKey}: could not read the project's review setting; review is treated as enabled: {exception.Message}");
             return true;
         }
     }
