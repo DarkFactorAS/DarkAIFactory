@@ -246,7 +246,21 @@ internal sealed class CachedAutoMergeKeys(Func<HashSet<string>> load, TimeSpan l
         {
             if (DateTime.UtcNow - loadedAtUtc >= lifetime)
             {
-                keys = load();
+                try
+                {
+                    keys = load();
+                }
+                catch (Exception ex)
+                {
+                    // Cache the empty default for the lifetime so an outage neither repeats the query for every
+                    // pull request nor logs per pull request. Empty means auto-merge off (fail closed) and no
+                    // project review-disabled (fail open).
+                    keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    AgentLog.LogOutput(
+                        DFLogLevel.WARNING,
+                        "Startup",
+                        $"Loading project settings failed; using defaults until the next refresh: {ex.Message}");
+                }
                 loadedAtUtc = DateTime.UtcNow;
             }
             return keys;
