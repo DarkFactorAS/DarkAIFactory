@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { apiFetch } from "./auth.jsx";
-import { TASK_TEMPLATES_CHANGED_EVENT } from "./agentApi.js";
+import { PROJECTS_CHANGED_EVENT, TASK_TEMPLATES_CHANGED_EVENT } from "./agentApi.js";
 import ProjectsEditor from "./ProjectsEditor.jsx";
 
 const api = vi.hoisted(() => ({
@@ -30,6 +30,12 @@ const posts = () => apiFetch.mock.calls.filter(([u, o]) => u === "/api/agent-tas
 beforeEach(() => {
   api.templates = templates;
   api.post = { ok: true, status: 201, json: async () => ({ key: "DFAI-9" }) };
+  HTMLDialogElement.prototype.showModal = vi.fn(function () {
+    this.open = true;
+  });
+  HTMLDialogElement.prototype.close = vi.fn(function () {
+    this.open = false;
+  });
 });
 afterEach(() => {
   cleanup();
@@ -107,10 +113,38 @@ it("reloads the templates when they change", async () => {
 });
 
 const writes = (method) => apiFetch.mock.calls.filter(([u, o]) => u.startsWith("/api/settings/projects") && o?.method === method);
+const projectGets = () => apiFetch.mock.calls.filter(([u, o]) => u === "/api/settings/projects" && (!o?.method || o.method === "GET"));
+const openAdd = async () => {
+  await screen.findByText("DFAI");
+  fireEvent.click(screen.getByTestId("add-project-tile"));
+};
 
-it("renders the Website URL input and the website as plain text", async () => {
+it("shows the Add Project tile for editors and no inline form", async () => {
   render(<ProjectsEditor canEdit />);
   await screen.findByText("DFAI");
+  expect(screen.getByTestId("add-project-tile").textContent).toBe("+ Add Project");
+  expect(screen.queryByTestId("project-form")).toBeNull();
+  expect(screen.queryByTestId("project-editor-dialog")).toBeNull();
+});
+
+it("shows no tile when canEdit is false", async () => {
+  render(<ProjectsEditor canEdit={false} />);
+  await screen.findByText("DFAI");
+  expect(screen.queryByTestId("add-project-tile")).toBeNull();
+  expect(screen.queryByTestId("project-editor-dialog")).toBeNull();
+});
+
+it("opens the dialog titled Edit DFAI when clicking Edit", async () => {
+  render(<ProjectsEditor canEdit />);
+  fireEvent.click(await screen.findByLabelText("Edit DFAI"));
+  const dialog = screen.getByTestId("project-editor-dialog");
+  expect(dialog.textContent).toContain("Edit DFAI");
+  expect(screen.getByLabelText("Project key").value).toBe("DFAI");
+});
+
+it("renders the Website URL input in the dialog and the website as plain text", async () => {
+  render(<ProjectsEditor canEdit />);
+  await openAdd();
   const input = screen.getByLabelText("Website URL");
   expect(input.getAttribute("type")).toBe("url");
   expect(input.getAttribute("placeholder")).toBe("https://example.com");
@@ -120,11 +154,11 @@ it("renders the Website URL input and the website as plain text", async () => {
 
 it("creates a project with the entered website URL", async () => {
   render(<ProjectsEditor canEdit />);
-  await screen.findByText("DFAI");
+  await openAdd();
   fireEvent.change(screen.getByLabelText("Project key"), { target: { value: "NEW" } });
   fireEvent.change(screen.getByLabelText("Repository URL"), { target: { value: "https://github.com/o/n.git" } });
   fireEvent.change(screen.getByLabelText("Website URL"), { target: { value: " https://new.example.com " } });
-  fireEvent.click(screen.getByText("Add project"));
+  fireEvent.click(screen.getByRole("button", { name: "Add project" }));
   await waitFor(() => expect(writes("POST")).toHaveLength(1));
   expect(JSON.parse(writes("POST")[0][1].body).websiteUrl).toBe("https://new.example.com");
 });
@@ -134,7 +168,7 @@ it("pre-fills the website URL when editing and sends the changed value", async (
   fireEvent.click(await screen.findByLabelText("Edit DFAI"));
   expect(screen.getByLabelText("Website URL").value).toBe("https://dfai.example.com");
   fireEvent.change(screen.getByLabelText("Website URL"), { target: { value: "https://changed.example.com" } });
-  fireEvent.click(screen.getByText("Save project"));
+  fireEvent.click(screen.getByRole("button", { name: "Save project" }));
   await waitFor(() => expect(writes("PUT")).toHaveLength(1));
   expect(JSON.parse(writes("PUT")[0][1].body).websiteUrl).toBe("https://changed.example.com");
 });
@@ -143,31 +177,34 @@ it("sends null when the website URL is empty", async () => {
   render(<ProjectsEditor canEdit />);
   fireEvent.click(await screen.findByLabelText("Edit OPS"));
   expect(screen.getByLabelText("Website URL").value).toBe("");
-  fireEvent.click(screen.getByText("Save project"));
+  fireEvent.click(screen.getByRole("button", { name: "Save project" }));
   await waitFor(() => expect(writes("PUT")).toHaveLength(1));
   expect(JSON.parse(writes("PUT")[0][1].body).websiteUrl).toBeNull();
 });
 
-it("shows the review checkbox checked for a new project and sends false when toggled off", async () => {
+it("shows the review checkbox checked for a new project, sends false when toggled off and closes the dialog", async () => {
   render(<ProjectsEditor canEdit />);
-  await screen.findByText("DFAI");
+  await openAdd();
   const box = screen.getByLabelText("GitHub review blocks merge");
   expect(box.checked).toBe(true);
   fireEvent.click(box);
   fireEvent.change(screen.getByLabelText("Project key"), { target: { value: "NEW" } });
   fireEvent.change(screen.getByLabelText("Repository URL"), { target: { value: "https://github.com/o/n.git" } });
-  fireEvent.click(screen.getByText("Add project"));
+  fireEvent.click(screen.getByRole("button", { name: "Add project" }));
   await waitFor(() => expect(writes("POST")).toHaveLength(1));
   expect(JSON.parse(writes("POST")[0][1].body).reviewEnabled).toBe(false);
-  await waitFor(() => expect(screen.getByLabelText("GitHub review blocks merge").checked).toBe(true));
+  await waitFor(() => expect(screen.queryByTestId("project-editor-dialog")).toBeNull());
 });
 
 it("reflects reviewEnabled when editing and in the list", async () => {
   render(<ProjectsEditor canEdit />);
   fireEvent.click(await screen.findByLabelText("Edit OPS"));
   expect(screen.getByLabelText("GitHub review blocks merge").checked).toBe(false);
-  fireEvent.click(screen.getByText("Cancel edit"));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByTestId("project-editor-dialog")).toBeNull();
+  fireEvent.click(screen.getByTestId("add-project-tile"));
   expect(screen.getByLabelText("GitHub review blocks merge").checked).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   fireEvent.click(screen.getByLabelText("Edit DFAI"));
   expect(screen.getByLabelText("GitHub review blocks merge").checked).toBe(true);
   expect(screen.getAllByText(/Review: on/)).toHaveLength(1);
@@ -190,22 +227,36 @@ it("saves a renamed project with the new key and unchanged jira key", async () =
   render(<ProjectsEditor canEdit />);
   fireEvent.click(await screen.findByLabelText("Edit DFAI"));
   fireEvent.change(screen.getByLabelText("Project key"), { target: { value: "NEWK" } });
-  fireEvent.click(screen.getByText("Save project"));
+  fireEvent.click(screen.getByRole("button", { name: "Save project" }));
   await waitFor(() => expect(writes("PUT")).toHaveLength(1));
   const body = JSON.parse(writes("PUT")[0][1].body);
   expect(body.projectKey).toBe("NEWK");
   expect(body.jiraProjectKey).toBeNull();
 });
 
-it("shows the Busy error of a rejected rename", async () => {
+it("closes the dialog and reloads the projects after a successful save", async () => {
+  const changed = vi.fn();
+  window.addEventListener(PROJECTS_CHANGED_EVENT, changed);
+  render(<ProjectsEditor canEdit />);
+  fireEvent.click(await screen.findByLabelText("Edit DFAI"));
+  const before = projectGets().length;
+  fireEvent.click(screen.getByRole("button", { name: "Save project" }));
+  await waitFor(() => expect(screen.queryByTestId("project-editor-dialog")).toBeNull());
+  await waitFor(() => expect(projectGets().length).toBeGreaterThan(before));
+  expect(changed).toHaveBeenCalledTimes(1);
+  window.removeEventListener(PROJECTS_CHANGED_EVENT, changed);
+});
+
+it("shows the Busy error of a rejected rename in the dialog and keeps it open", async () => {
   const busy = "System must be paused";
-  apiFetch.mockImplementationOnce(async () => ({ ok: true, status: 200, json: async () => projects }));
   render(<ProjectsEditor canEdit />);
   fireEvent.click(await screen.findByLabelText("Edit DFAI"));
   fireEvent.change(screen.getByLabelText("Project key"), { target: { value: "NEWK" } });
   const impl = apiFetch.getMockImplementation();
   apiFetch.mockImplementation(async (url, options) =>
     options?.method === "PUT" ? { ok: false, status: 409, json: async () => ({ error: busy }) } : impl(url, options));
-  fireEvent.click(screen.getByText("Save project"));
-  expect((await screen.findByRole("alert")).textContent).toContain(busy);
+  fireEvent.click(screen.getByRole("button", { name: "Save project" }));
+  const alert = await within(screen.getByTestId("project-editor-dialog")).findByRole("alert");
+  expect(alert.textContent).toContain(busy);
+  expect(screen.getByTestId("project-editor-dialog")).toBeTruthy();
 });
