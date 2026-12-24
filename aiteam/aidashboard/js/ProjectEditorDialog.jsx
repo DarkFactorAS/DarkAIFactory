@@ -1,8 +1,38 @@
 import { useEffect, useRef, useState } from "react";
 import { createProject, updateProject } from "./agentApi.js";
-import { validateProject } from "./ProjectsEditor.jsx";
 
+const KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
 const MAX_URL_LENGTH = 2048;
+
+// Client-side check matching the server rules. Returns an error message or null.
+function validateProject(key, jiraKey, url) {
+  if (!KEY_PATTERN.test(key.trim().toUpperCase())) {
+    return "The project key must start with a letter and contain only letters, digits and underscores.";
+  }
+  const jira = (jiraKey ?? "").trim();
+  if (jira !== "" && !KEY_PATTERN.test(jira.toUpperCase())) {
+    return "The Jira key must be empty or start with a letter and contain only letters, digits and underscores.";
+  }
+  const trimmed = url.trim();
+  let parsed = null;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    // handled below
+  }
+  if (
+    !parsed ||
+    parsed.protocol !== "https:" ||
+    parsed.username ||
+    parsed.password ||
+    !parsed.hostname ||
+    /\s/.test(trimmed) ||
+    trimmed.length > MAX_URL_LENGTH
+  ) {
+    return "The repository URL must be an absolute https:// URL without credentials.";
+  }
+  return null;
+}
 // Matches the server's MaxWebsiteUrlLength.
 const MAX_WEBSITE_URL_LENGTH = 512;
 
