@@ -1,17 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   PROJECTS_CHANGED_EVENT,
-  createProject,
   deleteProject,
   getProjects,
-  updateProject,
 } from "./agentApi.js";
+import ProjectEditorDialog from "./ProjectEditorDialog.jsx";
 import { useTaskTemplates } from "./useTaskTemplates.js";
 
 const KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
 const MAX_URL_LENGTH = 2048;
-// Matches the server's MaxWebsiteUrlLength.
-const MAX_WEBSITE_URL_LENGTH = 512;
 
 // Client-side check matching the server rules. Returns an error message or null.
 export function validateProject(key, jiraKey, url) {
@@ -43,7 +40,6 @@ export function validateProject(key, jiraKey, url) {
   return null;
 }
 
-const inputClass = "w-full rounded border border-slate-300 dark:border-slate-600 dark:bg-slate-900 p-1 text-sm";
 const buttonClass = "rounded border border-slate-300 dark:border-slate-600 px-2 py-0.5 text-xs disabled:opacity-50";
 
 // Lists, adds, edits and removes rows of manager_projects. Read-only unless canEdit.
@@ -51,14 +47,9 @@ export default function ProjectsEditor({ canEdit }) {
   const [projects, setProjects] = useState([]);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [editingId, setEditingId] = useState(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogProject, setDialogProject] = useState(null);
   const [confirmingId, setConfirmingId] = useState(null);
-  const [key, setKey] = useState("");
-  const [jiraKey, setJiraKey] = useState("");
-  const [url, setUrl] = useState("");
-  const [websiteUrl, setWebsiteUrl] = useState("");
-  const [autoMerge, setAutoMerge] = useState(false);
-  const [reviewEnabled, setReviewEnabled] = useState(true);
   const { templates, createFromTemplate: createTask } = useTaskTemplates();
   const [selectedTemplates, setSelectedTemplates] = useState({});
   const [creatingId, setCreatingId] = useState(null);
@@ -111,56 +102,21 @@ export default function ProjectsEditor({ canEdit }) {
     }
   }
 
-  const originalKey = editingId === null ? null : projects.find((p) => p.id === editingId)?.projectKey;
-  const newKey = key.trim().toUpperCase();
-  const renameWarning =
-    originalKey && newKey && newKey !== originalKey
-      ? `Renaming changes all task keys (${originalKey}-n becomes ${newKey}-n). Git branches, pull requests and text in comments keep the old key. The system must be paused and no tasks may be running.`
-      : null;
+  function closeDialog() {
+    setDialogOpen(false);
+    setDialogProject(null);
+  }
 
-  async function submit(event) {
-    event.preventDefault();
-    const problem = validateProject(key, jiraKey, url);
-    if (problem) {
-      setError(problem);
-      return;
-    }
-    const wasEditing = editingId;
-    const ok = await run(() =>
-      wasEditing === null ? createProject(key.trim(), jiraKey.trim(), url.trim(), autoMerge, websiteUrl.trim(), reviewEnabled)
-        : updateProject(wasEditing, key.trim(), jiraKey.trim(), url.trim(), autoMerge, websiteUrl.trim(), reviewEnabled),
-    );
-    if (ok) {
-      setEditingId(null);
-      setKey("");
-      setJiraKey("");
-      setUrl("");
-      setWebsiteUrl("");
-      setAutoMerge(false);
-      setReviewEnabled(true);
-    }
+  function handleSaved() {
+    closeDialog();
+    load();
+    window.dispatchEvent(new Event(PROJECTS_CHANGED_EVENT));
   }
 
   function startEdit(project) {
-    setEditingId(project.id);
-    setKey(project.projectKey);
-    setJiraKey(project.jiraProjectKey ?? "");
-    setUrl(project.targetRepositoryUrl);
-    setWebsiteUrl(project.websiteUrl ?? "");
-    setAutoMerge(project.autoMerge === true);
-    setReviewEnabled(project.reviewEnabled !== false);
+    setDialogProject(project);
+    setDialogOpen(true);
     setConfirmingId(null);
-    setError(null);
-  }
-
-  function cancelEdit() {
-    setEditingId(null);
-    setKey("");
-    setJiraKey("");
-    setUrl("");
-    setWebsiteUrl("");
-    setAutoMerge(false);
-    setReviewEnabled(true);
     setError(null);
   }
 
@@ -273,86 +229,22 @@ export default function ProjectsEditor({ canEdit }) {
         </ul>
       )}
       {canEdit && (
-        <form onSubmit={submit} className="mt-2 space-y-1" data-testid="project-form">
-          <label className="block text-xs font-semibold" htmlFor="project-key-input">
-            Project key
-          </label>
-          <input
-            id="project-key-input"
-            value={key}
-            maxLength={64}
-            onChange={(e) => setKey(e.target.value)}
-            className={inputClass}
-            placeholder="ABC"
-          />
-          {renameWarning && (
-            <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="rename-warning">
-              {renameWarning}
-            </p>
-          )}
-          <label className="block text-xs font-semibold" htmlFor="project-jira-key-input">
-            Jira key
-          </label>
-          <input
-            id="project-jira-key-input"
-            value={jiraKey}
-            maxLength={255}
-            onChange={(e) => setJiraKey(e.target.value)}
-            className={inputClass}
-            placeholder="Optional"
-          />
-          <label className="block text-xs font-semibold" htmlFor="project-url-input">
-            Repository URL
-          </label>
-          <input
-            id="project-url-input"
-            value={url}
-            maxLength={MAX_URL_LENGTH}
-            onChange={(e) => setUrl(e.target.value)}
-            className={inputClass}
-            placeholder="https://github.com/org/repo.git"
-          />
-          <label className="block text-xs font-semibold" htmlFor="project-website-url-input">
-            Website URL
-          </label>
-          <input
-            id="project-website-url-input"
-            type="url"
-            value={websiteUrl}
-            maxLength={MAX_WEBSITE_URL_LENGTH}
-            onChange={(e) => setWebsiteUrl(e.target.value)}
-            className={inputClass}
-            placeholder="https://example.com"
-          />
-          <label className="flex items-center gap-1 text-xs font-semibold" htmlFor="project-auto-merge-input">
-            <input
-              id="project-auto-merge-input"
-              type="checkbox"
-              checked={autoMerge}
-              onChange={(e) => setAutoMerge(e.target.checked)}
-            />
-            Auto merge
-          </label>
-          <label className="flex items-center gap-1 text-xs font-semibold" htmlFor="project-review-enabled-input">
-            <input
-              id="project-review-enabled-input"
-              type="checkbox"
-              checked={reviewEnabled}
-              onChange={(e) => setReviewEnabled(e.target.checked)}
-            />
-            GitHub review blocks merge
-          </label>
-          <div className="flex gap-2">
-            <button type="submit" disabled={busy} className={buttonClass}>
-              {editingId === null ? "Add project" : "Save project"}
-            </button>
-            {editingId !== null && (
-              <button type="button" className={buttonClass} onClick={cancelEdit}>
-                Cancel edit
-              </button>
-            )}
-          </div>
-        </form>
+        <button
+          type="button"
+          data-testid="add-project-tile"
+          disabled={busy}
+          className="mt-2 flex w-full items-center justify-center rounded border-2 border-dashed border-slate-300 p-3 text-sm text-slate-500 hover:border-slate-400 hover:text-slate-700 disabled:opacity-50 dark:border-slate-600 dark:text-slate-400 dark:hover:border-slate-500 dark:hover:text-slate-200"
+          onClick={() => {
+            setDialogProject(null);
+            setDialogOpen(true);
+            setError(null);
+          }}
+        >
+          + Add Project
+        </button>
+      )}
+      {canEdit && (
+        <ProjectEditorDialog open={dialogOpen} project={dialogProject} onCancel={closeDialog} onSaved={handleSaved} />
       )}
       {error && (
         <p role="alert" className="mt-1 text-sm text-red-600 dark:text-red-400">
