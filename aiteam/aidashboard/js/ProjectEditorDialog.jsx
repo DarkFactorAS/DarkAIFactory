@@ -3,9 +3,11 @@ import { createProject, updateProject } from "./agentApi.js";
 
 const KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
 const MAX_URL_LENGTH = 2048;
+// Matches the server's MaxWebsiteUrlLength.
+const MAX_WEBSITE_URL_LENGTH = 512;
 
 // Client-side check matching the server rules. Returns an error message or null.
-function validateProject(key, jiraKey, url) {
+function validateProject(key, jiraKey, url, websiteUrl) {
   if (!KEY_PATTERN.test(key.trim().toUpperCase())) {
     return "The project key must start with a letter and contain only letters, digits and underscores.";
   }
@@ -31,10 +33,28 @@ function validateProject(key, jiraKey, url) {
   ) {
     return "The repository URL must be an absolute https:// URL without credentials.";
   }
+  const site = (websiteUrl ?? "").trim();
+  if (site !== "") {
+    let parsedSite = null;
+    try {
+      parsedSite = new URL(site);
+    } catch {
+      // handled below
+    }
+    if (
+      !parsedSite ||
+      (parsedSite.protocol !== "https:" && parsedSite.protocol !== "http:") ||
+      parsedSite.username ||
+      parsedSite.password ||
+      !parsedSite.hostname ||
+      /\s/.test(site) ||
+      site.length > MAX_WEBSITE_URL_LENGTH
+    ) {
+      return "The website URL must be empty or an absolute http:// or https:// URL without credentials.";
+    }
+  }
   return null;
 }
-// Matches the server's MaxWebsiteUrlLength.
-const MAX_WEBSITE_URL_LENGTH = 512;
 
 const inputClass = "w-full rounded border border-slate-300 dark:border-slate-600 dark:bg-slate-900 p-1 text-sm";
 const buttonClass = "rounded border border-slate-300 dark:border-slate-600 px-2 py-0.5 text-xs disabled:opacity-50";
@@ -104,7 +124,7 @@ function ProjectForm({ project, saving, setSaving, onSaved, onCancel }) {
   async function submit(event) {
     event.preventDefault();
     if (saving) return;
-    const problem = validateProject(key, jiraKey, url);
+    const problem = validateProject(key, jiraKey, url, websiteUrl);
     if (problem) {
       setError(problem);
       return;
@@ -126,7 +146,7 @@ function ProjectForm({ project, saving, setSaving, onSaved, onCancel }) {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-1" data-testid="project-form">
+    <form onSubmit={submit} noValidate className="space-y-1" data-testid="project-form">
       <label className="block text-xs font-semibold" htmlFor="project-key-input">
         Project key
       </label>
