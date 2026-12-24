@@ -317,6 +317,14 @@ restart is needed: aiagent reloads the table every polling cycle and the New tas
 Manual check: logged out the Config page (and thus Projects) is not reachable; logged in, add a project and see it in the New task selector and the agent
 editor, edit its URL, try removing a project an agent uses (409 message in the alert), remove an unused one.
 
+Project editor overlay (DFAI-737): adding and editing projects happens in a modal overlay (`js/ProjectEditorDialog.jsx`,
+a native `<dialog>` like the agent editor) instead of inline in the list. Clicking Edit on a project opens the overlay
+pre-filled with that project. Logged-in users see a dashed-border "+ Add Project" tile below the list, which opens the
+same overlay in create mode. Esc, a backdrop click, the × button and Cancel close the overlay without saving. Validation
+and server errors are shown inside the overlay, which stays open so the input is not lost.
+Manual check: edit a project, cancel via Esc, backdrop click, × and Cancel (nothing saved), add a project via the
+"+ Add Project" tile, and check the overlay and tile in both the light and dark theme.
+
 Task templates (DFAI-600): global reusable task templates stored in `task_templates` (`id`, `name` unique ignoring case, `description`, `mode` `task`|`sparring`).
 `GET /api/task-templates` is public and returns `[{ id, name, description, mode }]` ordered by name. `POST /api/task-templates`,
 `PUT /api/task-templates/{id}` and `DELETE /api/task-templates/{id}` need a login (401 otherwise). Inputs are trimmed; the name is
