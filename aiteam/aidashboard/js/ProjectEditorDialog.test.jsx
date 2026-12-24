@@ -8,6 +8,8 @@ vi.mock("./agentApi.js", () => ({
   deleteProject: vi.fn(),
   getProjects: vi.fn(() => Promise.resolve([])),
   PROJECTS_CHANGED_EVENT: "projects-changed",
+  TASK_TEMPLATES_CHANGED_EVENT: "task-templates-changed",
+  getTaskTemplates: vi.fn(() => Promise.resolve([])),
 }));
 import { createProject, updateProject } from "./agentApi.js";
 import ProjectEditorDialog from "./ProjectEditorDialog.jsx";
