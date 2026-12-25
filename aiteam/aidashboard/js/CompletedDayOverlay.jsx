@@ -11,9 +11,9 @@ function Metrics({ item }) {
   );
 }
 
-// Local HH:mm of an ISO timestamp (date omitted: the overlay covers a single day).
+// Local date and time of an ISO timestamp, e.g. "25 Dec 14:05" (the overlay may cover a range of days).
 function formatLocalTime(iso) {
-  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  return new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
 function MasterEntry({ master }) {
@@ -60,29 +60,13 @@ function MasterEntry({ master }) {
   );
 }
 
-// The local calendar `day` (yyyy-MM-dd) as actual UTC instants [start, end), using the browser's own
-// time-zone rules, plus every UTC offset (minutes east of UTC) in effect during that day. On a DST
-// transition day the offset changes, so a single fixed offset cannot describe the day.
-export function localDayWindow(day) {
-  const [y, m, d] = String(day).split("-").map(Number);
-  const start = new Date(y, m - 1, d);
-  const end = new Date(y, m - 1, d + 1);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
-  const offsets = [...new Set([-start.getTimezoneOffset(), -new Date(end.getTime() - 1).getTimezoneOffset()])];
-  return { start: start.getTime(), end: end.getTime(), offsets };
-}
-
-// Merges the detail responses fetched for each offset of the day and keeps only masters completed within
-// the actual local day [start, end), newest first (undated masters last), matching the chart's bucket.
-export function mergeLocalDay(responses, bounds) {
+// Drops duplicate keys and sorts masters newest first, undated last, then by key (case-insensitive).
+// Safety net: the server already returns the range sorted.
+export function sortCompleted(list) {
   const seen = new Map();
-  for (const list of responses) {
-    for (const m of Array.isArray(list) ? list : []) {
-      if (!m || typeof m !== "object" || seen.has(m.key)) continue;
-      const t = typeof m.completedAt === "string" ? Date.parse(m.completedAt) : NaN;
-      if (bounds && !Number.isNaN(t) && (t < bounds.start || t >= bounds.end)) continue;
-      seen.set(m.key, m);
-    }
+  for (const m of Array.isArray(list) ? list : []) {
+    if (!m || typeof m !== "object" || seen.has(m.key)) continue;
+    seen.set(m.key, m);
   }
   const time = (m) => { const t = Date.parse(m.completedAt); return Number.isNaN(t) ? null : t; };
   return [...seen.values()].sort((a, b) => {
@@ -93,39 +77,34 @@ export function mergeLocalDay(responses, bounds) {
   });
 }
 
-// Fetches the detail for each offset in effect on the local day and merges them into that exact day.
-function useCompletedDay(day, projectsParam) {
+// Fetches the masters completed in the UTC range [from, to) with a single request.
+function useCompletedRange(from, to, projectsParam) {
   const [state, setState] = useState({ data: null, loading: true, error: null });
   useEffect(() => {
-    const bounds = localDayWindow(day);
-    const offsets = bounds ? bounds.offsets : [null];
     const controller = new AbortController();
     let cancelled = false;
     setState({ data: null, loading: true, error: null });
-    Promise.all(offsets.map((offset) => {
-      const offsetParam = offset == null ? "" : `&utcOffsetMinutes=${offset}`;
-      return apiFetch(`/api/tasks/completed/detail?day=${encodeURIComponent(day)}${offsetParam}${projectsParam}`,
-        { signal: controller.signal })
-        .then((response) => {
-          if (!response.ok) throw new Error(`Request failed (${response.status})`);
-          return response.json();
-        });
-    }))
-      .then((responses) => { if (!cancelled) setState({ data: mergeLocalDay(responses, bounds), loading: false, error: null }); })
+    apiFetch(`/api/tasks/completed/detail?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${projectsParam}`,
+      { signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        return response.json();
+      })
+      .then((body) => { if (!cancelled) setState({ data: sortCompleted(body), loading: false, error: null }); })
       .catch((error) => {
         if (cancelled || error.name === "AbortError") return;
         setState({ data: null, loading: false, error: error.message });
       });
     return () => { cancelled = true; controller.abort(); };
-  }, [day, projectsParam]);
+  }, [from, to, projectsParam]);
   return state;
 }
 
-// Modal listing the master tasks completed on `day` (yyyy-MM-dd). Closes on Escape and backdrop click.
+// Modal listing the master tasks completed in [from, to) (UTC ISO strings), titled by `label`. Closes on Escape and backdrop click.
 // `projects` is the chart's selected project list; when non-empty the detail request is limited to it.
-export default function CompletedDayOverlay({ day, onClose, projects }) {
+export default function CompletedDayOverlay({ from, to, label, onClose, projects }) {
   const projectsParam = projects?.length ? `&projects=${encodeURIComponent(projects.join(","))}` : "";
-  const { data, loading, error } = useCompletedDay(day, projectsParam);
+  const { data, loading, error } = useCompletedRange(from, to, projectsParam);
   const masters = useMemo(() => groupCompletedDay(data), [data]);
 
   // Keep the latest onClose in a ref so the Escape listener is registered only once.
@@ -170,10 +149,10 @@ export default function CompletedDayOverlay({ day, onClose, projects }) {
   return (
     <div data-testid="completed-day-overlay" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <section ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Tasks completed ${day}`}
+      <section ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Tasks completed ${label}`}
         className="w-full max-w-3xl rounded-lg bg-white p-4 shadow-xl focus:outline-none dark:bg-slate-900 dark:text-slate-100">
         <header className="mb-3 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Completed {day}</h2>
+          <h2 className="text-lg font-semibold">Completed {label}</h2>
           <button type="button" aria-label="Close" onClick={onClose} className="rounded px-2 py-0.5 text-lg leading-none hover:bg-slate-200 dark:hover:bg-slate-700">×</button>
         </header>
         {loading ? <p>Loading...</p>
