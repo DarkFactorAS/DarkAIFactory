@@ -203,6 +203,10 @@ so the issue can still be closed and merge requests still see them, but they are
 - `MarkState` only moves `Open` rows, so a terminal state is never overwritten. Recording a pull request
   (`Record`, including tracking recovery) inserts it as `Open` and keeps the state of an existing row.
 - A closed pull request that is reopened on GitHub is not tracked again (not supported).
+- The ScrumMaster merge commit backfill reads up to 20 merged `agent_pull_requests` rows without `merge_commit_sha` per
+  cycle (round-robin by id, github.com only), asks GitHub for `merge_commit_sha` and `base.ref`, and stores them in
+  `merge_commit_sha` / `merge_base_ref`. It covers all merge paths including the merge queue; failures are logged and
+  retried later.
 
 ## Planning capability
 
