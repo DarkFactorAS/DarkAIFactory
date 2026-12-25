@@ -89,7 +89,7 @@ public static class AgentTaskEndpoints
             blockers = task.Blockers.Select(blocker => blocker.Key), jiraKey = task.JiraKey, created = task.Created,
             updated = task.Updated, waitingSince = ActiveAiTaskService.FormatWaitingSince(task.WaitingSince),
             stuck = stuckSince is not null, stuckSince = ActiveAiTaskService.FormatWaitingSince(stuckSince), subtasks,
-            pullRequests = LoadPullRequests(pullRequests, task.Key)
+            pullRequests = LoadPullRequests(pullRequests, string.IsNullOrWhiteSpace(task.JiraKey) ? task.Key : task.JiraKey)
         };
     }
 
