@@ -34,6 +34,20 @@ public sealed class GitHubSettings
     public string AgentGitHubToken { get; set; } = string.Empty;
     public string GitHubRepositoryToken { get; set; } = string.Empty;
     public string AgentModel { get; set; } = string.Empty;
+
+    public const int DefaultCopilotReviewTimeoutMinutes = 15;
+
+    private volatile int _copilotReviewTimeoutMinutes = DefaultCopilotReviewTimeoutMinutes;
+
+    /// <summary>
+    /// Minutes a sub-task PR may stay in InReview with no Copilot review activity before it is merged anyway.
+    /// 0 turns the timeout off; negative values fall back to the default of 15.
+    /// </summary>
+    public int CopilotReviewTimeoutMinutes
+    {
+        get => _copilotReviewTimeoutMinutes;
+        set => _copilotReviewTimeoutMinutes = value < 0 ? DefaultCopilotReviewTimeoutMinutes : value;
+    }
 }
 
 public sealed class ClaudeSettings
