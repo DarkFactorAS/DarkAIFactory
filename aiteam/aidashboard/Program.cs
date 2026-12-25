@@ -62,6 +62,7 @@ builder.Services.AddScoped<IAgentMetricsRepository, AgentMetricsRepository>();
 builder.Services.AddScoped<ILlmModelRepository, LlmModelRepository>();
 builder.Services.AddScoped<ILlmProviderRepository, LlmProviderRepository>();
 builder.Services.AddScoped<ICompletedTaskRepository, CompletedTaskRepository>();
+builder.Services.AddScoped<ITaskPullRequestRepository, TaskPullRequestRepository>();
 builder.Services.AddScoped<IReviewCommentCountRepository, ReviewCommentCountRepository>();
 builder.Services.AddScoped<IManagerProjectRepository, ManagerProjectRepository>();
 builder.Services.AddScoped<ILogRepository, LogRepository>();

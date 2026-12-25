@@ -190,6 +190,53 @@ public sealed class AgentTaskEndpointsTests
         Assert.Empty((IEnumerable<ActiveAiSubtask>)other.GetType().GetProperty("subtasks")!.GetValue(other)!);
     }
 
+    private sealed class FakePullRequests(Exception? error = null) : ITaskPullRequestRepository
+    {
+        public IReadOnlyList<TaskPullRequestRow> ListForTask(string taskKey) => error is not null
+            ? throw error
+            : [new(3, "https://github.com/o/a/pull/3", "https://github.com/o/a", "Open", null, null),
+               new(7, "https://github.com/o/b/pull/7", "https://github.com/o/b", "Merged", null, "main")];
+    }
+
+    private static List<TaskPullRequestDto> PullRequestsOf(IResult result)
+    {
+        var value = ((IValueHttpResult)result).Value!;
+        return ((IEnumerable<TaskPullRequestDto>)value.GetType().GetProperty("pullRequests")!.GetValue(value)!).ToList();
+    }
+
+    [Fact]
+    public void Get_returns_pull_requests_in_order()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("P-1", TaskFlowSteps.InProgress);
+
+        var result = AgentTaskEndpoints.Get(store, Projects, "P-1", pullRequests: new FakePullRequests());
+
+        Assert.Equal([3L, 7L], PullRequestsOf(result).Select(p => p.PrNumber));
+        Assert.Equal(["o/a", "o/b"], PullRequestsOf(result).Select(p => p.RepositoryName));
+    }
+
+    [Fact]
+    public void Get_without_a_pull_request_repository_returns_an_empty_array()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("P-1", TaskFlowSteps.InProgress);
+
+        Assert.Empty(PullRequestsOf(AgentTaskEndpoints.Get(store, Projects, "P-1")));
+    }
+
+    [Fact]
+    public void Get_survives_a_failing_pull_request_repository()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("P-1", TaskFlowSteps.InProgress);
+
+        var result = AgentTaskEndpoints.Get(store, Projects, "P-1", pullRequests: new FakePullRequests(new InvalidOperationException()));
+
+        Assert.Equal(200, Status(result));
+        Assert.Empty(PullRequestsOf(result));
+    }
+
     [Fact]
     public void Edit_changes_title_and_description()
     {

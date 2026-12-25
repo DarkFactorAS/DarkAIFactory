@@ -65,14 +65,14 @@ public static class AgentTaskEndpoints
             : StuckContext.Create(settings, projects.List(), DateTime.UtcNow, store.GetSteps());
 
     public static IResult Get(ITaskStore store, IAgentDefinitionRepository projects, string key,
-        IntegrationSettings? settings = null) =>
+        IntegrationSettings? settings = null, ITaskPullRequestRepository? pullRequests = null) =>
         Guard(() => TaskKeys.IsValid(key) && store.Find(key) is { } task && InScope(projects, task.ProjectKey)
-            ? Results.Ok(WithSubtasks(store, projects, task, StuckFor(store, projects, settings)))
+            ? Results.Ok(WithSubtasks(store, projects, task, StuckFor(store, projects, settings), pullRequests))
             : Results.NotFound());
 
     // The task DTO plus its subtasks (same shape as the board's ActiveAiSubtask), so the task dialog can link them.
     private static object WithSubtasks(ITaskStore store, IAgentDefinitionRepository projects, WorkTask task,
-        StuckContext? stuck)
+        StuckContext? stuck, ITaskPullRequestRepository? pullRequests)
     {
         var steps = store.GetSteps();
         // Subtasks live in the parent's project, so only that project is searched instead of every configured one.
@@ -88,8 +88,29 @@ public static class AgentTaskEndpoints
             step = task.StepKey, issueType = task.IssueType, parentKey = task.ParentKey, flags = task.Flags,
             blockers = task.Blockers.Select(blocker => blocker.Key), jiraKey = task.JiraKey, created = task.Created,
             updated = task.Updated, waitingSince = ActiveAiTaskService.FormatWaitingSince(task.WaitingSince),
-            stuck = stuckSince is not null, stuckSince = ActiveAiTaskService.FormatWaitingSince(stuckSince), subtasks
+            stuck = stuckSince is not null, stuckSince = ActiveAiTaskService.FormatWaitingSince(stuckSince), subtasks,
+            pullRequests = LoadPullRequests(pullRequests, task.Key)
         };
+    }
+
+    // The task detail must load without its pull requests, so a read failure only logs and returns none.
+    private static IReadOnlyList<TaskPullRequestDto> LoadPullRequests(ITaskPullRequestRepository? repository, string key)
+    {
+        if (repository is null)
+        {
+            return [];
+        }
+
+        try
+        {
+            return repository.ListForTask(key).Select(TaskPullRequestLinks.ToDto).ToList();
+        }
+        catch (Exception ex)
+        {
+            DashboardLog.LogOutput(DFLogLevel.WARNING, "AgentTasks",
+                $"Pull requests for {key} could not be loaded ({ex.GetType().Name}).");
+            return [];
+        }
     }
 
     public static IResult Create(ITaskStore store, IAgentDefinitionRepository projects, AgentTaskRequest? request)
