@@ -4,6 +4,7 @@ import { linkifyText } from "./linkify.jsx";
 import { request } from "./TaskEditor.jsx";
 import { sparringState } from "./sparringState.js";
 import TaskEditPanel from "./TaskEditPanel.jsx";
+import TaskPullRequests from "./TaskPullRequests.jsx";
 import { JiraLink } from "./JiraIssues.jsx";
 import { subtaskStatusClass, subtaskStatusLabel } from "./subtaskStatusColor.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
@@ -614,6 +615,8 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
               </ul>
             </div>
           )}
+
+          {readOnly && !editing && <TaskPullRequests pullRequests={task?.pullRequests} />}
 
           {canEdit && task && !editing && (
             <TaskActions
