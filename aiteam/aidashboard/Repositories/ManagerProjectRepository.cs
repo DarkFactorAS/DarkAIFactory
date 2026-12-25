@@ -4,7 +4,7 @@ using DFCommonLib.DataAccess;
 
 namespace AiDashboard.Projects;
 
-public sealed record ManagerProjectView(long Id, string ProjectKey, string? JiraProjectKey, string TargetRepositoryUrl, bool AutoMerge, bool ReviewEnabled, string? WebsiteUrl);
+public sealed record ManagerProjectView(long Id, string ProjectKey, string? JiraProjectKey, string TargetRepositoryUrl, bool AutoMerge, bool ReviewEnabled, bool SubTaskReviewEnabled, string? WebsiteUrl);
 
 public enum ProjectWriteStatus { Ok, NotFound, Duplicate, Referenced, Busy }
 
@@ -13,8 +13,8 @@ public sealed record ProjectWriteResult(ProjectWriteStatus Status, ManagerProjec
 public interface IManagerProjectRepository
 {
     IReadOnlyList<ManagerProjectView> List();
-    ProjectWriteResult Create(string projectKey, string? jiraProjectKey, string url, bool autoMerge, bool reviewEnabled, string? websiteUrl);
-    ProjectWriteResult Update(long id, string projectKey, string? jiraProjectKey, string url, bool autoMerge, bool reviewEnabled, string? websiteUrl);
+    ProjectWriteResult Create(string projectKey, string? jiraProjectKey, string url, bool autoMerge, bool reviewEnabled, bool subTaskReviewEnabled, string? websiteUrl);
+    ProjectWriteResult Update(long id, string projectKey, string? jiraProjectKey, string url, bool autoMerge, bool reviewEnabled, bool subTaskReviewEnabled, string? websiteUrl);
     ProjectWriteResult Rename(long id, string newKey);
     ProjectWriteResult Delete(long id);
 }
@@ -29,20 +29,20 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
     {
         var result = new List<ManagerProjectView>();
         using var command = connectionFactory.CreateCommand(
-            "SELECT id, project_key, jira_project_key, target_repository_url, auto_merge, review_enabled, website_url FROM manager_projects ORDER BY project_key, id");
+            "SELECT id, project_key, jira_project_key, target_repository_url, auto_merge, review_enabled, subtask_review_enabled, website_url FROM manager_projects ORDER BY project_key, id");
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
             result.Add(new ManagerProjectView(
                 reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : NullIfEmpty(reader.GetString(2)),
-                reader.GetString(3), reader.GetBoolean(4), reader.GetBoolean(5),
-                reader.IsDBNull(6) ? null : NullIfEmpty(reader.GetString(6))));
+                reader.GetString(3), reader.GetBoolean(4), reader.GetBoolean(5), reader.GetBoolean(6),
+                reader.IsDBNull(7) ? null : NullIfEmpty(reader.GetString(7))));
         }
 
         return result;
     }
 
-    public ProjectWriteResult Create(string projectKey, string? jiraProjectKey, string url, bool autoMerge, bool reviewEnabled, string? websiteUrl)
+    public ProjectWriteResult Create(string projectKey, string? jiraProjectKey, string url, bool autoMerge, bool reviewEnabled, bool subTaskReviewEnabled, string? websiteUrl)
     {
         ProjectWriteResult result = new(ProjectWriteStatus.Ok);
         try
@@ -50,14 +50,14 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
             InTransaction((connection, transaction) =>
             {
                 Run(connection, transaction,
-                    "INSERT INTO manager_projects (project_key, jira_project_key, target_repository_url, auto_merge, review_enabled, website_url) VALUES (@key, @jiraKey, @url, @autoMerge, @reviewEnabled, @websiteUrl)",
+                    "INSERT INTO manager_projects (project_key, jira_project_key, target_repository_url, auto_merge, review_enabled, subtask_review_enabled, website_url) VALUES (@key, @jiraKey, @url, @autoMerge, @reviewEnabled, @subTaskReviewEnabled, @websiteUrl)",
                     ("@key", projectKey), ("@jiraKey", jiraProjectKey ?? string.Empty), ("@url", url), ("@autoMerge", autoMerge),
-                    ("@reviewEnabled", reviewEnabled), ("@websiteUrl", (object?)websiteUrl ?? DBNull.Value));
+                    ("@reviewEnabled", reviewEnabled), ("@subTaskReviewEnabled", subTaskReviewEnabled), ("@websiteUrl", (object?)websiteUrl ?? DBNull.Value));
                 using var command = connection.CreateCommand();
                 command.Transaction = transaction;
                 command.CommandText = "SELECT LAST_INSERT_ID()";
                 var id = Convert.ToInt64(command.ExecuteScalar());
-                result = new(ProjectWriteStatus.Ok, new ManagerProjectView(id, projectKey, NullIfEmpty(jiraProjectKey), url, autoMerge, reviewEnabled, websiteUrl));
+                result = new(ProjectWriteStatus.Ok, new ManagerProjectView(id, projectKey, NullIfEmpty(jiraProjectKey), url, autoMerge, reviewEnabled, subTaskReviewEnabled, websiteUrl));
             });
         }
         catch (DbException ex) when (IsDuplicate(ex))
@@ -68,7 +68,7 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
         return result;
     }
 
-    public ProjectWriteResult Update(long id, string projectKey, string? jiraProjectKey, string url, bool autoMerge, bool reviewEnabled, string? websiteUrl)
+    public ProjectWriteResult Update(long id, string projectKey, string? jiraProjectKey, string url, bool autoMerge, bool reviewEnabled, bool subTaskReviewEnabled, string? websiteUrl)
     {
         ProjectWriteResult result = new(ProjectWriteStatus.Ok);
         try
@@ -94,11 +94,11 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
                 }
 
                 Run(connection, transaction,
-                    "UPDATE manager_projects SET jira_project_key = @jiraKey, target_repository_url = @url, auto_merge = @autoMerge, review_enabled = @reviewEnabled, website_url = @websiteUrl WHERE id = @id",
+                    "UPDATE manager_projects SET jira_project_key = @jiraKey, target_repository_url = @url, auto_merge = @autoMerge, review_enabled = @reviewEnabled, subtask_review_enabled = @subTaskReviewEnabled, website_url = @websiteUrl WHERE id = @id",
                     ("@jiraKey", jiraProjectKey ?? string.Empty), ("@url", url), ("@autoMerge", autoMerge),
-                    ("@reviewEnabled", reviewEnabled), ("@websiteUrl", (object?)websiteUrl ?? DBNull.Value), ("@id", id));
+                    ("@reviewEnabled", reviewEnabled), ("@subTaskReviewEnabled", subTaskReviewEnabled), ("@websiteUrl", (object?)websiteUrl ?? DBNull.Value), ("@id", id));
                 result = new(ProjectWriteStatus.Ok,
-                    new ManagerProjectView(id, projectKey, NullIfEmpty(jiraProjectKey), url, autoMerge, reviewEnabled, websiteUrl));
+                    new ManagerProjectView(id, projectKey, NullIfEmpty(jiraProjectKey), url, autoMerge, reviewEnabled, subTaskReviewEnabled, websiteUrl));
             });
         }
         catch (DbException ex) when (IsDuplicate(ex))
@@ -225,7 +225,7 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
     private static ManagerProjectView? SelectView(IDbConnection connection, IDbTransaction transaction, long id)
     {
         using var command = Build(connection, transaction,
-            "SELECT id, project_key, jira_project_key, target_repository_url, auto_merge, review_enabled, website_url FROM manager_projects WHERE id = @id",
+            "SELECT id, project_key, jira_project_key, target_repository_url, auto_merge, review_enabled, subtask_review_enabled, website_url FROM manager_projects WHERE id = @id",
             [("@id", id)]);
         using var reader = command.ExecuteReader();
         if (!reader.Read())
@@ -235,7 +235,7 @@ public sealed class ManagerProjectRepository(IDbConnectionFactory connectionFact
 
         return new ManagerProjectView(
             reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : NullIfEmpty(reader.GetString(2)),
-            reader.GetString(3), reader.GetBoolean(4), reader.GetBoolean(5), reader.IsDBNull(6) ? null : NullIfEmpty(reader.GetString(6)));
+            reader.GetString(3), reader.GetBoolean(4), reader.GetBoolean(5), reader.GetBoolean(6), reader.IsDBNull(7) ? null : NullIfEmpty(reader.GetString(7)));
     }
 
     private static long? NullableLong(
