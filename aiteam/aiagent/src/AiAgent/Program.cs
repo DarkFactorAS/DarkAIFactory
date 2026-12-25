@@ -201,7 +201,9 @@ else
         recorder: runRecorder,
         plans: new AgentPlanRepository(connectionFactory),
         isAutoMergeEnabled: key => autoMergeKeys.Get().Contains(key),
-        isReviewEnabled: key => !reviewDisabledKeys.Get().Contains(key)));
+        isReviewEnabled: key => !reviewDisabledKeys.Get().Contains(key),
+        copilotReviewTimeout: () => TimeSpan.FromMinutes(
+            new IntegrationSettingsRepository(connectionFactory).Load("aiagent", pollSeconds).GitHub.CopilotReviewTimeoutMinutes)));
     capabilities = capabilities.Append(new MergeCapability(
         gitHubOptions,
         new AgentPullRequestRepository(connectionFactory),

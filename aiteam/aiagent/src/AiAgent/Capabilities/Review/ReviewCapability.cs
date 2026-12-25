@@ -26,7 +26,9 @@ public sealed class ReviewCapability(
     AiAgent.Metrics.IAgentRunRecorder? recorder = null,
     IAgentPlanRepository? plans = null,
     Func<string, bool>? isAutoMergeEnabled = null,
-    Func<string, bool>? isReviewEnabled = null) : IAgentCapability
+    Func<string, bool>? isReviewEnabled = null,
+    Func<TimeSpan>? copilotReviewTimeout = null,
+    Func<DateTime>? utcNow = null) : IAgentCapability
 {
     private const string Category = "Review";
     internal const string ReadyToMergeLabel = "aiagent-ready-to-merge";
@@ -280,6 +282,131 @@ public sealed class ReviewCapability(
         }
     }
 
+    /// <summary>The Copilot review timeout; off (zero) when not wired or when the loader throws.</summary>
+    private TimeSpan GetCopilotReviewTimeout()
+    {
+        if (copilotReviewTimeout is null)
+        {
+            return TimeSpan.Zero;
+        }
+
+        try
+        {
+            return copilotReviewTimeout();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"could not read the Copilot review timeout; the timeout is off: {exception.Message}");
+            return TimeSpan.Zero;
+        }
+    }
+
+    private async Task<bool> IsReviewTimedOutAsync(
+        ReviewGitHubClient client, StoredAgentPullRequest pullRequest, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        var key = pullRequest.PullRequest.JiraKey;
+        try
+        {
+            if (createTaskTracker is null)
+            {
+                return false;
+            }
+
+            TrackedIssue issue;
+            var jira = createTaskTracker();
+            try
+            {
+                issue = await jira.GetIssueAsync(key, cancellationToken);
+            }
+            finally
+            {
+                (jira as IDisposable)?.Dispose();
+            }
+
+            if (!string.Equals(issue.StatusName, TaskFlowSteps.InReview, StringComparison.OrdinalIgnoreCase)
+                || issue.StepEnteredAt is not { } entered
+                || (utcNow ?? (() => DateTime.UtcNow))() - entered <= timeout)
+            {
+                return false;
+            }
+
+            return !await client.HasReviewerActivityAsync(pullRequest, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"{key}: could not check the Copilot review timeout: {exception.Message}");
+            return false;
+        }
+    }
+
+    private Task TryCommentReviewTimeoutAsync(
+        StoredAgentPullRequest pullRequest, bool queued, int minutes, CancellationToken cancellationToken) =>
+        PostReviewTimeoutCommentsAsync(
+            createTaskTracker, pullRequest.PullRequest, queued, options.MergeMethod, minutes, cancellationToken);
+
+    /// <summary>
+    /// Posts the review-timeout comments: one on the sub-task and one on its parent. Each failure is logged only.
+    /// </summary>
+    internal static async Task PostReviewTimeoutCommentsAsync(
+        Func<ITaskTracker>? createTaskTracker, AgentPullRequestRecord pr, bool queued,
+        string mergeMethod, int minutes, CancellationToken cancellationToken)
+    {
+        if (createTaskTracker is null)
+        {
+            return;
+        }
+
+        var n = pr.PullRequestNumber;
+        var subText = queued
+            ? $"Pull request #{n} ({pr.PullRequestUrl}) was added to the merge queue automatically because the code review timed out: Copilot did not review or comment within {minutes} minutes. GitHub merges it when the queue checks pass."
+            : $"Pull request #{n} ({pr.PullRequestUrl}) was merged automatically ({mergeMethod}) because the code review timed out: Copilot did not review or comment within {minutes} minutes.";
+        var parentText = queued
+            ? $"Sub-task {pr.JiraKey} (PR #{n}) was added to the merge queue; the code review timed out after {minutes} minutes."
+            : $"Sub-task {pr.JiraKey} (PR #{n}) was merged; the code review timed out after {minutes} minutes.";
+
+        try
+        {
+            var jira = createTaskTracker();
+            try
+            {
+                await jira.AddCommentAsync(pr.JiraKey, subText, cancellationToken);
+            }
+            finally
+            {
+                (jira as IDisposable)?.Dispose();
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"{pr.JiraKey}: could not comment on the review-timeout merge: {exception.Message}");
+        }
+
+        try
+        {
+            var jira = createTaskTracker();
+            try
+            {
+                var parentKey = (await jira.GetIssueAsync(pr.JiraKey, cancellationToken)).ParentKey;
+                if (!string.IsNullOrEmpty(parentKey))
+                {
+                    await jira.AddCommentAsync(parentKey, parentText, cancellationToken);
+                }
+            }
+            finally
+            {
+                (jira as IDisposable)?.Dispose();
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"{pr.JiraKey}: could not comment on the parent about the review-timeout merge: {exception.Message}");
+        }
+    }
+
     private Task TryCommentAutoMergedAsync(
         StoredAgentPullRequest pullRequest, bool queued, CancellationToken cancellationToken, bool subTask = false) =>
         PostAutoMergeCommentAsync(
@@ -417,22 +544,36 @@ public sealed class ReviewCapability(
             Log($"{prefix}: GitHub review is turned off; review comments do not block the merge.");
         }
 
-        var candidate = IsMergeCandidate(threads.Unresolved, failedCount, reviewEnabled);
-        var readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, reviewEnabled: reviewEnabled);
+        var reviewTimedOut = false;
+        var timeout = isSubTaskPr && reviewEnabled ? GetCopilotReviewTimeout() : TimeSpan.Zero;
+        if (timeout > TimeSpan.Zero && threads.Total == 0)
+        {
+            reviewTimedOut = await IsReviewTimedOutAsync(client, pullRequest, timeout, cancellationToken);
+        }
+
+        var timeoutMinutes = (int)timeout.TotalMinutes;
+        if (reviewTimedOut)
+        {
+            Log($"{prefix}: no Copilot review after {timeoutMinutes} minutes in InReview; the review requirement is skipped.");
+        }
+
+        var effectiveReviewEnabled = reviewEnabled && !reviewTimedOut;
+        var candidate = IsMergeCandidate(threads.Unresolved, failedCount, effectiveReviewEnabled);
+        var readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, reviewEnabled: effectiveReviewEnabled);
         PullRequestMergeInfo? info = null;
         if (candidate && autoMergeEnabled)
         {
             try
             {
                 info = await client.GetMergeInfoAsync(pullRequest, options.ApprovalPhrase, cancellationToken);
-                if (reviewEnabled
+                if (effectiveReviewEnabled
                     && info.ReviewerApproved
                     && !await IsLatestReviewerReviewApprovalAsync(pullRequest, cancellationToken))
                 {
                     info = info with { ReviewerApproved = false };
                 }
 
-                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, info.ReviewerApproved, reviewEnabled: reviewEnabled);
+                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, info.ReviewerApproved, reviewEnabled: effectiveReviewEnabled);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -445,7 +586,7 @@ public sealed class ReviewCapability(
             {
                 var approved = await client.HasReviewerApprovalAsync(pullRequest, options.ApprovalPhrase, cancellationToken)
                     && await IsLatestReviewerReviewApprovalAsync(pullRequest, cancellationToken);
-                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, approved, reviewEnabled: reviewEnabled);
+                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, approved, reviewEnabled: effectiveReviewEnabled);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -461,7 +602,7 @@ public sealed class ReviewCapability(
             try
             {
                 closerLookRequested = await client.HasCloserLookCommentAsync(pullRequest, cancellationToken);
-                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, closerLookRequested: closerLookRequested, reviewEnabled: reviewEnabled);
+                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, closerLookRequested: closerLookRequested, reviewEnabled: effectiveReviewEnabled);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -511,7 +652,7 @@ public sealed class ReviewCapability(
                 return;
             }
 
-            if (info.BehindBy > 0 && !info.IsDraft && (!reviewEnabled || info.ReviewerApproved || threads.Total > 0))
+            if (info.BehindBy > 0 && !info.IsDraft && (!effectiveReviewEnabled || info.ReviewerApproved || threads.Total > 0))
             {
                 await client.UpdateBranchAsync(pullRequest, info.HeadSha, cancellationToken);
                 Log($"{prefix}: branch was {info.BehindBy} commit(s) behind '{info.BaseBranch}'; updated it. Merging after the builds are green.");
@@ -534,7 +675,7 @@ public sealed class ReviewCapability(
             }
 
             var reason = AutoMergePolicy.BlockReason(
-                info, threads.Total, threads.Unresolved, failedCount, options.AgentCodePaths, closerLookRequested, reviewEnabled);
+                info, threads.Total, threads.Unresolved, failedCount, options.AgentCodePaths, closerLookRequested, effectiveReviewEnabled);
             if (reason is not null)
             {
                 Log($"{prefix}: not merged automatically: {reason}.");
@@ -546,7 +687,9 @@ public sealed class ReviewCapability(
             {
                 await client.EnqueueAsync(pullRequest, info.NodeId, info.HeadSha, cancellationToken);
                 Log($"{prefix} was added to the merge queue automatically.");
-                await TryCommentAutoMergedAsync(pullRequest, true, cancellationToken, isSubTaskPr);
+                await (reviewTimedOut
+                    ? TryCommentReviewTimeoutAsync(pullRequest, true, timeoutMinutes, cancellationToken)
+                    : TryCommentAutoMergedAsync(pullRequest, true, cancellationToken, isSubTaskPr));
                 await TryAddAutoMergeEnqueuedLabelAsync(pullRequest, cancellationToken);
                 await Blocked(null);
                 return;
@@ -554,7 +697,9 @@ public sealed class ReviewCapability(
 
             await client.MergeAsync(pullRequest, info.HeadSha, options.MergeMethod, cancellationToken);
             Log($"{prefix} was merged automatically ({options.MergeMethod}).");
-            await TryCommentAutoMergedAsync(pullRequest, false, cancellationToken, isSubTaskPr);
+            await (reviewTimedOut
+                ? TryCommentReviewTimeoutAsync(pullRequest, false, timeoutMinutes, cancellationToken)
+                : TryCommentAutoMergedAsync(pullRequest, false, cancellationToken, isSubTaskPr));
             await Blocked(null);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
