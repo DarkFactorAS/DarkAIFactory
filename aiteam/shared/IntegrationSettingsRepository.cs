@@ -51,7 +51,8 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
                 AgentGitHubToken = Read("shared", "GitHub.AgentGitHubToken"),
                 // The dashboard performs no GitHub operations, so these per-client rows are optional.
                 GitHubRepositoryToken = ReadClientOptional("GitHub.GitHubRepositoryToken"),
-                AgentModel = ReadClientOptional("GitHub.AgentModel")
+                AgentModel = ReadClientOptional("GitHub.AgentModel"),
+                CopilotReviewTimeoutMinutes = ParseCopilotReviewTimeoutMinutes(ReadSharedOptional("GitHub.CopilotReviewTimeoutMinutes"))
             },
             Dashboard = new DashboardSettings
             {
@@ -106,6 +107,13 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
             ? minutes
             : DashboardSettings.DefaultStuckTaskMinutes;
 
+    // Absent, non-numeric or negative values fall back to the default of 15 minutes; 0 means the timeout is off.
+    public static int ParseCopilotReviewTimeoutMinutes(string value) =>
+        int.TryParse(value.Trim(), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var minutes) && minutes >= 0
+            ? minutes
+            : GitHubSettings.DefaultCopilotReviewTimeoutMinutes;
+
     // Trims and matches case-insensitively; returns the canonical spelling, or the default when empty/unknown.
     public static string ParseSpeechLanguage(string? value) =>
         FindSpeechLanguage(value) ?? DashboardSettings.DefaultSpeechLanguage;
@@ -155,6 +163,18 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
         }
 
         SaveDashboardSetting("Dashboard.StuckTaskMinutes",
+            minutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    // Writes only settings[shared, GitHub.CopilotReviewTimeoutMinutes]; rejects negative values.
+    public void SaveCopilotReviewTimeoutMinutes(int minutes)
+    {
+        if (minutes < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(minutes), "copilotReviewTimeoutMinutes must be 0 or more.");
+        }
+
+        SaveSetting("shared", "GitHub.CopilotReviewTimeoutMinutes",
             minutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
