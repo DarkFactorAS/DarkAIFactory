@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { getStuckTaskMinutes, getWaitingAlertMinutes, saveStuckTaskMinutes, saveWaitingAlertMinutes } from "./agentApi.js";
+import {
+  getCopilotReviewTimeoutMinutes,
+  getStuckTaskMinutes,
+  getWaitingAlertMinutes,
+  saveCopilotReviewTimeoutMinutes,
+  saveStuckTaskMinutes,
+  saveWaitingAlertMinutes,
+} from "./agentApi.js";
 
-const isValid = (v) => /^[0-9]+$/.test(v.trim()) && Number(v) >= 1;
+const isValid = (v, min) => /^[0-9]+$/.test(v.trim()) && Number(v) >= min;
 
 // One independent threshold form: loads its value on mount (a load failure keeps the default, and a
 // late load never overwrites a value the user has already edited) and saves it on submit.
-function ThresholdForm({ id, label, help, defaultValue, field, load, save, className }) {
+function ThresholdForm({ id, label, help, defaultValue, field, load, save, className, min = 1 }) {
   const [value, setValue] = useState(defaultValue);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -25,7 +32,7 @@ function ThresholdForm({ id, label, help, defaultValue, field, load, save, class
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const valid = isValid(value);
+  const valid = isValid(value, min);
 
   async function handleSave(event) {
     event.preventDefault();
@@ -51,7 +58,7 @@ function ThresholdForm({ id, label, help, defaultValue, field, load, save, class
         id={id}
         data-testid={id}
         type="number"
-        min="1"
+        min={min}
         step="1"
         value={value}
         onChange={(e) => {
@@ -79,7 +86,7 @@ function ThresholdForm({ id, label, help, defaultValue, field, load, save, class
   );
 }
 
-// Config-page editor for the waiting-alert and long-running-task thresholds (logged-in users only).
+// Config-page editor for the waiting-alert, long-running-task and Copilot-review-timeout thresholds (logged-in users only).
 export default function AlertThresholdsEditor() {
   return (
     <div className="space-y-4">
@@ -101,6 +108,17 @@ export default function AlertThresholdsEditor() {
         field="stuckTaskMinutes"
         load={getStuckTaskMinutes}
         save={saveStuckTaskMinutes}
+        className="space-y-2 border-t border-slate-200 dark:border-slate-700 pt-3"
+      />
+      <ThresholdForm
+        id="settings-copilot-review-timeout-minutes"
+        label="Copilot review timeout (minutes)"
+        help="If Copilot has not reviewed or commented on a sub-task pull request after it has been In Review this long, the agent merges it anyway (builds must still be green) and comments on the sub-task and its parent. 0 turns this off; the default is 15."
+        min={0}
+        defaultValue="15"
+        field="copilotReviewTimeoutMinutes"
+        load={getCopilotReviewTimeoutMinutes}
+        save={saveCopilotReviewTimeoutMinutes}
         className="space-y-2 border-t border-slate-200 dark:border-slate-700 pt-3"
       />
     </div>
