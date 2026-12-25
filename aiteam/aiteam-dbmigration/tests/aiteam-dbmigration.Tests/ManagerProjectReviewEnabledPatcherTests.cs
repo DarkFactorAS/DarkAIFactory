@@ -61,6 +61,21 @@ public sealed class ManagerProjectReviewEnabledPatcherTests
         Assert.False(ManagerProjectReviewEnabledPatcher.Run(new RecordingPatcher(succeed: false)));
     }
 
+    [Fact]
+    public void Patcher_SucceedsWhenPatchesAreAlreadyApplied()
+    {
+        Assert.True(ManagerProjectReviewEnabledPatcher.Run(new AlreadyAppliedPatcher()));
+    }
+
+    // Same as MySQLDBPatcher: Patch returns false for an already applied patch, while Successful stays true.
+    private sealed class AlreadyAppliedPatcher : IDBPatcher
+    {
+        public bool IsConnected() => true;
+        public void Init(string system) { }
+        public bool Patch(string system, int patchId, string sql) => false;
+        public bool Successful() => true;
+    }
+
     private sealed class RecordingPatcher(bool succeed) : IDBPatcher
     {
         public string System { get; private set; } = "";
