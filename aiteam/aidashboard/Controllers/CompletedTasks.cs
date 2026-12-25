@@ -42,6 +42,10 @@ public interface ICompletedDaySource
     Task<IReadOnlyList<DayMasterTask>> GetMastersCompletedOnAsync(
         IReadOnlyCollection<string> projectKeys, DateOnly day, TimeSpan utcOffset, CancellationToken cancellationToken) =>
         GetMastersCompletedOnAsync(projectKeys, day, cancellationToken);
+
+    // Master tasks (no parent) whose own completion falls in [from, to), with all their subtasks.
+    Task<IReadOnlyList<DayMasterTask>> GetMastersCompletedBetweenAsync(
+        IReadOnlyCollection<string> projectKeys, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken);
 }
 
 public sealed record CompletedDaySubtaskDto(string Key, string Title, decimal? CostUsd, long? AiDurationMs);
@@ -71,22 +75,44 @@ public sealed class TaskDoneSource(ITaskStore store, TimeProvider? clock = null)
             .Where(task => task.CompletedAt is not null && !task.IsSubTask && task.ParentKey is null
                 && DateOnly.FromDateTime(ToUtc(task.CompletedAt.Value).ToOffset(utcOffset).DateTime) == day)
             .ToList();
-        if (masters.Count == 0)
+        return Task.FromResult(ProjectMasters(projectKeys, masters));
+    }
+
+    public Task<IReadOnlyList<DayMasterTask>> GetMastersCompletedBetweenAsync(
+        IReadOnlyCollection<string> projectKeys, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken)
+    {
+        if (projectKeys.Count == 0)
         {
             return Task.FromResult<IReadOnlyList<DayMasterTask>>([]);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var masters = SearchDoneSince(projectKeys, from, cancellationToken)
+            .Where(task => task.CompletedAt is not null && !task.IsSubTask && task.ParentKey is null
+                && from <= ToUtc(task.CompletedAt.Value) && ToUtc(task.CompletedAt.Value) < to)
+            .ToList();
+        return Task.FromResult(ProjectMasters(projectKeys, masters));
+    }
+
+    private IReadOnlyList<DayMasterTask> ProjectMasters(
+        IReadOnlyCollection<string> projectKeys, IReadOnlyList<WorkTask> masters)
+    {
+        if (masters.Count == 0)
+        {
+            return [];
         }
 
         var wanted = masters.Select(master => master.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var subtasks = store.Search(new TaskQuery(projectKeys))
             .Where(task => task.IsSubTask && task.ParentKey is { } parent && wanted.Contains(parent))
             .ToLookup(task => task.ParentKey!, StringComparer.OrdinalIgnoreCase);
-        return Task.FromResult<IReadOnlyList<DayMasterTask>>(masters
+        return masters
             .Select(master => new DayMasterTask(
                 master.Key, master.Title, master.Description,
                 subtasks[master.Key].OrderBy(sub => sub.Key, StringComparer.OrdinalIgnoreCase)
                     .Select(sub => new DaySubtask(sub.Key, sub.Title)).ToList(),
                 ToUtc(master.CompletedAt!.Value)))
-            .ToList());
+            .ToList();
     }
 
     public Task<IReadOnlyList<DoneIssue>> GetRecentDoneIssuesAsync(
@@ -295,9 +321,44 @@ public static class CompletedTasksEndpoint
         CancellationToken cancellationToken,
         string? day = null,
         int? utcOffsetMinutes = null,
-        string? projects = null)
+        string? projects = null,
+        string? from = null,
+        string? to = null)
     {
-        if (!DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+        var isRange = from is not null || to is not null;
+        DateOnly date = default;
+        DateTimeOffset fromTime = default, toTime = default;
+        if (isRange)
+        {
+            if (day is not null)
+            {
+                return Results.BadRequest(new { error = "Use either day or from/to, not both." });
+            }
+
+            const DateTimeStyles styles = DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal;
+            if (from is null || to is null
+                || !DateTimeOffset.TryParse(from, CultureInfo.InvariantCulture, styles, out fromTime)
+                || !DateTimeOffset.TryParse(to, CultureInfo.InvariantCulture, styles, out toTime))
+            {
+                return Results.BadRequest(new { error = "from and to must be ISO-8601 date-times." });
+            }
+
+            if (toTime <= fromTime)
+            {
+                return Results.BadRequest(new { error = "to must be after from." });
+            }
+
+            if (toTime - fromTime > TimeSpan.FromDays(32))
+            {
+                return Results.BadRequest(new { error = "The range must not exceed 32 days." });
+            }
+
+            if (utcOffsetMinutes is not null)
+            {
+                return Results.BadRequest(new { error = "utcOffsetMinutes applies only to day." });
+            }
+        }
+        else if (!DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
         {
             return Results.BadRequest(new { error = "day must be a date in the format yyyy-MM-dd." });
         }
@@ -325,8 +386,9 @@ public static class CompletedTasksEndpoint
                 projectKeys = projectKeys.Where(selected.Contains).ToList();
             }
 
-            var masters = await source.GetMastersCompletedOnAsync(
-                projectKeys, date, offset, cancellationToken);
+            var masters = isRange
+                ? await source.GetMastersCompletedBetweenAsync(projectKeys, fromTime, toTime, cancellationToken)
+                : await source.GetMastersCompletedOnAsync(projectKeys, date, offset, cancellationToken);
             var keys = masters.SelectMany(m => m.Subtasks.Select(s => s.Key).Prepend(m.Key)).ToList();
             var totals = new List<IssueRunTotals>();
             foreach (var batch in keys.Chunk(TotalsBatchSize))
