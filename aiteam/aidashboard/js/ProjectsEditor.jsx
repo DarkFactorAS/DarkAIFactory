@@ -144,7 +144,7 @@ export default function ProjectsEditor({ canEdit }) {
                     </div>
                   )}
                   <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Auto merge: {project.autoMerge ? "on" : "off"} · Review: {project.reviewEnabled !== false ? "on" : "off"}
+                    Auto merge: {project.autoMerge ? "on" : "off"} · Review: main {project.reviewEnabled !== false ? "on" : "off"} · sub {project.subTaskReviewEnabled === true ? "on" : "off"}
                   </div>
                 </div>
                 {canEdit && (

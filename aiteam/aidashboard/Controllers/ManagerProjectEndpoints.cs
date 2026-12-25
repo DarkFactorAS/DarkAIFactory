@@ -5,7 +5,7 @@ using DFCommonLib.Logger;
 namespace AiDashboard.Tasks;
 
 public sealed record ManagerProjectRequest(string? ProjectKey, string? JiraProjectKey, string? TargetRepositoryUrl, bool AutoMerge = false,
-    string? WebsiteUrl = null, bool ReviewEnabled = true);
+    string? WebsiteUrl = null, bool ReviewEnabled = true, bool SubTaskReviewEnabled = false);
 
 // CRUD of the manager_projects table (project_key identity, optional jira_project_key; the key can be renamed while the system is paused). Listing is public (non-secret); writes require a session.
 public static partial class ManagerProjectEndpoints
@@ -29,11 +29,11 @@ public static partial class ManagerProjectEndpoints
 
     public static IResult Create(IManagerProjectRepository repository, ManagerProjectRequest? request) =>
         Validate(request, out var key, out var jiraKey, out var url, out var websiteUrl) ??
-        Run("Creating project", () => ToResult(repository.Create(key, jiraKey, url, request!.AutoMerge, request.ReviewEnabled, websiteUrl), created: true));
+        Run("Creating project", () => ToResult(repository.Create(key, jiraKey, url, request!.AutoMerge, request.ReviewEnabled, request.ReviewEnabled && request.SubTaskReviewEnabled, websiteUrl), created: true));
 
     public static IResult Update(IManagerProjectRepository repository, long id, ManagerProjectRequest? request) =>
         Validate(request, out var key, out var jiraKey, out var url, out var websiteUrl) ??
-        Run("Updating project", () => ToResult(repository.Update(id, key, jiraKey, url, request!.AutoMerge, request.ReviewEnabled, websiteUrl)));
+        Run("Updating project", () => ToResult(repository.Update(id, key, jiraKey, url, request!.AutoMerge, request.ReviewEnabled, request.ReviewEnabled && request.SubTaskReviewEnabled, websiteUrl)));
 
     public static IResult Delete(IManagerProjectRepository repository, long id) =>
         Run("Deleting project", () => ToResult(repository.Delete(id), noContent: true));

@@ -1233,7 +1233,8 @@ public sealed partial class ReviewCapabilityTests
         int minutesInStep = 16, int timeoutMinutes = 15, string status = "InReview", bool stepEnteredNull = false,
         string baseRef = "aiagent/parent/DFAI-9", bool draft = false, bool reviewerActivity = false,
         bool redBuild = false, bool mergeFails = false, bool unresolved = false, bool queue = false,
-        bool commentThrows = false, bool loaderThrows = false)
+        bool commentThrows = false, bool loaderThrows = false,
+        Func<string, bool>? isReviewEnabled = null, Func<string, bool>? isSubTaskReviewEnabled = null)
     {
         var repo = new PrRepo();
         var jira = new TimeoutJira(status, stepEnteredNull ? null : TimeoutNow.AddMinutes(-minutesInStep), commentThrows: commentThrows);
@@ -1244,6 +1245,7 @@ public sealed partial class ReviewCapabilityTests
             new ReviewOptions("t", "reviewer", 3) { ApprovalPhrase = "" }, repo, new FakeStore(),
             new FakeGit([]), new RunnerClient(new Uri("http://runner.invalid"), new GraphQlStub()), stub,
             createTaskTracker: () => jira, plans: new UngatedPlans(), isAutoMergeEnabled: _ => false,
+            isReviewEnabled: isReviewEnabled, isSubTaskReviewEnabled: isSubTaskReviewEnabled ?? (_ => true),
             copilotReviewTimeout: loaderThrows
                 ? () => throw new InvalidOperationException("db down")
                 : () => TimeSpan.FromMinutes(timeoutMinutes),
@@ -1330,6 +1332,57 @@ public sealed partial class ReviewCapabilityTests
         Assert.Equal(0, stub.MergeRequests);
         Assert.Equal(0, stub.EnqueueRequests);
         Assert.DoesNotContain(jira.Posted, p => p.Text.Contains("timed out"));
+    }
+
+    [Fact]
+    public async Task SubTaskReviewOffMergesWithoutReviewAndWithoutTimeoutComment()
+    {
+        var (repo, jira, stub) = await RunTimeoutCycleAsync(minutesInStep: 1, isReviewEnabled: _ => true, isSubTaskReviewEnabled: _ => false);
+
+        Assert.Equal(1, stub.MergeRequests);
+        Assert.DoesNotContain(jira.Posted, p => p.Text.Contains("timed out"));
+    }
+
+    [Fact]
+    public async Task SubTaskReviewOnBlocksUntilTheTimeout()
+    {
+        var (_, jira, stub) = await RunTimeoutCycleAsync(minutesInStep: 14, isReviewEnabled: _ => true, isSubTaskReviewEnabled: _ => true);
+        Assert.Equal(0, stub.MergeRequests);
+        Assert.Empty(jira.Posted);
+
+        (_, jira, stub) = await RunTimeoutCycleAsync(minutesInStep: 16, isReviewEnabled: _ => true, isSubTaskReviewEnabled: _ => true);
+        Assert.Equal(1, stub.MergeRequests);
+        Assert.Contains(jira.Posted, p => p.Text.Contains("timed out"));
+    }
+
+    [Fact]
+    public async Task SubTaskReviewOnWithMainReviewOffDoesNotBlock()
+    {
+        var (_, jira, stub) = await RunTimeoutCycleAsync(minutesInStep: 1, isReviewEnabled: _ => false, isSubTaskReviewEnabled: _ => true);
+
+        Assert.Equal(1, stub.MergeRequests);
+        Assert.DoesNotContain(jira.Posted, p => p.Text.Contains("timed out"));
+    }
+
+    [Fact]
+    public async Task MainTaskReviewOnBlocksRegardlessOfTheSubTaskFlag()
+    {
+        foreach (var subFlag in new[] { true, false })
+        {
+            var (_, _, stub) = await RunTimeoutCycleAsync(
+                minutesInStep: 60, baseRef: "main", isReviewEnabled: _ => true, isSubTaskReviewEnabled: _ => subFlag);
+            Assert.Equal(0, stub.MergeRequests);
+        }
+    }
+
+    [Fact]
+    public async Task SubTaskReviewSettingThrowingIsTreatedAsOff()
+    {
+        var (_, _, stub) = await RunTimeoutCycleAsync(
+            minutesInStep: 1, isReviewEnabled: _ => true,
+            isSubTaskReviewEnabled: _ => throw new InvalidOperationException("boom"));
+
+        Assert.Equal(1, stub.MergeRequests);
     }
 
     [Fact]

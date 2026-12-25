@@ -112,6 +112,7 @@ function ProjectForm({ project, saving, setSaving, onSaved, onCancel }) {
   const [websiteUrl, setWebsiteUrl] = useState(project?.websiteUrl ?? "");
   const [autoMerge, setAutoMerge] = useState(project?.autoMerge === true);
   const [reviewEnabled, setReviewEnabled] = useState(project ? project.reviewEnabled !== false : true);
+  const [subTaskReviewEnabled, setSubTaskReviewEnabled] = useState(project?.subTaskReviewEnabled === true && project.reviewEnabled !== false);
   const [error, setError] = useState(null);
 
   const originalKey = project?.projectKey;
@@ -133,9 +134,9 @@ function ProjectForm({ project, saving, setSaving, onSaved, onCancel }) {
     setError(null);
     try {
       if (project) {
-        await updateProject(project.id, key.trim(), jiraKey.trim(), url.trim(), autoMerge, websiteUrl.trim(), reviewEnabled);
+        await updateProject(project.id, key.trim(), jiraKey.trim(), url.trim(), autoMerge, websiteUrl.trim(), reviewEnabled, subTaskReviewEnabled);
       } else {
-        await createProject(key.trim(), jiraKey.trim(), url.trim(), autoMerge, websiteUrl.trim(), reviewEnabled);
+        await createProject(key.trim(), jiraKey.trim(), url.trim(), autoMerge, websiteUrl.trim(), reviewEnabled, subTaskReviewEnabled);
       }
       onSaved();
     } catch (e) {
@@ -211,9 +212,22 @@ function ProjectForm({ project, saving, setSaving, onSaved, onCancel }) {
           id="project-review-enabled-input"
           type="checkbox"
           checked={reviewEnabled}
-          onChange={(e) => setReviewEnabled(e.target.checked)}
+          onChange={(e) => {
+            setReviewEnabled(e.target.checked);
+            if (!e.target.checked) setSubTaskReviewEnabled(false);
+          }}
         />
-        GitHub review blocks merge
+        GitHub review required for automerge (main task)
+      </label>
+      <label className="flex items-center gap-1 text-xs font-semibold" htmlFor="project-subtask-review-enabled-input">
+        <input
+          id="project-subtask-review-enabled-input"
+          type="checkbox"
+          checked={subTaskReviewEnabled}
+          disabled={!reviewEnabled}
+          onChange={(e) => setSubTaskReviewEnabled(e.target.checked)}
+        />
+        GitHub review blocks merge (sub task)
       </label>
       <div className="flex gap-2">
         <button type="submit" disabled={saving} className={buttonClass}>

@@ -27,6 +27,7 @@ public sealed class ReviewCapability(
     IAgentPlanRepository? plans = null,
     Func<string, bool>? isAutoMergeEnabled = null,
     Func<string, bool>? isReviewEnabled = null,
+    Func<string, bool>? isSubTaskReviewEnabled = null,
     Func<TimeSpan>? copilotReviewTimeout = null,
     Func<DateTime>? utcNow = null) : IAgentCapability
 {
@@ -508,7 +509,6 @@ public sealed class ReviewCapability(
         ReviewGitHubClient client, StoredAgentPullRequest pullRequest, int failedCount,
         CancellationToken cancellationToken)
     {
-        var reviewEnabled = IsReviewEnabled(pullRequest.PullRequest.JiraKey);
         // Read the head before counting so the counts can be tied to the commit they were checked against.
         var projectAutoMerge = IsAutoMergeEnabled(pullRequest.PullRequest.JiraKey);
         string? checkedHead = null;
@@ -532,6 +532,9 @@ public sealed class ReviewCapability(
 
         // Sub-task pull requests are always merged when ready, whatever the project setting says.
         var autoMergeEnabled = projectAutoMerge || isSubTaskPr;
+        // Main-task pull requests follow the project's review setting; sub-task pull requests also need the sub-task setting.
+        var key = pullRequest.PullRequest.JiraKey;
+        var reviewEnabled = isSubTaskPr ? IsReviewEnabled(key) && IsSubTaskReviewEnabled(key) : IsReviewEnabled(key);
         var counts = await client.CountThreadsAsync(pullRequest, cancellationToken);
         if (counts is not { } threads)
         {
@@ -541,7 +544,9 @@ public sealed class ReviewCapability(
         var prefix = $"PR #{pullRequest.PullRequest.PullRequestNumber} ({pullRequest.PullRequest.JiraKey})";
         if (!reviewEnabled)
         {
-            Log($"{prefix}: GitHub review is turned off; review comments do not block the merge.");
+            Log(isSubTaskPr
+                ? $"{prefix}: GitHub review for sub-task pull requests is turned off; review comments do not block the merge."
+                : $"{prefix}: GitHub review is turned off; review comments do not block the merge.");
         }
 
         var reviewTimedOut = false;
@@ -722,6 +727,21 @@ public sealed class ReviewCapability(
             AgentLog.LogOutput(DFLogLevel.WARNING, Category,
                 $"{issueKey}: could not read the project's review setting; review is treated as enabled: {exception.Message}");
             return true;
+        }
+    }
+
+    /// <summary>The project's sub-task review setting; off when it is not wired or cannot be read.</summary>
+    private bool IsSubTaskReviewEnabled(string issueKey)
+    {
+        try
+        {
+            return isSubTaskReviewEnabled?.Invoke(ProjectKeyOf(issueKey)) ?? false;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"{issueKey}: could not read the project's sub-task review setting; sub-task review is treated as disabled: {exception.Message}");
+            return false;
         }
     }
 
