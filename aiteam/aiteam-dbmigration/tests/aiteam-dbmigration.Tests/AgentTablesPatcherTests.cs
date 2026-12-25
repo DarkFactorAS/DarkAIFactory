@@ -12,7 +12,7 @@ public sealed class AgentTablesPatcherTests
         Assert.True(AgentTablesPatcher.Run(patcher));
 
         Assert.Equal("AgentTables", patcher.System);
-        Assert.Equal(31, patcher.Sql.Count);
+        Assert.Equal(32, patcher.Sql.Count);
         string[] tables =
         [
             "agent_definitions", "agent_capabilities", "agent_projects",
@@ -364,6 +364,23 @@ public sealed class AgentTablesPatcherTests
         Assert.Equal(first.Numbers, second.Numbers);
         Assert.Contains("IF NOT EXISTS", first.Sql[28]);
         Assert.StartsWith("ALTER TABLE `agent_instances` MODIFY", first.Sql[29].TrimStart());
+    }
+
+    [Fact]
+    public void Patcher_AddsMergeCommitColumnsIdempotently()
+    {
+        var first = new RecordingPatcher(0);
+        var second = new RecordingPatcher(0);
+        Assert.True(AgentTablesPatcher.Run(first));
+        Assert.True(AgentTablesPatcher.Run(second));
+
+        Assert.Equal(32, first.Numbers[^1]);
+        var sql = first.Sql[^1];
+        Assert.Contains("ALTER TABLE `agent_pull_requests`", sql);
+        Assert.Contains("ADD COLUMN IF NOT EXISTS `merge_commit_sha` CHAR(40) NULL", sql);
+        Assert.Contains("ADD COLUMN IF NOT EXISTS `merge_base_ref` VARCHAR(255) NULL", sql);
+        Assert.DoesNotContain("DROP", sql);
+        Assert.Equal(first.Sql, second.Sql);
     }
 
     [Fact]
