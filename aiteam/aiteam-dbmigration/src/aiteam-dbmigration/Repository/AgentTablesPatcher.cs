@@ -451,6 +451,12 @@ public static class AgentTablesPatcher
               PRIMARY KEY (`id`),
               KEY `ix_llm_probe_requests_status_requested` (`status`, `requested_at`)
             )
+            """,
+            // DFAI-742: merge commit of a merged pull request (written by the aiagent ScrumMaster backfill, read by the dashboard). NULL until known.
+            """
+            ALTER TABLE `agent_pull_requests`
+                ADD COLUMN IF NOT EXISTS `merge_commit_sha` CHAR(40) NULL,
+                ADD COLUMN IF NOT EXISTS `merge_base_ref` VARCHAR(255) NULL
             """
         ];
 

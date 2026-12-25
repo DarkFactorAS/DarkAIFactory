@@ -314,3 +314,49 @@ test("chat links: agent, system, reply quote, collapsed preview and toggle", asy
   fireEvent.click(link);
   expect(msg.getAttribute("data-collapsed")).toBe(before);
 });
+
+const sha = "0123456789abcdef0123456789abcdef01234567";
+const pr1 = { prNumber: 5, prUrl: "https://github.com/o/r/pull/5", repositoryUrl: "https://github.com/o/r", repositoryName: "o/r", mergeCommitSha: sha, commitUrl: `https://github.com/o/r/commit/${sha}`, state: "Merged" };
+const pr2 = { prNumber: 7, prUrl: "https://github.com/o/r/pull/7", repositoryUrl: "https://github.com/o/r", repositoryName: "o/r", mergeCommitSha: null, commitUrl: null, state: "Open" };
+
+test("readOnly shows pull requests with merge commit", async () => {
+  task.pullRequests = [pr1, pr2];
+  await renderDetail({ readOnly: true });
+  const rows = screen.getAllByTestId("task-detail-pull-request");
+  expect(rows).toHaveLength(2);
+  expect(rows[0].textContent).toContain("#5");
+  expect(rows[1].textContent).toContain("#7");
+  const commit = screen.getByTestId("task-detail-merge-commit");
+  expect(commit.textContent).toBe("0123456");
+  expect(commit.getAttribute("href")).toBe(pr1.commitUrl);
+  expect(commit.getAttribute("title")).toBe(sha);
+  const repo = screen.getAllByText("o/r")[0];
+  expect(repo.getAttribute("href")).toBe("https://github.com/o/r");
+  expect(repo.getAttribute("target")).toBe("_blank");
+  const prLink = screen.getByText("#5");
+  expect(prLink.getAttribute("href")).toBe(pr1.prUrl);
+  expect(prLink.getAttribute("target")).toBe("_blank");
+});
+
+test("pull request with null links renders plain text", async () => {
+  task.pullRequests = [{ ...pr2, prUrl: null, repositoryUrl: null }];
+  await renderDetail({ readOnly: true });
+  const row = screen.getByTestId("task-detail-pull-request");
+  expect(row.querySelector("a")).toBeNull();
+  expect(row.textContent).toContain("o/r");
+  expect(row.textContent).toContain("#7");
+});
+
+test("no pull request section when empty, missing or not readOnly", async () => {
+  task.pullRequests = [];
+  const a = await renderDetail({ readOnly: true });
+  expect(screen.queryByTestId("task-detail-pull-requests")).toBeNull();
+  a.unmount();
+  delete task.pullRequests;
+  const b = await renderDetail({ readOnly: true });
+  expect(screen.queryByTestId("task-detail-pull-requests")).toBeNull();
+  b.unmount();
+  task.pullRequests = [pr1];
+  await renderDetail({ readOnly: false });
+  expect(screen.queryByTestId("task-detail-pull-requests")).toBeNull();
+});

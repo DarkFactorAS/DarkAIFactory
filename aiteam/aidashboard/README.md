@@ -342,11 +342,20 @@ an empty value restores all non-Done statuses; saving with an expired session op
 See the configuration guide for migrating existing credentials into the database.
 
 Task API (table `agent_tasks`, created only by dbmigration): `GET /api/agent-tasks[?step=&project=]` (newest first, at
-most 200, configured projects only), `GET /api/agent-tasks/{key}`, `POST /api/agent-tasks` (login; `projectKey`,
+most 200, configured projects only), `GET /api/agent-tasks/{key}` (also returns `pullRequests`, see below), `POST /api/agent-tasks` (login; `projectKey`,
 `title`, `description`, optional `step` and `mode` (`task`, the default, or `sparring`: created in `Backlog` with the
 sparring flags, see New task bar); returns 201 with the new key, e.g. `DFAI-13`, created in the initial step unless
 `step` is given) and `PUT`/`PATCH /api/agent-tasks/{key}` (login; `title`, `description`). Invalid input returns
 400, unknown keys 404.
+
+`GET /api/agent-tasks/{key}` includes `pullRequests`, ordered by PR number: `prNumber`, `prUrl`, `repositoryUrl`,
+`repositoryName`, `mergeCommitSha`, `commitUrl`, `state`. The dashboard reads them from `agent_pull_requests` (filled by
+the aiagent backfill) and never calls GitHub. A repository is a GitHub one only when its URL (trimmed, without a trailing
+`/` and `.git`) is `https://github.com/{owner}/{repo}`; otherwise `repositoryUrl`, `prUrl`, `mergeCommitSha` and
+`commitUrl` are null and `repositoryName` is the stored URL. `prUrl` is returned only when it starts with
+`{repositoryUrl}/pull/`. `mergeCommitSha` (lower case) and `commitUrl` (`{repositoryUrl}/commit/{sha}`) are set only for
+state `Merged`, merge base `main` and a 40-hex SHA; a PR merged into another branch keeps its PR link but has no SHA.
+The list is empty when there are none or when reading them fails (logged as a warning).
 
 Dashboard columns (DFAI-263): on `xl` screens the grid is `minmax(20rem,1fr) 2fr minmax(20rem,1fr)`, so the agents column and the right column both autosize (AI tasks is in the wider middle column, Completed tasks in the right column since DFAI-304, below the Jira issues panel since DFAI-306) (at least 20rem, no fixed width).
 
