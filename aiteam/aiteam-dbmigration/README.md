@@ -95,6 +95,7 @@ Existing migration systems and IDs are retained; new upgrades append patches:
 | `IntegrationSettingsReviewEnabled` | 1 | DFAI-685: seeds the global setting `settings('shared','GitHub.ReviewEnabled','true')` (`ON DUPLICATE KEY UPDATE` keeps an existing value, so an existing `false` stays; `false` = review never blocks merge); `ck_settings_scope` is unchanged |
 | `IntegrationSettingsCopilotReviewTimeout` | 1 | DFAI-749: seeds the global setting `settings('shared','GitHub.CopilotReviewTimeoutMinutes','15')` (minutes a sub-task PR may wait in InReview without any Copilot review before it is merged anyway; `0` = off; `ON DUPLICATE KEY UPDATE` keeps an existing value); `ck_settings_scope` is unchanged |
 | `ManagerProjectReviewEnabled` | 2 | DFAI-727: adds `manager_projects.review_enabled` (`BOOLEAN NOT NULL DEFAULT TRUE`, `ADD COLUMN IF NOT EXISTS`); copies the global `GitHub.ReviewEnabled` setting into every project (only a stored `false`, trimmed and case-insensitive, turns review off) and retains the global row for existing consumers; runs after `IntegrationSettingsReviewEnabled` |
+| `ManagerProjectSubTaskReviewEnabled` | 1 | DFAI-756: adds `manager_projects.subtask_review_enabled` (`BOOLEAN NOT NULL DEFAULT FALSE`, `ADD COLUMN IF NOT EXISTS`); GitHub review blocks merge for sub-task PRs only when this and `review_enabled` are on; runs after `ManagerProjectReviewEnabled` |
 
 Existing databases reuse their migration history. Already applied patches are
 skipped; configured values, mappings and plans are preserved. Back up the database

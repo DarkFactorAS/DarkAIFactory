@@ -149,7 +149,9 @@ public sealed class AiDatabasePatcherTests
                 "patch:IntegrationSettingsCopilotReviewTimeout:1", "successful",
                 "init:ManagerProjectReviewEnabled",
                 "patch:ManagerProjectReviewEnabled:1", "successful",
-                "patch:ManagerProjectReviewEnabled:2", "successful"
+                "patch:ManagerProjectReviewEnabled:2", "successful",
+                "init:ManagerProjectSubTaskReviewEnabled",
+                "patch:ManagerProjectSubTaskReviewEnabled:1", "successful"
             ]);
         }
 
