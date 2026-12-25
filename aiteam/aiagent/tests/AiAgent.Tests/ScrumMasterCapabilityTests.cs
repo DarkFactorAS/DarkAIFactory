@@ -17,6 +17,38 @@ public sealed class ScrumMasterCapabilityTests
         new(() => Config(store), new DbTaskTracker(store), prs, new FakeMerge([.. merged]),
             _ => new Uri("https://github.com/o/r"));
 
+    private sealed class BackfillRepo(bool failProjectSteps) : IAgentPullRequestRepository
+    {
+        public int BackfillAsks { get; private set; }
+        public void Record(AgentPullRequestRecord pullRequest) { }
+        public IReadOnlyList<AgentPullRequestRecord> GetForAgent(long agentId) =>
+            failProjectSteps ? throw new InvalidOperationException("project step failed") : [];
+        public IReadOnlyList<AgentPullRequestRecord> GetAll() =>
+            failProjectSteps ? throw new InvalidOperationException("project step failed") : [];
+        public IReadOnlyList<StoredAgentPullRequest> GetAllStored() =>
+            failProjectSteps ? throw new InvalidOperationException("project step failed") : [];
+        public IReadOnlyList<StoredAgentPullRequest> GetMergedWithoutSha(long afterId, int limit)
+        {
+            BackfillAsks++;
+            throw new InvalidOperationException("backfill failed");
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunsMergeCommitBackfillOncePerCycleEvenWhenStepsThrow(bool failProjectSteps)
+    {
+        var store = new InMemoryTaskStore();
+        var prs = new BackfillRepo(failProjectSteps);
+        var capability = new ScrumMasterCapability(() => Config(store), new DbTaskTracker(store), prs,
+            new FakeMerge([]), _ => new Uri("https://github.com/o/r"));
+
+        await capability.RunCycleAsync(Context("DFAI", "OTHER"), default);
+
+        Assert.Equal(1, prs.BackfillAsks);
+    }
+
     [Fact]
     public async Task ClosesInReviewTaskOnlyWhenAllPullRequestsMerged()
     {
