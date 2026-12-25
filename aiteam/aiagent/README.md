@@ -333,6 +333,12 @@ never block readiness or the automatic merge, so a pull request may merge before
 mergeable state, behind base, red builds, parent-task PRs, agent-code paths and the human-gated check still block.
 Auto merge versus Merge button still follows the project's `auto_merge` setting (sub-task PRs always auto-merge).
 
+`manager_projects.subtask_review_enabled` (per project, default off, editable only when `review_enabled` is on; an unknown
+project or a failed lookup counts as off) controls whether the review blocks the automatic merge of sub-task pull requests
+(base branch `aiagent/parent/<KEY>`). OFF: review comments and approval never block the merge of a sub-task PR. ON: the
+sub-task PR behaves as described above, and the Copilot review timeout (no review after N minutes in InReview skips the
+review requirement) applies only in this case. `review_enabled` now only governs main-task pull requests.
+
 Registered only when `GitHub.GitHubRepositoryToken` is set. For each open pull
 request in `agent_pull_requests` in the agent's projects, whichever agent opened it (so a Review-only agent fixes
 the pull requests of a Builder agent), it collects unresolved, current inline comments by `AIAGENT_REVIEWER_LOGIN`
