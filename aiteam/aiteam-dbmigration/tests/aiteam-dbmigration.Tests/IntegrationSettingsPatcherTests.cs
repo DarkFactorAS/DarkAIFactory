@@ -135,7 +135,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),
             ("IntegrationSettingsStatusOrder", 1),
             ("IntegrationSettingsStuckTask", 1), ("IntegrationSettingsStuckTask", 2),
-            ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8), ("ProjectKey", 9), ("StepEnteredAt", 1), ("StepEnteredAt", 2), ("DoneTaskWaitingSince", 1), ("TaskTemplates", 1), ("ManagerProjectWebsite", 1), ("IntegrationSettingsReviewEnabled", 1), ("IntegrationSettingsSpeechLanguage", 1), ("IntegrationSettingsSpeechLanguage", 2), ("ManagerProjectReviewEnabled", 1), ("ManagerProjectReviewEnabled", 2)]);
+            ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8), ("ProjectKey", 9), ("StepEnteredAt", 1), ("StepEnteredAt", 2), ("DoneTaskWaitingSince", 1), ("TaskTemplates", 1), ("ManagerProjectWebsite", 1), ("IntegrationSettingsReviewEnabled", 1), ("IntegrationSettingsSpeechLanguage", 1), ("IntegrationSettingsSpeechLanguage", 2), ("IntegrationSettingsCopilotReviewTimeout", 1), ("ManagerProjectReviewEnabled", 1), ("ManagerProjectReviewEnabled", 2)]);
 
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
         Assert.Empty(patcher.Executed);
@@ -300,7 +300,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),
             ("IntegrationSettingsStatusOrder", 1),
             ("IntegrationSettingsStuckTask", 1), ("IntegrationSettingsStuckTask", 2),
-            ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8), ("ProjectKey", 9), ("StepEnteredAt", 1), ("StepEnteredAt", 2), ("DoneTaskWaitingSince", 1), ("TaskTemplates", 1), ("ManagerProjectWebsite", 1), ("IntegrationSettingsReviewEnabled", 1), ("IntegrationSettingsSpeechLanguage", 1), ("IntegrationSettingsSpeechLanguage", 2), ("ManagerProjectReviewEnabled", 1), ("ManagerProjectReviewEnabled", 2)], patcher.Executed);
+            ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8), ("ProjectKey", 9), ("StepEnteredAt", 1), ("StepEnteredAt", 2), ("DoneTaskWaitingSince", 1), ("TaskTemplates", 1), ("ManagerProjectWebsite", 1), ("IntegrationSettingsReviewEnabled", 1), ("IntegrationSettingsSpeechLanguage", 1), ("IntegrationSettingsSpeechLanguage", 2), ("IntegrationSettingsCopilotReviewTimeout", 1), ("ManagerProjectReviewEnabled", 1), ("ManagerProjectReviewEnabled", 2)], patcher.Executed);
 
         patcher.Executed.Clear();
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
@@ -383,6 +383,24 @@ public sealed class IntegrationSettingsPatcherTests
     }
 
     [Fact]
+    public void CopilotReviewTimeout_SeedsFifteenAndKeepsExistingValue()
+    {
+        var patcher = new SettingsPatcherStub(0);
+        Assert.True(IntegrationSettingsPatcher.RunCopilotReviewTimeout(patcher));
+        Assert.Equal("IntegrationSettingsCopilotReviewTimeout", patcher.System);
+        Assert.Single(patcher.Sql);
+        Assert.Contains("('shared', 'GitHub.CopilotReviewTimeoutMinutes', '15')", patcher.Sql[0]);
+        Assert.Contains("ON DUPLICATE KEY UPDATE `value` = `settings`.`value`", patcher.Sql[0]);
+        Assert.DoesNotContain("ck_settings_scope", patcher.Sql[0]);
+    }
+
+    [Fact]
+    public void CopilotReviewTimeout_ReturnsFalseWhenThePatchFails()
+    {
+        Assert.False(IntegrationSettingsPatcher.RunCopilotReviewTimeout(new SettingsPatcherStub(1)));
+    }
+
+    [Fact]
     public void StatusOrder_AllowsTheName()
     {
         var patcher = new SettingsPatcherStub(0);
@@ -441,7 +459,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),
             ("IntegrationSettingsStatusOrder", 1),
             ("IntegrationSettingsStuckTask", 1), ("IntegrationSettingsStuckTask", 2),
-            ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8), ("ProjectKey", 9), ("StepEnteredAt", 1), ("StepEnteredAt", 2), ("DoneTaskWaitingSince", 1), ("TaskTemplates", 1), ("ManagerProjectWebsite", 1), ("IntegrationSettingsReviewEnabled", 1), ("IntegrationSettingsSpeechLanguage", 1), ("IntegrationSettingsSpeechLanguage", 2), ("ManagerProjectReviewEnabled", 1), ("ManagerProjectReviewEnabled", 2)], patcher.Executed);
+            ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8), ("ProjectKey", 9), ("StepEnteredAt", 1), ("StepEnteredAt", 2), ("DoneTaskWaitingSince", 1), ("TaskTemplates", 1), ("ManagerProjectWebsite", 1), ("IntegrationSettingsReviewEnabled", 1), ("IntegrationSettingsSpeechLanguage", 1), ("IntegrationSettingsSpeechLanguage", 2), ("IntegrationSettingsCopilotReviewTimeout", 1), ("ManagerProjectReviewEnabled", 1), ("ManagerProjectReviewEnabled", 2)], patcher.Executed);
         patcher.Executed.Clear();
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
         Assert.Empty(patcher.Executed);

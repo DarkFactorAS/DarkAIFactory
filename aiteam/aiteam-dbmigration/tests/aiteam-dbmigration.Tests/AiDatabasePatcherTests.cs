@@ -145,6 +145,8 @@ public sealed class AiDatabasePatcherTests
                 "init:IntegrationSettingsSpeechLanguage",
                 "patch:IntegrationSettingsSpeechLanguage:1", "successful",
                 "patch:IntegrationSettingsSpeechLanguage:2", "successful",
+                "init:IntegrationSettingsCopilotReviewTimeout",
+                "patch:IntegrationSettingsCopilotReviewTimeout:1", "successful",
                 "init:ManagerProjectReviewEnabled",
                 "patch:ManagerProjectReviewEnabled:1", "successful",
                 "patch:ManagerProjectReviewEnabled:2", "successful"
