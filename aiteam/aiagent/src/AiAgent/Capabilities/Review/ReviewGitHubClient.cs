@@ -649,6 +649,45 @@ public sealed class ReviewGitHubClient : IReviewThreadResolver, IMergeRequestGit
         }
     }
 
+    /// <summary>
+    /// True when the configured reviewer has left anything on the pull request: a review in any state, a
+    /// conversation comment or an inline review comment. Stops paging at the first match; errors propagate.
+    /// </summary>
+    public async Task<bool> HasReviewerActivityAsync(
+        StoredAgentPullRequest pullRequest, CancellationToken cancellationToken)
+    {
+        var pullPath = RestPath(pullRequest);
+        var reviewer = NormalizeBotLogin(_reviewerLogin);
+        var paths = new[]
+        {
+            $"{pullPath}/reviews",
+            pullPath.Replace("/pulls/", "/issues/", StringComparison.Ordinal) + "/comments",
+            $"{pullPath}/comments"
+        };
+
+        foreach (var path in paths)
+        {
+            for (var page = 1; ; page++)
+            {
+                var list = (await SendRestAsync(HttpMethod.Get, $"{path}?per_page={PageSize}&page={page}", null, cancellationToken))
+                    ?.AsArray() ?? [];
+                if (list.Any(item => string.Equals(
+                        NormalizeBotLogin(item?["user"]?["login"]?.GetValue<string>()), reviewer,
+                        StringComparison.OrdinalIgnoreCase)))
+                {
+                    return true;
+                }
+
+                if (list.Count < PageSize)
+                {
+                    break;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Posts a conversation comment on the pull request.</summary>
     public async Task PostPullRequestCommentAsync(
         StoredAgentPullRequest pullRequest, string body, CancellationToken cancellationToken)

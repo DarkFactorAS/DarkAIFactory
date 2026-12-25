@@ -9,6 +9,8 @@ public sealed record TrackedIssue(string Key, string Summary, string Description
     internal IReadOnlyList<JiraBlocker> Blockers { get; init; } = [];
     public string? ParentKey { get; init; }
     public string IssueTypeName { get; init; } = string.Empty;
+    /// <summary>UTC time the task entered its current step; null for rows not yet backfilled.</summary>
+    public DateTime? StepEnteredAt { get; init; }
     public string ProjectKey => TaskKeys.ProjectOf(Key);
 
     internal static TrackedIssue From(WorkTask task) =>
@@ -20,7 +22,8 @@ public sealed record TrackedIssue(string Key, string Summary, string Description
             Blockers = task.Blockers.Select(blocker =>
                 new JiraBlocker(blocker.Key, blocker.StepKey, blocker.Category)).ToArray(),
             ParentKey = task.IsSubTask ? task.ParentKey : null,
-            IssueTypeName = task.IssueType
+            IssueTypeName = task.IssueType,
+            StepEnteredAt = task.StepEnteredAt
         };
 }
 
