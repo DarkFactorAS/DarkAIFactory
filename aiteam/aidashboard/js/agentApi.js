@@ -262,6 +262,11 @@ export const getWaitingAlertMinutes = () => request("/api/settings/waiting-alert
 export const saveWaitingAlertMinutes = (waitingAlertMinutes) =>
   request("/api/settings/waiting-alert-minutes", { method: "PUT", body: JSON.stringify({ waitingAlertMinutes }) });
 
+export const getCopilotReviewTimeoutMinutes = () => request("/api/settings/copilot-review-timeout-minutes");
+
+export const saveCopilotReviewTimeoutMinutes = (copilotReviewTimeoutMinutes) =>
+  request("/api/settings/copilot-review-timeout-minutes", { method: "PUT", body: JSON.stringify({ copilotReviewTimeoutMinutes }) });
+
 export const getStuckTaskMinutes = () => request("/api/settings/stuck-task-minutes");
 
 export const saveStuckTaskMinutes = (stuckTaskMinutes) =>

@@ -89,6 +89,18 @@ public sealed class StuckTaskMinutesStore(IntegrationSettingsRepository reposito
     public void Save(int minutes) => repository.SaveDashboardStuckTaskMinutes(minutes);
 }
 
+public sealed record CopilotReviewTimeoutMinutesRequest(int? CopilotReviewTimeoutMinutes);
+
+public interface ICopilotReviewTimeoutMinutesStore
+{
+    void Save(int minutes);
+}
+
+public sealed class CopilotReviewTimeoutMinutesStore(IntegrationSettingsRepository repository) : ICopilotReviewTimeoutMinutesStore
+{
+    public void Save(int minutes) => repository.SaveCopilotReviewTimeoutMinutes(minutes);
+}
+
 public sealed record SpeechLanguageRequest(string? SpeechLanguage);
 
 public interface ISpeechLanguageStore
@@ -165,6 +177,22 @@ public static class DashboardSettingsEndpoints
 
             var store = context.RequestServices.GetRequiredService<IStuckTaskMinutesStore>();
             return PutStuckTaskMinutes(settings, store, request);
+        }).RequireAuthorization();
+        app.MapGet("/api/settings/copilot-review-timeout-minutes", GetCopilotReviewTimeoutMinutes);
+        app.MapPut("/api/settings/copilot-review-timeout-minutes", async (HttpContext context, IntegrationSettings settings) =>
+        {
+            CopilotReviewTimeoutMinutesRequest? request;
+            try
+            {
+                request = await context.Request.ReadFromJsonAsync<CopilotReviewTimeoutMinutesRequest>();
+            }
+            catch (JsonException)
+            {
+                return Results.BadRequest(new { error = "copilotReviewTimeoutMinutes must be a whole number of 0 or more." });
+            }
+
+            var store = context.RequestServices.GetRequiredService<ICopilotReviewTimeoutMinutesStore>();
+            return PutCopilotReviewTimeoutMinutes(settings, store, request);
         }).RequireAuthorization();
         app.MapGet("/api/settings/speech-language", GetSpeechLanguage);
         app.MapPut("/api/settings/speech-language", async (HttpContext context, IntegrationSettings settings) =>
@@ -268,6 +296,36 @@ public static class DashboardSettingsEndpoints
         }
 
         return Results.Ok(new { speechLanguage = canonical });
+    }
+
+    public static IResult GetCopilotReviewTimeoutMinutes(IntegrationSettings settings) =>
+        Results.Ok(new { copilotReviewTimeoutMinutes = settings.GitHub.CopilotReviewTimeoutMinutes });
+
+    public static IResult PutCopilotReviewTimeoutMinutes(
+        IntegrationSettings settings, ICopilotReviewTimeoutMinutesStore store, CopilotReviewTimeoutMinutesRequest? request)
+    {
+        if (request?.CopilotReviewTimeoutMinutes is not { } minutes || minutes < 0)
+        {
+            return Results.BadRequest(new { error = "copilotReviewTimeoutMinutes must be a whole number of 0 or more." });
+        }
+
+        lock (SaveLock)
+        {
+            try
+            {
+                store.Save(minutes);
+            }
+            catch (Exception ex)
+            {
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving copilotReviewTimeoutMinutes failed ({ex.GetType().Name}).");
+                return Results.Json(new { error = "Unable to save copilotReviewTimeoutMinutes." },
+                    statusCode: StatusCodes.Status500InternalServerError);
+            }
+
+            settings.GitHub.CopilotReviewTimeoutMinutes = minutes;
+        }
+
+        return Results.Ok(new { copilotReviewTimeoutMinutes = minutes });
     }
 
     public static IResult GetStuckTaskMinutes(IntegrationSettings settings) =>

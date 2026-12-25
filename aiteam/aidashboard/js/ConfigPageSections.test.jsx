@@ -7,6 +7,8 @@ vi.mock("./agentApi.js", () => ({
   saveWaitingAlertMinutes: vi.fn(),
   getStuckTaskMinutes: vi.fn(),
   saveStuckTaskMinutes: vi.fn(),
+  getCopilotReviewTimeoutMinutes: vi.fn(),
+  saveCopilotReviewTimeoutMinutes: vi.fn(),
   getSpeechLanguage: vi.fn(),
   saveSpeechLanguage: vi.fn(),
   saveTeamName: vi.fn(),
@@ -22,6 +24,7 @@ import { TeamNameProvider } from "./useTeamName.jsx";
 beforeEach(() => {
   api.getWaitingAlertMinutes.mockResolvedValue({ waitingAlertMinutes: 45 });
   api.getStuckTaskMinutes.mockResolvedValue({ stuckTaskMinutes: 20 });
+  api.getCopilotReviewTimeoutMinutes.mockResolvedValue({ copilotReviewTimeoutMinutes: 15 });
   api.getTeamName.mockResolvedValue({ teamName: "Team" });
 });
 afterEach(cleanup);
@@ -61,4 +64,5 @@ it("renders the editors inside the team name and alerts sections", () => {
   expect(screen.getByTestId("settings-team-name")).toBeTruthy();
   expect(screen.getByTestId("settings-waiting-alert-minutes")).toBeTruthy();
   expect(screen.getByTestId("settings-stuck-task-minutes")).toBeTruthy();
+  expect(screen.getByTestId("settings-copilot-review-timeout-minutes")).toBeTruthy();
 });
