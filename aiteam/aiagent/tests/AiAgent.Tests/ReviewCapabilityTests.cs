@@ -1107,7 +1107,8 @@ public sealed partial class ReviewCapabilityTests
     /// <summary>A pull request with a resolved thread or no threads, processed by the review cycle.</summary>
     private sealed class AutoMergeStub(
         bool queueRequired, string mergeableState = "clean", bool enqueueFails = false, bool inQueue = false,
-        bool noThreads = false, bool closerLook = false)
+        bool noThreads = false, bool closerLook = false, string baseRef = "main", bool draft = false,
+        bool reviewerActivity = false, bool redBuild = false, bool mergeFails = false, bool unresolved = false)
         : HttpMessageHandler
     {
         public int EnqueueRequests { get; private set; }
@@ -1144,16 +1145,16 @@ public sealed partial class ReviewCapabilityTests
                 {
                     json = noThreads ? """
                         {"data":{"repository":{"pullRequest":{"state":"OPEN","headRefName":"aiagent/DFAI-1",
-                        "baseRefName":"main","headRefOid":"SHA",
+                        "baseRefName":"BASE","headRefOid":"SHA",
                         "reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}}
-                        """.Replace("SHA", Sha) : """
+                        """.Replace("SHA", Sha).Replace("BASE", baseRef) : """
                         {"data":{"repository":{"pullRequest":{"state":"OPEN","headRefName":"aiagent/DFAI-1",
-                        "baseRefName":"main","headRefOid":"SHA",
+                        "baseRefName":"BASE","headRefOid":"SHA",
                         "reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
                         {"id":"t2","line":4,"isResolved":true,"isOutdated":false,
                          "comments":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
                          {"fullDatabaseId":"20","body":"note","path":"src/a.cs","author":{"login":"reviewer"}}]}}]}}}}}
-                        """.Replace("SHA", Sha);
+                        """.Replace("SHA", Sha).Replace("BASE", baseRef).Replace("\"isResolved\":true", unresolved ? "\"isResolved\":false" : "\"isResolved\":true");
                 }
             }
             else
@@ -1166,20 +1167,29 @@ public sealed partial class ReviewCapabilityTests
                 if (path.EndsWith("/merge", StringComparison.Ordinal))
                 {
                     MergeRequests++;
+                    if (mergeFails)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                        { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+                    }
                 }
 
                 json = path switch
                 {
                     "/repos/o/r/pulls/7" =>
-                        """{"draft":false,"mergeable_state":"STATE","changed_files":1,"head":{"sha":"SHA","ref":"aiagent/DFAI-1"},"base":{"ref":"main"}}"""
-                            .Replace("SHA", Sha).Replace("STATE", mergeableState),
+                        """{"draft":DRAFT,"mergeable_state":"STATE","changed_files":1,"head":{"sha":"SHA","ref":"aiagent/DFAI-1"},"base":{"ref":"BASE"}}"""
+                            .Replace("SHA", Sha).Replace("STATE", mergeableState).Replace("BASE", baseRef)
+                            .Replace("DRAFT", draft ? "true" : "false"),
                     "/repos/o/r/pulls/7/files" => "[]",
                     "/repos/o/r/pulls/7/reviews" => "[]",
                     "/repos/o/r/pulls/7/comments" => "[]",
-                    "/repos/o/r/issues/7/comments" => closerLook ? """[{"body":"Needs a closer look"}]""" : "[]",
+                    "/repos/o/r/issues/7/comments" => closerLook ? """[{"body":"Needs a closer look"}]"""
+                        : reviewerActivity ? """[{"body":"hi","user":{"login":"reviewer"}}]""" : "[]",
                     _ when path.EndsWith("/merge", StringComparison.Ordinal) => """{"merged":true,"sha":"abc"}""",
                     _ when path.Contains("/compare/", StringComparison.Ordinal) => """{"behind_by":0}""",
-                    _ when path.EndsWith("/check-runs", StringComparison.Ordinal) => """{"total_count":0,"check_runs":[]}""",
+                    _ when path.EndsWith("/check-runs", StringComparison.Ordinal) => redBuild
+                        ? """{"total_count":1,"check_runs":[{"name":"ci","status":"completed","conclusion":"failure"}]}"""
+                        : """{"total_count":0,"check_runs":[]}""",
                     _ when path.EndsWith("/status", StringComparison.Ordinal) => """{"state":"success","total_count":0}""",
                     _ => throw new InvalidOperationException($"Unexpected request path: {path}")
                 };
@@ -1188,6 +1198,156 @@ public sealed partial class ReviewCapabilityTests
             return new HttpResponseMessage(HttpStatusCode.OK)
             { Content = new StringContent(json, Encoding.UTF8, "application/json") };
         }
+    }
+
+    // ---- DFAI-754: merge a sub-task PR when Copilot's review times out ----
+
+    private static readonly DateTime TimeoutNow = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    private sealed class TimeoutJira(string status, DateTime? entered, string? parent = "DFAI-9", bool commentThrows = false)
+        : ITaskTracker
+    {
+        public List<(string Key, string Text)> Posted { get; } = [];
+        public Task AddBlockerLabelAsync(string key, string label, CancellationToken ct) => throw new NotSupportedException();
+        public Task RemoveBlockerLabelAsync(string key, string label, CancellationToken ct) => throw new NotSupportedException();
+        public Task<TrackedIssue> GetIssueAsync(string key, CancellationToken ct) =>
+            Task.FromResult(new TrackedIssue(key, "", "", status) { ParentKey = parent, StepEnteredAt = entered });
+        public Task AddLabelAsync(string key, string label, CancellationToken ct) => Task.CompletedTask;
+        public Task RemoveLabelAsync(string key, string label, CancellationToken ct) => Task.CompletedTask;
+        public Task<IReadOnlyList<TrackedIssue>> SearchAsync(TaskQuery query, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<string>> GetCommentsAsync(string key, CancellationToken ct) => throw new NotSupportedException();
+        public Task AddCommentAsync(string key, string text, CancellationToken ct)
+        {
+            if (commentThrows)
+            {
+                throw new InvalidOperationException("jira down");
+            }
+
+            Posted.Add((key, text));
+            return Task.CompletedTask;
+        }
+        public Task TransitionToAsync(string key, string status, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    private static async Task<(PrRepo Repo, TimeoutJira Jira, AutoMergeStub Stub)> RunTimeoutCycleAsync(
+        int minutesInStep = 16, int timeoutMinutes = 15, string status = "InReview", bool stepEnteredNull = false,
+        string baseRef = "aiagent/parent/DFAI-9", bool draft = false, bool reviewerActivity = false,
+        bool redBuild = false, bool mergeFails = false, bool unresolved = false, bool queue = false,
+        bool commentThrows = false, bool loaderThrows = false)
+    {
+        var repo = new PrRepo();
+        var jira = new TimeoutJira(status, stepEnteredNull ? null : TimeoutNow.AddMinutes(-minutesInStep), commentThrows: commentThrows);
+        var stub = new AutoMergeStub(
+            queue, noThreads: !unresolved, baseRef: baseRef, draft: draft, reviewerActivity: reviewerActivity,
+            redBuild: redBuild, mergeFails: mergeFails, unresolved: unresolved);
+        var capability = new ReviewCapability(
+            new ReviewOptions("t", "reviewer", 3) { ApprovalPhrase = "" }, repo, new FakeStore(),
+            new FakeGit([]), new RunnerClient(new Uri("http://runner.invalid"), new GraphQlStub()), stub,
+            createTaskTracker: () => jira, plans: new UngatedPlans(), isAutoMergeEnabled: _ => false,
+            copilotReviewTimeout: loaderThrows
+                ? () => throw new InvalidOperationException("db down")
+                : () => TimeSpan.FromMinutes(timeoutMinutes),
+            utcNow: () => TimeoutNow);
+        var context = new AgentContext(
+            new AgentDefinition(1, "a", "r", "b", "Claude", null, true, false), ["DFAI"], new NoLock());
+        await capability.RunCycleAsync(context, CancellationToken.None);
+        return (repo, jira, stub);
+    }
+
+    [Theory]
+    [InlineData(14, 0)]
+    [InlineData(15, 0)]
+    [InlineData(16, 1)]
+    public async Task ReviewTimeoutMergesOnlyAfterTheTimeout(int minutes, int merges)
+    {
+        var (repo, jira, stub) = await RunTimeoutCycleAsync(minutesInStep: minutes);
+
+        Assert.Equal(merges, stub.MergeRequests);
+        if (merges == 0)
+        {
+            Assert.Empty(jira.Posted);
+        }
+    }
+
+    [Fact]
+    public async Task ReviewTimeoutBlockedReasonBeforeTheTimeoutIsTheUsualOne()
+    {
+        var (repo, _, stub) = await RunTimeoutCycleAsync(minutesInStep: 14);
+
+        Assert.Equal(0, stub.MergeRequests);
+        Assert.Contains(repo.Blocked, b => b.Reason is null || b.Reason.Contains("no review comments and no reviewer approval"));
+    }
+
+    [Fact]
+    public async Task ReviewTimeoutPostsBothCommentsOnceAfterTheMerge()
+    {
+        var (_, jira, stub) = await RunTimeoutCycleAsync();
+
+        Assert.Equal(1, stub.MergeRequests);
+        Assert.Equal(2, jira.Posted.Count);
+        Assert.Equal("DFAI-1", jira.Posted[0].Key);
+        Assert.Contains("because the code review timed out: Copilot did not review or comment within 15 minutes", jira.Posted[0].Text);
+        Assert.Contains("was merged automatically", jira.Posted[0].Text);
+        Assert.Equal("DFAI-9", jira.Posted[1].Key);
+        Assert.Equal("Sub-task DFAI-1 (PR #7) was merged; the code review timed out after 15 minutes.", jira.Posted[1].Text);
+        Assert.DoesNotContain(jira.Posted, p => p.Text.Contains("sub-task pull request, which is merged"));
+    }
+
+    [Fact]
+    public async Task ReviewTimeoutWithMergeQueueEnqueuesAndUsesTheQueueWording()
+    {
+        var (_, jira, stub) = await RunTimeoutCycleAsync(queue: true);
+
+        Assert.Equal(1, stub.EnqueueRequests);
+        Assert.Equal(2, jira.Posted.Count);
+        Assert.Contains("was added to the merge queue automatically because the code review timed out", jira.Posted[0].Text);
+        Assert.Equal("Sub-task DFAI-1 (PR #7) was added to the merge queue; the code review timed out after 15 minutes.", jira.Posted[1].Text);
+    }
+
+    [Theory]
+    [InlineData("zero")]
+    [InlineData("notInReview")]
+    [InlineData("noStepEntered")]
+    [InlineData("notSubTask")]
+    [InlineData("activity")]
+    [InlineData("unresolved")]
+    [InlineData("red")]
+    [InlineData("draft")]
+    [InlineData("loaderThrows")]
+    public async Task ReviewTimeoutDoesNotMergeOtherwise(string scenario)
+    {
+        var (_, jira, stub) = await RunTimeoutCycleAsync(
+            timeoutMinutes: scenario == "zero" ? 0 : 15,
+            status: scenario == "notInReview" ? "InProgress" : "InReview",
+            stepEnteredNull: scenario == "noStepEntered",
+            baseRef: scenario == "notSubTask" ? "main" : "aiagent/parent/DFAI-9",
+            reviewerActivity: scenario == "activity",
+            unresolved: scenario == "unresolved",
+            redBuild: scenario == "red",
+            draft: scenario == "draft",
+            loaderThrows: scenario == "loaderThrows");
+
+        Assert.Equal(0, stub.MergeRequests);
+        Assert.Equal(0, stub.EnqueueRequests);
+        Assert.DoesNotContain(jira.Posted, p => p.Text.Contains("timed out"));
+    }
+
+    [Fact]
+    public async Task ReviewTimeoutMergeFailurePostsNoComments()
+    {
+        var (_, jira, stub) = await RunTimeoutCycleAsync(mergeFails: true);
+
+        Assert.Equal(1, stub.MergeRequests);
+        Assert.Empty(jira.Posted);
+    }
+
+    [Fact]
+    public async Task ReviewTimeoutCommentFailureDoesNotMaskTheMerge()
+    {
+        var (_, jira, stub) = await RunTimeoutCycleAsync(commentThrows: true);
+
+        Assert.Equal(1, stub.MergeRequests);
+        Assert.Empty(jira.Posted);
     }
 
     private sealed class UngatedPlans : FakePlanRepositoryBase

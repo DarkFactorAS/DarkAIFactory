@@ -138,7 +138,7 @@ WHERE client = 'shared' AND name = 'Jira.JiraBaseUrl';
 Shared settings are `Jira.JiraBaseUrl`, `Jira.JiraEmail`, `Jira.JiraApiToken`,
 `Jira.JiraStatusName` (`Selected for Development`),
 `Jira.JiraInProgressStatus` (`In Progress`), `Jira.JiraInReviewStatus` (`In Review`), `GitHub.AgentGitHubToken` (the GitHub Copilot
-credential, not a repository token). The model for each agent is the `llm_model` column of `agent_definitions`, chosen from the `llm_models`
+credential, not a repository token), `GitHub.CopilotReviewTimeoutMinutes` (default `15`; minutes a sub-task pull request may be In Review without a Copilot review or comment before the agent merges it anyway, builds permitting; `0` turns it off; editable on the dashboard Config page and read by the agent on every merge decision). The model for each agent is the `llm_model` column of `agent_definitions`, chosen from the `llm_models`
 table in the dashboard. When it is NULL the agent uses its provider's default row in `llm_models`; a default
 row with an empty model lets the CLI pick its own default. Each `llm_models` row also has a `status` (`active` or `inactive`, default `active`). Pausing is per provider (`llm_providers.paused`, Claude or Copilot): a paused provider skips new agent cycles but does not block model selection. The Claude Code CLI runs `claude -p` with its own login (`claude auth login`, stored in a Docker
 volume); `Claude.AnthropicApiKey` is an optional override.

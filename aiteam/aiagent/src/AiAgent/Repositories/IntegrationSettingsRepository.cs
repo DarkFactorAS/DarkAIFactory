@@ -58,7 +58,8 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
                 GitHubRepositoryToken = Read(client, "GitHub.GitHubRepositoryToken"),
                 AgentModel = values.TryGetValue((client, "GitHub.AgentModel"), out var agentModel)
                     ? agentModel
-                    : string.Empty
+                    : string.Empty,
+                CopilotReviewTimeoutMinutes = ParseCopilotReviewTimeoutMinutes(ReadOptional("GitHub.CopilotReviewTimeoutMinutes", string.Empty))
             },
             Claude = new ClaudeSettings
             {
@@ -73,6 +74,13 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
         RegisterSecret(settings.Claude.AnthropicApiKey);
         return settings;
     }
+
+    // Absent, non-numeric or negative values fall back to the default of 15 minutes; 0 means the timeout is off.
+    internal static int ParseCopilotReviewTimeoutMinutes(string value) =>
+        int.TryParse(value.Trim(), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var minutes) && minutes >= 0
+            ? minutes
+            : GitHubSettings.DefaultCopilotReviewTimeoutMinutes;
 
     // Consumers may trim these values before use, so register both the raw and trimmed forms.
     private static void RegisterSecret(string? secret)

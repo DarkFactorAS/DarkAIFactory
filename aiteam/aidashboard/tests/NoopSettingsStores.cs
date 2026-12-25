@@ -19,6 +19,7 @@ internal static class NoopSettingsStores
         services.TryAddSingleton<ITeamNameStore>(new TeamName());
         services.TryAddSingleton<IWaitingAlertMinutesStore>(new Minutes());
         services.TryAddSingleton<IStuckTaskMinutesStore>(new StuckMinutes());
+        services.TryAddSingleton<ICopilotReviewTimeoutMinutesStore>(new CopilotTimeout());
         services.TryAddSingleton<ISpeechLanguageStore>(new SpeechLanguage());
         return services;
     }
@@ -30,5 +31,6 @@ internal static class NoopSettingsStores
     private sealed class TeamName : ITeamNameStore { public void Save(string teamName) { } }
     private sealed class Minutes : IWaitingAlertMinutesStore { public void Save(int minutes) { } }
     private sealed class SpeechLanguage : ISpeechLanguageStore { public void Save(string language) { } }
+    private sealed class CopilotTimeout : ICopilotReviewTimeoutMinutesStore { public void Save(int minutes) { } }
     private sealed class StuckMinutes : IStuckTaskMinutesStore { public void Save(int minutes) { } }
 }

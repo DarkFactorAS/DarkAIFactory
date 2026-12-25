@@ -296,6 +296,11 @@ and Log out. The popover opens to the right of the menu (fixed position) and clo
 the field lives in the same "Alerts" section of the Config page (`js/AlertThresholdsEditor.jsx`,
 `data-testid="config-section-alerts"`), logged in only.
 
+`GET /api/settings/copilot-review-timeout-minutes` returns `{ "copilotReviewTimeoutMinutes": n }` (default 15). `PUT` (authenticated) takes
+`{ "copilotReviewTimeoutMinutes": n }`, rejects negative values or non-integers with 400, and `0` turns the timeout off. It writes only
+`settings[shared, GitHub.CopilotReviewTimeoutMinutes]`. The agent reads it on every merge decision, so no restart is needed; the field
+lives in the same "Alerts" section of the Config page (`js/AlertThresholdsEditor.jsx`), logged in only.
+
 `GET /api/settings/speech-language` returns `{ "speechLanguage": "nb-NO" }` (default `nb-NO`). `PUT` (authenticated) takes
 `{ "speechLanguage": "en-US" }`, accepts only `nb-NO` or `en-US` (case-insensitive, stored in canonical spelling), rejects
 anything else (including a missing or null value) with 400, and writes only `settings[aidashboard, Dashboard.SpeechLanguage]`.
