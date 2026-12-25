@@ -314,6 +314,13 @@ public static class CompletedTasksEndpoint
         return Results.Ok(result);
     }
 
+    private static readonly string[] IsoDateTimeFormats =
+    [
+        "yyyy-MM-dd'T'HH:mm:ssK",
+        "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK",
+        "yyyy-MM-dd'T'HH:mmK",
+    ];
+
     public static async Task<IResult> HandleDetailAsync(
         ICompletedDaySource source,
         IAgentDefinitionRepository agents,
@@ -337,8 +344,8 @@ public static class CompletedTasksEndpoint
 
             const DateTimeStyles styles = DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal;
             if (from is null || to is null
-                || !DateTimeOffset.TryParse(from, CultureInfo.InvariantCulture, styles, out fromTime)
-                || !DateTimeOffset.TryParse(to, CultureInfo.InvariantCulture, styles, out toTime))
+                || !DateTimeOffset.TryParseExact(from, IsoDateTimeFormats, CultureInfo.InvariantCulture, styles, out fromTime)
+                || !DateTimeOffset.TryParseExact(to, IsoDateTimeFormats, CultureInfo.InvariantCulture, styles, out toTime))
             {
                 return Results.BadRequest(new { error = "from and to must be ISO-8601 date-times." });
             }
