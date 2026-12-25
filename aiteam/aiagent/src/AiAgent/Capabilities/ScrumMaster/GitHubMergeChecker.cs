@@ -6,13 +6,57 @@ namespace AiAgent.Capabilities.ScrumMaster;
 public interface IPullRequestMergeChecker
 {
     Task<bool> IsMergedAsync(string token, AgentPullRequestRecord pullRequest, CancellationToken cancellationToken);
+
+    Task<PullRequestMergeCommit?> GetMergeCommitAsync(
+        string token, AgentPullRequestRecord pullRequest, CancellationToken cancellationToken) =>
+        Task.FromResult<PullRequestMergeCommit?>(null);
 }
+
+/// <summary>The merge commit SHA and base branch of a pull request.</summary>
+public sealed record PullRequestMergeCommit(string? Sha, string? BaseRef);
 
 /// <summary>Asks GitHub whether a pull request has been merged.</summary>
 public sealed class GitHubMergeChecker(HttpMessageHandler? handler = null) : IPullRequestMergeChecker
 {
     public async Task<bool> IsMergedAsync(
         string token, AgentPullRequestRecord pullRequest, CancellationToken cancellationToken)
+    {
+        using var document = await GetPullRequestAsync(token, pullRequest, false, cancellationToken);
+        return document!.RootElement.TryGetProperty("merged", out var merged) && merged.ValueKind == JsonValueKind.True;
+    }
+
+    public async Task<PullRequestMergeCommit?> GetMergeCommitAsync(
+        string token, AgentPullRequestRecord pullRequest, CancellationToken cancellationToken)
+    {
+        using var document = await GetPullRequestAsync(token, pullRequest, true, cancellationToken);
+        if (document is null)
+        {
+            return null;
+        }
+
+        var root = document.RootElement;
+        string? sha = null;
+        if (root.TryGetProperty("merge_commit_sha", out var shaElement) && shaElement.ValueKind == JsonValueKind.String)
+        {
+            var value = shaElement.GetString();
+            if (value is { Length: 40 } && value.All(Uri.IsHexDigit))
+            {
+                sha = value;
+            }
+        }
+
+        string? baseRef = null;
+        if (root.TryGetProperty("base", out var baseElement) && baseElement.ValueKind == JsonValueKind.Object &&
+            baseElement.TryGetProperty("ref", out var refElement) && refElement.ValueKind == JsonValueKind.String)
+        {
+            baseRef = refElement.GetString();
+        }
+
+        return new PullRequestMergeCommit(sha, baseRef);
+    }
+
+    private async Task<JsonDocument?> GetPullRequestAsync(
+        string token, AgentPullRequestRecord pullRequest, bool notFoundAsNull, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(token))
         {
@@ -37,6 +81,11 @@ public sealed class GitHubMergeChecker(HttpMessageHandler? handler = null) : IPu
         using var response = await httpClient.GetAsync(
             $"/repos/{Uri.EscapeDataString(parts[0])}/{Uri.EscapeDataString(name)}/pulls/{pullRequest.PullRequestNumber}",
             cancellationToken);
+        if (notFoundAsNull && response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
         if (!response.IsSuccessStatusCode)
         {
             throw new InvalidOperationException(
@@ -44,7 +93,6 @@ public sealed class GitHubMergeChecker(HttpMessageHandler? handler = null) : IPu
                 "Verify that GitHub.GitHubRepositoryToken has the Pull requests: read permission.");
         }
 
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
-        return document.RootElement.TryGetProperty("merged", out var merged) && merged.ValueKind == JsonValueKind.True;
+        return JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
     }
 }
