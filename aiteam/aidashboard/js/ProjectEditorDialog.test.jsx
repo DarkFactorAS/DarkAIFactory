@@ -49,8 +49,9 @@ test("create mode starts empty and focuses the key input", () => {
   expect(screen.getByLabelText("Jira key").value).toBe("");
   expect(screen.getByLabelText("Repository URL").value).toBe("");
   expect(screen.getByLabelText("Website URL").value).toBe("");
-  expect(screen.getByLabelText("GitHub review blocks merge").checked).toBe(true);
+  expect(screen.getByLabelText("GitHub review required for automerge (main task)").checked).toBe(true);
   expect(screen.getByLabelText("Auto merge").checked).toBe(false);
+  expect(screen.getByLabelText("GitHub review blocks merge (sub task)").checked).toBe(false);
   expect(document.activeElement).toBe(keyInput);
 });
 
@@ -62,8 +63,16 @@ test("edit mode pre-fills values", () => {
   expect(screen.getByLabelText("Repository URL").value).toBe(project.targetRepositoryUrl);
   expect(screen.getByLabelText("Website URL").value).toBe("https://example.com");
   expect(screen.getByLabelText("Auto merge").checked).toBe(true);
-  expect(screen.getByLabelText("GitHub review blocks merge").checked).toBe(false);
+  expect(screen.getByLabelText("GitHub review required for automerge (main task)").checked).toBe(false);
   expect(screen.getByRole("button", { name: "Save project" })).toBeTruthy();
+});
+
+test("sub-task checkbox is disabled when main review is off", () => {
+  render(<ProjectEditorDialog open project={project} onSaved={() => {}} onCancel={() => {}} />);
+  const sub = screen.getByLabelText("GitHub review blocks merge (sub task)");
+  expect(sub.disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText("GitHub review required for automerge (main task)"));
+  expect(sub.disabled).toBe(false);
 });
 
 test("rename warning appears only when the key changes", () => {
@@ -96,7 +105,7 @@ test("successful create calls createProject with trimmed args then onSaved", asy
   fireEvent.click(screen.getByLabelText("Auto merge"));
   fireEvent.click(screen.getByRole("button", { name: "Add project" }));
   await waitFor(() => expect(onSaved).toHaveBeenCalledWith());
-  expect(createProject).toHaveBeenCalledWith("abc", "jk", "https://github.com/o/r.git", true, "https://x.example", true);
+  expect(createProject).toHaveBeenCalledWith("abc", "jk", "https://github.com/o/r.git", true, "https://x.example", true, false);
 });
 
 test("successful edit calls updateProject with the id then onSaved", async () => {
@@ -106,7 +115,7 @@ test("successful edit calls updateProject with the id then onSaved", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Save project" }));
   await waitFor(() => expect(onSaved).toHaveBeenCalledWith());
   expect(updateProject).toHaveBeenCalledWith(
-    7, "DFAI", "JK", "https://github.com/org/repo.git", true, "https://example.com", false,
+    7, "DFAI", "JK", "https://github.com/org/repo.git", true, "https://example.com", false, false,
   );
 });
 

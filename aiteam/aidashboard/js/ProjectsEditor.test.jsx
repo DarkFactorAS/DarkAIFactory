@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({
   post: { ok: true, status: 201, json: async () => ({ key: "DFAI-9" }) },
 }));
 const projects = [
-  { id: 1, projectKey: "DFAI", jiraProjectKey: "", targetRepositoryUrl: "https://github.com/o/r.git", autoMerge: false, websiteUrl: "https://dfai.example.com" },
+  { id: 1, projectKey: "DFAI", jiraProjectKey: "", targetRepositoryUrl: "https://github.com/o/r.git", autoMerge: false, websiteUrl: "https://dfai.example.com", subTaskReviewEnabled: true },
   { id: 2, projectKey: "OPS", jiraProjectKey: "", targetRepositoryUrl: "https://github.com/o/s.git", autoMerge: false, reviewEnabled: false },
 ];
 
@@ -185,7 +185,7 @@ it("sends null when the website URL is empty", async () => {
 it("shows the review checkbox checked for a new project, sends false when toggled off and closes the dialog", async () => {
   render(<ProjectsEditor canEdit />);
   await openAdd();
-  const box = screen.getByLabelText("GitHub review blocks merge");
+  const box = screen.getByLabelText("GitHub review required for automerge (main task)");
   expect(box.checked).toBe(true);
   fireEvent.click(box);
   fireEvent.change(screen.getByLabelText("Project key"), { target: { value: "NEW" } });
@@ -199,16 +199,60 @@ it("shows the review checkbox checked for a new project, sends false when toggle
 it("reflects reviewEnabled when editing and in the list", async () => {
   render(<ProjectsEditor canEdit />);
   fireEvent.click(await screen.findByLabelText("Edit OPS"));
-  expect(screen.getByLabelText("GitHub review blocks merge").checked).toBe(false);
+  expect(screen.getByLabelText("GitHub review required for automerge (main task)").checked).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.queryByTestId("project-editor-dialog")).toBeNull();
   fireEvent.click(screen.getByTestId("add-project-tile"));
-  expect(screen.getByLabelText("GitHub review blocks merge").checked).toBe(true);
+  expect(screen.getByLabelText("GitHub review required for automerge (main task)").checked).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   fireEvent.click(screen.getByLabelText("Edit DFAI"));
-  expect(screen.getByLabelText("GitHub review blocks merge").checked).toBe(true);
-  expect(screen.getAllByText(/Review: on/)).toHaveLength(1);
-  expect(screen.getAllByText(/Review: off/)).toHaveLength(1);
+  expect(screen.getByLabelText("GitHub review required for automerge (main task)").checked).toBe(true);
+  expect(screen.getAllByText(/Review: main on · sub on/)).toHaveLength(1);
+  expect(screen.getAllByText(/Review: main off · sub off/)).toHaveLength(1);
+});
+
+const MAIN = "GitHub review required for automerge (main task)";
+const SUB = "GitHub review blocks merge (sub task)";
+
+it("sub-task checkbox defaults off, is disabled while main is off, and is cleared when main is unchecked", async () => {
+  render(<ProjectsEditor canEdit />);
+  await openAdd();
+  const sub = screen.getByLabelText(SUB);
+  expect(sub.checked).toBe(false);
+  expect(sub.disabled).toBe(false);
+  fireEvent.click(sub);
+  expect(sub.checked).toBe(true);
+  fireEvent.click(screen.getByLabelText(MAIN));
+  expect(sub.checked).toBe(false);
+  expect(sub.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("Project key"), { target: { value: "NEW" } });
+  fireEvent.change(screen.getByLabelText("Repository URL"), { target: { value: "https://github.com/o/n.git" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add project" }));
+  await waitFor(() => expect(writes("POST")).toHaveLength(1));
+  const body = JSON.parse(writes("POST")[0][1].body);
+  expect(body.reviewEnabled).toBe(false);
+  expect(body.subTaskReviewEnabled).toBe(false);
+});
+
+it("sends subTaskReviewEnabled=true when main is on and sub is checked", async () => {
+  render(<ProjectsEditor canEdit />);
+  await openAdd();
+  fireEvent.click(screen.getByLabelText(SUB));
+  fireEvent.change(screen.getByLabelText("Project key"), { target: { value: "NEW" } });
+  fireEvent.change(screen.getByLabelText("Repository URL"), { target: { value: "https://github.com/o/n.git" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add project" }));
+  await waitFor(() => expect(writes("POST")).toHaveLength(1));
+  expect(JSON.parse(writes("POST")[0][1].body).subTaskReviewEnabled).toBe(true);
+});
+
+it("editing a project with main on and sub on shows sub checked, and unchecking main sends false in PUT", async () => {
+  render(<ProjectsEditor canEdit />);
+  fireEvent.click(await screen.findByLabelText("Edit DFAI"));
+  expect(screen.getByLabelText(SUB).checked).toBe(true);
+  fireEvent.click(screen.getByLabelText(MAIN));
+  fireEvent.click(screen.getByRole("button", { name: "Save project" }));
+  await waitFor(() => expect(writes("PUT")).toHaveLength(1));
+  expect(JSON.parse(writes("PUT")[0][1].body).subTaskReviewEnabled).toBe(false);
 });
 
 it("allows editing the key and warns only when it changes", async () => {
