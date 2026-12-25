@@ -48,6 +48,21 @@ public interface IAgentPullRequestRepository
     void SetAutoMergeBlocked(long id, string? reason)
     {
     }
+
+    /// <summary>
+    /// Merged rows on github.com without a merge commit, with id greater than <paramref name="afterId"/>, oldest
+    /// (lowest id) first, at most <paramref name="limit"/> rows.
+    /// </summary>
+    IReadOnlyList<StoredAgentPullRequest> GetMergedWithoutSha(long afterId, int limit) =>
+        throw new NotSupportedException($"{GetType().Name} does not expose merge commits.");
+
+    /// <summary>
+    /// Stores the merge commit and base branch of a merged pull request. A stored SHA is never overwritten. The
+    /// default does nothing.
+    /// </summary>
+    void SetMergeCommit(long id, string sha, string? baseRef)
+    {
+    }
 }
 
 /// <summary>
@@ -144,6 +159,47 @@ public sealed class AgentPullRequestRepository(IDbConnectionFactory connectionFa
         if (reason is not null)
         {
             command.AddParameter("@reason", reason);
+        }
+
+        command.AddParameter("@id", id);
+        command.ExecuteNonQuery();
+    }
+
+    public const int MaxMergeBaseRefLength = 255;
+
+    public IReadOnlyList<StoredAgentPullRequest> GetMergedWithoutSha(long afterId, int limit)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
+
+        using var command = connectionFactory.CreateCommand(
+            SelectColumns + "WHERE `state` = 'Merged' AND `merge_commit_sha` IS NULL " +
+            "AND `repository_url` LIKE 'https://github.com/%' AND `id` > @after_id ORDER BY `id` LIMIT @limit");
+        command.AddParameter("@after_id", afterId);
+        command.AddParameter("@limit", limit);
+        return ReadStored(command);
+    }
+
+    public void SetMergeCommit(long id, string sha, string? baseRef)
+    {
+        if (sha is not { Length: 40 } || !sha.All(char.IsAsciiHexDigit))
+        {
+            throw new ArgumentException("The merge commit SHA must be 40 hexadecimal characters.", nameof(sha));
+        }
+
+        if (baseRef is { Length: > MaxMergeBaseRefLength })
+        {
+            baseRef = baseRef[..MaxMergeBaseRefLength];
+        }
+
+        using var command = connectionFactory.CreateCommand(baseRef is null
+            ? "UPDATE `agent_pull_requests` SET `merge_commit_sha` = @sha, `merge_base_ref` = NULL " +
+              "WHERE `id` = @id AND `merge_commit_sha` IS NULL"
+            : "UPDATE `agent_pull_requests` SET `merge_commit_sha` = @sha, `merge_base_ref` = @base_ref " +
+              "WHERE `id` = @id AND `merge_commit_sha` IS NULL");
+        command.AddParameter("@sha", sha.ToLowerInvariant());
+        if (baseRef is not null)
+        {
+            command.AddParameter("@base_ref", baseRef);
         }
 
         command.AddParameter("@id", id);
