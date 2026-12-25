@@ -309,6 +309,18 @@ public static class IntegrationSettingsPatcher
         return patcher.Successful();
     }
 
+    // DFAI-749: GitHub.CopilotReviewTimeoutMinutes (global; minutes a sub-task PR may wait in InReview without any Copilot review before it is merged anyway; 0 = off; default 15).
+    public static bool RunCopilotReviewTimeout(IDBPatcher patcher)
+    {
+        const string system = "IntegrationSettingsCopilotReviewTimeout";
+        patcher.Init(system);
+        patcher.Patch(system, 1,
+            """
+            INSERT INTO `settings` (`client`, `name`, `value`) VALUES ('shared', 'GitHub.CopilotReviewTimeoutMinutes', '15') ON DUPLICATE KEY UPDATE `value` = `settings`.`value`
+            """);
+        return patcher.Successful();
+    }
+
     // DFAI-701: Dashboard.SpeechLanguage (BCP 47 Web Speech language for the mic; nb-NO or en-US; default nb-NO). Runs after RunStuckTaskMinutes, which owns the previous ck_settings_scope constraint.
     public static bool RunSpeechLanguage(IDBPatcher patcher)
     {
