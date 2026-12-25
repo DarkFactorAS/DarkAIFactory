@@ -102,6 +102,7 @@ public class AiDatabasePatcher : StartupDatabasePatcher
             && IntegrationSettingsPatcher.RunReviewEnabled(_dbPatcher)
             && IntegrationSettingsPatcher.RunSpeechLanguage(_dbPatcher)
             && IntegrationSettingsPatcher.RunCopilotReviewTimeout(_dbPatcher)
-            && ManagerProjectReviewEnabledPatcher.Run(_dbPatcher);
+            && ManagerProjectReviewEnabledPatcher.Run(_dbPatcher)
+            && ManagerProjectSubTaskReviewEnabledPatcher.Run(_dbPatcher);
     }
 }
