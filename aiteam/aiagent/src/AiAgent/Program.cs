@@ -191,6 +191,12 @@ else
             .Select(project => project.ProjectKey)
             .ToHashSet(StringComparer.OrdinalIgnoreCase),
         TimeSpan.FromSeconds(Math.Max(1, pollSeconds)));
+    var subTaskReviewEnabledKeys = new CachedAutoMergeKeys(
+        () => new ManagerProjectRepository(connectionFactory).GetProjects()
+            .Where(project => project.ReviewEnabled && project.SubTaskReviewEnabled)
+            .Select(project => project.ProjectKey)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase),
+        TimeSpan.FromSeconds(Math.Max(1, pollSeconds)));
     capabilities = capabilities.Append(new ReviewCapability(
         gitHubOptions,
         new AgentPullRequestRepository(connectionFactory),
@@ -202,6 +208,7 @@ else
         plans: new AgentPlanRepository(connectionFactory),
         isAutoMergeEnabled: key => autoMergeKeys.Get().Contains(key),
         isReviewEnabled: key => !reviewDisabledKeys.Get().Contains(key),
+        isSubTaskReviewEnabled: key => subTaskReviewEnabledKeys.Get().Contains(key),
         copilotReviewTimeout: () => TimeSpan.FromMinutes(
             new IntegrationSettingsRepository(connectionFactory).Load("aiagent", pollSeconds).GitHub.CopilotReviewTimeoutMinutes)));
     capabilities = capabilities.Append(new MergeCapability(
