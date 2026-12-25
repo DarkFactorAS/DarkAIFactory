@@ -413,7 +413,116 @@ public sealed class CompletedTasksTests
         public Task<IReadOnlyList<DayMasterTask>> GetMastersCompletedOnAsync(
             IReadOnlyCollection<string> projectKeys, DateOnly day, CancellationToken cancellationToken) =>
             Task.FromResult(masters);
+
+        public Task<IReadOnlyList<DayMasterTask>> GetMastersCompletedBetweenAsync(
+            IReadOnlyCollection<string> projectKeys, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<DayMasterTask>>(masters
+                .Where(m => m.CompletedAt is { } at && from <= at && at < to).ToList());
     }
+
+    private static Task<IResult> Range(ICompletedDaySource source, FakeTasks tasks, string? from, string? to,
+        string? day = null, int? offset = null) =>
+        CompletedTasksEndpoint.HandleDetailAsync(source, new FakeAgents("DFAI"), tasks, CancellationToken.None,
+            day, offset, null, from, to);
+
+    private static int StatusOf(IResult result) => Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode!.Value;
+
+    private static (InMemoryTaskStore Store, FakeTasks Tasks, string Master, string Sub, string Solo) SeedRangeStore()
+    {
+        var store = new InMemoryTaskStore();
+        var master = store.Create(new NewWorkTask("DFAI", "Master", "", TaskFlowSteps.InProgress));
+        var sub = store.Create(new NewWorkTask("DFAI", "Sub", "", TaskFlowSteps.InProgress, TaskIssueTypes.SubTask, master.Key));
+        var solo = store.Create(new NewWorkTask("DFAI", "Solo", "", TaskFlowSteps.InProgress));
+        store.MoveTo(sub.Key, TaskFlowSteps.Done);
+        store.MoveTo(master.Key, TaskFlowSteps.Done);
+        store.MoveTo(solo.Key, TaskFlowSteps.Done);
+        var tasks = new FakeTasks([Totals(sub.Key, 2m, 2000), Totals(solo.Key, 1m, 100)]);
+        return (store, tasks, master.Key, sub.Key, solo.Key);
+    }
+
+    private static async Task AssertRangeMatchesDays(DateTimeOffset from, DateTimeOffset to)
+    {
+        var (store, tasks, _, _, _) = SeedRangeStore();
+        var source = new TaskDoneSource(store);
+        var range = Assert.IsType<Ok<List<CompletedDayMasterDto>>>(
+            await Range(source, tasks, from.ToString("o"), to.ToString("o"))).Value!;
+        var combined = new List<CompletedDayMasterDto>();
+        for (var d = from; d < to; d = d.AddDays(1))
+        {
+            combined.AddRange(Assert.IsType<Ok<List<CompletedDayMasterDto>>>(
+                await Range(source, tasks, null, null, DateOnly.FromDateTime(d.UtcDateTime).ToString("yyyy-MM-dd"), 0)).Value!);
+        }
+
+        Assert.Equal(2, range.Count);
+        Assert.Equal(combined.Select(m => m.Key).Order(), range.Select(m => m.Key).Order());
+        Assert.Equal(combined.Sum(m => m.CostUsd), range.Sum(m => m.CostUsd));
+        Assert.Equal(combined.Sum(m => m.AiDurationMs), range.Sum(m => m.AiDurationMs));
+    }
+
+    [Fact]
+    public async Task Detail_range_of_seven_days_matches_single_days()
+    {
+        await AssertRangeMatchesDays(
+            new DateTimeOffset(2025, 12, 29, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 1, 5, 0, 0, 0, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task Detail_range_of_calendar_month_matches_single_days()
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        await AssertRangeMatchesDays(start, start.AddMonths(1));
+    }
+
+    [Fact]
+    public async Task Detail_range_master_without_own_totals_uses_subtask_totals()
+    {
+        var (store, tasks, master, _, _) = SeedRangeStore();
+
+        var list = Assert.IsType<Ok<List<CompletedDayMasterDto>>>(
+            await Range(new TaskDoneSource(store), tasks, "2025-12-31T00:00:00Z", "2026-01-02T00:00:00Z")).Value!;
+
+        var dto = list.Single(m => m.Key == master);
+        Assert.Equal(2m, dto.CostUsd);
+        Assert.Equal(2000, dto.AiDurationMs);
+    }
+
+    [Fact]
+    public async Task Detail_range_does_not_list_subtasks_whose_master_is_outside()
+    {
+        var (store, tasks, _, _, _) = SeedRangeStore();
+        var source = new TaskDoneSource(store);
+        var sub = store.Search(new TaskQuery(["DFAI"])).Single(t => t.IsSubTask);
+        var master = store.Search(new TaskQuery(["DFAI"])).Single(t => t.Key == sub.ParentKey);
+        var subAt = new DateTimeOffset(DateTime.SpecifyKind(sub.CompletedAt!.Value, DateTimeKind.Utc));
+        var masterAt = new DateTimeOffset(DateTime.SpecifyKind(master.CompletedAt!.Value, DateTimeKind.Utc));
+        Assert.True(subAt < masterAt);
+
+        // Window ends between the sub-task's and the master's completion.
+        var masters = await source.GetMastersCompletedBetweenAsync(
+            ["DFAI"], subAt.AddHours(-1), subAt.AddMilliseconds(500), CancellationToken.None);
+
+        Assert.Empty(masters);
+    }
+
+    [Fact]
+    public async Task Detail_range_of_33_days_returns_400() =>
+        Assert.Equal(400, StatusOf(await Range(new FakeDay([]), new FakeTasks(), "2026-01-01T00:00:00Z", "2026-02-03T00:00:00Z")));
+
+    [Fact]
+    public async Task Detail_day_with_range_returns_400() =>
+        Assert.Equal(400, StatusOf(await Range(new FakeDay([]), new FakeTasks(), "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z", "2026-01-01")));
+
+    [Fact]
+    public async Task Detail_range_to_not_after_from_returns_400() =>
+        Assert.Equal(400, StatusOf(await Range(new FakeDay([]), new FakeTasks(), "2026-01-02T00:00:00Z", "2026-01-02T00:00:00Z")));
+
+    [Fact]
+    public async Task Detail_range_with_only_from_returns_400() =>
+        Assert.Equal(400, StatusOf(await Range(new FakeDay([]), new FakeTasks(), "2026-01-01T00:00:00Z", null)));
+
+    [Fact]
+    public async Task Detail_range_with_offset_returns_400() =>
+        Assert.Equal(400, StatusOf(await Range(new FakeDay([]), new FakeTasks(), "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z", null, 60)));
 
     private static Task<IResult> Detail(ICompletedDaySource source, FakeTasks tasks, string? day) =>
         CompletedTasksEndpoint.HandleDetailAsync(source, new FakeAgents("DFAI"), tasks, CancellationToken.None, day);

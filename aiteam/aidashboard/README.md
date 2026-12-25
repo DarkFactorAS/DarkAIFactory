@@ -616,9 +616,10 @@ The view shows a vertical bar chart of tasks completed per local day for the las
 A toggle button next to the heading (its label and tooltip name the next view) cycles days → weeks → months → days (not persisted, resets to days on reload):
 the week view shows the last 7 ISO weeks (Monday start) labelled with week numbers, the month view the last 7 months labelled with the month's first letter;
 the current week/month keeps the bold blue underlined label but has no `aria-current`. Changing view closes an open list.
-The "All tasks" button and overlay exist in day view only. Day view refreshes on the 30 s poll, week and month views every 5 minutes.
-Each bar has a tooltip with the AI time, cost and task count. Clicking a bar opens a list of that bucket's tasks (key plus the title on the same line, capped to 20 characters with `…`, full title on hover), which can be closed
-with "×". Clicking a key opens the read-only task details dialog (`js/TaskDetail.jsx` with `readOnly`): title, description, status, Jira link
+Day view refreshes on the 30 s poll, week and month views every 5 minutes.
+Each bar has a tooltip with the AI time, cost and task count. Clicking a bar in the day, week or month view shows only the bar's label, "×" and an "All tasks" link (DFAI-755); "×" closes it.
+The link opens the master-task pop-up for that day, week or month, with the same columns and sorting in every view. Bars and the header total still count all Done tasks, sub-tasks included.
+In the pop-up, clicking a key opens the read-only task details dialog (`js/TaskDetail.jsx` with `readOnly`): title, description, status, Jira link
 and conversation. No Edit, Move to, Start, merge/approve, comment input or other mutating control is shown, even when logged in; it only calls GET endpoints. Esc, ×, or a backdrop click closes it.
 The "Completed tasks" section sits in the right column (below the Jira issues panel) and refreshes as described above.
 
@@ -628,6 +629,17 @@ ordered by completion time, newest first (`completedAt`, ISO-8601 UTC; masters w
 completion day. A master's `costUsd` and `aiDurationMs` are rolled up: the sum of its own runs and all its subtasks' values (`null` when none reported one;
 a subtask without runs has `null`). Optional `utcOffsetMinutes` (-840..840, minutes east of UTC) selects the client's local calendar day.
 An invalid or missing `day` (not `yyyy-MM-dd`) or an out-of-range `utcOffsetMinutes` returns 400 with `{"error": ...}`; failures return 500 with a generic message.
+
+Instead of `day`, the endpoint accepts a time range with the parameters `from` and `to` (DFAI-755): UTC ISO-8601 instants, `from` included and `to` excluded.
+The range may be at most 32 days. `from`/`to` cannot be combined with `day` or `utcOffsetMinutes`. The response format is the same as for `day`:
+master tasks only, newest first, with the cost and AI time of their sub-tasks summed into the master. `day` and `utcOffsetMinutes` keep working as before.
+It returns 400 with `{"error": ...}` when:
+
+- both `day` and `from`/`to` are given,
+- only one of `from` and `to` is given,
+- `to` is not after `from` (`to <= from`),
+- the range is longer than 32 days, or
+- `utcOffsetMinutes` is used together with `from`/`to`.
 
 Selection and field semantics:
 

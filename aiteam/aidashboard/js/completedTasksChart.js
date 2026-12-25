@@ -135,6 +135,22 @@ export function bucketByLocalMonth(tasks, now = new Date()) {
   return fillBuckets(tasks, buckets, toMonthKey);
 }
 
+/**
+ * Half-open range [from, to) of a bucket as UTC ISO strings, derived from the
+ * bucket's local start date with local date arithmetic (DST safe).
+ */
+export function bucketRange(mode, bucket) {
+  const y = bucket.date.getFullYear();
+  const m = bucket.date.getMonth();
+  const d = bucket.date.getDate();
+  let to;
+  if (mode === "months") to = new Date(y, m + 1, 1);
+  else if (mode === "weeks") to = new Date(y, m, d + 7);
+  else to = new Date(y, m, d + 1);
+  const from = mode === "months" ? new Date(y, m, 1) : new Date(y, m, d);
+  return { from: from.toISOString(), to: to.toISOString() };
+}
+
 const TITLE_MAX = 20;
 
 /** Caps a task title to `max` characters (including the trailing ellipsis). */
