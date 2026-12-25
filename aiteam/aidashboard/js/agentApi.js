@@ -281,16 +281,16 @@ export const PROJECTS_CHANGED_EVENT = "aidashboard:projects-changed";
 
 export const getProjects = () => request("/api/settings/projects");
 
-export const createProject = (projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge = false, websiteUrl = "", reviewEnabled = true) =>
+export const createProject = (projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge = false, websiteUrl = "", reviewEnabled = true, subTaskReviewEnabled = false) =>
   request("/api/settings/projects", {
     method: "POST",
-    body: JSON.stringify({ projectKey, jiraProjectKey: jiraProjectKey || null, targetRepositoryUrl, autoMerge, websiteUrl: websiteUrl || null, reviewEnabled }),
+    body: JSON.stringify({ projectKey, jiraProjectKey: jiraProjectKey || null, targetRepositoryUrl, autoMerge, websiteUrl: websiteUrl || null, reviewEnabled, subTaskReviewEnabled }),
   });
 
-export const updateProject = (id, projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge = false, websiteUrl = "", reviewEnabled = true) =>
+export const updateProject = (id, projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge = false, websiteUrl = "", reviewEnabled = true, subTaskReviewEnabled = false) =>
   request(`/api/settings/projects/${id}`, {
     method: "PUT",
-    body: JSON.stringify({ projectKey, jiraProjectKey: jiraProjectKey || null, targetRepositoryUrl, autoMerge, websiteUrl: websiteUrl || null, reviewEnabled }),
+    body: JSON.stringify({ projectKey, jiraProjectKey: jiraProjectKey || null, targetRepositoryUrl, autoMerge, websiteUrl: websiteUrl || null, reviewEnabled, subTaskReviewEnabled }),
   });
 
 // DELETE answers 204 (no body), which the shared request() helper cannot parse.

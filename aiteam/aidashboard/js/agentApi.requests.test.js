@@ -114,6 +114,17 @@ test("createProject and updateProject send reviewEnabled (default true)", async 
   expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).reviewEnabled).toBe(false);
 });
 
+test("createProject and updateProject send subTaskReviewEnabled (default false)", async () => {
+  await api.createProject("A", "", "https://x/r.git");
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).subTaskReviewEnabled).toBe(false);
+  await api.createProject("A", "", "https://x/r.git", false, "", true, true);
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).subTaskReviewEnabled).toBe(true);
+  await api.updateProject(2, "A", "", "https://x/r.git");
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).subTaskReviewEnabled).toBe(false);
+  await api.updateProject(2, "A", "", "https://x/r.git", false, "", true, true);
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).subTaskReviewEnabled).toBe(true);
+});
+
 test("listAgents and listAgentMetrics", async () => {
   fetchMock.mockResolvedValueOnce({ ok: true, headers: { get: () => "Thu, 01 Jan 2026 12:00:00 GMT" }, json: async () => [{ id: 1 }] });
   expect(await api.listAgents()).toEqual({ agents: [{ id: 1 }], nowMs: NOW });
