@@ -3,12 +3,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("./auth.jsx", () => ({ apiFetch: (...a) => fetch(...a) }));
-vi.mock("./TaskDetail.jsx", () => ({ default: ({ taskKey, onClose, onOpenTask }) => (
-  <div data-testid="detail">{taskKey}<button onClick={onClose}>closeDetail</button><button onClick={() => onOpenTask("X-9")}>other</button></div>
-) }));
-vi.mock("./CompletedDayOverlay.jsx", () => ({ default: ({ day, onClose }) => <div data-testid="overlay">{day}<button onClick={onClose}>closeOverlay</button></div> }));
+vi.mock("./CompletedDayOverlay.jsx", () => ({ default: ({ from, to, label, onClose }) => <div data-testid="overlay" data-from={from} data-to={to} data-label={label}><button onClick={onClose}>closeOverlay</button></div> }));
 const selection = vi.hoisted(() => ({ value: { isSelected: () => true, selected: [] } }));
 vi.mock("./useProjectSelection.jsx", () => ({ useProjectSelection: () => selection.value }));
+import { bucketRange } from "./completedTasksChart.js";
 import CompletedTasks from "./CompletedTasks.jsx";
 import { POLL_INTERVAL_MS } from "./agentApi.js";
 
@@ -25,7 +23,7 @@ afterEach(() => {
 
 const ok = (body) => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => body });
 
-test("shows chart, selects today, lists tasks and opens detail and overlay", async () => {
+test("shows chart, selects today, shows only the All tasks link and opens the overlay", async () => {
   selection.value = { isSelected: (k) => k !== "HID", selected: ["DF", "HID"] };
   fetchMock.mockResolvedValue(
     ok([
@@ -44,27 +42,28 @@ test("shows chart, selects today, lists tasks and opens detail and overlay", asy
   expect(todayBar.title).toContain("Cost: $1.50");
   expect(bars.some((b) => b.title.includes("AI time: N/A"))).toBe(true);
   fireEvent.click(todayBar);
-  expect(screen.getAllByTestId("completed-task-row")).toHaveLength(2);
-  fireEvent.click(screen.getAllByTestId("completed-task-key")[0]);
-  expect(screen.getByTestId("detail")).toBeTruthy();
-  fireEvent.click(screen.getByText("other"));
-  expect(screen.getByTestId("detail").textContent).toContain("X-9");
-  fireEvent.click(screen.getByText("closeDetail"));
-  expect(screen.queryByTestId("detail")).toBeNull();
+  expect(screen.getByTestId("completed-day-panel")).toBeTruthy();
+  expect(screen.queryByTestId("completed-tasks-list")).toBeNull();
+  expect(screen.queryAllByTestId("completed-task-row")).toHaveLength(0);
   fireEvent.click(screen.getByTestId("completed-day-all-tasks"));
-  expect(screen.getByTestId("overlay")).toBeTruthy();
+  const overlay = screen.getByTestId("overlay");
+  const today = new Date();
+  const expected = bucketRange("days", { date: new Date(today.getFullYear(), today.getMonth(), today.getDate()) });
+  expect(overlay.getAttribute("data-from")).toBe(expected.from);
+  expect(overlay.getAttribute("data-to")).toBe(expected.to);
   fireEvent.click(screen.getByText("closeOverlay"));
   expect(screen.queryByTestId("overlay")).toBeNull();
   fireEvent.click(screen.getByTestId("completed-day-close"));
   expect(screen.queryByTestId("completed-day-panel")).toBeNull();
 });
 
-test("empty day shows no tasks", async () => {
+test("empty day still shows the panel with the All tasks link", async () => {
   fetchMock.mockResolvedValue(ok([]));
   render(<CompletedTasks />);
   await screen.findByTestId("completed-chart");
   fireEvent.click(screen.getAllByTestId("completed-day-bar")[0]);
-  expect(screen.getByText("No tasks")).toBeTruthy();
+  expect(screen.getByTestId("completed-day-all-tasks")).toBeTruthy();
+  expect(screen.queryByText("No tasks")).toBeNull();
 });
 
 test("shows an error", async () => {
@@ -107,29 +106,42 @@ test("toggle cycles days, weeks, months, days and keeps projects", async () => {
   expect(lastUrl()).toContain("&projects=DF");
 });
 
-test("changing mode closes the panel; week and month panels have no All tasks", async () => {
-  fetchMock.mockResolvedValue(ok([{ key: "DF-1", summary: "First", completedAt: new Date().toISOString() }]));
+test("changing mode closes the panel; week and month panels have an All tasks link with the right range", async () => {
+  fetchMock.mockResolvedValue(ok([
+    { key: "DF-1", summary: "First", completedAt: new Date().toISOString() },
+    { key: "DF-1-1", summary: "Sub", completedAt: new Date().toISOString() },
+  ]));
   render(<CompletedTasks />);
   await screen.findByTestId("completed-chart");
   fireEvent.click(screen.getAllByTestId("completed-day-bar").at(-1));
-  expect(screen.getByTestId("completed-day-all-tasks")).toBeTruthy();
   fireEvent.click(screen.getByTestId("completed-day-all-tasks"));
   expect(screen.getByTestId("overlay")).toBeTruthy();
   fireEvent.click(toggle());
   expect(screen.queryByTestId("completed-day-panel")).toBeNull();
   expect(screen.queryByTestId("overlay")).toBeNull();
 
+  const now = new Date();
   await waitFor(() => expect(screen.getAllByTestId("completed-day-bar").at(-1).getAttribute("aria-label")).toContain("(this week)"));
+  expect(screen.getByTestId("completed-tasks-count").textContent).toBe("(2)");
   fireEvent.click(screen.getAllByTestId("completed-day-bar").at(-1));
-  expect(screen.getByRole("heading", { level: 3 }).textContent).toMatch(/^Week \d+, \d{4}$/);
-  expect(screen.getAllByTestId("completed-task-row")).toHaveLength(1);
-  expect(screen.queryByTestId("completed-day-all-tasks")).toBeNull();
+  const weekLabel = screen.getByRole("heading", { level: 3 }).textContent;
+  expect(weekLabel).toMatch(/^Week \d+, \d{4}$/);
+  expect(screen.queryAllByTestId("completed-task-row")).toHaveLength(0);
+  fireEvent.click(screen.getByTestId("completed-day-all-tasks"));
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  let overlay = screen.getByTestId("overlay");
+  expect(overlay.getAttribute("data-label")).toBe(weekLabel);
+  expect(overlay.getAttribute("data-from")).toBe(monday.toISOString());
+  expect(overlay.getAttribute("data-to")).toBe(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 7).toISOString());
 
   fireEvent.click(toggle());
   await waitFor(() => expect(screen.getAllByTestId("completed-day-bar").at(-1).getAttribute("aria-label")).toContain("(this month)"));
   fireEvent.click(screen.getAllByTestId("completed-day-bar").at(-1));
   expect(screen.getByRole("heading", { level: 3 }).textContent).toBe(currentMonthLabel());
-  expect(screen.queryByTestId("completed-day-all-tasks")).toBeNull();
+  fireEvent.click(screen.getByTestId("completed-day-all-tasks"));
+  overlay = screen.getByTestId("overlay");
+  expect(overlay.getAttribute("data-from")).toBe(new Date(now.getFullYear(), now.getMonth(), 1).toISOString());
+  expect(overlay.getAttribute("data-to")).toBe(new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString());
 });
 
 test("day mode polls every 30 s, week mode every 5 minutes", async () => {

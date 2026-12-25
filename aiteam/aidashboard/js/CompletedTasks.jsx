@@ -2,11 +2,10 @@ import { useMemo, useState } from "react";
 import useApiData from "./useApiData.js";
 import { POLL_INTERVAL_MS } from "./agentApi.js";
 import { formatCost, formatDuration } from "./AgentMetrics.jsx";
-import TaskDetail from "./TaskDetail.jsx";
 import CompletedDayOverlay from "./CompletedDayOverlay.jsx";
 import { jiraProjectOf } from "./JiraIssues.jsx";
 import { useProjectSelection } from "./useProjectSelection.jsx";
-import { bucketByIsoWeek, bucketByLocalDay, bucketByLocalMonth, truncateTitle } from "./completedTasksChart.js";
+import { bucketByIsoWeek, bucketByLocalDay, bucketByLocalMonth, bucketRange } from "./completedTasksChart.js";
 
 const CHART_HEIGHT_PX = 96;
 const MIN_BAR_PX = 4;
@@ -59,12 +58,11 @@ function barTooltip(bucket) {
 }
 
 // Completed AI tasks as a bar chart of the last 7 local days, ISO weeks (Monday start) or months; a toggle
-// button cycles days -> weeks -> months. Selecting a bar lists its task keys; "All tasks" is day view only.
+// button cycles days -> weeks -> months. Selecting a bar shows an "All tasks" link in every view.
 // Public and read-only, so it renders for logged-out users too.
 export default function CompletedTasks() {
   const [mode, setMode] = useState("days");
   const [selectedDayKey, setSelectedDayKey] = useState(null);
-  const [detailKey, setDetailKey] = useState(null);
   const [overlayOpen, setOverlayOpen] = useState(false);
   const { isSelected, selected } = useProjectSelection();
   // Ask the server for the selected projects before loading completed tasks.
@@ -161,16 +159,14 @@ export default function CompletedTasks() {
       )}
       {buckets && !error && selectedBucket && (
         <div data-testid="completed-day-panel" className="mt-4 border-t border-slate-200 pt-3 dark:border-slate-700">
-          {isDays && (
-            <button
-              type="button"
-              data-testid="completed-day-all-tasks"
-              onClick={() => setOverlayOpen(true)}
-              className="mb-2 text-sm text-blue-600 underline hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
-            >
-              All tasks
-            </button>
-          )}
+          <button
+            type="button"
+            data-testid="completed-day-all-tasks"
+            onClick={() => setOverlayOpen(true)}
+            className="mb-2 text-sm text-blue-600 underline hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
+          >
+            All tasks
+          </button>
           <div className="mb-2 flex items-center justify-between gap-2">
             <h3 className="text-sm font-semibold">{selectedBucket.label}</h3>
             <button
@@ -183,33 +179,11 @@ export default function CompletedTasks() {
               ×
             </button>
           </div>
-          {selectedBucket.tasks.length === 0 ? (
-            <p className="text-sm text-slate-500 dark:text-slate-400">No tasks</p>
-          ) : (
-            <ul data-testid="completed-tasks-list" className="divide-y divide-slate-200 dark:divide-slate-700">
-              {selectedBucket.tasks.map((task) => (
-                <li key={task.key} data-testid="completed-task-row" className="flex min-w-0 items-baseline gap-2 whitespace-nowrap py-2 text-sm">
-                  <button
-                    type="button"
-                    data-testid="completed-task-key"
-                    onClick={() => setDetailKey(task.key)}
-                    className="font-semibold text-blue-600 underline hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
-                  >
-                    {task.key}
-                  </button>
-                  <span data-testid="completed-task-title" title={task.summary ?? ""} className="text-slate-700 dark:text-slate-200">
-                    {truncateTitle(task.summary)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
         </div>
       )}
-      {isDays && overlayOpen && selectedBucket && (
-        <CompletedDayOverlay day={selectedBucket.dateKey} projects={selected} onClose={() => setOverlayOpen(false)} />
+      {overlayOpen && selectedBucket && (
+        <CompletedDayOverlay {...bucketRange(mode, selectedBucket)} label={selectedBucket.label} projects={selected} onClose={() => setOverlayOpen(false)} />
       )}
-      {detailKey && <TaskDetail taskKey={detailKey} readOnly onOpenTask={setDetailKey} onClose={() => setDetailKey(null)} />}
     </section>
   );
 }
