@@ -15,27 +15,25 @@ public static class ManagerProjectReviewEnabledPatcher
         const string system = "ManagerProjectReviewEnabled";
         patcher.Init(system);
 
-        if (!patcher.Patch(system, 1,
+        // Patch() also returns false for an already applied patch, so only Successful() tells whether it failed.
+        patcher.Patch(system, 1,
             """
             ALTER TABLE `manager_projects`
                 ADD COLUMN IF NOT EXISTS `review_enabled` BOOLEAN NOT NULL DEFAULT TRUE
-            """))
+            """);
+        if (!patcher.Successful())
         {
             return false;
         }
 
-        if (!patcher.Patch(system, 2,
+        patcher.Patch(system, 2,
             """
             UPDATE `manager_projects` SET `review_enabled` = FALSE
             WHERE EXISTS (
                 SELECT 1 FROM `settings`
                 WHERE `client` = 'shared' AND `name` = 'GitHub.ReviewEnabled'
                   AND LOWER(TRIM(`value`)) = 'false')
-            """))
-        {
-            return false;
-        }
-
+            """);
         return patcher.Successful();
     }
 }
