@@ -1,6 +1,6 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { bucketByLocalDay, bucketByIsoWeek, bucketByLocalMonth, truncateTitle } from "./completedTasksChart.js";
+import { bucketByLocalDay, bucketByIsoWeek, bucketByLocalMonth, bucketRange, truncateTitle } from "./completedTasksChart.js";
 
 // Tuesday 8 Dec 2026, local noon.
 const NOW = new Date(2026, 11, 8, 12, 0, 0);
@@ -226,4 +226,41 @@ test("month: empty, dropped, sums, sorting and isToday", () => {
   assert.equal(result[6].costUsd, 3);
   assert.equal(result[6].aiDurationMs, 30);
   assert.deepEqual(result.map((b) => b.isToday), [false, false, false, false, false, false, true]);
+});
+
+const iso = (y, m, d) => new Date(y, m, d).toISOString();
+const bk = (y, m, d) => ({ date: new Date(y, m, d) });
+const sameLocal = (isoStr, y, m, d) => {
+  const x = new Date(isoStr);
+  return x.getFullYear() === y && x.getMonth() === m && x.getDate() === d && x.getHours() === 0 && x.getMinutes() === 0;
+};
+
+test("bucketRange covers a day", () => {
+  assert.deepEqual(bucketRange("days", bk(2026, 11, 8)), { from: iso(2026, 11, 8), to: iso(2026, 11, 9) });
+});
+
+test("bucketRange covers a week", () => {
+  assert.deepEqual(bucketRange("weeks", bk(2026, 11, 7)), { from: iso(2026, 11, 7), to: iso(2026, 11, 14) });
+});
+
+test("bucketRange covers a month", () => {
+  assert.deepEqual(bucketRange("months", bk(2026, 10, 1)), { from: iso(2026, 10, 1), to: iso(2026, 11, 1) });
+});
+
+test("bucketRange rolls December over to January", () => {
+  const r = bucketRange("months", bk(2026, 11, 1));
+  assert.ok(sameLocal(r.from, 2026, 11, 1));
+  assert.ok(sameLocal(r.to, 2027, 0, 1));
+  assert.ok(sameLocal(bucketRange("days", bk(2026, 11, 31)).to, 2027, 0, 1));
+  assert.ok(sameLocal(bucketRange("weeks", bk(2026, 11, 28)).to, 2027, 0, 4));
+});
+
+test("bucketRange uses local dates across daylight-saving transitions", () => {
+  // Mid-March / late-October / early-November days include the usual DST changes; local midnights must hold.
+  for (const [y, m, d] of [[2026, 2, 8], [2026, 2, 29], [2026, 9, 25], [2026, 10, 1]]) {
+    const r = bucketRange("days", bk(y, m, d));
+    assert.ok(sameLocal(r.from, y, m, d));
+    const next = new Date(y, m, d + 1);
+    assert.ok(sameLocal(r.to, next.getFullYear(), next.getMonth(), next.getDate()));
+  }
 });
