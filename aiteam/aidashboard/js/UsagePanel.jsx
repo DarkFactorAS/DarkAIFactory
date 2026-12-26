@@ -3,7 +3,7 @@ import { useAuth } from "./auth.jsx";
 import { getUsageProbe, measureUsage } from "./usageApi.js";
 import useApiData from "./useApiData.js";
 import { resumeLlmProviderAutoPause } from "./llmModelApi.js";
-import { isUsageExpanded, maxPercent } from "./usageExpand.js";
+import { providerRgb } from "./providerColors.js";
 
 // Quota meters for Claude (5-hour and weekly window) and Copilot (monthly premium requests), from /api/usage.
 // Same logic as the "Forbruk" tile in ThorDashboard: "measured" comes from the provider itself, "estimate" adds the
@@ -172,14 +172,87 @@ function MeterRow({ m, now }) {
   );
 }
 
+const COMPACT_LABEL = { five_hour: "5h", weekly: "Week", monthly: "Month" };
+
+function CompactMeter({ provider, m, now }) {
+  const p = m.percent;
+  const label = COMPACT_LABEL[m.window] ?? m.window;
+  const value = p == null ? "–" : `${m.basis === "estimate" ? "~" : ""}${Math.round(p)} %`;
+  const level = meterLevel(m, PACE_UNIT[m.window] ? windowPace(m, now) : null);
+  const colored = level === "warn" || level === "danger";
+  const rgb = providerRgb(provider);
+  const fillStyle = { width: `${p ?? 0}%` };
+  if (!colored && rgb) fillStyle.background = rgb;
+  const fillClass = colored ? BAR_CLASS[level] : rgb ? "" : BAR_CLASS.none;
+  const valueClass = level === "warn"
+    ? "text-amber-600 dark:text-amber-400"
+    : level === "danger"
+      ? "text-red-600 dark:text-red-400"
+      : "";
+  return (
+    <div data-testid={`usage-compact-meter-${m.window}`} className="flex items-center gap-2 text-xs">
+      <span className="w-12 shrink-0" style={{ color: rgb ?? undefined }}>{label}</span>
+      <div
+        role="meter"
+        aria-label={`${label}: ${value}`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={p ?? undefined}
+        className="relative h-2 flex-1 overflow-hidden rounded"
+        style={{ background: providerRgb(provider, 0.2) ?? undefined }}
+      >
+        <div className={`h-full ${fillClass}`} style={fillStyle} />
+      </div>
+      <span className={`w-12 shrink-0 text-right tabular-nums ${valueClass}`} style={colored ? undefined : { color: rgb ?? undefined }}>
+        {value}
+      </span>
+      {m.resetsAt && (
+        <span className="shrink-0 text-slate-500 dark:text-slate-400">{`in ${until(Date.parse(m.resetsAt), now)}`}</span>
+      )}
+    </div>
+  );
+}
+
+function CompactUsage({ providers, now, onToggle }) {
+  return (
+    <div
+      data-testid="usage-compact"
+      role="button"
+      tabIndex={0}
+      title="Show details"
+      className="cursor-pointer space-y-2"
+      onClick={onToggle}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          if (e.key === " ") e.preventDefault();
+          onToggle();
+        }
+      }}
+    >
+      {providers.map((u) => (
+        <div key={u.provider} data-testid={`usage-compact-${u.provider}`} className="space-y-1">
+          <div className="flex items-center gap-2">
+            <strong className="text-sm" style={{ color: providerRgb(u.provider) ?? undefined }}>{u.provider}</strong>
+            {(u.paused || u.autoPaused) && (
+              <span data-testid={`usage-compact-paused-${u.provider}`} title="Paused">⏸</span>
+            )}
+          </div>
+          {u.meters.map((m) => (
+            <CompactMeter key={m.window} provider={u.provider} m={m} now={now} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function UsagePanel() {
   const now = useNow(30000);
   const { data, loading, error, reload } = useApiData("/api/usage", { pollMs: USAGE_POLL_MS });
   const providers = Array.isArray(data) ? data : [];
-  const [userChoice, setUserChoice] = useState(null);
-  const expanded = isUsageExpanded(providers, userChoice);
-  const max = maxPercent(providers);
-  const anyPaused = providers.some((u) => u.autoPaused || u.paused);
+  const [view, setView] = useState("compact");
+  const expanded = view === "full";
+  const toggleView = () => setView((v) => (v === "compact" ? "full" : "compact"));
   const [resuming, setResuming] = useState(null);
   const [resumeError, setResumeError] = useState(null);
 
@@ -247,21 +320,11 @@ export default function UsagePanel() {
           type="button"
           aria-expanded={expanded}
           aria-controls="usage-panel-body"
-          onClick={() => setUserChoice(!expanded)}
+          onClick={toggleView}
           className="flex flex-1 items-center gap-2 text-left"
         >
           <span aria-hidden="true" className="text-xs">{expanded ? "▾" : "▸"}</span>
           <span>AI Usage</span>
-          {!expanded && max != null && (
-            <span data-testid="usage-hint" className="text-sm font-normal text-slate-500 dark:text-slate-400">
-              {Math.round(max)} %
-            </span>
-          )}
-          {!expanded && anyPaused && (
-            <span data-testid="usage-paused-hint" title="A provider is paused" className="text-sm font-normal text-slate-500 dark:text-slate-400">
-              ⏸
-            </span>
-          )}
         </button>
         {canEdit && (
           <span className="flex items-center gap-2">
@@ -298,7 +361,8 @@ export default function UsagePanel() {
           {error}
         </p>
       )}
-      <div id="usage-panel-body" hidden={!expanded}>
+      <div id="usage-panel-body">
+      {!expanded && <CompactUsage providers={providers} now={now} onToggle={toggleView} />}
       {expanded && (<>
       <div className="space-y-4">
         {providers.map((u) => (
