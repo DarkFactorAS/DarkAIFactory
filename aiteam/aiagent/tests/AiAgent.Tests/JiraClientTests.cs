@@ -168,6 +168,44 @@ public sealed class JiraClientTests : IDisposable
     }
 
     [Fact]
+    public async Task CreateIssueSanitizesLabelsAndSummary()
+    {
+        var handler = new FakeHandler((_, _) => Json("""{"key":"DFAI-1"}"""));
+        using var client = Client(handler);
+
+        await client.CreateIssueAsync("DFAI", "Line1\nLine2", "d",
+            ["needs review", "  a  b  ", "needs-review", "", "ok"], null, CancellationToken.None);
+        await client.CreateIssueAsync("DFAI", new string('x', 300), "d", [], null, CancellationToken.None);
+
+        using var first = JsonDocument.Parse(handler.Requests[0].Body!);
+        var fields = first.RootElement.GetProperty("fields");
+        Assert.Equal("Line1 Line2", fields.GetProperty("summary").GetString());
+        Assert.Equal(["needs-review", "a-b", "ok"],
+            fields.GetProperty("labels").EnumerateArray().Select(l => l.GetString()!).ToArray());
+        using var second = JsonDocument.Parse(handler.Requests[1].Body!);
+        Assert.Equal(255, second.RootElement.GetProperty("fields").GetProperty("summary").GetString()!.Length);
+    }
+
+    [Fact]
+    public async Task UpdateIssueSanitizesAndTruncates()
+    {
+        var handler = new FakeHandler((_, _) => new HttpResponseMessage(HttpStatusCode.NoContent));
+        using var client = Client(handler);
+
+        await client.UpdateIssueAsync("DFAI-1", "A\r\nB", new string('y', 40000), ["x y", "x y"], CancellationToken.None);
+
+        using var body = JsonDocument.Parse(handler.Requests[0].Body!);
+        var fields = body.RootElement.GetProperty("fields");
+        Assert.Equal("A B", fields.GetProperty("summary").GetString());
+        Assert.Equal(["x-y"], fields.GetProperty("labels").EnumerateArray().Select(l => l.GetString()!).ToArray());
+        var text = string.Concat(fields.GetProperty("description").GetProperty("content").EnumerateArray()
+            .SelectMany(p => p.GetProperty("content").EnumerateArray())
+            .Select(n => n.TryGetProperty("text", out var t) ? t.GetString() : "\n"));
+        Assert.True(text.Length <= 32000);
+        Assert.EndsWith("…(truncated)", text);
+    }
+
+    [Fact]
     public async Task UpdateIssueThrowsOnHttpError()
     {
         using var client = Client(new FakeHandler((_, _) => new HttpResponseMessage(HttpStatusCode.Forbidden)));
