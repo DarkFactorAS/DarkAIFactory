@@ -74,6 +74,25 @@ it("collapses via the chevron but not on a click in the Description", () => {
   expect(screen.queryByLabelText("Title")).toBeNull();
 });
 
+it("collapses on a click on the header while expanded", () => {
+  render(<NewTaskBar />);
+  open();
+  fireEvent.click(screen.getByTestId("new-task-header"));
+  expect(screen.queryByLabelText("Title")).toBeNull();
+  fireEvent.click(screen.getByTestId("new-task-header"));
+  expect(document.activeElement).toBe(screen.getByLabelText("Title"));
+});
+
+it("stays expanded on a mic click and on a click in the voice overlay", () => {
+  render(<NewTaskBar />);
+  open();
+  fireEvent.click(screen.getByTestId("mic-button"));
+  expect(speech.start).toHaveBeenCalled();
+  expect(screen.getByLabelText("Title")).toBeTruthy();
+  fireEvent.click(screen.getByTestId("voice-overlay"));
+  expect(screen.getByLabelText("Title")).toBeTruthy();
+});
+
 it("opens the form and the voice overlay when the mic starts", () => {
   render(<NewTaskBar />);
   fireEvent.click(screen.getByTestId("mic-button"));

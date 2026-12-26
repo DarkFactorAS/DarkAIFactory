@@ -238,6 +238,15 @@ export function NewTaskBar({ onCreated }) {
     setExpanded(true);
   };
 
+  // While expanded, a click on the header row (outside mic, chevron and voice overlay) collapses the input.
+  const onHeaderClick = (e) => {
+    if (!expanded) return;
+    // Portal content (the voice overlay and its backdrop) bubbles through React but is not inside the header DOM.
+    if (!e.currentTarget.contains(e.target)) return;
+    if (e.target.closest('[data-testid="mic-control"], [data-testid="description-expand-toggle"], [role="dialog"]')) return;
+    setExpanded(false);
+  };
+
   const field = "rounded border border-slate-300 bg-white p-2 dark:border-slate-600 dark:bg-slate-900";
 
   return (
@@ -252,8 +261,12 @@ export function NewTaskBar({ onCreated }) {
       {canEdit ? (
         <form onSubmit={submit} className="flex flex-col gap-2">
           {/* Speech: dictated text is appended to the description. */}
-          <div className="flex items-start gap-2">
-            <div className="min-w-0 flex-1">
+          <div
+            data-testid="new-task-header"
+            onClick={onHeaderClick}
+            className={`flex items-start gap-2${expanded ? " cursor-pointer" : ""}`}
+          >
+            <div data-testid="mic-control" className="min-w-0 flex-1">
               <MicButton
                 onStart={() => {
                   if (!expanded) micExpandRef.current = true;
