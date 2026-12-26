@@ -231,13 +231,14 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
             body = string.Empty;
         }
 
-        var details = ExtractJiraMessages(body) ?? CollapseWhitespace(body);
+        // Redact first so a secret straddling the length limit is replaced in full before truncation.
+        var details = LogRedactor.Redact(ExtractJiraMessages(body) ?? CollapseWhitespace(body));
         if (details.Length > MaxDetailsLength)
         {
             details = details[..MaxDetailsLength] + "…";
         }
 
-        throw new JiraRequestException(operation, key, response.StatusCode, LogRedactor.Redact(details));
+        throw new JiraRequestException(operation, key, response.StatusCode, details);
     }
 
     private static string? ExtractJiraMessages(string body)
