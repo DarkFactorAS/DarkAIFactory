@@ -168,11 +168,18 @@ export default function CompletedTasks() {
       )}
       {overlay && (
         // Keys in the overlay open the read-only task detail on top; the overlay stays mounted (suspended) underneath.
-        <CompletedDayOverlay
-          from={overlay.from} to={overlay.to} label={overlay.label} projects={selected}
-          onClose={() => { closeOverlay(); setDetailKey(null); }}
-          onOpenTask={setDetailKey} suspended={!!detailKey}
-        />
+        // While suspended, hide it from assistive technology (and make it inert) so only the detail dialog is modal.
+        <div
+          style={{ display: "contents" }}
+          aria-hidden={detailKey ? "true" : undefined}
+          {...(detailKey ? { inert: "" } : {})}
+        >
+          <CompletedDayOverlay
+            from={overlay.from} to={overlay.to} label={overlay.label} projects={selected}
+            onClose={() => { closeOverlay(); setDetailKey(null); }}
+            onOpenTask={setDetailKey} suspended={!!detailKey}
+          />
+        </div>
       )}
       {detailKey && <TaskDetail taskKey={detailKey} readOnly onClose={() => setDetailKey(null)} onOpenTask={setDetailKey} />}
     </section>
