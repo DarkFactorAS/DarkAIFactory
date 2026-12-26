@@ -2,11 +2,17 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using AiAgent.Capabilities.Jira;
+using AiAgent.Core;
 
 namespace AiAgent.Tests;
 
-public sealed class JiraClientTests
+[Collection("LogRedactor")]
+public sealed class JiraClientTests : IDisposable
 {
+    public JiraClientTests() => LogRedactor.ResetForTests();
+
+    public void Dispose() => LogRedactor.ResetForTests();
+
     private sealed class FakeHandler(Func<HttpRequestMessage, string?, HttpResponseMessage> respond) : HttpMessageHandler
     {
         public List<(HttpMethod Method, string Path, string? Body)> Requests { get; } = [];
@@ -75,8 +81,75 @@ public sealed class JiraClientTests
     public async Task CreateIssueThrowsOnHttpError()
     {
         using var client = Client(new FakeHandler((_, _) => Json("{}", HttpStatusCode.BadRequest)));
-        await Assert.ThrowsAsync<HttpRequestException>(() =>
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() =>
             client.CreateIssueAsync("DFAI", "T", "d", [], null, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task CreateIssueErrorIncludesJiraFieldErrors()
+    {
+        using var client = Client(new FakeHandler((_, _) => Json(
+            """{"errorMessages":[],"errors":{"labels":"The label 'a b' contains spaces"}}""", HttpStatusCode.BadRequest)));
+
+        var exception = await Assert.ThrowsAsync<JiraRequestException>(() =>
+            client.CreateIssueAsync("DW", "T", "d", [], null, CancellationToken.None));
+
+        Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
+        Assert.Equal("create", exception.Operation);
+        Assert.Contains("create", exception.Message);
+        Assert.Contains("DW", exception.Message);
+        Assert.Contains("labels: The label 'a b' contains spaces", exception.Message);
+    }
+
+    [Fact]
+    public async Task UpdateIssueErrorIncludesErrorMessages()
+    {
+        using var client = Client(new FakeHandler((_, _) => Json(
+            """{"errorMessages":["Field 'x' cannot be set"]}""", HttpStatusCode.BadRequest)));
+
+        var exception = await Assert.ThrowsAsync<JiraRequestException>(() =>
+            client.UpdateIssueAsync("DW-5", "t", "d", [], CancellationToken.None));
+
+        Assert.Contains("update", exception.Message);
+        Assert.Contains("DW-5", exception.Message);
+        Assert.Contains("Field 'x' cannot be set", exception.Message);
+    }
+
+    [Fact]
+    public async Task NonJsonErrorBodyIsUsedRaw()
+    {
+        using var client = Client(new FakeHandler((_, _) => Json("<html>bad gateway</html>", HttpStatusCode.BadGateway)));
+
+        var exception = await Assert.ThrowsAsync<JiraRequestException>(() =>
+            client.CreateIssueAsync("DW", "T", "d", [], null, CancellationToken.None));
+
+        Assert.Equal("<html>bad gateway</html>", exception.Details);
+    }
+
+    [Fact]
+    public async Task LongErrorBodyIsTruncated()
+    {
+        using var client = Client(new FakeHandler((_, _) => Json(new string('x', 6000), HttpStatusCode.BadRequest)));
+
+        var exception = await Assert.ThrowsAsync<JiraRequestException>(() =>
+            client.CreateIssueAsync("DW", "T", "d", [], null, CancellationToken.None));
+
+        Assert.InRange(exception.Details.Length, 1, 1025);
+    }
+
+    [Fact]
+    public async Task ErrorBodyIsRedacted()
+    {
+        const string token = "super-secret-token-123";
+        var handler = new FakeHandler((_, _) => Json("oops " + token, HttpStatusCode.BadRequest));
+        using var client = new JiraClient(
+            new JiraCapabilityConfig(new Uri("https://example.atlassian.net"), "me@example.com", token, "Task", "Sub-task"),
+            handler);
+
+        var exception = await Assert.ThrowsAsync<JiraRequestException>(() =>
+            client.CreateIssueAsync("DW", "T", "d", [], null, CancellationToken.None));
+
+        Assert.DoesNotContain(token, exception.Message);
     }
 
     [Fact]
@@ -98,7 +171,7 @@ public sealed class JiraClientTests
     public async Task UpdateIssueThrowsOnHttpError()
     {
         using var client = Client(new FakeHandler((_, _) => new HttpResponseMessage(HttpStatusCode.Forbidden)));
-        await Assert.ThrowsAsync<HttpRequestException>(() =>
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() =>
             client.UpdateIssueAsync("DFAI-1", "t", "d", [], CancellationToken.None));
     }
 
@@ -218,7 +291,7 @@ public sealed class JiraClientTests
             : new HttpResponseMessage(HttpStatusCode.BadRequest));
         using var client = Client(handler);
 
-        await Assert.ThrowsAsync<HttpRequestException>(() =>
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() =>
             client.TransitionToAsync("DFAI-1", "In Progress", CancellationToken.None));
     }
 

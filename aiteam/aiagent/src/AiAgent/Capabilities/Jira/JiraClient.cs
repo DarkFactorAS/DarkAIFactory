@@ -70,7 +70,7 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
 
         using var response = await _httpClient.PostAsJsonAsync(
             "/rest/api/3/issue", new JsonObject { ["fields"] = fields }, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(response, "create", projectKey, cancellationToken);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
         return document.RootElement.TryGetProperty("key", out var key) &&
@@ -94,14 +94,14 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
         };
         using var response = await _httpClient.PutAsJsonAsync(
             $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}", body, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(response, "update", issueKey, cancellationToken);
     }
 
     public async Task<IReadOnlyList<string>> GetLabelsAsync(string issueKey, CancellationToken cancellationToken)
     {
         using var response = await _httpClient.GetAsync(
             $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}?fields=labels", cancellationToken);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(response, "getLabels", issueKey, cancellationToken);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
         if (!document.RootElement.TryGetProperty("fields", out var fields) ||
@@ -136,7 +136,7 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
             $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}/comment",
             body,
             cancellationToken);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(response, "comment", issueKey, cancellationToken);
     }
 
     public async Task TransitionToAsync(string issueKey, string statusName, CancellationToken cancellationToken)
@@ -147,7 +147,7 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
         var available = new List<string>();
         using (var response = await _httpClient.GetAsync(path, cancellationToken))
         {
-            response.EnsureSuccessStatusCode();
+            await EnsureSuccessAsync(response, "transition", issueKey, cancellationToken);
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
             if (document.RootElement.TryGetProperty("transitions", out var transitions))
@@ -188,7 +188,7 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
 
         var body = new { transition = new { id = transitionId } };
         using var transitionResponse = await _httpClient.PostAsJsonAsync(path, body, cancellationToken);
-        transitionResponse.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(transitionResponse, "transition", issueKey, cancellationToken);
     }
 
     public void Dispose() => _httpClient.Dispose();
@@ -197,7 +197,7 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
     {
         using var response = await _httpClient.GetAsync(
             $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}?fields=status", cancellationToken);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(response, "getStatus", issueKey, cancellationToken);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
         return document.RootElement.TryGetProperty("fields", out var fields) &&
@@ -205,6 +205,76 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
             ? ReadString(status, "name")
             : string.Empty;
     }
+
+    private const int MaxDetailsLength = 1024;
+
+    /// <summary>
+    /// Returns when the response succeeded; otherwise throws a <see cref="JiraRequestException"/> whose message contains
+    /// Jira's own explanation (<c>errorMessages</c> and <c>errors</c>, or the raw body), redacted and cut to 1024 characters.
+    /// </summary>
+    private static async Task EnsureSuccessAsync(
+        HttpResponseMessage response, string operation, string key, CancellationToken cancellationToken)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        string body;
+        try
+        {
+            body = await response.Content.ReadAsStringAsync(cancellationToken);
+        }
+        catch (Exception)
+        {
+            body = string.Empty;
+        }
+
+        var details = ExtractJiraMessages(body) ?? CollapseWhitespace(body);
+        if (details.Length > MaxDetailsLength)
+        {
+            details = details[..MaxDetailsLength] + "…";
+        }
+
+        throw new JiraRequestException(operation, key, response.StatusCode, LogRedactor.Redact(details));
+    }
+
+    private static string? ExtractJiraMessages(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            var parts = new List<string>();
+            if (root.TryGetProperty("errorMessages", out var messages) && messages.ValueKind == JsonValueKind.Array)
+            {
+                parts.AddRange(messages.EnumerateArray()
+                    .Where(message => message.ValueKind == JsonValueKind.String)
+                    .Select(message => message.GetString()!));
+            }
+
+            if (root.TryGetProperty("errors", out var errors) && errors.ValueKind == JsonValueKind.Object)
+            {
+                parts.AddRange(errors.EnumerateObject()
+                    .Where(error => error.Value.ValueKind == JsonValueKind.String)
+                    .Select(error => $"{error.Name}: {error.Value.GetString()}"));
+            }
+
+            return parts.Count == 0 ? null : string.Join("; ", parts);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string CollapseWhitespace(string text) =>
+        string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private static string ReadString(JsonElement parent, string propertyName) =>
         parent.ValueKind == JsonValueKind.Object &&
