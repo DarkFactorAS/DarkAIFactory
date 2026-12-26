@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import useApiData from "./useApiData.js";
 import { POLL_INTERVAL_MS } from "./agentApi.js";
 import { formatCost, formatDuration } from "./AgentMetrics.jsx";
@@ -66,12 +66,13 @@ function barTooltip(bucket) {
 }
 
 // Completed AI tasks as a bar chart of the last 7 local days, ISO weeks (Monday start) or months; a toggle
-// button cycles days -> weeks -> months. Selecting a bar shows an "All tasks" link in every view.
+// button cycles days -> weeks -> months. Clicking a bar in any view opens the master-task overlay for that day/week/month directly.
 // Public and read-only, so it renders for logged-out users too.
 export default function CompletedTasks() {
   const [mode, setMode] = useState("days");
-  const [selectedDayKey, setSelectedDayKey] = useState(null);
-  const [overlayOpen, setOverlayOpen] = useState(false);
+  // Range and label are saved at click time so polling cannot close or change an open overlay.
+  const [overlay, setOverlay] = useState(null);
+  const barRef = useRef(null);
   const [detailKey, setDetailKey] = useState(null);
   const { isSelected, selected } = useProjectSelection();
   // Ask the server for the selected projects before loading completed tasks.
@@ -83,11 +84,16 @@ export default function CompletedTasks() {
   const buckets = useMemo(() => (data ? m.bucket(data) : null), [data, m]);
   const total = buckets ? buckets.reduce((sum, b) => sum + b.count, 0) : 0;
   const maxCount = buckets ? Math.max(1, ...buckets.map((b) => b.count)) : 1;
-  const selectedBucket = buckets?.find((b) => b.dateKey === selectedDayKey) ?? null;
+  const closeOverlay = () => {
+    setOverlay(null);
+    const bar = barRef.current;
+    if (bar?.isConnected) bar.focus();
+    barRef.current = null;
+  };
   const cycleMode = () => {
     setMode(MODE_ORDER[(MODE_ORDER.indexOf(mode) + 1) % MODE_ORDER.length]);
-    setSelectedDayKey(null);
-    setOverlayOpen(false);
+    setOverlay(null);
+    barRef.current = null;
     setDetailKey(null);
   };
   return (
@@ -122,7 +128,6 @@ export default function CompletedTasks() {
       {buckets && !error && (
         <div data-testid="completed-chart" className="flex items-end justify-between gap-2">
           {buckets.map((bucket) => {
-            const active = bucket.dateKey === selectedDayKey;
             const height = bucket.count === 0
               ? MIN_BAR_PX
               : Math.max(MIN_BAR_PX, Math.round((bucket.count / maxCount) * CHART_HEIGHT_PX));
@@ -139,18 +144,19 @@ export default function CompletedTasks() {
                   type="button"
                   data-testid="completed-day-bar"
                   aria-label={`${bucket.label}${bucket.isToday ? m.currentSuffix : ""}: ${bucket.count} ${bucket.count === 1 ? "task" : "tasks"}`}
-                  aria-pressed={active}
+                  aria-haspopup="dialog"
                   title={barTooltip(bucket)}
-                  onClick={() => setSelectedDayKey(bucket.dateKey)}
+                  onClick={(e) => {
+                    barRef.current = e.currentTarget;
+                    setOverlay({ ...bucketRange(mode, bucket), label: bucket.label });
+                  }}
                   style={{ height: `${Math.max(height, MIN_TARGET_PX)}px` }}
                   className="group flex w-full max-w-10 items-end"
                 >
                   <span
                     aria-hidden="true"
                     style={{ height: `${height}px` }}
-                    className={`block w-full rounded-t ${active
-                      ? "bg-blue-600 dark:bg-blue-400"
-                      : "bg-slate-300 group-hover:bg-slate-400 dark:bg-slate-600 dark:group-hover:bg-slate-500"}`}
+                    className="block w-full rounded-t bg-slate-300 group-hover:bg-slate-400 dark:bg-slate-600 dark:group-hover:bg-slate-500"
                   />
                 </button>
                 <span
@@ -167,34 +173,10 @@ export default function CompletedTasks() {
           })}
         </div>
       )}
-      {buckets && !error && selectedBucket && (
-        <div data-testid="completed-day-panel" className="mt-4 border-t border-slate-200 pt-3 dark:border-slate-700">
-          <button
-            type="button"
-            data-testid="completed-day-all-tasks"
-            onClick={() => setOverlayOpen(true)}
-            className="mb-2 text-sm text-blue-600 underline hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
-          >
-            All tasks
-          </button>
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold">{selectedBucket.label}</h3>
-            <button
-              type="button"
-              data-testid="completed-day-close"
-              aria-label="Close list"
-              onClick={() => setSelectedDayKey(null)}
-              className="px-2 text-lg leading-none text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-            >
-              ×
-            </button>
-          </div>
-        </div>
-      )}
-      {overlayOpen && selectedBucket && (
+      {overlay && (
         // Clicking a master or subtask key in the overlay opens the read-only task detail.
         <div onClick={(e) => { const k = keyFromClick(e.target); if (k) setDetailKey(k); }}>
-          <CompletedDayOverlay {...bucketRange(mode, selectedBucket)} label={selectedBucket.label} projects={selected} onClose={() => setOverlayOpen(false)} />
+          <CompletedDayOverlay from={overlay.from} to={overlay.to} label={overlay.label} projects={selected} onClose={closeOverlay} />
         </div>
       )}
       {detailKey && <TaskDetail taskKey={detailKey} readOnly onClose={() => setDetailKey(null)} onOpenTask={setDetailKey} />}
