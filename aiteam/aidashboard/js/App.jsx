@@ -57,6 +57,10 @@ import useViewSettings from "./useViewSettings.js";
 import useViewSettingsBarVisible from "./useViewSettingsBarVisible.js";
 import { gridColumnsFor, hasVisibleLeft, hasVisibleRight, isWidgetVisible } from "./viewSettings.js";
 import useWidgetLayout from "./useWidgetLayout.js";
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import SortableWidget, { DroppableColumn } from "./SortableWidget.jsx";
+import { moveWidget } from "./widgetLayout.js";
 import SideMenu from "./SideMenu.jsx";
 import LogsPage from "./LogsPage.jsx";
 import CollapsibleSection from "./CollapsibleSection.jsx";
@@ -472,7 +476,20 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const navRef = useRef(null);
   const [activePage, setActivePage] = useState(null);
   const { visibility, toggle: toggleView, showAll: showAllViews } = useViewSettings();
-  const { layout } = useWidgetLayout();
+  const { layout, setLayout } = useWidgetLayout();
+  const [dragging, setDragging] = useState(false);
+  const dndSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const handleWidgetDragEnd = ({ active, over }) => {
+    setDragging(false);
+    if (!over) return;
+    const overId = String(over.id);
+    const columnMatch = /^column-(left|right)$/.exec(overId);
+    const column = columnMatch ? columnMatch[1] : over.data?.current?.sortable?.containerId ?? (layout.left.includes(overId) ? "left" : "right");
+    setLayout(moveWidget(layout, active.id, columnMatch ? null : overId, column));
+  };
   const orbsAvailable = visibility.orbs && Array.isArray(disabledProviders.data) && PROVIDERS.some((p) => !disabledProviders.data.map((d) => String(d).trim().toLowerCase()).includes(p.toLowerCase()));
   // Whether a widget actually renders something (mirrors the checks in renderWidget).
   const widgetShown = (id) => {
@@ -535,12 +552,16 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   };
   const renderColumn = (ids) => {
     const shown = ids.filter(widgetShown);
-    return shown.map((id, index) => (
-      // "contents" keeps the widget a direct flex item of the column (sticky/mt-auto of the orbs dock).
-      <div key={id} data-testid={`widget-${id}`} data-widget-id={id} className="contents">
-        {renderWidget(id, { isLastInColumn: index === shown.length - 1 })}
-      </div>
-    ));
+    return shown.map((id, index) => {
+      const isLastInColumn = index === shown.length - 1;
+      // The orbs dock sticks to the window bottom only when last in its column (desktop only).
+      const className = id === "orbs" ? (isLastInColumn ? "hidden xl:flex sticky bottom-0 z-10 mt-auto" : "hidden xl:flex") : "";
+      return (
+        <SortableWidget key={id} id={id} className={className}>
+          {renderWidget(id, { isLastInColumn })}
+        </SortableWidget>
+      );
+    });
   };
   const { visible: viewSettingsBarVisible, toggle: toggleViewSettingsBar } = useViewSettingsBarVisible();
   useEffect(() => {
@@ -690,25 +711,37 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           )}
         </main>
       ) : (
-      <main ref={mainRef} className={"grid min-h-full grid-cols-1 gap-6 p-6 " + gridColumnsFor(visibility, layout)}>
-        {hasVisibleLeft(visibility, layout) && (
-        <div data-testid="left-column" className="flex min-w-0 flex-col gap-6">
-          {renderColumn(layout.left)}
-        </div>
+      <DndContext
+        sensors={dndSensors}
+        collisionDetection={closestCenter}
+        onDragStart={() => setDragging(true)}
+        onDragCancel={() => setDragging(false)}
+        onDragEnd={handleWidgetDragEnd}
+      >
+      <main ref={mainRef} className={"grid min-h-full grid-cols-1 gap-6 p-6 " + (dragging ? "xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]" : gridColumnsFor(visibility, layout))}>
+        {(dragging || hasVisibleLeft(visibility, layout)) && (
+        <DroppableColumn column="left" testId="left-column">
+          <SortableContext id="left" items={layout.left} strategy={verticalListSortingStrategy}>
+            {renderColumn(layout.left)}
+          </SortableContext>
+        </DroppableColumn>
         )}
-        {/* Middle column: the New task bar sticks to the bottom of the window while this column scrolls. */}
+        {/* Middle column: locked; the New task bar sticks to the bottom of the window while this column scrolls. */}
         <div data-testid="middle-column" className="flex min-w-0 flex-col gap-6">
           <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} detailLevel={detailLevel} sortMode={sortMode} backlogHost={backlogHost} />
           <div className="sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950">
             <NewTaskBar onCreated={() => setTasksVersion(bumpVersion)} />
           </div>
         </div>
-        {hasVisibleRight(visibility, layout) && (
-        <div data-testid="right-column" className="flex min-w-0 flex-col gap-6">
-          {renderColumn(layout.right)}
-        </div>
+        {(dragging || hasVisibleRight(visibility, layout)) && (
+        <DroppableColumn column="right" testId="right-column">
+          <SortableContext id="right" items={layout.right} strategy={verticalListSortingStrategy}>
+            {renderColumn(layout.right)}
+          </SortableContext>
+        </DroppableColumn>
         )}
       </main>
+      </DndContext>
       )}
       </ErrorBoundary>
       </div>
