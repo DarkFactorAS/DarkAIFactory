@@ -52,6 +52,9 @@ import LlmModelsEditor from "./LlmModelsEditor.jsx";
 import FlowEditor from "./FlowEditor.jsx";
 import JiraIssuesPanel, { JiraLink, jiraProjectOf } from "./JiraIssues.jsx";
 import UsagePanel from "./UsagePanel.jsx";
+import ViewSettingsBar from "./ViewSettingsBar.jsx";
+import useViewSettings from "./useViewSettings.js";
+import { gridColumnsFor, hasVisibleLeft, hasVisibleRight } from "./viewSettings.js";
 import SideMenu from "./SideMenu.jsx";
 import LogsPage from "./LogsPage.jsx";
 import CollapsibleSection from "./CollapsibleSection.jsx";
@@ -466,6 +469,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const mainRef = useRef(null);
   const navRef = useRef(null);
   const [activePage, setActivePage] = useState(null);
+  const { visibility, toggle: toggleView, showAll: showAllViews } = useViewSettings();
   useEffect(() => {
     if (activePage !== "config") return undefined;
     let cancelled = false;
@@ -553,6 +557,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           <AppVersion />
         </div>
       </header>
+      {activePage === null && <ViewSettingsBar visibility={visibility} onToggle={toggleView} onShowAll={showAllViews} />}
       <div data-testid="dashboard-scroll" className="min-h-0 flex-1 overflow-y-auto">
       <ErrorBoundary key={activePage ?? "home"}>
       {activePage &&pageRequiresLogin(activePage, canEditPages) ? (
@@ -612,36 +617,43 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           )}
         </main>
       ) : (
-      <main ref={mainRef} className="grid min-h-full grid-cols-1 gap-6 p-6 xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">
+      <main ref={mainRef} className={"grid min-h-full grid-cols-1 gap-6 p-6 " + gridColumnsFor(visibility)}>
+        {hasVisibleLeft(visibility) && (
         <div data-testid="left-column" className="flex min-w-0 flex-col gap-6">
-          <FiltersSection
+          {visibility.filters && <FiltersSection
             sortMode={sortMode}
             setSortMode={setSortMode}
             detailLevel={detailLevel}
             setDetailLevel={setDetailLevel}
-          />
-          <AgentSlots
+          />}
+          {visibility.agents && <AgentSlots
             agents={visibleAgents}
             nowMs={agentState.nowMs}
             error={agentState.error}
-          />
+          />}
           {/* DFAI-654: the Backlog heading is always shown while a project is selected; the cards are portalled into backlog-host by ActiveAiTasksPanel (it owns the task data and actions). */}
-          {selected.length > 0 && (
+          {selected.length > 0 && visibility.backlog && (
             <section data-testid="backlog-panel" aria-labelledby="backlog-heading" className="flex flex-col gap-3">
               <h2 id="backlog-heading" className="text-sm font-semibold">Backlog</h2>
-              <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />
+              {visibility.templates && <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />}
               <div ref={setBacklogHost} data-testid="backlog-host" className="contents" />
             </section>
           )}
+          {selected.length > 0 && !visibility.backlog && visibility.templates && (
+            <div data-testid="templates-panel">
+              <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />
+            </div>
+          )}
           {/* DFAI-686: Jira issues sit below the Backlog and above the model orbs. */}
-          <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion(bumpVersion)} />
+          {visibility.jira && <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion(bumpVersion)} />}
           {/* DFAI-676: model orbs sit below the Backlog and stick to the bottom of the window (desktop only). Fail closed: no orbs until the disabled-provider list is known. */}
-          {Array.isArray(disabledProviders.data) && PROVIDERS.some((p) => !disabledProviders.data.map((d) => String(d).trim().toLowerCase()).includes(p.toLowerCase())) && (
+          {visibility.orbs && Array.isArray(disabledProviders.data) && PROVIDERS.some((p) => !disabledProviders.data.map((d) => String(d).trim().toLowerCase()).includes(p.toLowerCase())) && (
             <div data-testid="model-orbs-dock" className="hidden xl:block sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950">
               <ModelOrbs disabledProviders={disabledProviders.data} agents={agentState.agents} nowMs={agentState.nowMs} theme={resolvedTheme} orbSize={80} />
             </div>
           )}
         </div>
+        )}
         {/* Middle column: the New task bar sticks to the bottom of the window while this column scrolls. */}
         <div data-testid="middle-column" className="flex min-w-0 flex-col gap-6">
           <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} detailLevel={detailLevel} sortMode={sortMode} backlogHost={backlogHost} />
@@ -649,11 +661,13 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
             <NewTaskBar onCreated={() => setTasksVersion(bumpVersion)} />
           </div>
         </div>
+        {hasVisibleRight(visibility) && (
         <div data-testid="right-column" className="space-y-6">
-          <UsagePanel />
-          <CompletedTasks />
-          <ProjectLinks />
+          {visibility.usage && <UsagePanel />}
+          {visibility.completed && <CompletedTasks />}
+          {visibility.projectLinks && <ProjectLinks />}
         </div>
+        )}
       </main>
       )}
       </ErrorBoundary>

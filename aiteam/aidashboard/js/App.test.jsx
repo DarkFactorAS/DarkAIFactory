@@ -321,3 +321,111 @@ test("Jira issues panel is hidden in the left column once no project is selected
   await waitFor(() => expect(screen.queryByTestId("jira-issues-panel")).toBeNull());
   expect(within(screen.getByTestId("left-column")).queryByTestId("jira-issues-panel")).toBeNull();
 });
+
+// DFAI-784: view settings wiring.
+const MAIN_BOTH = "xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]";
+const ALL_TOGGLES = ["filters", "agents", "backlog", "templates", "jira", "orbs", "usage", "completed", "projectLinks"];
+const toggleView = (id) => fireEvent.click(screen.getByTestId(`view-toggle-${id}`));
+const mainEl = () => screen.getByTestId("middle-column").parentElement;
+const seedViewData = () => {
+  enableJira();
+  routes["/api/task-templates"] = () => json([{ id: 1, name: "Bug", description: "Fix it", mode: "task" }]);
+  routes["/api/settings/projects"] = () => json([{ id: 1, projectKey: "DF", websiteUrl: "https://df.example.com" }]);
+};
+const renderDashboard = async () => {
+  seedViewData();
+  const result = render(<App />);
+  await screen.findByText("Parent task");
+  await screen.findByTestId("backlog-panel");
+  return result;
+};
+
+test("view settings bar shows on the dashboard only (DFAI-784)", async () => {
+  await renderDashboard();
+  const bar = screen.getByTestId("view-settings-bar");
+  expect(ALL_TOGGLES.every((id) => within(bar).getByTestId(`view-toggle-${id}`))).toBe(true);
+  expect(within(bar).getAllByRole("button").filter((b) => b.dataset.testid?.startsWith("view-toggle-")).length).toBe(9);
+  expect(mainEl().className).toContain(MAIN_BOTH);
+  fireEvent.click(screen.getByRole("button", { name: "Logs" }));
+  await screen.findByTestId("page-logs");
+  expect(screen.queryByTestId("view-settings-bar")).toBeNull();
+});
+
+test("hiding Backlog removes the panel and cards and persists (DFAI-784)", async () => {
+  const { unmount } = await renderDashboard();
+  await waitFor(() => expect(screen.getByTestId("backlog-host").children.length).toBeGreaterThan(0));
+  toggleView("backlog");
+  await waitFor(() => expect(screen.queryByTestId("backlog-panel")).toBeNull());
+  expect(screen.queryByText("Backlog task")).toBeNull();
+  expect(within(screen.getByTestId("middle-column")).queryByText("Backlog task")).toBeNull();
+  expect(screen.getByText("Parent task")).toBeTruthy();
+  unmount();
+  render(<App />);
+  await screen.findByText("Parent task");
+  expect(screen.queryByTestId("backlog-panel")).toBeNull();
+});
+
+test("Templates show alone without the Backlog heading (DFAI-784)", async () => {
+  await renderDashboard();
+  await screen.findByTestId("backlog-template-bar");
+  toggleView("backlog");
+  const panel = await screen.findByTestId("templates-panel");
+  expect(within(panel).getByTestId("backlog-template-bar")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Backlog" })).toBeNull();
+  expect(screen.queryByTestId("backlog-host")).toBeNull();
+  toggleView("templates");
+  await waitFor(() => expect(screen.queryByTestId("backlog-template-bar")).toBeNull());
+  expect(screen.queryByTestId("templates-panel")).toBeNull();
+});
+
+test.each([
+  ["jira", "jira-issues-panel"],
+  ["filters", "filters-section"],
+  ["agents", "agent-slots"],
+  ["usage", "usage"],
+  ["completed", "completed-tasks"],
+  ["projectLinks", "project-links"],
+])("hiding %s removes %s (DFAI-784)", async (id, testId) => {
+  await renderDashboard();
+  await screen.findByTestId(testId);
+  toggleView(id);
+  await waitFor(() => expect(screen.queryByTestId(testId)).toBeNull());
+});
+
+test("hiding every right section removes the right column (DFAI-784)", async () => {
+  await renderDashboard();
+  ["usage", "completed", "projectLinks"].forEach(toggleView);
+  expect(screen.queryByTestId("right-column")).toBeNull();
+  expect(mainEl().className).toContain("xl:grid-cols-[minmax(20rem,1fr)_2fr]");
+});
+
+test("hiding every left section removes the left column (DFAI-784)", async () => {
+  await renderDashboard();
+  ["filters", "agents", "backlog", "templates", "jira", "orbs"].forEach(toggleView);
+  expect(screen.queryByTestId("left-column")).toBeNull();
+  expect(mainEl().className).toContain("xl:grid-cols-[2fr_minmax(20rem,1fr)]");
+});
+
+test("hiding everything keeps the middle column and Show all restores (DFAI-784)", async () => {
+  await renderDashboard();
+  ALL_TOGGLES.forEach(toggleView);
+  expect(screen.queryByTestId("left-column")).toBeNull();
+  expect(screen.queryByTestId("right-column")).toBeNull();
+  expect(screen.getByTestId("middle-column")).toBeTruthy();
+  expect(screen.getByTestId("new-task-bar")).toBeTruthy();
+  expect(mainEl().className).toContain("xl:grid-cols-1");
+  fireEvent.click(screen.getByTestId("view-show-all"));
+  await screen.findByTestId("backlog-panel");
+  for (const id of ["left-column", "right-column", "filters-section", "agent-slots", "backlog-template-bar", "jira-issues-panel", "model-orbs-dock", "usage", "completed-tasks", "project-links"]) {
+    expect(await screen.findByTestId(id)).toBeTruthy();
+  }
+  expect(mainEl().className).toContain(MAIN_BOTH);
+});
+
+test("invalid stored view settings show every section (DFAI-784)", async () => {
+  window.localStorage.setItem("aidashboard.viewSettings", "{not json");
+  await renderDashboard();
+  expect(screen.getByTestId("left-column")).toBeTruthy();
+  expect(screen.getByTestId("right-column")).toBeTruthy();
+  expect(mainEl().className).toContain(MAIN_BOTH);
+});
