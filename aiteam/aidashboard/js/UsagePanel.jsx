@@ -370,8 +370,8 @@ export default function UsagePanel() {
           {error}
         </p>
       )}
-      <div id="usage-panel-body">
       {!expanded && <CompactUsage providers={providers} now={now} onToggle={toggleView} />}
+      <div id="usage-panel-body" hidden={!expanded}>
       {expanded && (<>
       <div className="space-y-4">
         {providers.map((u) => (
