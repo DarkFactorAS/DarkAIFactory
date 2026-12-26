@@ -363,7 +363,22 @@ the aiagent backfill) and never calls GitHub. A repository is a GitHub one only 
 state `Merged`, merge base `main` and a 40-hex SHA; a PR merged into another branch keeps its PR link but has no SHA.
 The list is empty when there are none or when reading them fails (logged as a warning).
 
-Dashboard columns (DFAI-263): on `xl` screens the grid is `minmax(20rem,1fr) 2fr minmax(20rem,1fr)`, so the agents column and the right column both autosize (AI tasks is in the wider middle column, Completed tasks in the right column since DFAI-304, below the Jira issues panel since DFAI-306) (at least 20rem, no fixed width).
+Dashboard columns (DFAI-263): on `xl` screens the grid is `minmax(20rem,1fr) 2fr minmax(20rem,1fr)` when both side columns are shown, so the left column and the right column both autosize (at least 20rem, no fixed width). The template changes with the [View settings](#view-settings-dfai-778). The left column holds the filters, agent slots, Backlog, Jira issues (below Backlog since DFAI-686) and the model orbs. AI tasks is in the wider middle column, and the right column holds AI usage, Completed tasks (since DFAI-304) and the project websites.
+
+## View settings (DFAI-778)
+
+A full-width bar under the header (`data-testid="view-settings-bar"`, `js/ViewSettingsBar.jsx`) lets each user show or hide dashboard sections. It is only on the main dashboard, not on side-menu pages or the login page.
+
+- **Toggles:** nine icon toggles (`view-toggle-{id}`), each with `aria-pressed` and a `Hide X` / `Show X` label: Filters, Agents, Backlog, Templates, Jira issues, Model orbs, AI usage, Completed tasks and Project websites. The **Show all** button (`view-show-all`) makes every section visible again.
+- **Always visible:** the AI tasks list and the New task bar cannot be hidden.
+- **Storage:** the state is stored per browser in `localStorage` under `aidashboard.viewSettings` as JSON and is never sent to the server. All sections are visible by default; invalid JSON or invalid values fall back to visible (`js/viewSettings.js`, `js/useViewSettings.js`).
+- **Backlog:** hiding Backlog also hides the backlog cards. They are not moved to the centre list.
+- **Templates:** can be shown without the Backlog heading (`templates-panel`), when Backlog is hidden.
+- **Filters and Agents:** hidden Filters stay in effect. The Filters chevron and the Agents Full/Medium/Small/None selector are unchanged.
+- **Columns:** when all sections of the left or right column are hidden, that column is left out. On `xl` screens the grid becomes `2fr` plus the remaining side column, or a single column, so Tasks takes the space.
+
+Manual check: toggle each section off and on, reload to confirm the choice persists, and hide the whole right or left column to see Tasks widen. Hide Backlog and confirm its cards do not appear in the centre. Open a side-menu page (no bar). Check the light and dark themes.
+
 
 Agent projects (DFAI-595): agents carry `allProjects` in `GET /api/agents` and `/api/agents/{id}` and in `POST`/`PUT /api/agents` bodies (omitted means false). When it is true, `projects` lists all `manager_projects` keys (resolved, sorted) and any `projects` in the request are ignored; on save the agent's `agent_projects` rows are replaced with a snapshot of all current `manager_projects` keys. The aiagent runtime supports the flag: `AgentRepository.GetProjectKeys` returns the union of the agent's `agent_projects` rows and, when `all_projects` is true, every `manager_projects` key, so projects added later are picked up on the next poll without re-saving the agent.
 
