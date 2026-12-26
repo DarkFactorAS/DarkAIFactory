@@ -19,6 +19,9 @@ public sealed class JiraMirrorTests
     {
         public List<string> Calls { get; } = [];
         public bool Fail { get; set; }
+        public HttpStatusCode? RejectWith { get; set; }
+        public string? RejectTitle { get; set; }
+        public int CreateCalls { get; private set; }
         public IReadOnlyList<string> JiraLabels { get; set; } = [];
         public Action? OnGetLabels { get; set; }
         private int _next;
@@ -27,7 +30,10 @@ public sealed class JiraMirrorTests
             string projectKey, string title, string description, IReadOnlyCollection<string> labels, string? parentJiraKey,
             CancellationToken cancellationToken)
         {
+            CreateCalls++;
             if (Fail) throw new HttpRequestException("jira down");
+            if (RejectWith is { } status && (RejectTitle is null || RejectTitle == title))
+                throw new JiraRequestException("create", projectKey, status, "bad field");
             Calls.Add($"create:{projectKey}:{title}:{string.Join(',', labels)}:{parentJiraKey}");
             return Task.FromResult($"JIRA-{++_next}");
         }
@@ -299,6 +305,78 @@ public sealed class JiraMirrorTests
         var task = store.Find("DFAI-1")!;
         Assert.Null(task.JiraKey);
         Assert.Equal(TaskFlowSteps.Selected, task.StepKey);
+    }
+
+    [Fact]
+    public async Task A4xxRejectionIsNotRetriedUntilTheTaskChangesOrTheAgentRestarts()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1");
+        var mirror = new FakeMirror { RejectWith = HttpStatusCode.BadRequest };
+        var capability = new JiraCapability(() => Config, _ => mirror, store);
+
+        await capability.RunCycleAsync(Context(), default);
+        Assert.Equal(1, mirror.CreateCalls);
+        await capability.RunCycleAsync(Context(), default);
+        Assert.Equal(1, mirror.CreateCalls);
+
+        store.Update("DFAI-1", "new title", "d");
+        await capability.RunCycleAsync(Context(), default);
+        Assert.Equal(2, mirror.CreateCalls);
+
+        await new JiraCapability(() => Config, _ => mirror, store).RunCycleAsync(Context(), default);
+        Assert.Equal(3, mirror.CreateCalls);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task RetriesTasksJiraFailedWithOtherStatuses(HttpStatusCode status)
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1");
+        var mirror = new FakeMirror { RejectWith = status };
+        var capability = new JiraCapability(() => Config, _ => mirror, store);
+
+        await capability.RunCycleAsync(Context(), default);
+        await capability.RunCycleAsync(Context(), default);
+
+        Assert.Equal(2, mirror.CreateCalls);
+    }
+
+    [Fact]
+    public async Task AGenericFailureIsRetriedNextCycle()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1");
+        var mirror = new FakeMirror { Fail = true };
+        var capability = new JiraCapability(() => Config, _ => mirror, store);
+
+        await capability.RunCycleAsync(Context(), default);
+        await capability.RunCycleAsync(Context(), default);
+
+        Assert.Equal(2, mirror.CreateCalls);
+    }
+
+    [Fact]
+    public async Task ARejectedTaskDoesNotBlockOtherTasks()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1");
+        store.Add("DFAI-2");
+        store.Update("DFAI-1", "bad", "d");
+        store.Update("DFAI-2", "good", "d");
+        var mirror = new FakeMirror { RejectWith = HttpStatusCode.BadRequest, RejectTitle = "bad" };
+        var capability = new JiraCapability(() => Config, _ => mirror, store);
+
+        await capability.RunCycleAsync(Context(), default);
+        Assert.Null(store.Find("DFAI-1")!.JiraKey);
+        Assert.NotNull(store.Find("DFAI-2")!.JiraKey);
+
+        store.Update("DFAI-2", "good2", "d");
+        await capability.RunCycleAsync(Context(), default);
+        Assert.Contains(mirror.Calls, c => c.StartsWith("update:JIRA-1:good2"));
+        Assert.Equal(2, mirror.CreateCalls);
     }
 
     private sealed class StaticResponseHandler(string body) : HttpMessageHandler

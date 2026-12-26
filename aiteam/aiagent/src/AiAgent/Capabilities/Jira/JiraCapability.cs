@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Net;
 using AiAgent.Core;
 using AiAgent.Metrics;
 using DFCommonLib.Logger;
@@ -21,6 +23,9 @@ public sealed class JiraCapability(
 {
     private const string Source = "JiraMirror";
     private int _notConfiguredLogged;
+
+    /// <summary>Task id to the mirror hash at the time Jira rejected it with a 4xx; in-process only, lost on restart.</summary>
+    private readonly ConcurrentDictionary<long, string> _rejected = new();
 
     public AgentCapabilityKind Kind => AgentCapabilityKind.Jira;
 
@@ -54,8 +59,10 @@ public sealed class JiraCapability(
 
         var withComments = store.TasksWithUnsyncedComments(mirrored);
         var pending = store.Search(new TaskQuery(mirrored) { Order = TaskOrder.UpdatedAscending })
-            .Where(task => !task.JiraLabelsSynced || task.JiraKey is null || withComments.Contains(task.Id) ||
-                task.JiraSyncedHash != TaskMirrorHash.Compute(task, jiraStatuses.GetValueOrDefault(task.StepKey)))
+            .Select(task => (Task: task, Hash: TaskMirrorHash.Compute(task, jiraStatuses.GetValueOrDefault(task.StepKey))))
+            .Where(item => !IsSkippedAsRejected(item.Task.Id, item.Hash))
+            .Where(item => !item.Task.JiraLabelsSynced || item.Task.JiraKey is null || withComments.Contains(item.Task.Id) ||
+                item.Task.JiraSyncedHash != item.Hash)
             .Take(JiraCapabilityConfig.MaxTasksPerCycle)
             .ToList();
         if (pending.Count == 0)
@@ -67,7 +74,7 @@ public sealed class JiraCapability(
         var record = (recorder ?? AiAgent.Metrics.NullAgentRunRecorder.Instance).Bind(context, Kind);
         try
         {
-            foreach (var task in pending)
+            foreach (var (task, taskHash) in pending)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 // Two agents mirroring the same project must not both create the Jira issue.
@@ -97,6 +104,13 @@ public sealed class JiraCapability(
                 {
                     throw;
                 }
+                catch (JiraRequestException exception) when (IsRejection(exception.StatusCode))
+                {
+                    _rejected[task.Id] = taskHash;
+                    AgentLog.LogOutput(
+                        DFLogLevel.ERROR, Source,
+                        $"Jira rejected {task.Key} ({exception.Operation} {exception.Key}, HTTP {(int)exception.StatusCode!}): {exception.Details}. Skipping until the task changes or the agent restarts.");
+                }
                 catch (Exception exception)
                 {
                     AgentLog.LogOutput(
@@ -108,6 +122,26 @@ public sealed class JiraCapability(
         {
             (jira as IDisposable)?.Dispose();
         }
+    }
+
+    private static bool IsRejection(HttpStatusCode? statusCode) =>
+        statusCode is { } code && (int)code is >= 400 and <= 499 and not 429;
+
+    /// <summary>True while the task is unchanged since Jira rejected it; a changed task is forgotten and tried again.</summary>
+    private bool IsSkippedAsRejected(long taskId, string hash)
+    {
+        if (!_rejected.TryGetValue(taskId, out var rejectedHash))
+        {
+            return false;
+        }
+
+        if (rejectedHash == hash)
+        {
+            return true;
+        }
+
+        _rejected.TryRemove(taskId, out _);
+        return false;
     }
 
     private static string? JiraKeyFor(IReadOnlyDictionary<string, string> jiraKeys, string projectKey) =>
