@@ -192,3 +192,37 @@ it("shows the server error and keeps the input when the request fails", async ()
   expect(screen.getByLabelText("Description").value).toBe("The login page crashes");
   expect(screen.getByTestId("create-task-button").disabled).toBe(false);
 });
+
+it("collapses on a click on the mic-control area while expanded", () => {
+  render(<NewTaskBar />);
+  open();
+  fireEvent.click(screen.getByTestId("mic-control"));
+  expect(screen.queryByLabelText("Title")).toBeNull();
+});
+
+it("shows the sky outline only while the header is hovered when open", () => {
+  render(<NewTaskBar />);
+  open();
+  const bar = screen.getByTestId("new-task-bar");
+  fireEvent.mouseEnter(screen.getByTestId("new-task-header"));
+  expect(bar.className).toContain("border-sky-400");
+  fireEvent.mouseLeave(screen.getByTestId("new-task-header"));
+  expect(bar.className).not.toContain("border-sky-400");
+});
+
+it("does not show the outline when hovering the Description field", () => {
+  render(<NewTaskBar />);
+  open();
+  fireEvent.mouseEnter(screen.getByLabelText("Description"));
+  expect(screen.getByTestId("new-task-bar").className).not.toContain("border-sky-400");
+});
+
+it("clears the hover outline when the bar collapses and reopens", () => {
+  render(<NewTaskBar />);
+  open();
+  fireEvent.mouseEnter(screen.getByTestId("new-task-header"));
+  fireEvent.click(screen.getByTestId("new-task-header"));
+  expect(screen.queryByLabelText("Title")).toBeNull();
+  open();
+  expect(screen.getByTestId("new-task-bar").className).not.toContain("border-sky-400");
+});
