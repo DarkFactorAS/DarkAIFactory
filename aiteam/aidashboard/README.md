@@ -615,10 +615,9 @@ The view shows a vertical bar chart of tasks completed per local day for the las
 (today's letter is bold, blue and underlined, its column has `aria-current="date"` and its bar label ends in "(today)").
 A toggle button next to the heading (its label and tooltip name the next view) cycles days → weeks → months → days (not persisted, resets to days on reload):
 the week view shows the last 7 ISO weeks (Monday start) labelled with week numbers, the month view the last 7 months labelled with the month's first letter;
-the current week/month keeps the bold blue underlined label but has no `aria-current`. Changing view closes an open list.
+the current week/month keeps the bold blue underlined label but has no `aria-current`. Changing view closes an open pop-up and task details.
 Day view refreshes on the 30 s poll, week and month views every 5 minutes.
-Each bar has a tooltip with the AI time, cost and task count. Clicking a bar in the day, week or month view shows only the bar's label, "×" and an "All tasks" link (DFAI-755); "×" closes it.
-The link opens the master-task pop-up for that day, week or month, with the same columns and sorting in every view. Bars and the header total still count all Done tasks, sub-tasks included.
+Each bar has a tooltip with the AI time, cost and task count. Clicking a bar in the day, week or month view opens the master-task pop-up for that day, week or month directly (DFAI-766), with the same columns and sorting in every view. The pop-up keeps the range it was opened with across refreshes, and closing it returns focus to the bar. Bars and the header total still count all Done tasks, sub-tasks included.
 In the pop-up, clicking a key opens the read-only task details dialog (`js/TaskDetail.jsx` with `readOnly`): title, description, status, Jira link
 and conversation. No Edit, Move to, Start, merge/approve, comment input or other mutating control is shown, even when logged in; it only calls GET endpoints. Esc, ×, or a backdrop click closes it.
 The "Completed tasks" section sits in the right column (below the Jira issues panel) and refreshes as described above.
@@ -665,11 +664,11 @@ Code: `Controllers/CompletedTasks.cs` (Done task source and endpoint), `Reposito
 Manual check (after `npm install && npm run build` and starting the dashboard):
 
 1. Complete an issue that an agent worked on: today's bar of the "Completed tasks" chart grows within 30 s; the tooltip shows the AI time, cost
-   and task count, and clicking the bar lists the task key.
+   and task count, and clicking the bar opens the pop-up listing the task key.
 2. A day with only a Copilot-agent task (no cost reported) shows "N/A" as cost in the tooltip.
 3. Check the section in the light and dark themes (theme button at the bottom of the side menu): text, dividers and card background
    remain readable in both.
-4. Click a task key in the day list (close the list with "×"): the read-only dialog opens with the task information and no Edit, Move to,
+4. Click a task key in the pop-up (opened by clicking a bar): the read-only dialog opens with the task information and no Edit, Move to,
    Start, merge/approve or comment controls (also when logged in); Esc closes it.
 
 ## Left menu (DFAI-284)
