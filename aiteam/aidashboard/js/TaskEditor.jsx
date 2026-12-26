@@ -243,7 +243,7 @@ export function NewTaskBar({ onCreated }) {
     if (!expanded) return;
     // Portal content (the voice overlay and its backdrop) bubbles through React but is not inside the header DOM.
     if (!e.currentTarget.contains(e.target)) return;
-    if (e.target.closest('[data-testid="mic-button"], [data-testid="description-expand-toggle"], [role="dialog"]')) return;
+    if (e.target.closest('[data-testid="mic-control"], [data-testid="description-expand-toggle"], [role="dialog"]')) return;
     setExpanded(false);
   };
 
@@ -266,7 +266,7 @@ export function NewTaskBar({ onCreated }) {
             onClick={onHeaderClick}
             className={`flex items-start gap-2${expanded ? " cursor-pointer" : ""}`}
           >
-            <div className="min-w-0 flex-1">
+            <div data-testid="mic-control" className="min-w-0 flex-1">
               <MicButton
                 onStart={() => {
                   if (!expanded) micExpandRef.current = true;
