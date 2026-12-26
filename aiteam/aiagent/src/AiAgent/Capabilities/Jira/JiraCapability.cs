@@ -60,7 +60,8 @@ public sealed class JiraCapability(
         var withComments = store.TasksWithUnsyncedComments(mirrored);
         var pending = store.Search(new TaskQuery(mirrored) { Order = TaskOrder.UpdatedAscending })
             .Select(task => (Task: task, Hash: TaskMirrorHash.Compute(task, jiraStatuses.GetValueOrDefault(task.StepKey))))
-            .Where(item => !IsSkippedAsRejected(item.Task.Id, item.Hash))
+            .Select(item => (item.Task, item.Hash, Signature: RejectionSignature(item.Task.Id, item.Hash, withComments)))
+            .Where(item => !IsSkippedAsRejected(item.Task.Id, item.Signature))
             .Where(item => !item.Task.JiraLabelsSynced || item.Task.JiraKey is null || withComments.Contains(item.Task.Id) ||
                 item.Task.JiraSyncedHash != item.Hash)
             .Take(JiraCapabilityConfig.MaxTasksPerCycle)
@@ -74,7 +75,7 @@ public sealed class JiraCapability(
         var record = (recorder ?? AiAgent.Metrics.NullAgentRunRecorder.Instance).Bind(context, Kind);
         try
         {
-            foreach (var (task, taskHash) in pending)
+            foreach (var (task, _, signature) in pending)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 // Two agents mirroring the same project must not both create the Jira issue.
@@ -106,7 +107,7 @@ public sealed class JiraCapability(
                 }
                 catch (JiraRequestException exception) when (IsRejection(exception.StatusCode))
                 {
-                    _rejected[task.Id] = taskHash;
+                    _rejected[task.Id] = signature;
                     AgentLog.LogOutput(
                         DFLogLevel.ERROR, Source,
                         $"Jira rejected {task.Key} ({exception.Operation} {exception.Key}, HTTP {(int)exception.StatusCode!}): {exception.Details}. Skipping until the task changes or the agent restarts.");
@@ -123,6 +124,12 @@ public sealed class JiraCapability(
             (jira as IDisposable)?.Dispose();
         }
     }
+
+    /// <summary>The mirror hash plus the unsynced comments, so a new comment makes a rejected task eligible again.</summary>
+    private string RejectionSignature(long taskId, string hash, IReadOnlySet<long> withComments) =>
+        withComments.Contains(taskId)
+            ? $"{hash}|{string.Join(',', store.GetUnsyncedComments(taskId).Select(comment => comment.Id))}"
+            : hash;
 
     private static bool IsRejection(HttpStatusCode? statusCode) =>
         statusCode is { } code && (int)code is >= 400 and <= 499 and not 429;
