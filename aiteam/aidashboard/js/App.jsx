@@ -733,7 +733,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
       <main ref={mainRef} className={"grid min-h-full grid-cols-1 gap-6 p-6 " + (dragging ? "xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]" : gridColumnsFor(visibility, layout))}>
         {(dragging || hasVisibleLeft(visibility, layout)) && (
         <DroppableColumn column="left" testId="left-column">
-          <SortableContext id="left" items={layout.left} strategy={verticalListSortingStrategy}>
+          <SortableContext id="left" items={layout.left.filter(widgetShown)} strategy={verticalListSortingStrategy}>
             {renderColumn(layout.left)}
           </SortableContext>
         </DroppableColumn>
@@ -747,7 +747,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         </div>
         {(dragging || hasVisibleRight(visibility, layout)) && (
         <DroppableColumn column="right" testId="right-column">
-          <SortableContext id="right" items={layout.right} strategy={verticalListSortingStrategy}>
+          <SortableContext id="right" items={layout.right.filter(widgetShown)} strategy={verticalListSortingStrategy}>
             {renderColumn(layout.right)}
           </SortableContext>
         </DroppableColumn>
