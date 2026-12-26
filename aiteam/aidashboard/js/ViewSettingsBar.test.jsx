@@ -23,7 +23,10 @@ it("renders all sections visible with Show all disabled", () => {
   VIEW_SECTIONS.forEach(({ id, label }, i) => {
     expect(buttons[i].getAttribute("aria-pressed")).toBe("true");
     expect(buttons[i].getAttribute("aria-label")).toBe(`Hide ${label}`);
-    expect(buttons[i].getAttribute("title")).toBe(`Hide ${label}`);
+    expect(buttons[i].getAttribute("title")).toBeNull();
+    const tip = screen.getByTestId(`view-tooltip-${id}`);
+    expect(tip.getAttribute("role")).toBe("tooltip");
+    expect(tip.textContent).toBe(`Hide ${label}`);
   });
   expect(screen.getByTestId("view-show-all").disabled).toBe(true);
 });
@@ -41,6 +44,7 @@ it("toggling with the real hook updates label, pressed state and storage", () =>
   fireEvent.click(btn);
   expect(btn.getAttribute("aria-pressed")).toBe("false");
   expect(btn.getAttribute("aria-label")).toBe("Show Backlog");
+  expect(screen.getByTestId("view-tooltip-backlog").textContent).toBe("Show Backlog");
   expect(stored().backlog).toBe(false);
 });
 
