@@ -12,6 +12,7 @@ const auth = vi.hoisted(() => ({ canEdit: true, openLogin: vi.fn() }));
 vi.mock("./auth.jsx", () => ({ useAuth: () => auth }));
 
 import * as api from "./agentApi.js";
+import { ToastProvider } from "./Toast.jsx";
 import TaskDetail, { MergeButton, NeedsCloserLookBadge, ReviewStuckBadge, formatCommentTime, hasFlag } from "./TaskDetail.jsx";
 
 let task;
@@ -44,9 +45,16 @@ afterEach(() => {
 const renderDetail = async (props = {}) => {
   const onClose = vi.fn();
   const onChanged = vi.fn();
-  const utils = render(<TaskDetail taskKey="DF-1" onClose={onClose} onChanged={onChanged} onOpenTask={props.onOpenTask} {...props} />);
+  const calls = [];
+  onClose.mockImplementation(() => calls.push("close"));
+  onChanged.mockImplementation(() => calls.push("changed"));
+  const utils = render(
+    <ToastProvider>
+      <TaskDetail taskKey="DF-1" onClose={onClose} onChanged={onChanged} onOpenTask={props.onOpenTask} {...props} />
+    </ToastProvider>,
+  );
   await screen.findByTestId("task-detail-description");
-  return { onClose, onChanged, ...utils };
+  return { onClose, onChanged, calls, ...utils };
 };
 
 test("helpers and badges", () => {
@@ -359,4 +367,88 @@ test("no pull request section when empty, missing or not readOnly", async () => 
   task.pullRequests = [pr1];
   await renderDetail({ readOnly: false });
   expect(screen.queryByTestId("task-detail-pull-requests")).toBeNull();
+});
+
+const send = (value = "hello") => {
+  fireEvent.change(screen.getByLabelText("Comment"), { target: { value } });
+  fireEvent.click(screen.getByTestId("task-chat-send"));
+};
+
+test("successful send closes the dialog after onChanged and shows a toast", async () => {
+  const { onClose, onChanged, calls } = await renderDetail();
+  send();
+  expect((await screen.findByTestId("toast")).textContent).toBe("Comment sent.");
+  expect(onChanged).toHaveBeenCalledTimes(1);
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(calls).toEqual(["changed", "close"]);
+});
+
+test("a resumed send shows the answer toast and closes", async () => {
+  routes["POST /api/tasks/DF-1/comments"] = () => ({ resumed: true });
+  const { onClose } = await renderDetail();
+  send();
+  expect((await screen.findByTestId("toast")).textContent).toBe("Answer sent. The agent continues with the task.");
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test("sparring send closes after onChanged", async () => {
+  task.flags = ["aiagent-sparring"];
+  const { onClose, calls } = await renderDetail();
+  send();
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(calls).toEqual(["changed", "close"]);
+});
+
+test("ctrl+enter sends and closes", async () => {
+  const { onClose } = await renderDetail();
+  const area = screen.getByLabelText("Comment");
+  fireEvent.change(area, { target: { value: "hi" } });
+  fireEvent.keyDown(area, { key: "Enter", ctrlKey: true });
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+});
+
+test("approve plan closes after onChanged and shows a toast", async () => {
+  task.flags = ["aiagent-sparring", "aiagent-sparring-ready"];
+  const { onClose, calls } = await renderDetail();
+  fireEvent.click(screen.getByTestId("task-approve-plan"));
+  expect((await screen.findByTestId("toast")).textContent).toBe("Plan approved. The Tech lead creates the sub-tasks.");
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(calls).toEqual(["changed", "close"]);
+});
+
+test("create AI tasks closes after onChanged and shows a toast", async () => {
+  window.localStorage.setItem("aiagent.composer.mode", "tech-discussion");
+  const { onClose, calls } = await renderDetail();
+  fireEvent.click(screen.getByTestId("task-create-tasks"));
+  expect((await screen.findByTestId("toast")).textContent).toBe("Create AI tasks requested. The Tech lead creates the tasks from the discussion.");
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(calls).toEqual(["changed", "close"]);
+});
+
+test("failed send keeps the dialog open and the text", async () => {
+  routes["POST /api/tasks/DF-1/comments"] = () => { throw Object.assign(new Error("boom"), { status: 500 }); };
+  const { onClose } = await renderDetail();
+  send("keep me");
+  expect((await screen.findByRole("alert")).textContent).toBe("boom");
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("toast")).toBeNull();
+  expect(screen.getByLabelText("Comment").value).toBe("keep me");
+});
+
+test("failed approve plan keeps the dialog open", async () => {
+  task.flags = ["aiagent-sparring", "aiagent-sparring-ready"];
+  routes["POST /api/tasks/DF-1/approve-plan"] = () => { throw Object.assign(new Error("bad"), { status: 500 }); };
+  const { onClose } = await renderDetail();
+  fireEvent.click(screen.getByTestId("task-approve-plan"));
+  expect((await screen.findByRole("alert")).textContent).toBe("bad");
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test("send failing with 401 opens login and keeps the dialog open", async () => {
+  routes["POST /api/tasks/DF-1/comments"] = () => { throw Object.assign(new Error("denied"), { status: 401 }); };
+  const { onClose } = await renderDetail();
+  send();
+  await screen.findByRole("alert");
+  expect(auth.openLogin).toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
 });
