@@ -551,3 +551,22 @@ test("clicking a button inside a widget does not start a drag (DFAI-794)", async
   fireEvent.click(button);
   expect(window.localStorage.getItem(LAYOUT_KEY)).toBeNull();
 });
+
+test("Reset layout restores default positions and keeps visibility (DFAI-795)", async () => {
+  window.localStorage.setItem(LAYOUT_KEY, JSON.stringify({
+    left: ["filters", "agents", "backlog", "orbs"],
+    right: ["usage", "jira", "completed", "projectLinks"],
+  }));
+  const viewSettings = JSON.stringify({ usage: false });
+  window.localStorage.setItem("aidashboard.viewSettings", viewSettings);
+  await renderDashboard();
+  const jira = await screen.findByTestId("widget-jira");
+  expect(within(screen.getByTestId("right-column")).getByTestId("widget-jira")).toBe(jira);
+  fireEvent.click(screen.getByTestId("widget-layout-reset"));
+  const ids = (col) => Array.from(screen.getByTestId(col).children).map((el) => el.getAttribute("data-widget-id"));
+  expect(within(screen.getByTestId("left-column")).getByTestId("widget-jira")).toBeTruthy();
+  expect(ids("left-column")).toEqual(["filters", "agents", "backlog", "jira", "orbs"]);
+  expect(window.localStorage.getItem(LAYOUT_KEY)).toBeNull();
+  expect(window.localStorage.getItem("aidashboard.viewSettings")).toBe(viewSettings);
+  expect(screen.queryByTestId("usage")).toBeNull();
+});

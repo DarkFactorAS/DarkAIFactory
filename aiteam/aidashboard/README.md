@@ -382,6 +382,18 @@ A full-width bar under the header (`data-testid="view-settings-bar"`, `js/ViewSe
 Manual check: toggle each section off and on, reload to confirm the choice persists, and hide the whole right or left column to see Tasks widen. Hide Backlog and confirm its cards do not appear in the centre. Open a side-menu page (no bar). Check the light and dark themes, and hover and Tab through every icon to see the tooltip in both themes.
 
 
+## Widget layout (DFAI-791)
+
+Dashboard widgets can be moved between the left and right columns.
+
+- **Drag handle:** each movable widget has a handle (⋮⋮, `widget-drag-{id}`, label `Move {name}`). Drag it with the pointer, or use the keyboard: focus the handle, press Space to pick up, use the arrow keys to move, then Space to drop or Escape to cancel.
+- **Columns:** widgets can be moved within and between the left and right columns. The middle column (AI tasks) is locked.
+- **Backlog and Templates** move together as one widget.
+- **Model orbs** are only sticky (pinned to the bottom of the column) when they are last in their column.
+- **Storage:** the order is stored per browser in `localStorage` under `aidashboard.widgetLayout` as `{ left, right }` (lists of widget ids) and is never sent to the server. Unknown ids are dropped, missing ids are added to their default column, and invalid JSON or blocked storage falls back to the default layout.
+- **Reset:** the side menu has a **Reset layout** button (`widget-layout-reset`), directly below View settings. It applies at once, without a reload or confirmation, and resets only the widget positions (it removes the `aidashboard.widgetLayout` key). Section visibility (`aidashboard.viewSettings`), the view settings bar, collapsed panels, the theme and the side menu state are unchanged, so hidden sections stay hidden.
+- **Files:** `js/widgetLayout.js` (load, normalize, save, reset), `js/useWidgetLayout.js` (hook), `js/WidgetDragHandle.jsx` and `js/SortableWidget.jsx` (drag UI).
+
 Agent projects (DFAI-595): agents carry `allProjects` in `GET /api/agents` and `/api/agents/{id}` and in `POST`/`PUT /api/agents` bodies (omitted means false). When it is true, `projects` lists all `manager_projects` keys (resolved, sorted) and any `projects` in the request are ignored; on save the agent's `agent_projects` rows are replaced with a snapshot of all current `manager_projects` keys. The aiagent runtime supports the flag: `AgentRepository.GetProjectKeys` returns the union of the agent's `agent_projects` rows and, when `all_projects` is true, every `manager_projects` key, so projects added later are picked up on the next poll without re-saving the agent.
 
 Agent slots UI (`js/AgentSlots.jsx`, `js/AgentEditor.jsx`, `js/agentApi.js`) sits in the left column (stacked vertically, one agent per row) and

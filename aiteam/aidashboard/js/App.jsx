@@ -476,7 +476,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const navRef = useRef(null);
   const [activePage, setActivePage] = useState(null);
   const { visibility, toggle: toggleView, showAll: showAllViews } = useViewSettings();
-  const { layout, setLayout } = useWidgetLayout();
+  const { layout, setLayout, reset: resetWidgetLayout } = useWidgetLayout();
   const [dragging, setDragging] = useState(false);
   const dndSensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -637,7 +637,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
     <>
     <ShutdownStatus />
     <div className="flex h-screen overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      <SideMenu activePage={activePage} onSelect={setActivePage} navRef={navRef} theme={theme} onThemeChange={setTheme} viewSettingsVisible={viewSettingsBarVisible} onToggleViewSettings={toggleViewSettingsBar} />
+      <SideMenu activePage={activePage} onSelect={setActivePage} navRef={navRef} theme={theme} onThemeChange={setTheme} viewSettingsVisible={viewSettingsBarVisible} onToggleViewSettings={toggleViewSettingsBar} onResetLayout={resetWidgetLayout} />
       <div className="flex min-w-0 flex-1 flex-col">
       <header ref={headerRef} className="shrink-0 bg-white text-slate-900 border-b border-slate-200 dark:bg-slate-900 dark:text-white dark:border-slate-900 px-6 py-4 shadow lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4">
         <div className="mb-2 flex justify-center lg:mb-0 lg:justify-start">
