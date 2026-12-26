@@ -325,6 +325,11 @@ export default function UsagePanel() {
         >
           <span aria-hidden="true" className="text-xs">{expanded ? "▾" : "▸"}</span>
           <span>AI Usage</span>
+          {!expanded && providers.some((u) => u.paused || u.autoPaused) && (
+            <span data-testid="usage-paused-hint" title="A provider is paused" className="text-xs font-normal text-amber-600 dark:text-amber-400">
+              ⏸ paused
+            </span>
+          )}
         </button>
         {canEdit && (
           <span className="flex items-center gap-2">
