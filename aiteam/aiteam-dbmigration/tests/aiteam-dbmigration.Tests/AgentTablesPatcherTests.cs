@@ -12,7 +12,7 @@ public sealed class AgentTablesPatcherTests
         Assert.True(AgentTablesPatcher.Run(patcher));
 
         Assert.Equal("AgentTables", patcher.System);
-        Assert.Equal(28, patcher.Sql.Count);
+        Assert.Equal(32, patcher.Sql.Count);
         string[] tables =
         [
             "agent_definitions", "agent_capabilities", "agent_projects",
@@ -319,6 +319,101 @@ public sealed class AgentTablesPatcherTests
         // The original agent_pull_requests definition keeps its unique key and index.
         Assert.Contains("UNIQUE KEY `uq_agent_pull_requests_pr_url`", patcher.Sql[4]);
         Assert.Contains("KEY `ix_agent_pull_requests_jira_key` (`jira_key`)", patcher.Sql[4]);
+    }
+
+    [Fact]
+    public void Patcher_AddsSystemPauseTableAndPausedStateAfterExistingPatches()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(AgentTablesPatcher.Run(patcher));
+
+        // Existing patch numbers are positional and unchanged.
+        Assert.Equal(27, patcher.Numbers[26]);
+        Assert.Equal(28, patcher.Numbers[27]);
+        Assert.Contains("CREATE TABLE IF NOT EXISTS `system_shutdown`", patcher.Sql[26]);
+        Assert.Contains("CREATE TABLE IF NOT EXISTS `agent_instances`", patcher.Sql[27]);
+        Assert.Contains("ENUM('Running', 'ShuttingDown', 'Stopped')", patcher.Sql[27]);
+
+        Assert.Equal(29, patcher.Numbers[28]);
+        var pause = patcher.Sql[28];
+        Assert.Contains("CREATE TABLE IF NOT EXISTS `system_pause`", pause);
+        foreach (var column in new[] { "`id` BIGINT NOT NULL AUTO_INCREMENT",
+            "`paused_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)", "`paused_by` VARCHAR(255) NULL",
+            "`resumed_at` DATETIME(6) NULL", "`resumed_by` VARCHAR(255) NULL", "PRIMARY KEY (`id`)" })
+        {
+            Assert.Contains(column, pause);
+        }
+        Assert.DoesNotContain("DROP", pause);
+
+        Assert.Equal(30, patcher.Numbers[29]);
+        var state = patcher.Sql[29];
+        Assert.Contains("ALTER TABLE `agent_instances` MODIFY `state`", state);
+        Assert.Contains("ENUM('Running', 'ShuttingDown', 'Stopped', 'Paused') NOT NULL DEFAULT 'Running'", state);
+        Assert.DoesNotContain("DROP", state);
+    }
+
+    [Fact]
+    public void Patcher_RunningTwiceStaysIdempotent()
+    {
+        var first = new RecordingPatcher(0);
+        var second = new RecordingPatcher(0);
+        Assert.True(AgentTablesPatcher.Run(first));
+        Assert.True(AgentTablesPatcher.Run(second));
+
+        Assert.Equal(first.Sql, second.Sql);
+        Assert.Equal(first.Numbers, second.Numbers);
+        Assert.Contains("IF NOT EXISTS", first.Sql[28]);
+        Assert.StartsWith("ALTER TABLE `agent_instances` MODIFY", first.Sql[29].TrimStart());
+    }
+
+    [Fact]
+    public void Patcher_AddsMergeCommitColumnsIdempotently()
+    {
+        var first = new RecordingPatcher(0);
+        var second = new RecordingPatcher(0);
+        Assert.True(AgentTablesPatcher.Run(first));
+        Assert.True(AgentTablesPatcher.Run(second));
+
+        Assert.Equal(32, first.Numbers[^1]);
+        var sql = first.Sql[^1];
+        Assert.Contains("ALTER TABLE `agent_pull_requests`", sql);
+        Assert.Contains("ADD COLUMN IF NOT EXISTS `merge_commit_sha` CHAR(40) NULL", sql);
+        Assert.Contains("ADD COLUMN IF NOT EXISTS `merge_base_ref` VARCHAR(255) NULL", sql);
+        Assert.DoesNotContain("DROP", sql);
+        Assert.Equal(first.Sql, second.Sql);
+    }
+
+    [Fact]
+    public void Patcher_AddsLlmProbeRequestsTableWithStatusEnumAndIndex()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(AgentTablesPatcher.Run(patcher));
+
+        Assert.Equal(31, patcher.Numbers[30]);
+        var sql = patcher.Sql[30];
+        Assert.Contains("CREATE TABLE IF NOT EXISTS `llm_probe_requests`", sql);
+        foreach (var column in new[] { "`id` BIGINT NOT NULL AUTO_INCREMENT", "`provider` VARCHAR(32) NOT NULL",
+            "`requested_at` DATETIME(6) NOT NULL", "`requested_by` VARCHAR(255) NULL",
+            "`claimed_by` VARCHAR(255) NULL", "`claimed_at` DATETIME(6) NULL", "`completed_at` DATETIME(6) NULL",
+            "`status` ENUM('pending','running','done','failed','busy') NOT NULL DEFAULT 'pending'",
+            "`error` VARCHAR(300) NULL", "PRIMARY KEY (`id`)",
+            "KEY `ix_llm_probe_requests_status_requested` (`status`, `requested_at`)" })
+        {
+            Assert.Contains(column, sql);
+        }
+        Assert.DoesNotContain("DROP", sql);
+    }
+
+    [Fact]
+    public void Patcher_LlmProbeRequestsPatchIsIdempotentWhenRunTwice()
+    {
+        var first = new RecordingPatcher(0);
+        var second = new RecordingPatcher(0);
+        Assert.True(AgentTablesPatcher.Run(first));
+        Assert.True(AgentTablesPatcher.Run(second));
+
+        Assert.Equal(first.Sql[30], second.Sql[30]);
+        Assert.StartsWith("CREATE TABLE IF NOT EXISTS `llm_probe_requests`", first.Sql[30].TrimStart());
     }
 
     private sealed class RecordingPatcher(int failingPatch) : IDBPatcher

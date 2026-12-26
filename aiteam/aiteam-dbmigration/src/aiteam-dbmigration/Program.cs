@@ -3,6 +3,7 @@ using DFCommonLib.Config;
 using DFCommonLib.DataAccess;
 using DFCommonLib.Logger;
 using DFCommonLib.Utils;
+using AiTeam.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -20,6 +21,7 @@ var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
     EnvironmentName = environmentName
 });
 builder.Services.AddSingleton<IConfigurationHelper, ConfigurationHelper<AppSettings>>();
+builder.Services.AddSingleton(AppVersion.FromEntryAssembly());
 new DFServices(builder.Services)
     .SetupLogger()
     .SetupMySql()
@@ -27,6 +29,8 @@ new DFServices(builder.Services)
 builder.Services.AddTransient<IStartupDatabasePatcher, AiDatabasePatcher>();
 
 using var host = builder.Build();
+var version = host.Services.GetRequiredService<AppVersion>().Value;
+DFLogger.LogOutput(DFLogLevel.INFO, "Startup", $"DB migration version {version}.");
 DFLogger.LogOutput(
     DFLogLevel.INFO,
     "Startup",

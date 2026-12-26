@@ -78,4 +78,39 @@ public sealed class ScrumMasterCoverageTests
         var failing = new GitHubMergeChecker(new StubHandler(HttpStatusCode.NotFound, "{}"));
         await Assert.ThrowsAsync<InvalidOperationException>(() => failing.IsMergedAsync("t", Pr("https://github.com/o/r"), default));
     }
+
+    private const string Sha = "0123456789abcdef0123456789ABCDEF01234567";
+
+    [Fact]
+    public async Task GetMergeCommitReadsShaAndBaseRefAndUsesGitUrlPath()
+    {
+        var handler = new StubHandler(HttpStatusCode.OK, $"{{\"merge_commit_sha\":\"{Sha}\",\"base\":{{\"ref\":\"main\"}}}}");
+
+        var result = await new GitHubMergeChecker(handler).GetMergeCommitAsync("tok", Pr("https://github.com/o/r.git"), default);
+
+        Assert.Equal(new PullRequestMergeCommit(Sha, "main"), result);
+        Assert.Equal("/repos/o/r/pulls/7", handler.Request!.RequestUri!.AbsolutePath);
+    }
+
+    [Theory]
+    [InlineData("{\"merge_commit_sha\":null,\"base\":{\"ref\":\"main\"}}", null, "main")]
+    [InlineData("{\"merge_commit_sha\":\"abc\",\"base\":{\"ref\":\"main\"}}", null, "main")]
+    [InlineData("{\"merge_commit_sha\":\"0123456789abcdef0123456789ABCDEF01234567\"}", Sha, null)]
+    public async Task GetMergeCommitHandlesNullInvalidAndMissingFields(string body, string? sha, string? baseRef)
+    {
+        var result = await new GitHubMergeChecker(new StubHandler(HttpStatusCode.OK, body))
+            .GetMergeCommitAsync("t", Pr("https://github.com/o/r"), default);
+
+        Assert.Equal(new PullRequestMergeCommit(sha, baseRef), result);
+    }
+
+    [Fact]
+    public async Task GetMergeCommitReturnsNullOn404ThrowsOn500AndEmptyToken()
+    {
+        var notFound = new GitHubMergeChecker(new StubHandler(HttpStatusCode.NotFound, "{}"));
+        Assert.Null(await notFound.GetMergeCommitAsync("t", Pr("https://github.com/o/r"), default));
+        var failing = new GitHubMergeChecker(new StubHandler(HttpStatusCode.InternalServerError, "{}"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => failing.GetMergeCommitAsync("t", Pr("https://github.com/o/r"), default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => failing.GetMergeCommitAsync("", Pr("https://github.com/o/r"), default));
+    }
 }

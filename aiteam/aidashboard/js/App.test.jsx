@@ -6,7 +6,13 @@ vi.mock("recharts", () => {
   const Box = ({ children }) => <div>{children}</div>;
   return { Bar: () => null, BarChart: Box, Cell: () => null, Legend: () => null, Pie: Box, PieChart: Box, ResponsiveContainer: Box, Tooltip: () => null, XAxis: () => null, YAxis: () => null };
 });
-vi.mock("./ModelOrbs.jsx", () => ({ default: ({ disabledProviders }) => <div data-testid="orbs">{disabledProviders.length}</div> }));
+const orbsProps = vi.hoisted(() => []);
+vi.mock("./ModelOrbs.jsx", () => ({
+  default: (props) => {
+    orbsProps.push(props);
+    return <div data-testid="orbs">{props.disabledProviders.length}</div>;
+  },
+}));
 vi.mock("./UsagePanel.jsx", () => ({ default: () => <div data-testid="usage" /> }));
 
 import App, { formatPercent, legendLabel } from "./App.jsx";
@@ -22,6 +28,7 @@ const tasks = () => [
   { key: "DF-3", summary: "Backlog task", status: "Backlog", statusKey: "Backlog", labels: [], projectKey: "DF" },
 ];
 beforeEach(() => {
+  orbsProps.length = 0;
   window.localStorage.clear();
   authed = true;
   calls = [];
@@ -37,6 +44,8 @@ beforeEach(() => {
     "/api/stats/solved-by-project": () => json([{ project: "DF", solvedCount: 3, aiCount: 2, nonAiCount: 1 }, { project: "ZZ", solvedCount: 0, aiCount: 0, nonAiCount: 0 }]),
     "/api/jira/issues": () => json({ enabled: false, issues: [] }),
     "/api/settings/team-name": () => json({ teamName: "Team" }),
+    "/api/logs": () => json({ items: [], total: 0, page: 1, pageSize: 50 }),
+    "/api/logs/levels": () => json([{ value: 2, name: "INFO" }]),
     "/api/flow/steps": () => json([{ key: "InProgress" }]),
   };
   vi.stubGlobal(
@@ -82,6 +91,98 @@ test("empty and failing task lists", async () => {
   routes["/api/agents"] = () => json({}, 500);
   render(<App />);
   await waitFor(() => expect(screen.getAllByRole("alert").length).toBeGreaterThan(0));
+});
+
+test("backlog heading shows with no backlog tasks, while loading and on error (DFAI-654)", async () => {
+  let resolveTasks;
+  const pending = new Promise((resolve) => {
+    resolveTasks = resolve;
+  });
+  routes["/api/tasks/active-ai"] = async () => {
+    await pending;
+    return json([]);
+  };
+  const { unmount } = render(<App />);
+  await screen.findByTestId("backlog-panel");
+  expect(screen.getByRole("heading", { name: "Backlog" })).toBeTruthy();
+  expect(screen.queryByText("No active AI tasks.")).toBeNull();
+  await act(async () => {
+    resolveTasks();
+  });
+  await screen.findByText("No active AI tasks.");
+  expect(screen.getByRole("heading", { name: "Backlog" })).toBeTruthy();
+  unmount();
+  routes["/api/tasks/active-ai"] = () => json({}, 500);
+  render(<App />);
+  await screen.findByTestId("backlog-panel");
+  await waitFor(() => expect(screen.getAllByRole("alert").length).toBeGreaterThan(0));
+  expect(screen.getByTestId("backlog-panel")).toBeTruthy();
+});
+
+test("backlog cards appear under a single Backlog heading (DFAI-654)", async () => {
+  render(<App />);
+  await screen.findByText("Parent task");
+  expect(screen.getAllByRole("heading", { name: "Backlog" }).length).toBe(1);
+  expect(screen.getByTestId("backlog-host").children.length).toBeGreaterThan(0);
+});
+
+test("no backlog panel when no project is selected (DFAI-654)", async () => {
+  render(<App />);
+  await screen.findByText("Parent task");
+  const toggles = await screen.findAllByTestId("project-selector-toggle");
+  toggles.forEach((b) => b.getAttribute("aria-pressed") === "true" && fireEvent.click(b));
+  await waitFor(() => expect(screen.queryByTestId("backlog-panel")).toBeNull());
+  expect(screen.queryByTestId("backlog-host")).toBeNull();
+});
+
+test("model orbs sit at the sticky bottom of the left column below the backlog (DFAI-676)", async () => {
+  render(<App />);
+  await screen.findByText("Parent task");
+  const backlogPanel = await screen.findByTestId("backlog-panel");
+  const left = screen.getByTestId("left-column");
+  const right = screen.getByTestId("right-column");
+  const dock = await screen.findByTestId("model-orbs-dock");
+  expect(within(left).getByTestId("orbs")).toBeTruthy();
+  expect(within(left).getByTestId("model-orbs-dock")).toBe(dock);
+  expect(within(right).queryByTestId("orbs")).toBeNull();
+  expect(backlogPanel.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(left.lastElementChild).toBe(dock);
+  for (const cls of ["sticky", "bottom-0", "mt-auto", "hidden", "xl:block"]) expect(dock.className).toContain(cls);
+  expect(orbsProps[orbsProps.length - 1].orbSize).toBe(80);
+});
+
+test("model orbs still render when no project is selected (DFAI-676)", async () => {
+  render(<App />);
+  await screen.findByText("Parent task");
+  const toggles = await screen.findAllByTestId("project-selector-toggle");
+  toggles.forEach((b) => b.getAttribute("aria-pressed") === "true" && fireEvent.click(b));
+  await waitFor(() => expect(screen.queryByTestId("backlog-panel")).toBeNull());
+  expect(within(screen.getByTestId("left-column")).getByTestId("orbs")).toBeTruthy();
+});
+
+test("no model orbs or dock when the disabled providers request fails (DFAI-676)", async () => {
+  let resolveDisabled;
+  let disabledRequested = false;
+  const pendingDisabled = new Promise((resolve) => {
+    resolveDisabled = resolve;
+  });
+  routes["/api/llm-providers/disabled"] = async () => {
+    disabledRequested = true;
+    await pendingDisabled;
+    return json({}, 500);
+  };
+  render(<App />);
+  await screen.findByText("Parent task");
+  await waitFor(() => expect(disabledRequested).toBe(true));
+  await act(async () => {
+    resolveDisabled();
+    await pendingDisabled;
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(screen.queryByTestId("orbs")).toBeNull();
+  expect(screen.queryByTestId("model-orbs-dock")).toBeNull();
 });
 
 test("only backlog tasks shows the other-tasks hint", async () => {
@@ -131,6 +232,7 @@ test.each([
   ["LLM models", "page-llmmodels"],
   ["Rules", "page-rules"],
   ["Flow", "page-flow"],
+  ["Logs", "page-logs"],
   ["Config", "page-config"],
 ])("navigates to %s", async (label, testId) => {
   render(<App />);
@@ -182,4 +284,148 @@ test("agent polling keeps the clock moving and recovers after errors", async () 
     vi.advanceTimersByTime(31000);
   });
   expect(calls.filter((c) => c === "GET /api/agents").length).toBeGreaterThan(2);
+});
+
+const enableJira = () => {
+  routes["/api/jira/issues"] = () => json({ enabled: true, issues: [{ key: "DF-100", summary: "Open issue", status: "To Do", url: "http://j/browse/DF-100" }] });
+};
+
+test("Jira issues panel is in the left column, not the right (DFAI-686)", async () => {
+  enableJira();
+  render(<App />);
+  await screen.findByText("Parent task");
+  const panel = await screen.findByTestId("jira-issues-panel");
+  expect(within(screen.getByTestId("left-column")).getByTestId("jira-issues-panel")).toBe(panel);
+  expect(within(screen.getByTestId("right-column")).queryByTestId("jira-issues-panel")).toBeNull();
+});
+
+test("Jira issues panel sits between the backlog and the model orbs dock (DFAI-686)", async () => {
+  enableJira();
+  render(<App />);
+  await screen.findByText("Parent task");
+  const backlog = await screen.findByTestId("backlog-panel");
+  const dock = await screen.findByTestId("model-orbs-dock");
+  const panel = screen.getByTestId("jira-issues-panel");
+  expect(backlog.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(panel.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("Jira issues panel is hidden in the left column once no project is selected (DFAI-686)", async () => {
+  enableJira();
+  render(<App />);
+  await screen.findByText("Parent task");
+  await screen.findByTestId("jira-issues-panel");
+  const toggles = await screen.findAllByTestId("project-selector-toggle");
+  toggles.forEach((b) => b.getAttribute("aria-pressed") === "true" && fireEvent.click(b));
+  await waitFor(() => expect(screen.queryByTestId("backlog-panel")).toBeNull());
+  await waitFor(() => expect(screen.queryByTestId("jira-issues-panel")).toBeNull());
+  expect(within(screen.getByTestId("left-column")).queryByTestId("jira-issues-panel")).toBeNull();
+});
+
+// DFAI-784: view settings wiring.
+const MAIN_BOTH = "xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]";
+const ALL_TOGGLES = ["filters", "agents", "backlog", "templates", "jira", "orbs", "usage", "completed", "projectLinks"];
+const toggleView = (id) => fireEvent.click(screen.getByTestId(`view-toggle-${id}`));
+const mainEl = () => screen.getByTestId("middle-column").parentElement;
+const seedViewData = () => {
+  enableJira();
+  routes["/api/task-templates"] = () => json([{ id: 1, name: "Bug", description: "Fix it", mode: "task" }]);
+  routes["/api/settings/projects"] = () => json([{ id: 1, projectKey: "DF", websiteUrl: "https://df.example.com" }]);
+};
+const renderDashboard = async () => {
+  seedViewData();
+  const result = render(<App />);
+  await screen.findByText("Parent task");
+  await screen.findByTestId("backlog-panel");
+  return result;
+};
+
+test("view settings bar shows on the dashboard only (DFAI-784)", async () => {
+  await renderDashboard();
+  const bar = screen.getByTestId("view-settings-bar");
+  expect(ALL_TOGGLES.every((id) => within(bar).getByTestId(`view-toggle-${id}`))).toBe(true);
+  expect(within(bar).getAllByRole("button").filter((b) => b.dataset.testid?.startsWith("view-toggle-")).length).toBe(9);
+  expect(mainEl().className).toContain(MAIN_BOTH);
+  fireEvent.click(screen.getByRole("button", { name: "Logs" }));
+  await screen.findByTestId("page-logs");
+  expect(screen.queryByTestId("view-settings-bar")).toBeNull();
+});
+
+test("hiding Backlog removes the panel and cards and persists (DFAI-784)", async () => {
+  const { unmount } = await renderDashboard();
+  await waitFor(() => expect(screen.getByTestId("backlog-host").children.length).toBeGreaterThan(0));
+  toggleView("backlog");
+  await waitFor(() => expect(screen.queryByTestId("backlog-panel")).toBeNull());
+  expect(screen.queryByText("Backlog task")).toBeNull();
+  expect(within(screen.getByTestId("middle-column")).queryByText("Backlog task")).toBeNull();
+  expect(screen.getByText("Parent task")).toBeTruthy();
+  unmount();
+  render(<App />);
+  await screen.findByText("Parent task");
+  expect(screen.queryByTestId("backlog-panel")).toBeNull();
+});
+
+test("Templates show alone without the Backlog heading (DFAI-784)", async () => {
+  await renderDashboard();
+  await screen.findByTestId("backlog-template-bar");
+  toggleView("backlog");
+  const panel = await screen.findByTestId("templates-panel");
+  expect(within(panel).getByTestId("backlog-template-bar")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Backlog" })).toBeNull();
+  expect(screen.queryByTestId("backlog-host")).toBeNull();
+  toggleView("templates");
+  await waitFor(() => expect(screen.queryByTestId("backlog-template-bar")).toBeNull());
+  expect(screen.queryByTestId("templates-panel")).toBeNull();
+});
+
+test.each([
+  ["jira", "jira-issues-panel"],
+  ["filters", "filters-section"],
+  ["agents", "agent-slots"],
+  ["usage", "usage"],
+  ["completed", "completed-tasks"],
+  ["projectLinks", "project-links"],
+])("hiding %s removes %s (DFAI-784)", async (id, testId) => {
+  await renderDashboard();
+  await screen.findByTestId(testId);
+  toggleView(id);
+  await waitFor(() => expect(screen.queryByTestId(testId)).toBeNull());
+});
+
+test("hiding every right section removes the right column (DFAI-784)", async () => {
+  await renderDashboard();
+  ["usage", "completed", "projectLinks"].forEach(toggleView);
+  expect(screen.queryByTestId("right-column")).toBeNull();
+  expect(mainEl().className).toContain("xl:grid-cols-[minmax(20rem,1fr)_2fr]");
+});
+
+test("hiding every left section removes the left column (DFAI-784)", async () => {
+  await renderDashboard();
+  ["filters", "agents", "backlog", "templates", "jira", "orbs"].forEach(toggleView);
+  expect(screen.queryByTestId("left-column")).toBeNull();
+  expect(mainEl().className).toContain("xl:grid-cols-[2fr_minmax(20rem,1fr)]");
+});
+
+test("hiding everything keeps the middle column and Show all restores (DFAI-784)", async () => {
+  await renderDashboard();
+  ALL_TOGGLES.forEach(toggleView);
+  expect(screen.queryByTestId("left-column")).toBeNull();
+  expect(screen.queryByTestId("right-column")).toBeNull();
+  expect(screen.getByTestId("middle-column")).toBeTruthy();
+  expect(screen.getByTestId("new-task-bar")).toBeTruthy();
+  expect(mainEl().className).toContain("xl:grid-cols-1");
+  fireEvent.click(screen.getByTestId("view-show-all"));
+  await screen.findByTestId("backlog-panel");
+  for (const id of ["left-column", "right-column", "filters-section", "agent-slots", "backlog-template-bar", "jira-issues-panel", "model-orbs-dock", "usage", "completed-tasks", "project-links"]) {
+    expect(await screen.findByTestId(id)).toBeTruthy();
+  }
+  expect(mainEl().className).toContain(MAIN_BOTH);
+});
+
+test("invalid stored view settings show every section (DFAI-784)", async () => {
+  window.localStorage.setItem("aidashboard.viewSettings", "{not json");
+  await renderDashboard();
+  expect(screen.getByTestId("left-column")).toBeTruthy();
+  expect(screen.getByTestId("right-column")).toBeTruthy();
+  expect(mainEl().className).toContain(MAIN_BOTH);
 });

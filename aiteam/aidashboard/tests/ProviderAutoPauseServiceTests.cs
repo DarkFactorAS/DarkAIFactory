@@ -11,7 +11,7 @@ public sealed class ProviderAutoPauseServiceTests
 
     private sealed class FakeUsage(params ProviderUsage[] items) : IUsageService
     {
-        public Task<IReadOnlyList<ProviderUsage>> GetAsync(CancellationToken cancellationToken) =>
+        public Task<IReadOnlyList<ProviderUsage>> GetAsync(CancellationToken cancellationToken, bool forceRefresh = false) =>
             Task.FromResult<IReadOnlyList<ProviderUsage>>(items);
     }
 

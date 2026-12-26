@@ -51,7 +51,8 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
                 AgentGitHubToken = Read("shared", "GitHub.AgentGitHubToken"),
                 // The dashboard performs no GitHub operations, so these per-client rows are optional.
                 GitHubRepositoryToken = ReadClientOptional("GitHub.GitHubRepositoryToken"),
-                AgentModel = ReadClientOptional("GitHub.AgentModel")
+                AgentModel = ReadClientOptional("GitHub.AgentModel"),
+                CopilotReviewTimeoutMinutes = ParseCopilotReviewTimeoutMinutes(ReadSharedOptional("GitHub.CopilotReviewTimeoutMinutes"))
             },
             Dashboard = new DashboardSettings
             {
@@ -61,7 +62,8 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
                 CardLabels = ParseAiLabels(ReadClientOptional("Dashboard.CardLabels")),
                 TeamName = ReadClientOptional("Dashboard.TeamName").Trim(),
                 WaitingAlertMinutes = ParseWaitingAlertMinutes(ReadClientOptional("Dashboard.WaitingAlertMinutes")),
-                StuckTaskMinutes = ParseStuckTaskMinutes(ReadClientOptional("Dashboard.StuckTaskMinutes"))
+                StuckTaskMinutes = ParseStuckTaskMinutes(ReadClientOptional("Dashboard.StuckTaskMinutes")),
+                SpeechLanguage = ParseSpeechLanguage(ReadClientOptional("Dashboard.SpeechLanguage"))
             },
             Claude = new ClaudeSettings
             {
@@ -104,6 +106,21 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
             System.Globalization.CultureInfo.InvariantCulture, out var minutes) && minutes >= 1
             ? minutes
             : DashboardSettings.DefaultStuckTaskMinutes;
+
+    // Absent, non-numeric or negative values fall back to the default of 15 minutes; 0 means the timeout is off.
+    public static int ParseCopilotReviewTimeoutMinutes(string value) =>
+        int.TryParse(value.Trim(), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var minutes) && minutes >= 0
+            ? minutes
+            : GitHubSettings.DefaultCopilotReviewTimeoutMinutes;
+
+    // Trims and matches case-insensitively; returns the canonical spelling, or the default when empty/unknown.
+    public static string ParseSpeechLanguage(string? value) =>
+        FindSpeechLanguage(value) ?? DashboardSettings.DefaultSpeechLanguage;
+
+    private static string? FindSpeechLanguage(string? value) =>
+        DashboardSettings.SupportedSpeechLanguages.FirstOrDefault(l =>
+            string.Equals(l, value?.Trim(), StringComparison.OrdinalIgnoreCase));
 
     // Writes only settings[aidashboard, Dashboard.AiLabels]; no generic settings write is exposed.
     public void SaveDashboardAiLabels(IReadOnlyList<string> labels) =>
@@ -149,10 +166,43 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
             minutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
-    private void SaveDashboardSetting(string name, string value)
+    // Writes only settings[shared, GitHub.CopilotReviewTimeoutMinutes]; rejects negative values.
+    public void SaveCopilotReviewTimeoutMinutes(int minutes)
     {
-        using (var update = connectionFactory.CreateCommand(
-            "UPDATE `settings` SET `value` = @value WHERE `client` = 'aidashboard' AND `name` = @name"))
+        if (minutes < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(minutes), "copilotReviewTimeoutMinutes must be 0 or more.");
+        }
+
+        SaveSetting("shared", "GitHub.CopilotReviewTimeoutMinutes",
+            minutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    // Writes only settings[aidashboard, Dashboard.SpeechLanguage]; rejects unsupported codes.
+    public void SaveDashboardSpeechLanguage(string language)
+    {
+        var canonical = FindSpeechLanguage(language)
+            ?? throw new ArgumentException("Unsupported speech language.", nameof(language));
+        SaveDashboardSetting("Dashboard.SpeechLanguage", canonical);
+    }
+
+    private void SaveDashboardSetting(string name, string value) => SaveSetting("aidashboard", name, value);
+
+    // The client is one of two hard-coded literals (never user input), so it is written into the SQL text.
+    private void SaveSetting(string client, string name, string value)
+    {
+        var (updateSql, insertSql) = client switch
+        {
+            "aidashboard" => (
+                "UPDATE `settings` SET `value` = @value WHERE `client` = 'aidashboard' AND `name` = @name",
+                "INSERT INTO `settings` (`client`, `name`, `value`) VALUES ('aidashboard', @name, @value)"),
+            "shared" => (
+                "UPDATE `settings` SET `value` = @value WHERE `client` = 'shared' AND `name` = @name",
+                "INSERT INTO `settings` (`client`, `name`, `value`) VALUES ('shared', @name, @value)"),
+            _ => throw new ArgumentException("Unknown settings client.", nameof(client))
+        };
+
+        using (var update = connectionFactory.CreateCommand(updateSql))
         {
             update.AddParameter("@value", value);
             update.AddParameter("@name", name);
@@ -162,8 +212,7 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
             }
         }
 
-        using var insert = connectionFactory.CreateCommand(
-            "INSERT INTO `settings` (`client`, `name`, `value`) VALUES ('aidashboard', @name, @value)");
+        using var insert = connectionFactory.CreateCommand(insertSql);
         insert.AddParameter("@name", name);
         insert.AddParameter("@value", value);
         insert.ExecuteNonQuery();

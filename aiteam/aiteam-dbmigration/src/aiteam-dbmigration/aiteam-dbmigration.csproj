@@ -3,13 +3,14 @@
     <OutputType>Exe</OutputType>
     <RootNamespace>dbmigration</RootNamespace>
     <AssemblyName>aiteam-dbmigration</AssemblyName>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="DarkFactor.Common.Lib" Version="1.11.0" />
+    <Compile Include="../../../shared/AppVersion.cs" Link="Shared/AppVersion.cs" />
     <Content Include="../../../config/appsettings.*.json" Link="Config/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

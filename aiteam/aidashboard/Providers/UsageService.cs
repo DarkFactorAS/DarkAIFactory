@@ -5,7 +5,7 @@ namespace AiDashboard.Usage;
 /// <summary>Calculates the quota meters per enabled LLM provider.</summary>
 public interface IUsageService
 {
-    Task<IReadOnlyList<ProviderUsage>> GetAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<ProviderUsage>> GetAsync(CancellationToken cancellationToken, bool forceRefresh = false);
 }
 
 /// <summary>
@@ -15,7 +15,7 @@ public interface IUsageService
 public sealed class UsageService(
     ILlmUsageRepository repository, ICopilotQuotaSource copilot, ILlmProviderRepository providers) : IUsageService
 {
-    public async Task<IReadOnlyList<ProviderUsage>> GetAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ProviderUsage>> GetAsync(CancellationToken cancellationToken, bool forceRefresh = false)
     {
         var rows = providers.List();
         var disabled = rows
@@ -31,7 +31,7 @@ public sealed class UsageService(
 
         if (!disabled.Contains(UsageEndpoints.Copilot))
         {
-            var quota = await copilot.GetAsync(cancellationToken);
+            var quota = await copilot.GetAsync(cancellationToken, forceRefresh);
             var copilotRuns = repository.ListRuns(UsageEndpoints.Copilot, now.AddDays(-32));
             result.Add(WithState(UsageEndpoints.CopilotUsage(copilotRuns, quota, now), rows));
         }

@@ -103,7 +103,7 @@ public static class JiraBoardEndpoints
         catch (Exception ex)
         {
             // Only the exception type: messages and URLs could carry credential material.
-            DFLogger.LogOutput(DFLogLevel.ERROR, "JiraBoard", $"Failed to load Jira issues ({ex.GetType().Name}).");
+            DashboardLog.LogOutput(DFLogLevel.ERROR, "JiraBoard", $"Failed to load Jira issues ({ex.GetType().Name}).");
             return Results.Json(new { error = "Unable to load the Jira issues." }, statusCode: StatusCodes.Status502BadGateway);
         }
     }
@@ -259,7 +259,7 @@ public static class JiraBoardEndpoints
         }
         catch (Exception ex)
         {
-            DFLogger.LogOutput(DFLogLevel.ERROR, "JiraBoard", $"Jira request failed ({ex.GetType().Name}).");
+            DashboardLog.LogOutput(DFLogLevel.ERROR, "JiraBoard", $"Jira request failed ({ex.GetType().Name}).");
             return Results.Json(new { error = "Unable to reach Jira." }, statusCode: StatusCodes.Status502BadGateway);
         }
     }

@@ -108,13 +108,13 @@ async function openMenu() {
 const posts = () => apiFetch.mock.calls.filter(([, o]) => o?.method === "POST");
 
 it("shows the shutdown button when logged in", async () => {
-  mockApi(() => ({ shutdown: null, agentsStopped: false }), () => json(201, {}));
+  mockApi(() => ({ shutdown: null }), () => json(201, {}));
   await openMenu();
   expect(screen.getByTestId("shutdown-button").disabled).toBe(false);
 });
 
 it("Cancel does not POST", async () => {
-  mockApi(() => ({ shutdown: null, agentsStopped: false }), () => json(201, {}));
+  mockApi(() => ({ shutdown: null }), () => json(201, {}));
   await openMenu();
   fireEvent.click(screen.getByTestId("shutdown-button"));
   expect(screen.queryByTestId("account-menu")).toBeNull();
@@ -125,32 +125,72 @@ it("Cancel does not POST", async () => {
 });
 
 it("Yes POSTs to /api/system/shutdown and closes the dialog", async () => {
-  mockApi(() => ({ shutdown: null, agentsStopped: false }), () => json(201, { id: 1 }));
+  mockApi(() => ({ shutdown: null }), () => json(201, { id: 1 }));
   await openMenu();
   fireEvent.click(screen.getByTestId("shutdown-button"));
-  fireEvent.click(screen.getByRole("button", { name: "Yes, shut down" }));
+  fireEvent.click(screen.getByRole("button", { name: "Yes, pause" }));
   await waitFor(() => expect(screen.queryByTestId("shutdown-confirm")).toBeNull());
   expect(posts()).toHaveLength(1);
   expect(posts()[0][0]).toBe("/api/system/shutdown");
 });
 
 it("shows a 409 error inside the dialog", async () => {
-  mockApi(() => ({ shutdown: null, agentsStopped: false }), () => json(409, { error: "A shutdown is already in progress." }));
+  mockApi(() => ({ shutdown: null }), () => json(409, { error: "A shutdown is already in progress." }));
   await openMenu();
   fireEvent.click(screen.getByTestId("shutdown-button"));
-  fireEvent.click(screen.getByRole("button", { name: "Yes, shut down" }));
+  fireEvent.click(screen.getByRole("button", { name: "Yes, pause" }));
   expect((await screen.findByRole("alert")).textContent).toBe("A shutdown is already in progress.");
   expect(screen.getByTestId("shutdown-confirm")).toBeTruthy();
 });
 
-it("disables the button while a shutdown is requested", async () => {
-  mockApi(() => ({ shutdown: { id: 1, state: "requested" }, agentsStopped: false }), () => json(201, {}));
+const PAUSE = { id: 1, pausedAt: "2026-01-01T00:00:00Z", pausedBy: "alice", resumedAt: null, resumedBy: null };
+
+function renderMenu() {
   render(
     <ShutdownProvider>
       <AccountMenu />
     </ShutdownProvider>,
   );
   fireEvent.click(screen.getByTestId("account-button"));
+}
+
+it("disables the Pause button while paused", async () => {
+  mockApi(() => ({ shutdown: null, pause: PAUSE, agentsPaused: false }), () => json(200, {}));
+  renderMenu();
   await waitFor(() => expect(screen.getByTestId("shutdown-button").disabled).toBe(true));
-  expect(screen.getByTestId("shutdown-button").title).toBe("Shutdown in progress");
+  expect(screen.getByTestId("shutdown-button").title).toBe("Agents are paused");
+  expect(screen.getByLabelText("Pause agents")).toBeTruthy();
+});
+
+it("shows the Resume button only while paused", async () => {
+  mockApi(() => ({ shutdown: null, pause: null, agentsPaused: false }), () => json(200, {}));
+  await openMenu();
+  expect(screen.queryByTestId("resume-button")).toBeNull();
+  cleanup();
+  mockApi(() => ({ shutdown: null, pause: { ...PAUSE, resumedAt: "2026-01-01T01:00:00Z" }, agentsPaused: false }), () => json(200, {}));
+  await openMenu();
+  expect(screen.queryByTestId("resume-button")).toBeNull();
+  cleanup();
+  mockApi(() => ({ shutdown: null, pause: PAUSE, agentsPaused: true }), () => json(200, {}));
+  renderMenu();
+  const btn = await screen.findByTestId("resume-button");
+  expect(btn.getAttribute("aria-label")).toBe("Resume agents");
+});
+
+it("Resume POSTs to /api/system/resume and refreshes", async () => {
+  mockApi(() => ({ shutdown: null, pause: PAUSE, agentsPaused: true }), () => json(200, {}));
+  renderMenu();
+  const btn = await screen.findByTestId("resume-button");
+  const before = apiFetch.mock.calls.length;
+  fireEvent.click(btn);
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0][0]).toBe("/api/system/resume");
+  await waitFor(() => expect(apiFetch.mock.calls.slice(before).some(([u, o]) => u === "/api/system/shutdown" && !o?.method)).toBe(true));
+});
+
+it("shows a resume error", async () => {
+  mockApi(() => ({ shutdown: null, pause: PAUSE, agentsPaused: true }), () => json(409, { error: "Not paused." }));
+  renderMenu();
+  fireEvent.click(await screen.findByTestId("resume-button"));
+  expect((await screen.findByRole("alert")).textContent).toBe("Not paused.");
 });

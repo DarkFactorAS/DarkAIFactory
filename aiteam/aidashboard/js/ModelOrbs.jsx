@@ -1,11 +1,12 @@
 import ErrorIcon from "./ErrorIcon.jsx";
 import Orb from "./Orb.jsx";
+import { PROVIDER_RGB } from "./providerColors.js";
 import { POLL_INTERVAL_MS, PROVIDERS, agentLastError, agentsWithError, errorLines, isStale, isWorking } from "./agentApi.js";
 
 // One orb per LLM provider (same look as the Claude/Codex status orbs in ThorDashboard).
 const MODELS = [
-  { provider: "Claude", rgb: [104, 226, 170] },
-  { provider: "Copilot", rgb: [120, 156, 255] },
+  { provider: "Claude", rgb: PROVIDER_RGB.Claude },
+  { provider: "Copilot", rgb: PROVIDER_RGB.Copilot },
 ].filter((m) => PROVIDERS.includes(m.provider));
 
 const STATE_TEXT = {
@@ -34,7 +35,7 @@ export function modelState(agents, provider, nowMs, pollMs = POLL_INTERVAL_MS) {
   return { state: online.length > 0 ? "idle" : "off", running: 0 };
 }
 
-export default function ModelOrbs({ agents, nowMs, theme, disabledProviders = [] }) {
+export default function ModelOrbs({ agents, nowMs, theme, disabledProviders = [], orbSize = 120 }) {
   const disabled = disabledProviders.map((p) => String(p).trim().toLowerCase());
   const models = MODELS.filter((m) => !disabled.includes(m.provider.toLowerCase()));
   if (models.length === 0) return null;
@@ -63,7 +64,7 @@ export default function ModelOrbs({ agents, nowMs, theme, disabledProviders = []
                   />
                 )}
               </div>
-              <Orb state={state} rgb={m.rgb} intensity={running} theme={theme} label={`${m.provider}: ${text}`} />
+              <Orb state={state} rgb={m.rgb} intensity={running} theme={theme} label={`${m.provider}: ${text}`} size={orbSize} />
             </div>
           );
         })}

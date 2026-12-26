@@ -69,7 +69,7 @@ public sealed class AiDatabasePatcherTests
                 "patch:AgentTables:12", "successful",
                 "patch:AgentTables:13", "successful",
                 "patch:AgentTables:14", "successful", "patch:AgentTables:15", "successful", "patch:AgentTables:16", "successful", "patch:AgentTables:17", "successful", "patch:AgentTables:18", "successful", "patch:AgentTables:19", "successful",
-                "patch:AgentTables:20", "successful", "patch:AgentTables:21", "successful", "patch:AgentTables:22", "successful", "patch:AgentTables:23", "successful", "patch:AgentTables:24", "successful", "patch:AgentTables:25", "successful", "patch:AgentTables:26", "successful", "patch:AgentTables:27", "successful", "patch:AgentTables:28", "successful",
+                "patch:AgentTables:20", "successful", "patch:AgentTables:21", "successful", "patch:AgentTables:22", "successful", "patch:AgentTables:23", "successful", "patch:AgentTables:24", "successful", "patch:AgentTables:25", "successful", "patch:AgentTables:26", "successful", "patch:AgentTables:27", "successful", "patch:AgentTables:28", "successful", "patch:AgentTables:29", "successful", "patch:AgentTables:30", "successful", "patch:AgentTables:31", "successful", "patch:AgentTables:32", "successful",
                 "init:LegacyAgentCleanup",
                 "patch:LegacyAgentCleanup:1", "successful",
                 "patch:LegacyAgentCleanup:2", "successful",
@@ -128,7 +128,7 @@ public sealed class AiDatabasePatcherTests
                 "patch:IntegrationSettingsStuckTask:2", "successful",
                 "init:ProjectKey"
             ]);
-            expectedCalls.AddRange(Enumerable.Range(1, 8)
+            expectedCalls.AddRange(Enumerable.Range(1, 9)
                 .SelectMany(number => new[] { $"patch:ProjectKey:{number}", "successful" }));
             expectedCalls.AddRange([
                 "init:StepEnteredAt",
@@ -137,7 +137,21 @@ public sealed class AiDatabasePatcherTests
                 "init:DoneTaskWaitingSince",
                 "patch:DoneTaskWaitingSince:1", "successful",
                 "init:TaskTemplates",
-                "patch:TaskTemplates:1", "successful"
+                "patch:TaskTemplates:1", "successful",
+                "init:ManagerProjectWebsite",
+                "patch:ManagerProjectWebsite:1", "successful",
+                "init:IntegrationSettingsReviewEnabled",
+                "patch:IntegrationSettingsReviewEnabled:1", "successful",
+                "init:IntegrationSettingsSpeechLanguage",
+                "patch:IntegrationSettingsSpeechLanguage:1", "successful",
+                "patch:IntegrationSettingsSpeechLanguage:2", "successful",
+                "init:IntegrationSettingsCopilotReviewTimeout",
+                "patch:IntegrationSettingsCopilotReviewTimeout:1", "successful",
+                "init:ManagerProjectReviewEnabled",
+                "patch:ManagerProjectReviewEnabled:1", "successful",
+                "patch:ManagerProjectReviewEnabled:2", "successful",
+                "init:ManagerProjectSubTaskReviewEnabled",
+                "patch:ManagerProjectSubTaskReviewEnabled:1", "successful"
             ]);
         }
 

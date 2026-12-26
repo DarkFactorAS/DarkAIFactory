@@ -1,13 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useAuth } from "./auth.jsx";
+import { getUsageProbe, measureUsage } from "./usageApi.js";
 import useApiData from "./useApiData.js";
 import { resumeLlmProviderAutoPause } from "./llmModelApi.js";
-import { isUsageExpanded, maxPercent } from "./usageExpand.js";
+import { providerRgb } from "./providerColors.js";
 
 // Quota meters for Claude (5-hour and weekly window) and Copilot (monthly premium requests), from /api/usage.
 // Same logic as the "Forbruk" tile in ThorDashboard: "measured" comes from the provider itself, "estimate" adds the
 // usage since the last measurement (or tokens against a calibrated budget), "none" shows only the raw usage.
 
 const USAGE_POLL_MS = 60000;
+const PROBE_POLL_MS = 2000;
+const PROBE_MAX_MS = 90000;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const WINDOW_LABEL = { five_hour: "5 hours", weekly: "Week", monthly: "Month" };
 const PROVIDER_TEXT = { Claude: "text-emerald-600 dark:text-emerald-300", Copilot: "text-indigo-600 dark:text-indigo-300" };
 
@@ -167,14 +172,91 @@ function MeterRow({ m, now }) {
   );
 }
 
+const COMPACT_LABEL = { five_hour: "5h", weekly: "Week", monthly: "Month" };
+
+function CompactMeter({ provider, m, now }) {
+  const p = m.percent;
+  const label = COMPACT_LABEL[m.window] ?? m.window;
+  const value = p == null ? "–" : `${m.basis === "estimate" ? "~" : ""}${Math.round(p)} %`;
+  const level = meterLevel(m, PACE_UNIT[m.window] ? windowPace(m, now) : null);
+  const colored = level === "warn" || level === "danger";
+  const rgb = providerRgb(provider);
+  const fillStyle = { width: `${p ?? 0}%` };
+  if (!colored && rgb) fillStyle.background = rgb;
+  const fillClass = colored ? BAR_CLASS[level] : rgb ? "" : BAR_CLASS.none;
+  const valueClass = level === "warn"
+    ? "text-amber-600 dark:text-amber-400"
+    : level === "danger"
+      ? "text-red-600 dark:text-red-400"
+      : "";
+  return (
+    <div data-testid={`usage-compact-meter-${m.window}`} className="flex items-center gap-2 text-xs">
+      <span className="w-12 shrink-0" style={{ color: rgb ?? undefined }}>{label}</span>
+      <div
+        role="meter"
+        aria-label={`${label}: ${value}`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={p ?? undefined}
+        className="relative h-2 flex-1 overflow-hidden rounded"
+        style={{ background: providerRgb(provider, 0.2) ?? undefined }}
+      >
+        <div className={`h-full ${fillClass}`} style={fillStyle} />
+      </div>
+      <span className={`w-12 shrink-0 text-right tabular-nums ${valueClass}`} style={colored ? undefined : { color: rgb ?? undefined }}>
+        {value}
+      </span>
+      {m.resetsAt && (
+        <span className="shrink-0 text-slate-500 dark:text-slate-400">{`in ${until(Date.parse(m.resetsAt), now)}`}</span>
+      )}
+    </div>
+  );
+}
+
+function CompactUsage({ providers, now, onToggle }) {
+  return (
+    <div
+      data-testid="usage-compact"
+      title="Show details"
+      className="cursor-pointer space-y-2"
+      onClick={onToggle}
+    >
+      <button
+        type="button"
+        aria-expanded={false}
+        aria-controls="usage-panel-body"
+        className="text-xs text-slate-500 underline dark:text-slate-400"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggle();
+        }}
+      >
+        Show details
+      </button>
+      {providers.map((u) => (
+        <div key={u.provider} data-testid={`usage-compact-${u.provider}`} className="space-y-1">
+          <div className="flex items-center gap-2">
+            <strong className="text-sm" style={{ color: providerRgb(u.provider) ?? undefined }}>{u.provider}</strong>
+            {(u.paused || u.autoPaused) && (
+              <span data-testid={`usage-compact-paused-${u.provider}`} title="Paused">⏸</span>
+            )}
+          </div>
+          {u.meters.map((m) => (
+            <CompactMeter key={m.window} provider={u.provider} m={m} now={now} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function UsagePanel() {
   const now = useNow(30000);
   const { data, loading, error, reload } = useApiData("/api/usage", { pollMs: USAGE_POLL_MS });
   const providers = Array.isArray(data) ? data : [];
-  const [userChoice, setUserChoice] = useState(null);
-  const expanded = isUsageExpanded(providers, userChoice);
-  const max = maxPercent(providers);
-  const anyPaused = providers.some((u) => u.autoPaused || u.paused);
+  const [view, setView] = useState("compact");
+  const expanded = view === "full";
+  const toggleView = () => setView((v) => (v === "compact" ? "full" : "compact"));
   const [resuming, setResuming] = useState(null);
   const [resumeError, setResumeError] = useState(null);
 
@@ -191,32 +273,96 @@ export default function UsagePanel() {
     }
   };
 
+  const { canEdit } = useAuth();
+  const [measuring, setMeasuring] = useState(false);
+  const [measureStatus, setMeasureStatus] = useState(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const measure = async () => {
+    setMeasuring(true);
+    setMeasureStatus(null);
+    try {
+      const result = await measureUsage();
+      if (!mounted.current) return;
+      reload?.();
+      let probe = result?.claudeProbe;
+      const deadline = Date.now() + PROBE_MAX_MS;
+      while (probe && (probe.status === "pending" || probe.status === "running")) {
+        if (Date.now() >= deadline) {
+          setMeasureStatus({ kind: "timeout", text: "Claude: no answer yet, try later" });
+          return;
+        }
+        await sleep(PROBE_POLL_MS);
+        if (!mounted.current) return;
+        probe = await getUsageProbe(probe.id);
+        if (!mounted.current) return;
+      }
+      if (probe?.status === "done") reload?.();
+      else if (probe?.status === "busy") setMeasureStatus({ kind: "busy", text: "Claude: busy, try later" });
+      else if (probe?.status === "failed")
+        setMeasureStatus({ kind: "failed", text: "Claude: measurement failed", title: probe.error ?? undefined });
+    } catch (e) {
+      if (mounted.current) setMeasureStatus({ kind: "error", text: e.message });
+    } finally {
+      if (mounted.current) setMeasuring(false);
+    }
+  };
+
   // Disabled providers are left out by the backend; with none left there is nothing to show.
   if (!loading && !error && providers.length === 0) return null;
 
   return (
     <section data-testid="usage-panel" className="rounded-lg bg-white p-4 shadow dark:bg-slate-800">
-      <h2 className="mb-3 text-lg font-semibold">
+      <h2 className="mb-3 flex items-center justify-between gap-2 text-lg font-semibold">
         <button
           type="button"
           aria-expanded={expanded}
           aria-controls="usage-panel-body"
-          onClick={() => setUserChoice(!expanded)}
-          className="flex w-full items-center gap-2 text-left"
+          onClick={toggleView}
+          className="flex flex-1 items-center gap-2 text-left"
         >
           <span aria-hidden="true" className="text-xs">{expanded ? "▾" : "▸"}</span>
-          <span>Usage</span>
-          {!expanded && max != null && (
-            <span data-testid="usage-hint" className="text-sm font-normal text-slate-500 dark:text-slate-400">
-              {Math.round(max)} %
-            </span>
-          )}
-          {!expanded && anyPaused && (
-            <span data-testid="usage-paused-hint" title="A provider is paused" className="text-sm font-normal text-slate-500 dark:text-slate-400">
-              ⏸
+          <span>AI Usage</span>
+          {!expanded && providers.some((u) => u.paused || u.autoPaused) && (
+            <span data-testid="usage-paused-hint" title="A provider is paused" className="text-xs font-normal text-amber-600 dark:text-amber-400">
+              ⏸ paused
             </span>
           )}
         </button>
+        {canEdit && (
+          <span className="flex items-center gap-2">
+            {measureStatus &&
+              (measureStatus.kind === "error" ? (
+                <span role="alert" data-testid="usage-measure-status" className="text-xs font-normal text-red-600 dark:text-red-400">
+                  {measureStatus.text}
+                </span>
+              ) : (
+                <span
+                  role="status"
+                  data-testid="usage-measure-status"
+                  title={measureStatus.title}
+                  className="text-xs font-normal text-amber-600 dark:text-amber-400"
+                >
+                  {measureStatus.text}
+                </span>
+              ))}
+            <button
+              type="button"
+              data-testid="usage-measure"
+              disabled={measuring}
+              onClick={measure}
+              className="rounded border border-slate-300 px-1.5 text-xs font-normal disabled:opacity-50 dark:border-slate-600"
+            >
+              {measuring ? "Measuring…" : "↻ Measure now"}
+            </button>
+          </span>
+        )}
       </h2>
       {loading && <p className="text-sm text-slate-500 dark:text-slate-400">Loading...</p>}
       {error && (
@@ -224,6 +370,7 @@ export default function UsagePanel() {
           {error}
         </p>
       )}
+      {!expanded && <CompactUsage providers={providers} now={now} onToggle={toggleView} />}
       <div id="usage-panel-body" hidden={!expanded}>
       {expanded && (<>
       <div className="space-y-4">

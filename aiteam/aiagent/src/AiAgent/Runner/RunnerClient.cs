@@ -9,7 +9,13 @@ public interface IRunnerClient
     Task<RunnerResponse> RunAsync(RunnerRequest request, CancellationToken cancellationToken);
 }
 
-public sealed class RunnerClient : IRunnerClient, IDisposable
+/// <summary>Measures the provider rate limits through the runner's <c>POST /probe</c>.</summary>
+public interface IRunnerProbeClient
+{
+    Task<RunnerResponse> ProbeAsync(CancellationToken ct);
+}
+
+public sealed class RunnerClient : IRunnerClient, IRunnerProbeClient, IDisposable
 {
     private readonly HttpClient _httpClient;
 
@@ -44,6 +50,27 @@ public sealed class RunnerClient : IRunnerClient, IDisposable
         // Quota utilization reported by the provider feeds the dashboard's usage panel.
         AiAgent.Metrics.LlmRateLimits.Report(request.Provider, result.RateLimits);
         return result;
+    }
+
+    /// <summary>Calls <c>POST /probe</c> with a 90 s timeout. The caller reports the result; nothing is recorded here.</summary>
+    public async Task<RunnerResponse> ProbeAsync(CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(90));
+        using var content = new ByteArrayContent([]);
+        using var response = await _httpClient.PostAsync("/probe", content, timeout.Token);
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+        {
+            throw new RunnerBusyException("The runner has no free job slot.");
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException($"The runner returned status {(int)response.StatusCode}.");
+        }
+
+        return await response.Content.ReadFromJsonAsync<RunnerResponse>(cancellationToken: timeout.Token)
+            ?? throw new InvalidOperationException("The runner returned no response.");
     }
 
     public async Task<bool> IsHealthyAsync(CancellationToken cancellationToken)

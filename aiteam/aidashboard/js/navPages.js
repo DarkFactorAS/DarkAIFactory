@@ -1,15 +1,17 @@
 export const CONFIG_PAGE = "config";
 
+export const LOGS_PAGE = "logs";
+
 export const AGENTS_PAGE = "agents";
 
 export const LLM_MODELS_PAGE = "llmmodels";
 
-// Pages that require a logged-in user (Config edits settings, Agents manages agents).
-const PROTECTED_PAGES = new Set([CONFIG_PAGE, AGENTS_PAGE, LLM_MODELS_PAGE]);
+// Pages that require a logged-in user (Config edits settings, Agents manages agents, Logs shows the log table).
+const PROTECTED_PAGES = new Set([CONFIG_PAGE, LOGS_PAGE, AGENTS_PAGE, LLM_MODELS_PAGE]);
 
 // Menu entries hidden from logged-out users. Independent of protection: a protected page
 // (Agents) stays visible so clicking it shows the login page.
-const HIDDEN_WHEN_LOGGED_OUT = new Set([CONFIG_PAGE]);
+const HIDDEN_WHEN_LOGGED_OUT = new Set([CONFIG_PAGE, LOGS_PAGE]);
 
 export function isProtectedPage(page) {
   return PROTECTED_PAGES.has(page);
@@ -19,7 +21,7 @@ export function isHiddenWhenLoggedOut(page) {
   return HIDDEN_WHEN_LOGGED_OUT.has(page);
 }
 
-// Menu entries visible to the user; Config only when logged in.
+// Menu entries visible to the user; Config and Logs only when logged in.
 export function visibleMenuItems(items, canEdit) {
   return items.filter((item) => canEdit || !isHiddenWhenLoggedOut(item.id));
 }

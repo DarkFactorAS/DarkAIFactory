@@ -39,7 +39,9 @@ services:
     volumes:
       - ${AITEAM_CONFIG_PATH:-./config}:/app/Config:ro
       - aiagent_workspaces:/workspaces
-    restart: "no"
+    # The dashboard's Pause keeps containers running (it never exits the process), so
+    # unless-stopped only matters for crashes and host or daemon reboots.
+    restart: unless-stopped
     init: true
     environment:
       DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-production}
@@ -69,7 +71,7 @@ services:
       # The runner receives only the CLI login and workspaces, never /app/Config.
       - aiteam_aiagent_claude_config:/claude-config
       - aiagent_workspaces:/workspaces
-    restart: "no"
+    restart: unless-stopped
     init: true
     environment:
       HOME: /tmp
@@ -108,10 +110,10 @@ services:
       - aidashboard_dataprotection_keys:/app/keys
     ports:
       # All host addresses, so the dashboard is reachable from other machines on the network.
-      # HTTPS only (self-signed unless a certificate is configured): https://localhost:8281
-      # Docker Desktop's port link always opens http://; the dashboard redirects plain HTTP on this
-      # port to https:// on the same port. app_protocol marks the port as HTTPS for tools that read
-      # the compose file. Production keeps 8080.
+      # Compose is HTTPS-only (self-signed unless a certificate is configured): https://localhost:8281
+      # Docker Desktop's http:// port link will not work here. app_protocol marks the port as HTTPS
+      # for tools that read the compose file. Staging and production serve plain HTTP on 8080 for
+      # the Cloudflare tunnel and HTTPS on 8443.
       # Binding 443 as the non-root user with cap_drop ALL needs the unprivileged port sysctl below.
       - name: https
         target: 443
@@ -119,15 +121,11 @@ services:
         published: "${AIDASHBOARD_PORT:-8281}"
         protocol: tcp
         app_protocol: https
-    restart: "no"
+    restart: unless-stopped
     init: true
     environment:
       Https__Port: 443
       DOTNET_ENVIRONMENT: ${DOTNET_ENVIRONMENT:-production}
-      # Optional speech to text: a whisper.cpp server (e.g. `whisper-server -m ggml-small.bin --port 8178` on the
-      # host) for the microphone in the New task bar. Empty: only the browser's Web Speech is offered.
-      Whisper__ServerUrl: ${WHISPER_SERVER_URL:-}
-      Whisper__Language: ${WHISPER_LANG:-no}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     sysctls:
@@ -152,7 +150,7 @@ services:
 
   aiteam_database:
     image: mariadb:11
-    restart: "no"
+    restart: unless-stopped
     environment:
       MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?Set MARIADB_ROOT_PASSWORD}
       MARIADB_DATABASE: ${MARIADB_DATABASE:-aiteam}

@@ -8,6 +8,7 @@ import { filterVisibleIssues, isConnectCandidate, jiraIssuesUrl, jiraProjectOf }
 
 export { jiraProjectOf };
 import { useProjectSelection } from "./useProjectSelection.jsx";
+import useIsNarrow from "./useIsNarrow.js";
 
 export const JIRA_PANEL_COLLAPSED_STORAGE_KEY = "aidashboard.jiraIssuesCollapsed";
 
@@ -76,6 +77,7 @@ export function JiraLink({ baseUrl, jiraKey, className = "" }) {
 // existing AI task that has no Jira issue yet.
 export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
   const { canEdit } = useAuth();
+  const isNarrow = useIsNarrow();
   const { projects, isSelected } = useProjectSelection();
   const hidden = projects.filter((k) => !isSelected(k));
   const state = useApiData(jiraIssuesUrl(hidden), { pollMs: POLL_INTERVAL_MS });
@@ -85,7 +87,10 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
   const [choice, setChoice] = useState({});
   // The list is hidden rather than unmounted, so a chosen "Connect to" task survives a collapse.
   const [collapsed, setCollapsed] = useState(readStoredCollapsed);
+  // On narrow screens the list stays locked collapsed; the saved state is left untouched.
+  const effectiveCollapsed = isNarrow || collapsed;
   const toggleCollapsed = () => {
+    if (isNarrow) return;
     const next = !collapsed;
     setCollapsed(next);
     storeCollapsed(next);
@@ -134,11 +139,13 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
         <button
           type="button"
           onClick={toggleCollapsed}
-          aria-expanded={!collapsed}
+          aria-expanded={!effectiveCollapsed}
           aria-controls="jira-issues-body"
-          aria-label={collapsed ? "Expand Jira issues" : "Collapse Jira issues"}
+          aria-label={effectiveCollapsed ? "Expand Jira issues" : "Collapse Jira issues"}
           data-testid="jira-issues-toggle"
-          className="rounded p-1 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
+          disabled={isNarrow}
+          title={isNarrow ? "Expand on a wider screen" : undefined}
+          className="rounded p-1 text-slate-600 hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-700"
         >
           <svg
             viewBox="0 0 20 20"
@@ -148,7 +155,7 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
             stroke="currentColor"
             strokeWidth="2"
             aria-hidden="true"
-            className={`transition-transform ${collapsed ? "" : "rotate-180"}`}
+            className={`transition-transform ${effectiveCollapsed ? "" : "rotate-180"}`}
           >
             <path d="M5 8l5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
@@ -157,7 +164,7 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
           Jira issues ({issues.length === allIssues.length ? allIssues.length : `${issues.length} of ${allIssues.length}`})
         </h2>
       </div>
-      <div id="jira-issues-body" data-testid="jira-issues-body" hidden={collapsed}>
+      <div id="jira-issues-body" data-testid="jira-issues-body" hidden={effectiveCollapsed}>
       <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
         Open Jira issues that have no AI task yet.
       </p>

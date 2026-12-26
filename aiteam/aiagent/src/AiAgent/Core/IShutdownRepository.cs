@@ -12,9 +12,9 @@ public interface IShutdownRepository
     /// <summary>Marks the latest shutdown request as restarted when it is older than this instance's start.</summary>
     void MarkRestartedIfPending(DateTime startedAt);
 
-    /// <summary>Writes the instance heartbeat and its state (Running, ShuttingDown, Stopped).</summary>
+    /// <summary>Writes the instance heartbeat and its state (Running, ShuttingDown, Paused, Stopped).</summary>
     void Heartbeat(string instance, string state);
 
-    /// <summary>True when the latest shutdown request is still pending and newer than <paramref name="startedAt"/>.</summary>
-    bool IsShutdownRequested(DateTime startedAt);
+    /// <summary>True when the latest <c>system_pause</c> row has not been resumed yet.</summary>
+    bool IsPaused();
 }

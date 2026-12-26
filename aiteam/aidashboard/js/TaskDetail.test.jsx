@@ -12,6 +12,7 @@ const auth = vi.hoisted(() => ({ canEdit: true, openLogin: vi.fn() }));
 vi.mock("./auth.jsx", () => ({ useAuth: () => auth }));
 
 import * as api from "./agentApi.js";
+import { ToastProvider } from "./Toast.jsx";
 import TaskDetail, { MergeButton, NeedsCloserLookBadge, ReviewStuckBadge, formatCommentTime, hasFlag } from "./TaskDetail.jsx";
 
 let task;
@@ -44,9 +45,16 @@ afterEach(() => {
 const renderDetail = async (props = {}) => {
   const onClose = vi.fn();
   const onChanged = vi.fn();
-  const utils = render(<TaskDetail taskKey="DF-1" onClose={onClose} onChanged={onChanged} onOpenTask={props.onOpenTask} {...props} />);
+  const calls = [];
+  onClose.mockImplementation(() => calls.push("close"));
+  onChanged.mockImplementation(() => calls.push("changed"));
+  const utils = render(
+    <ToastProvider>
+      <TaskDetail taskKey="DF-1" onClose={onClose} onChanged={onChanged} onOpenTask={props.onOpenTask} {...props} />
+    </ToastProvider>,
+  );
   await screen.findByTestId("task-detail-description");
-  return { onClose, onChanged, ...utils };
+  return { onClose, onChanged, calls, ...utils };
 };
 
 test("helpers and badges", () => {
@@ -288,4 +296,159 @@ test("switching tasks resets state; stale responses are ignored", async () => {
   rerender(<TaskDetail taskKey="DF-9" onClose={() => {}} />);
   await screen.findByText("No description.");
   expect(screen.getByText("No comments yet.")).toBeTruthy();
+});
+
+test("chat links: agent, system, reply quote, collapsed preview and toggle", async () => {
+  const url = "https://github.com/DarkFactorAS/DarkAIFactory/pull/632";
+  const long = ["see https://example.com/x", ...Array.from({ length: 6 }, (_, i) => `line ${i}`)].join("\n");
+  comments = [
+    { id: 1, author: "reviewer", authorType: "Agent", body: `Created pull request #632 (${url})`, created: "2024-01-01T10:00:00Z" },
+    { id: 2, author: "Sys", authorType: "System", body: "moved https://example.com/sys", created: "2024-01-01T10:01:00Z" },
+    { id: 3, author: "Me", authorType: "User", body: "ok", created: "2024-01-01T10:02:00Z", replyToId: 2 },
+    { id: 4, author: "Agent", authorType: "Agent", body: long, created: "2024-01-01T10:03:00Z" },
+  ];
+  await renderDetail();
+  await screen.findAllByTestId("chat-message");
+  const link = screen.getAllByRole("link").find((a) => a.getAttribute("href") === url);
+  expect(link.textContent).toBe(url);
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(screen.getAllByRole("link").some((a) => a.getAttribute("href") === "https://example.com/sys")).toBe(true);
+  expect(screen.getByTestId("chat-reply-quote").querySelector("a")).toBeTruthy();
+  const preview = screen.getByTestId("chat-collapsed-preview");
+  expect(preview.querySelector("a")).toBeNull();
+  const msg = preview.closest("[data-collapsed]");
+  const before = msg.getAttribute("data-collapsed");
+  fireEvent.click(link);
+  expect(msg.getAttribute("data-collapsed")).toBe(before);
+});
+
+const sha = "0123456789abcdef0123456789abcdef01234567";
+const pr1 = { prNumber: 5, prUrl: "https://github.com/o/r/pull/5", repositoryUrl: "https://github.com/o/r", repositoryName: "o/r", mergeCommitSha: sha, commitUrl: `https://github.com/o/r/commit/${sha}`, state: "Merged" };
+const pr2 = { prNumber: 7, prUrl: "https://github.com/o/r/pull/7", repositoryUrl: "https://github.com/o/r", repositoryName: "o/r", mergeCommitSha: null, commitUrl: null, state: "Open" };
+
+test("readOnly shows pull requests with merge commit", async () => {
+  task.pullRequests = [pr1, pr2];
+  await renderDetail({ readOnly: true });
+  const rows = screen.getAllByTestId("task-detail-pull-request");
+  expect(rows).toHaveLength(2);
+  expect(rows[0].textContent).toContain("#5");
+  expect(rows[1].textContent).toContain("#7");
+  const commit = screen.getByTestId("task-detail-merge-commit");
+  expect(commit.textContent).toBe("0123456");
+  expect(commit.getAttribute("href")).toBe(pr1.commitUrl);
+  expect(commit.getAttribute("title")).toBe(sha);
+  const repo = screen.getAllByText("o/r")[0];
+  expect(repo.getAttribute("href")).toBe("https://github.com/o/r");
+  expect(repo.getAttribute("target")).toBe("_blank");
+  const prLink = screen.getByText("#5");
+  expect(prLink.getAttribute("href")).toBe(pr1.prUrl);
+  expect(prLink.getAttribute("target")).toBe("_blank");
+});
+
+test("pull request with null links renders plain text", async () => {
+  task.pullRequests = [{ ...pr2, prUrl: null, repositoryUrl: null }];
+  await renderDetail({ readOnly: true });
+  const row = screen.getByTestId("task-detail-pull-request");
+  expect(row.querySelector("a")).toBeNull();
+  expect(row.textContent).toContain("o/r");
+  expect(row.textContent).toContain("#7");
+});
+
+test("no pull request section when empty, missing or not readOnly", async () => {
+  task.pullRequests = [];
+  const a = await renderDetail({ readOnly: true });
+  expect(screen.queryByTestId("task-detail-pull-requests")).toBeNull();
+  a.unmount();
+  delete task.pullRequests;
+  const b = await renderDetail({ readOnly: true });
+  expect(screen.queryByTestId("task-detail-pull-requests")).toBeNull();
+  b.unmount();
+  task.pullRequests = [pr1];
+  await renderDetail({ readOnly: false });
+  expect(screen.queryByTestId("task-detail-pull-requests")).toBeNull();
+});
+
+const send = (value = "hello") => {
+  fireEvent.change(screen.getByLabelText("Comment"), { target: { value } });
+  fireEvent.click(screen.getByTestId("task-chat-send"));
+};
+
+test("successful send closes the dialog after onChanged and shows a toast", async () => {
+  const { onClose, onChanged, calls } = await renderDetail();
+  send();
+  expect((await screen.findByTestId("toast")).textContent).toBe("Comment sent.");
+  expect(onChanged).toHaveBeenCalledTimes(1);
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(calls).toEqual(["changed", "close"]);
+});
+
+test("a resumed send shows the answer toast and closes", async () => {
+  routes["POST /api/tasks/DF-1/comments"] = () => ({ resumed: true });
+  const { onClose } = await renderDetail();
+  send();
+  expect((await screen.findByTestId("toast")).textContent).toBe("Answer sent. The agent continues with the task.");
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test("sparring send closes after onChanged", async () => {
+  task.flags = ["aiagent-sparring"];
+  const { onClose, calls } = await renderDetail();
+  send();
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(calls).toEqual(["changed", "close"]);
+});
+
+test("ctrl+enter sends and closes", async () => {
+  const { onClose } = await renderDetail();
+  const area = screen.getByLabelText("Comment");
+  fireEvent.change(area, { target: { value: "hi" } });
+  fireEvent.keyDown(area, { key: "Enter", ctrlKey: true });
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+});
+
+test("approve plan closes after onChanged and shows a toast", async () => {
+  task.flags = ["aiagent-sparring", "aiagent-sparring-ready"];
+  const { onClose, calls } = await renderDetail();
+  fireEvent.click(screen.getByTestId("task-approve-plan"));
+  expect((await screen.findByTestId("toast")).textContent).toBe("Plan approved. The Tech lead creates the sub-tasks.");
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(calls).toEqual(["changed", "close"]);
+});
+
+test("create AI tasks closes after onChanged and shows a toast", async () => {
+  window.localStorage.setItem("aiagent.composer.mode", "tech-discussion");
+  const { onClose, calls } = await renderDetail();
+  fireEvent.click(screen.getByTestId("task-create-tasks"));
+  expect((await screen.findByTestId("toast")).textContent).toBe("Create AI tasks requested. The Tech lead creates the tasks from the discussion.");
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(calls).toEqual(["changed", "close"]);
+});
+
+test("failed send keeps the dialog open and the text", async () => {
+  routes["POST /api/tasks/DF-1/comments"] = () => { throw Object.assign(new Error("boom"), { status: 500 }); };
+  const { onClose } = await renderDetail();
+  send("keep me");
+  expect((await screen.findByRole("alert")).textContent).toBe("boom");
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("toast")).toBeNull();
+  expect(screen.getByLabelText("Comment").value).toBe("keep me");
+});
+
+test("failed approve plan keeps the dialog open", async () => {
+  task.flags = ["aiagent-sparring", "aiagent-sparring-ready"];
+  routes["POST /api/tasks/DF-1/approve-plan"] = () => { throw Object.assign(new Error("bad"), { status: 500 }); };
+  const { onClose } = await renderDetail();
+  fireEvent.click(screen.getByTestId("task-approve-plan"));
+  expect((await screen.findByRole("alert")).textContent).toBe("bad");
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test("send failing with 401 opens login and keeps the dialog open", async () => {
+  routes["POST /api/tasks/DF-1/comments"] = () => { throw Object.assign(new Error("denied"), { status: 401 }); };
+  const { onClose } = await renderDetail();
+  send();
+  await screen.findByRole("alert");
+  expect(auth.openLogin).toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
 });

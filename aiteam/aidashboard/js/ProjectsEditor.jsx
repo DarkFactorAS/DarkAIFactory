@@ -1,37 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   PROJECTS_CHANGED_EVENT,
-  TASK_TEMPLATES_CHANGED_EVENT,
-  createProject,
   deleteProject,
   getProjects,
-  getTaskTemplates,
-  updateProject,
 } from "./agentApi.js";
-import { apiFetch } from "./auth.jsx";
-import { newTaskBody } from "./newTaskMode.js";
+import ProjectEditorDialog from "./ProjectEditorDialog.jsx";
+import { useTaskTemplates } from "./useTaskTemplates.js";
 
-// POST /api/agent-tasks; resolves with the created task DTO.
-async function postAgentTask(body) {
-  const response = await apiFetch("/api/agent-tasks", {
-    headers: { "Content-Type": "application/json" },
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    let message = `Request failed (${response.status})`;
-    try {
-      const data = await response.json();
-      if (data.error) message = data.error;
-    } catch {
-      // keep generic message
-    }
-    throw new Error(message);
-  }
-  return response.json();
-}
-
-const KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,254}$/;
+const KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
 const MAX_URL_LENGTH = 2048;
 
 // Client-side check matching the server rules. Returns an error message or null.
@@ -64,7 +40,6 @@ export function validateProject(key, jiraKey, url) {
   return null;
 }
 
-const inputClass = "w-full rounded border border-slate-300 dark:border-slate-600 dark:bg-slate-900 p-1 text-sm";
 const buttonClass = "rounded border border-slate-300 dark:border-slate-600 px-2 py-0.5 text-xs disabled:opacity-50";
 
 // Lists, adds, edits and removes rows of manager_projects. Read-only unless canEdit.
@@ -72,28 +47,13 @@ export default function ProjectsEditor({ canEdit }) {
   const [projects, setProjects] = useState([]);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [editingId, setEditingId] = useState(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogProject, setDialogProject] = useState(null);
   const [confirmingId, setConfirmingId] = useState(null);
-  const [key, setKey] = useState("");
-  const [jiraKey, setJiraKey] = useState("");
-  const [url, setUrl] = useState("");
-  const [autoMerge, setAutoMerge] = useState(false);
-  const [templates, setTemplates] = useState([]);
+  const { templates, createFromTemplate: createTask } = useTaskTemplates();
   const [selectedTemplates, setSelectedTemplates] = useState({});
   const [creatingId, setCreatingId] = useState(null);
   const [createdStatus, setCreatedStatus] = useState({});
-
-  const loadTemplates = useCallback(() => {
-    getTaskTemplates()
-      .then((data) => setTemplates(Array.isArray(data) ? data : []))
-      .catch(() => setTemplates([]));
-  }, []);
-
-  useEffect(() => {
-    loadTemplates();
-    window.addEventListener(TASK_TEMPLATES_CHANGED_EVENT, loadTemplates);
-    return () => window.removeEventListener(TASK_TEMPLATES_CHANGED_EVENT, loadTemplates);
-  }, [loadTemplates]);
 
   // The selected template of a project; falls back to the first one when it no longer exists.
   function selectedTemplate(project) {
@@ -107,9 +67,7 @@ export default function ProjectsEditor({ canEdit }) {
     setError(null);
     setCreatedStatus((prev) => ({ ...prev, [project.id]: null }));
     try {
-      const task = await postAgentTask(
-        newTaskBody(template.mode, project.projectKey, template.name, template.description),
-      );
+      const task = await createTask(template, project.projectKey);
       setCreatedStatus((prev) => ({ ...prev, [project.id]: `Created ${task.key}` }));
     } catch (e) {
       setError(e.message);
@@ -144,43 +102,21 @@ export default function ProjectsEditor({ canEdit }) {
     }
   }
 
-  async function submit(event) {
-    event.preventDefault();
-    const problem = validateProject(key, jiraKey, url);
-    if (problem) {
-      setError(problem);
-      return;
-    }
-    const wasEditing = editingId;
-    const ok = await run(() =>
-      wasEditing === null ? createProject(key.trim(), jiraKey.trim(), url.trim(), autoMerge)
-        : updateProject(wasEditing, key.trim(), jiraKey.trim(), url.trim(), autoMerge),
-    );
-    if (ok) {
-      setEditingId(null);
-      setKey("");
-      setJiraKey("");
-      setUrl("");
-      setAutoMerge(false);
-    }
+  function closeDialog() {
+    setDialogOpen(false);
+    setDialogProject(null);
+  }
+
+  function handleSaved() {
+    closeDialog();
+    load();
+    window.dispatchEvent(new Event(PROJECTS_CHANGED_EVENT));
   }
 
   function startEdit(project) {
-    setEditingId(project.id);
-    setKey(project.projectKey);
-    setJiraKey(project.jiraProjectKey ?? "");
-    setUrl(project.targetRepositoryUrl);
-    setAutoMerge(project.autoMerge === true);
+    setDialogProject(project);
+    setDialogOpen(true);
     setConfirmingId(null);
-    setError(null);
-  }
-
-  function cancelEdit() {
-    setEditingId(null);
-    setKey("");
-    setJiraKey("");
-    setUrl("");
-    setAutoMerge(false);
     setError(null);
   }
 
@@ -202,8 +138,13 @@ export default function ProjectsEditor({ canEdit }) {
                   <div className="break-all text-xs text-slate-500 dark:text-slate-400">
                     {project.targetRepositoryUrl}
                   </div>
+                  {project.websiteUrl && (
+                    <div className="break-all text-xs text-slate-500 dark:text-slate-400">
+                      Website: {project.websiteUrl}
+                    </div>
+                  )}
                   <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Auto merge: {project.autoMerge ? "on" : "off"}
+                    Auto merge: {project.autoMerge ? "on" : "off"} · Review: main {project.reviewEnabled !== false ? "on" : "off"} · sub {project.subTaskReviewEnabled === true ? "on" : "off"}
                   </div>
                 </div>
                 {canEdit && (
@@ -288,61 +229,22 @@ export default function ProjectsEditor({ canEdit }) {
         </ul>
       )}
       {canEdit && (
-        <form onSubmit={submit} className="mt-2 space-y-1" data-testid="project-form">
-          <label className="block text-xs font-semibold" htmlFor="project-key-input">
-            Project key
-          </label>
-          <input
-            id="project-key-input"
-            value={key}
-            readOnly={editingId !== null}
-            maxLength={255}
-            onChange={(e) => setKey(e.target.value)}
-            className={inputClass}
-            placeholder="ABC"
-          />
-          <label className="block text-xs font-semibold" htmlFor="project-jira-key-input">
-            Jira key
-          </label>
-          <input
-            id="project-jira-key-input"
-            value={jiraKey}
-            maxLength={255}
-            onChange={(e) => setJiraKey(e.target.value)}
-            className={inputClass}
-            placeholder="Optional"
-          />
-          <label className="block text-xs font-semibold" htmlFor="project-url-input">
-            Repository URL
-          </label>
-          <input
-            id="project-url-input"
-            value={url}
-            maxLength={MAX_URL_LENGTH}
-            onChange={(e) => setUrl(e.target.value)}
-            className={inputClass}
-            placeholder="https://github.com/org/repo.git"
-          />
-          <label className="flex items-center gap-1 text-xs font-semibold" htmlFor="project-auto-merge-input">
-            <input
-              id="project-auto-merge-input"
-              type="checkbox"
-              checked={autoMerge}
-              onChange={(e) => setAutoMerge(e.target.checked)}
-            />
-            Auto merge
-          </label>
-          <div className="flex gap-2">
-            <button type="submit" disabled={busy} className={buttonClass}>
-              {editingId === null ? "Add project" : "Save project"}
-            </button>
-            {editingId !== null && (
-              <button type="button" className={buttonClass} onClick={cancelEdit}>
-                Cancel edit
-              </button>
-            )}
-          </div>
-        </form>
+        <button
+          type="button"
+          data-testid="add-project-tile"
+          disabled={busy}
+          className="mt-2 flex w-full items-center justify-center rounded border-2 border-dashed border-slate-300 p-3 text-sm text-slate-500 hover:border-slate-400 hover:text-slate-700 disabled:opacity-50 dark:border-slate-600 dark:text-slate-400 dark:hover:border-slate-500 dark:hover:text-slate-200"
+          onClick={() => {
+            setDialogProject(null);
+            setDialogOpen(true);
+            setError(null);
+          }}
+        >
+          + Add Project
+        </button>
+      )}
+      {canEdit && (
+        <ProjectEditorDialog open={dialogOpen} project={dialogProject} onCancel={closeDialog} onSaved={handleSaved} />
       )}
       {error && (
         <p role="alert" className="mt-1 text-sm text-red-600 dark:text-red-400">

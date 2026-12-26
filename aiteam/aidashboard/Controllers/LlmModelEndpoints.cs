@@ -202,7 +202,7 @@ public static class LlmModelEndpoints
         }
         catch (Exception ex)
         {
-            DFLogger.LogOutput(DFLogLevel.ERROR, "LlmModels", $"LLM model request failed ({ex.GetType().Name}): {ex.Message}");
+            DashboardLog.LogOutput(DFLogLevel.ERROR, "LlmModels", $"LLM model request failed ({ex.GetType().Name}): {ex.Message}");
             return Results.Json(new { error = "Unable to process the LLM model request." },
                 statusCode: StatusCodes.Status500InternalServerError);
         }

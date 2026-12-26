@@ -25,7 +25,11 @@ public sealed class ReviewCapability(
     Func<ITaskTracker>? createTaskTracker = null,
     AiAgent.Metrics.IAgentRunRecorder? recorder = null,
     IAgentPlanRepository? plans = null,
-    Func<string, bool>? isAutoMergeEnabled = null) : IAgentCapability
+    Func<string, bool>? isAutoMergeEnabled = null,
+    Func<string, bool>? isReviewEnabled = null,
+    Func<string, bool>? isSubTaskReviewEnabled = null,
+    Func<TimeSpan>? copilotReviewTimeout = null,
+    Func<DateTime>? utcNow = null) : IAgentCapability
 {
     private const string Category = "Review";
     internal const string ReadyToMergeLabel = "aiagent-ready-to-merge";
@@ -52,6 +56,8 @@ public sealed class ReviewCapability(
 
     public async Task RunCycleAsync(AgentContext context, CancellationToken cancellationToken)
     {
+        // GitHub review OFF does not stop the cycle: reviews are still requested and fixed; it only stops
+        // review results from blocking the merge (see LogIfReadyToMergeAsync).
         // Every tracked pull request in the agent's projects, not only the ones this agent opened: with separate
         // agents the builder opens the pull request and the reviewer fixes its comments. The per-issue claim keeps
         // two reviewers off the same pull request.
@@ -132,7 +138,38 @@ public sealed class ReviewCapability(
             scannedPullRequests.Add(pullRequest.Id);
             if (scan.Actionable.Count == 0)
             {
-                await LogIfReadyToMergeAsync(client, pullRequest, 0, cancellationToken);
+                // Review comments come first: fixing them pushes a new head and CI runs again anyway. With none left,
+                // a red build is diagnosed and, when it is a code error, fixed.
+                CiOutcome ci;
+                try
+                {
+                    ci = await HandleCiAsync(context, client, pullRequest, cancellationToken);
+                }
+                catch (RunnerBusyException)
+                {
+                    Log("The runner is busy; retrying in the next cycle.");
+                    return;
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    // The CI state is unknown, so the review-stuck flag of this task is left as it is.
+                    scannedPullRequests.Remove(pullRequest.Id);
+                    AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                        $"PR #{pullRequest.PullRequest.PullRequestNumber}: could not check the CI builds: {exception.Message}");
+                    ci = CiOutcome.Nothing;
+                }
+
+                if (ci.StuckDiagnosis is { } diagnosis)
+                {
+                    stuckScans[pullRequest.PullRequest.JiraKey] =
+                        stuckScans[pullRequest.PullRequest.JiraKey].AddCi(pullRequest.PullRequest, diagnosis);
+                }
+
+                if (!ci.Pushed)
+                {
+                    await LogIfReadyToMergeAsync(client, pullRequest, 0, cancellationToken);
+                }
+
                 continue;
             }
 
@@ -166,18 +203,25 @@ public sealed class ReviewCapability(
 
     /// <summary>
     /// A pull request is ready to merge when no review thread is unresolved, no fix failed, and it either
-    /// received at least one review comment thread or the reviewer left the approval phrase.
+    /// received at least one review comment thread, the reviewer left the approval phrase, or a comment said it
+    /// "Needs a closer look" (DFAI-647: that is a review verdict too; the dashboard then offers Force Merge, while
+    /// <see cref="AutoMergePolicy.BlockReason"/> keeps such a pull request without threads or approval from being
+    /// merged automatically). When GitHub review is turned off (<paramref name="reviewEnabled"/> false), review
+    /// results never block: the pull request is always ready as far as the review is concerned.
     /// </summary>
-    internal static bool IsReadyToMerge(int totalThreads, int unresolvedThreads, int failedCount, bool reviewerApproved = false) =>
-        unresolvedThreads == 0 && failedCount == 0 && (totalThreads > 0 || reviewerApproved);
+    internal static bool IsReadyToMerge(
+        int totalThreads, int unresolvedThreads, int failedCount, bool reviewerApproved = false,
+        bool closerLookRequested = false, bool reviewEnabled = true) =>
+        !reviewEnabled || unresolvedThreads == 0 && failedCount == 0 && (totalThreads > 0 || reviewerApproved || closerLookRequested);
 
     /// <summary>
     /// A pull request may be considered for automatic merge when no review thread is unresolved and no fix
     /// failed. Unlike <see cref="IsReadyToMerge"/>, it does not require a review thread: an approved pull
     /// request without threads is still eligible, and <see cref="AutoMergePolicy.BlockReason"/> decides the rest.
+    /// When GitHub review is turned off (<paramref name="reviewEnabled"/> false), every pull request is a candidate.
     /// </summary>
-    internal static bool IsMergeCandidate(int unresolvedThreads, int failedCount) =>
-        unresolvedThreads == 0 && failedCount == 0;
+    internal static bool IsMergeCandidate(int unresolvedThreads, int failedCount, bool reviewEnabled = true) =>
+        !reviewEnabled || unresolvedThreads == 0 && failedCount == 0;
 
     private async Task TrySyncCloserLookLabelAsync(
         ReviewGitHubClient client, StoredAgentPullRequest pullRequest, CancellationToken cancellationToken)
@@ -236,6 +280,131 @@ public sealed class ReviewCapability(
         {
             AgentLog.LogOutput(DFLogLevel.WARNING, Category,
                 $"{pullRequest.PullRequest.JiraKey}: could not add the auto-merge-enqueued label: {exception.Message}");
+        }
+    }
+
+    /// <summary>The Copilot review timeout; off (zero) when not wired or when the loader throws.</summary>
+    private TimeSpan GetCopilotReviewTimeout()
+    {
+        if (copilotReviewTimeout is null)
+        {
+            return TimeSpan.Zero;
+        }
+
+        try
+        {
+            return copilotReviewTimeout();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"could not read the Copilot review timeout; the timeout is off: {exception.Message}");
+            return TimeSpan.Zero;
+        }
+    }
+
+    private async Task<bool> IsReviewTimedOutAsync(
+        ReviewGitHubClient client, StoredAgentPullRequest pullRequest, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        var key = pullRequest.PullRequest.JiraKey;
+        try
+        {
+            if (createTaskTracker is null)
+            {
+                return false;
+            }
+
+            TrackedIssue issue;
+            var jira = createTaskTracker();
+            try
+            {
+                issue = await jira.GetIssueAsync(key, cancellationToken);
+            }
+            finally
+            {
+                (jira as IDisposable)?.Dispose();
+            }
+
+            if (!string.Equals(issue.StatusName, TaskFlowSteps.InReview, StringComparison.OrdinalIgnoreCase)
+                || issue.StepEnteredAt is not { } entered
+                || (utcNow ?? (() => DateTime.UtcNow))() - entered <= timeout)
+            {
+                return false;
+            }
+
+            return !await client.HasReviewerActivityAsync(pullRequest, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"{key}: could not check the Copilot review timeout: {exception.Message}");
+            return false;
+        }
+    }
+
+    private Task TryCommentReviewTimeoutAsync(
+        StoredAgentPullRequest pullRequest, bool queued, int minutes, CancellationToken cancellationToken) =>
+        PostReviewTimeoutCommentsAsync(
+            createTaskTracker, pullRequest.PullRequest, queued, options.MergeMethod, minutes, cancellationToken);
+
+    /// <summary>
+    /// Posts the review-timeout comments: one on the sub-task and one on its parent. Each failure is logged only.
+    /// </summary>
+    internal static async Task PostReviewTimeoutCommentsAsync(
+        Func<ITaskTracker>? createTaskTracker, AgentPullRequestRecord pr, bool queued,
+        string mergeMethod, int minutes, CancellationToken cancellationToken)
+    {
+        if (createTaskTracker is null)
+        {
+            return;
+        }
+
+        var n = pr.PullRequestNumber;
+        var subText = queued
+            ? $"Pull request #{n} ({pr.PullRequestUrl}) was added to the merge queue automatically because the code review timed out: Copilot did not review or comment within {minutes} minutes. GitHub merges it when the queue checks pass."
+            : $"Pull request #{n} ({pr.PullRequestUrl}) was merged automatically ({mergeMethod}) because the code review timed out: Copilot did not review or comment within {minutes} minutes.";
+        var parentText = queued
+            ? $"Sub-task {pr.JiraKey} (PR #{n}) was added to the merge queue; the code review timed out after {minutes} minutes."
+            : $"Sub-task {pr.JiraKey} (PR #{n}) was merged; the code review timed out after {minutes} minutes.";
+
+        try
+        {
+            var jira = createTaskTracker();
+            try
+            {
+                await jira.AddCommentAsync(pr.JiraKey, subText, cancellationToken);
+            }
+            finally
+            {
+                (jira as IDisposable)?.Dispose();
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"{pr.JiraKey}: could not comment on the review-timeout merge: {exception.Message}");
+        }
+
+        try
+        {
+            var jira = createTaskTracker();
+            try
+            {
+                var parentKey = (await jira.GetIssueAsync(pr.JiraKey, cancellationToken)).ParentKey;
+                if (!string.IsNullOrEmpty(parentKey))
+                {
+                    await jira.AddCommentAsync(parentKey, parentText, cancellationToken);
+                }
+            }
+            finally
+            {
+                (jira as IDisposable)?.Dispose();
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"{pr.JiraKey}: could not comment on the parent about the review-timeout merge: {exception.Message}");
         }
     }
 
@@ -363,6 +532,9 @@ public sealed class ReviewCapability(
 
         // Sub-task pull requests are always merged when ready, whatever the project setting says.
         var autoMergeEnabled = projectAutoMerge || isSubTaskPr;
+        // Main-task pull requests follow the project's review setting; sub-task pull requests also need the sub-task setting.
+        var key = pullRequest.PullRequest.JiraKey;
+        var reviewEnabled = isSubTaskPr ? IsReviewEnabled(key) && IsSubTaskReviewEnabled(key) : IsReviewEnabled(key);
         var counts = await client.CountThreadsAsync(pullRequest, cancellationToken);
         if (counts is not { } threads)
         {
@@ -370,21 +542,43 @@ public sealed class ReviewCapability(
         }
 
         var prefix = $"PR #{pullRequest.PullRequest.PullRequestNumber} ({pullRequest.PullRequest.JiraKey})";
-        var candidate = IsMergeCandidate(threads.Unresolved, failedCount);
-        var readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount);
+        if (!reviewEnabled)
+        {
+            Log(isSubTaskPr
+                ? $"{prefix}: GitHub review for sub-task pull requests is turned off; review comments do not block the merge."
+                : $"{prefix}: GitHub review is turned off; review comments do not block the merge.");
+        }
+
+        var reviewTimedOut = false;
+        var timeout = isSubTaskPr && reviewEnabled ? GetCopilotReviewTimeout() : TimeSpan.Zero;
+        if (timeout > TimeSpan.Zero && threads.Total == 0)
+        {
+            reviewTimedOut = await IsReviewTimedOutAsync(client, pullRequest, timeout, cancellationToken);
+        }
+
+        var timeoutMinutes = (int)timeout.TotalMinutes;
+        if (reviewTimedOut)
+        {
+            Log($"{prefix}: no Copilot review after {timeoutMinutes} minutes in InReview; the review requirement is skipped.");
+        }
+
+        var effectiveReviewEnabled = reviewEnabled && !reviewTimedOut;
+        var candidate = IsMergeCandidate(threads.Unresolved, failedCount, effectiveReviewEnabled);
+        var readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, reviewEnabled: effectiveReviewEnabled);
         PullRequestMergeInfo? info = null;
         if (candidate && autoMergeEnabled)
         {
             try
             {
                 info = await client.GetMergeInfoAsync(pullRequest, options.ApprovalPhrase, cancellationToken);
-                if (info.ReviewerApproved
+                if (effectiveReviewEnabled
+                    && info.ReviewerApproved
                     && !await IsLatestReviewerReviewApprovalAsync(pullRequest, cancellationToken))
                 {
                     info = info with { ReviewerApproved = false };
                 }
 
-                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, info.ReviewerApproved);
+                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, info.ReviewerApproved, reviewEnabled: effectiveReviewEnabled);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -397,11 +591,27 @@ public sealed class ReviewCapability(
             {
                 var approved = await client.HasReviewerApprovalAsync(pullRequest, options.ApprovalPhrase, cancellationToken)
                     && await IsLatestReviewerReviewApprovalAsync(pullRequest, cancellationToken);
-                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, approved);
+                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, approved, reviewEnabled: effectiveReviewEnabled);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 AgentLog.LogOutput(DFLogLevel.WARNING, Category, $"{prefix}: could not check the reviewer approval: {exception.Message}");
+            }
+        }
+
+        // DFAI-647: without threads or approval, a "Needs a closer look" comment still makes the PR ready, so the
+        // dashboard shows Force Merge instead of leaving the PR with neither a Merge button nor an automatic merge.
+        var closerLookRequested = false;
+        if (candidate && !readyToMerge)
+        {
+            try
+            {
+                closerLookRequested = await client.HasCloserLookCommentAsync(pullRequest, cancellationToken);
+                readyToMerge = IsReadyToMerge(threads.Total, threads.Unresolved, failedCount, closerLookRequested: closerLookRequested, reviewEnabled: effectiveReviewEnabled);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                AgentLog.LogOutput(DFLogLevel.WARNING, Category, $"{prefix}: could not check for a closer-look comment: {exception.Message}");
             }
         }
 
@@ -447,7 +657,7 @@ public sealed class ReviewCapability(
                 return;
             }
 
-            if (info.BehindBy > 0 && !info.IsDraft && (info.ReviewerApproved || threads.Total > 0))
+            if (info.BehindBy > 0 && !info.IsDraft && (!effectiveReviewEnabled || info.ReviewerApproved || threads.Total > 0))
             {
                 await client.UpdateBranchAsync(pullRequest, info.HeadSha, cancellationToken);
                 Log($"{prefix}: branch was {info.BehindBy} commit(s) behind '{info.BaseBranch}'; updated it. Merging after the builds are green.");
@@ -469,7 +679,8 @@ public sealed class ReviewCapability(
                 await TryAddAutoMergeEnqueuedLabelAsync(pullRequest, cancellationToken);
             }
 
-            var reason = AutoMergePolicy.BlockReason(info, threads.Total, threads.Unresolved, failedCount, options.AgentCodePaths);
+            var reason = AutoMergePolicy.BlockReason(
+                info, threads.Total, threads.Unresolved, failedCount, options.AgentCodePaths, closerLookRequested, effectiveReviewEnabled);
             if (reason is not null)
             {
                 Log($"{prefix}: not merged automatically: {reason}.");
@@ -481,7 +692,9 @@ public sealed class ReviewCapability(
             {
                 await client.EnqueueAsync(pullRequest, info.NodeId, info.HeadSha, cancellationToken);
                 Log($"{prefix} was added to the merge queue automatically.");
-                await TryCommentAutoMergedAsync(pullRequest, true, cancellationToken, isSubTaskPr);
+                await (reviewTimedOut
+                    ? TryCommentReviewTimeoutAsync(pullRequest, true, timeoutMinutes, cancellationToken)
+                    : TryCommentAutoMergedAsync(pullRequest, true, cancellationToken, isSubTaskPr));
                 await TryAddAutoMergeEnqueuedLabelAsync(pullRequest, cancellationToken);
                 await Blocked(null);
                 return;
@@ -489,7 +702,9 @@ public sealed class ReviewCapability(
 
             await client.MergeAsync(pullRequest, info.HeadSha, options.MergeMethod, cancellationToken);
             Log($"{prefix} was merged automatically ({options.MergeMethod}).");
-            await TryCommentAutoMergedAsync(pullRequest, false, cancellationToken, isSubTaskPr);
+            await (reviewTimedOut
+                ? TryCommentReviewTimeoutAsync(pullRequest, false, timeoutMinutes, cancellationToken)
+                : TryCommentAutoMergedAsync(pullRequest, false, cancellationToken, isSubTaskPr));
             await Blocked(null);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -499,6 +714,36 @@ public sealed class ReviewCapability(
     }
 
     internal const string AutoMergeDisabledReason = "automatic merge is turned off (the auto-merge setting of the project is off)";
+
+    /// <summary>The project's review setting; on when it is not wired or cannot be read.</summary>
+    private bool IsReviewEnabled(string issueKey)
+    {
+        try
+        {
+            return isReviewEnabled?.Invoke(ProjectKeyOf(issueKey)) ?? true;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"{issueKey}: could not read the project's review setting; review is treated as enabled: {exception.Message}");
+            return true;
+        }
+    }
+
+    /// <summary>The project's sub-task review setting; off when it is not wired or cannot be read.</summary>
+    private bool IsSubTaskReviewEnabled(string issueKey)
+    {
+        try
+        {
+            return isSubTaskReviewEnabled?.Invoke(ProjectKeyOf(issueKey)) ?? false;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                $"{issueKey}: could not read the project's sub-task review setting; sub-task review is treated as disabled: {exception.Message}");
+            return false;
+        }
+    }
 
     /// <summary>The auto-merge setting of the project the issue belongs to; off when it cannot be read.</summary>
     private bool IsAutoMergeEnabled(string issueKey)
@@ -769,16 +1014,12 @@ public sealed class ReviewCapability(
         }
 
         var issue = await tracker.GetIssueAsync(issueKey, cancellationToken);
-        var ownStuck = scan.FailedComments > 0;
+        var ownStuck = scan.IsStuck;
         var stuck = ownStuck || await HasStuckSubTaskAsync(tracker, issue, exceptKey: null, cancellationToken);
         await SetReviewStuckLabelAsync(tracker, issue, stuck, ownStuck
-            ? $"Review stuck: the Review agent gave up on {scan.FailedComments} review comment(s) on " +
-              $"{string.Join(", ", scan.StuckPullRequests.Select(Describe))}. A fix either kept failing " +
-              "(attempts used up) or needed changes outside the commented file. Fix the comment(s) " +
-              "by hand or resolve the review thread(s) on GitHub; this flag is removed automatically once no " +
-              "given-up comment is left unresolved. The reason per comment is in agent_review_attempts.last_error."
-            : "Review stuck: a sub-task has review comments the Review agent could not fix; see the sub-tasks " +
-              "flagged as review stuck. This flag is removed automatically once no sub-task is stuck.",
+            ? OwnStuckReason(scan)
+            : "Review stuck: a sub-task has review comments or a red build the Review agent could not fix; see the " +
+              "sub-tasks flagged as review stuck. This flag is removed automatically once no sub-task is stuck.",
             cancellationToken);
 
         if (string.IsNullOrWhiteSpace(issue.ParentKey))
@@ -798,18 +1039,42 @@ public sealed class ReviewCapability(
 
         var parent = await tracker.GetIssueAsync(issue.ParentKey, cancellationToken);
         var parentStuck = stuck || await HasStuckSubTaskAsync(tracker, parent, exceptKey: issue.Key, cancellationToken);
+        var stuckPullRequests = scan.StuckPullRequests.Concat(scan.CiStuck.Select(ci => ci.PullRequest))
+            .DistinctBy(pr => pr.PullRequestNumber).ToList();
         await SetReviewStuckLabelAsync(tracker, parent, parentStuck,
-            $"Review stuck: sub-task {issue.Key} has review comments the Review agent could not fix" +
-            (scan.StuckPullRequests.Count > 0
-                ? $" ({string.Join(", ", scan.StuckPullRequests.Select(Describe))})"
+            $"Review stuck: sub-task {issue.Key} has review comments or a red build the Review agent could not fix" +
+            (stuckPullRequests.Count > 0
+                ? $" ({string.Join(", ", stuckPullRequests.Select(Describe))})"
                 : string.Empty) +
             ". This flag is removed automatically once no sub-task is stuck.",
             cancellationToken);
+    }
 
-        static string Describe(AgentPullRequestRecord pr) =>
-            string.IsNullOrWhiteSpace(pr.PullRequestUrl)
-                ? $"PR #{pr.PullRequestNumber}"
-                : $"PR #{pr.PullRequestNumber} ({pr.PullRequestUrl})";
+    private static string Describe(AgentPullRequestRecord pr) =>
+        string.IsNullOrWhiteSpace(pr.PullRequestUrl)
+            ? $"PR #{pr.PullRequestNumber}"
+            : $"PR #{pr.PullRequestNumber} ({pr.PullRequestUrl})";
+
+    internal static string OwnStuckReason(ReviewStuckScan scan)
+    {
+        var parts = new List<string>();
+        if (scan.FailedComments > 0)
+        {
+            parts.Add($"Review stuck: the Review agent gave up on {scan.FailedComments} review comment(s) on " +
+                      $"{string.Join(", ", scan.StuckPullRequests.Select(Describe))}. A fix either kept failing " +
+                      "(attempts used up) or needed changes outside the commented file. Fix the comment(s) " +
+                      "by hand or resolve the review thread(s) on GitHub; this flag is removed automatically once no " +
+                      "given-up comment is left unresolved. The reason per comment is in agent_review_attempts.last_error.");
+        }
+
+        foreach (var (pullRequest, diagnosis) in scan.CiStuck)
+        {
+            parts.Add($"Review stuck: the build of {Describe(pullRequest)} is still red after the Review agent's CI fix " +
+                      $"attempts were used up. Diagnosis: {diagnosis}. Fix the build by hand; this flag is removed " +
+                      "automatically once the checks are green.");
+        }
+
+        return string.Join(" ", parts);
     }
 
     private static async Task<bool> HasStuckSubTaskAsync(
@@ -837,6 +1102,180 @@ public sealed class ReviewCapability(
             await tracker.RemoveLabelAsync(issue.Key, ReviewStuckLabel, cancellationToken);
             AgentLog.LogOutput(DFLogLevel.INFO, Category, $"{issue.Key}: review is no longer stuck; flag removed.");
         }
+    }
+
+    /// <summary>What the CI step did: whether it pushed a fix, and the diagnosis when the agent gave up.</summary>
+    internal sealed record CiOutcome(bool Pushed, string? StuckDiagnosis)
+    {
+        public static CiOutcome Nothing { get; } = new(false, null);
+    }
+
+    /// <summary>
+    /// Red-build reports per stored pull request id. A finished report for the same head commit is reused for a while,
+    /// so a pull request that stays red does not download its logs and annotations again every cycle.
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, (DateTimeOffset At, CiFailureReport Report)> _ciReports = new();
+
+    internal static readonly TimeSpan CiReportReuse = TimeSpan.FromMinutes(10);
+
+    private async Task<CiFailureReport> GetCiReportAsync(
+        ReviewGitHubClient client, StoredAgentPullRequest pullRequest, CancellationToken cancellationToken)
+    {
+        var (_, headSha) = await client.GetHeadAsync(pullRequest, cancellationToken);
+        if (_ciReports.TryGetValue(pullRequest.Id, out var cached)
+            && string.Equals(cached.Report.HeadSha, headSha, StringComparison.OrdinalIgnoreCase)
+            && DateTimeOffset.UtcNow - cached.At < CiReportReuse)
+        {
+            return cached.Report;
+        }
+
+        var report = await client.GetCiFailureReportAsync(pullRequest, cancellationToken);
+        if (!report.Pending && report.Failed.Count > 0)
+        {
+            _ciReports[pullRequest.Id] = (DateTimeOffset.UtcNow, report);
+        }
+        else
+        {
+            _ciReports.TryRemove(pullRequest.Id, out _);
+        }
+
+        return report;
+    }
+
+    /// <summary>HTML marker of the agent's CI hand-over comment, one per head commit.</summary>
+    internal static string CiCommentMarker(string headSha) => $"<!-- aiagent-ci-diagnosis:{headSha} -->";
+
+    /// <summary>
+    /// Looks at the checks of the pull request head once they have finished. Code failures are fixed (bounded
+    /// attempts per pull request); infrastructure failures are re-run once; anything else, and a fix that is given
+    /// up, gets one pull-request comment per head commit that says why the build is red.
+    /// </summary>
+    private async Task<CiOutcome> HandleCiAsync(
+        AgentContext context, ReviewGitHubClient client, StoredAgentPullRequest pullRequest,
+        CancellationToken cancellationToken)
+    {
+        var prefix = $"PR #{pullRequest.PullRequest.PullRequestNumber} ({pullRequest.PullRequest.JiraKey})";
+        var report = await GetCiReportAsync(client, pullRequest, cancellationToken);
+        long[] ciIds = [CiFailurePolicy.CiAttemptId];
+        var used = attempts.GetAttempts(pullRequest.Id, ciIds).GetValueOrDefault(CiFailurePolicy.CiAttemptId);
+        var action = CiFailurePolicy.Decide(report, used, options.CiFixMaxAttempts, options.FixCiFailures);
+        switch (action)
+        {
+            case CiAction.None:
+            case CiAction.Wait:
+                return CiOutcome.Nothing;
+
+            case CiAction.Rerun:
+            {
+                var rerun = false;
+                foreach (var check in report.Failed)
+                {
+                    try
+                    {
+                        rerun |= await client.TryRerunFailedJobsAsync(pullRequest, check.Id, cancellationToken);
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        AgentLog.LogOutput(DFLogLevel.WARNING, Category,
+                            $"{prefix}: could not re-run CI check '{check.Name}': {exception.Message}");
+                    }
+                }
+
+                if (rerun)
+                {
+                    _ciReports.TryRemove(pullRequest.Id, out _);
+                    Log($"{prefix}: CI failed without a code error ({CiFailurePolicy.Diagnosis(report.Failed)}); re-ran the failed jobs once.");
+                    return CiOutcome.Nothing;
+                }
+
+                await HandOverCiAsync(client, pullRequest, report,
+                    CiFailurePolicy.HandOverReason(report, options.FixCiFailures, rerunRefused: true), cancellationToken);
+                return CiOutcome.Nothing;
+            }
+
+            case CiAction.HandOver:
+                await HandOverCiAsync(client, pullRequest, report,
+                    CiFailurePolicy.HandOverReason(report, options.FixCiFailures), cancellationToken);
+                return CiOutcome.Nothing;
+
+            case CiAction.GiveUp:
+            {
+                var diagnosis = CiFailurePolicy.Diagnosis(report.Fixable);
+                attempts.Record(context.AgentId, pullRequest.Id, ciIds, "Failed", countAttempt: false, $"CI still red: {diagnosis}");
+                await HandOverCiAsync(client, pullRequest, report,
+                    $"the agent tried {used} time(s) to fix it and gave up", cancellationToken);
+                return new CiOutcome(false, diagnosis);
+            }
+
+            default:
+            {
+                _ciReports.TryRemove(pullRequest.Id, out _);
+                FixResult? result = null;
+                await (recorder ?? AiAgent.Metrics.NullAgentRunRecorder.Instance)
+                    .Bind(context, Kind)(pullRequest.PullRequest.JiraKey, async run =>
+                    {
+                        result = await FixCiFailureAsync(context, client, pullRequest, report, run, cancellationToken);
+                    });
+                return new CiOutcome(result?.Outcome == FixOutcome.Pushed, null);
+            }
+        }
+    }
+
+    /// <summary>Posts the hand-over comment once per head commit; a GitHub failure is logged only.</summary>
+    private async Task HandOverCiAsync(
+        ReviewGitHubClient client, StoredAgentPullRequest pullRequest, CiFailureReport report, string reason,
+        CancellationToken cancellationToken)
+    {
+        var prefix = $"PR #{pullRequest.PullRequest.PullRequestNumber} ({pullRequest.PullRequest.JiraKey})";
+        var diagnosis = CiFailurePolicy.Diagnosis(report.Failed);
+        Log($"{prefix}: CI is red and is not fixed automatically: {reason}. Diagnosis: {diagnosis}");
+        try
+        {
+            var marker = CiCommentMarker(report.HeadSha);
+            if (await client.HasPullRequestCommentAsync(pullRequest, marker, cancellationToken))
+            {
+                return;
+            }
+
+            await client.PostPullRequestCommentAsync(pullRequest, CiHandOverComment(report, reason), cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AgentLog.LogOutput(DFLogLevel.WARNING, Category, $"{prefix}: could not comment on the red build: {exception.Message}");
+        }
+    }
+
+    internal static string CiHandOverComment(CiFailureReport report, string reason)
+    {
+        var text = new System.Text.StringBuilder();
+        text.Append("**The CI build is red and the AI agent is not fixing it automatically**: ").Append(reason).Append(".\n\n");
+        foreach (var check in report.Failed)
+        {
+            var line = CiFailurePolicy.Diagnosis([check]).Replace("<!--", "<!-", StringComparison.Ordinal);
+            text.Append("- ").Append(line).Append('\n');
+        }
+
+        text.Append('\n').Append(CiCommentMarker(report.HeadSha));
+        return text.ToString();
+    }
+
+    private async Task<FixResult> FixCiFailureAsync(
+        AgentContext context, ReviewGitHubClient client, StoredAgentPullRequest pullRequest, CiFailureReport report, AiAgent.Metrics.IAgentRun run,
+        CancellationToken cancellationToken)
+    {
+        var number = pullRequest.PullRequest.PullRequestNumber;
+        var allowed = CiFailurePolicy.AllowedFiles(report);
+        var result = await InCheckoutAsync(context, client, pullRequest, report.HeadBranch, report.HeadSha, run,
+            (flow, workspace) => flow.FixCiFailureAsync(
+                pullRequest, report.HeadBranch, report.Fixable, allowed, options.CiFixMaxAttempts, workspace,
+                cancellationToken),
+            cancellationToken);
+        if (result is not null)
+        {
+            Log($"PR #{number}: CI fix finished with {result.Outcome}" + (result.Error is null ? "." : $": {result.Error}"));
+        }
+
+        return result ?? new FixResult(FixOutcome.Skipped);
     }
 
     private void LogScan(StoredAgentPullRequest pullRequest, ReviewCommentScan scan)
@@ -882,6 +1321,38 @@ public sealed class ReviewCapability(
             return null;
         }
 
+        Log($"PR #{number}: fixing {comments.Count} comment(s) one at a time.");
+        var result = await InCheckoutAsync(context, client, pullRequest, branch, headSha, run,
+            (flow, workspace) => flow.RunAsync(pullRequest, branch, comments, workspace, cancellationToken, threadMembers),
+            cancellationToken);
+        if (result is null)
+        {
+            return null;
+        }
+
+        Log($"PR #{number}: fix run finished with {result.Outcome}; " +
+            $"{result.PushedCount} pushed, {result.FailedCount} failed" +
+            (result.Error is null ? "." : $". Last error: {result.Error}"));
+        return result.FailedCount;
+    }
+
+    /// <summary>
+    /// Clones the head branch into a fresh workspace, checks it is at <paramref name="headSha"/>, runs
+    /// <paramref name="fix"/> with a fix flow whose validation runs in aiagent-runner, records the outcome on
+    /// <paramref name="run"/> and removes the workspace (kept after a runner timeout or cancellation). Returns null
+    /// when the branch has moved, so the caller retries in the next cycle.
+    /// </summary>
+    private async Task<FixResult?> InCheckoutAsync(
+        AgentContext context,
+        ReviewGitHubClient client,
+        StoredAgentPullRequest pullRequest,
+        string branch,
+        string headSha,
+        AiAgent.Metrics.IAgentRun run,
+        Func<ReviewFixFlow, string, Task<FixResult>> fix,
+        CancellationToken cancellationToken)
+    {
+        var number = pullRequest.PullRequest.PullRequestNumber;
         var git = new ReviewGit(gitRunner);
         var workspaceRoot = options.WorkspaceRoot ?? RunnerPolicy.WorkspaceRoot;
         var workspace = Path.Combine(workspaceRoot, Guid.NewGuid().ToString("N"), "checkout");
@@ -907,14 +1378,10 @@ public sealed class ReviewCapability(
                 options.MaxAttempts, buildCommand: null, testCommand: null,
                 rules: context.Rules.For(CapabilityRulesets.ReviewFixComments),
                 isMasterTaskWithSubTasks: pr => plans is null || plans.HasSubTasks(pr.PullRequest.JiraKey));
-            Log($"PR #{number}: fixing {comments.Count} comment(s) one at a time.");
-            var result = await flow.RunAsync(pullRequest, branch, comments, workspace, cancellationToken, threadMembers);
+            var result = await fix(flow, workspace);
             quarantineWorkspace = result.QuarantineWorkspace;
-            Log($"PR #{number}: fix run finished with {result.Outcome}; " +
-                $"{result.PushedCount} pushed, {result.FailedCount} failed" +
-                (result.Error is null ? "." : $". Last error: {result.Error}"));
             MapOutcome(run, result);
-            return result.FailedCount;
+            return result;
         }
         finally
         {

@@ -7,6 +7,10 @@ vi.mock("./agentApi.js", () => ({
   saveWaitingAlertMinutes: vi.fn(),
   getStuckTaskMinutes: vi.fn(),
   saveStuckTaskMinutes: vi.fn(),
+  getCopilotReviewTimeoutMinutes: vi.fn(),
+  saveCopilotReviewTimeoutMinutes: vi.fn(),
+  getSpeechLanguage: vi.fn(),
+  saveSpeechLanguage: vi.fn(),
   saveTeamName: vi.fn(),
   getTeamName: vi.fn(),
 }));
@@ -20,17 +24,23 @@ import { TeamNameProvider } from "./useTeamName.jsx";
 beforeEach(() => {
   api.getWaitingAlertMinutes.mockResolvedValue({ waitingAlertMinutes: 45 });
   api.getStuckTaskMinutes.mockResolvedValue({ stuckTaskMinutes: 20 });
+  api.getCopilotReviewTimeoutMinutes.mockResolvedValue({ copilotReviewTimeoutMinutes: 15 });
   api.getTeamName.mockResolvedValue({ teamName: "Team" });
 });
 afterEach(cleanup);
 
 // App is too heavy to render here, so the config block is checked in two parts:
 // the App source declares the sections in the expected order, and the editors render with the expected inputs.
-it("App.jsx declares Team name first and Alerts second on the config page", () => {
+it("App.jsx declares Team name, Alerts and Speech first on the config page", () => {
   const src = readFileSync("js/App.jsx", "utf8");
   const block = src.slice(src.indexOf('activePage === "config" && ('));
   const ids = [...block.matchAll(/testId="(config-section-[a-z-]+)"/g)].map((m) => m[1]);
-  expect(ids.slice(0, 3)).toEqual(["config-section-team-name", "config-section-alerts", "config-section-active-statuses"]);
+  expect(ids.slice(0, 4)).toEqual([
+    "config-section-team-name",
+    "config-section-alerts",
+    "config-section-speech",
+    "config-section-active-statuses",
+  ]);
 });
 
 it("App.jsx declares the Task templates section right after Projects", () => {
@@ -54,4 +64,5 @@ it("renders the editors inside the team name and alerts sections", () => {
   expect(screen.getByTestId("settings-team-name")).toBeTruthy();
   expect(screen.getByTestId("settings-waiting-alert-minutes")).toBeTruthy();
   expect(screen.getByTestId("settings-stuck-task-minutes")).toBeTruthy();
+  expect(screen.getByTestId("settings-copilot-review-timeout-minutes")).toBeTruthy();
 });

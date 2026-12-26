@@ -41,10 +41,19 @@ public sealed record ReviewStuckScan(int FailedComments, IReadOnlyList<AgentPull
 {
     public static ReviewStuckScan Empty { get; } = new(0, []);
 
+    /// <summary>Pull requests whose build is still red after the CI fix attempts were used up, with the diagnosis.</summary>
+    public IReadOnlyList<(AgentPullRequestRecord PullRequest, string Diagnosis)> CiStuck { get; init; } = [];
+
+    /// <summary>True when the task has given-up review comments or a red build the agent gave up on.</summary>
+    public bool IsStuck => FailedComments > 0 || CiStuck.Count > 0;
+
     public ReviewStuckScan Add(AgentPullRequestRecord pullRequest, int failedComments) =>
         failedComments > 0
-            ? new(FailedComments + failedComments, [.. StuckPullRequests, pullRequest])
+            ? this with { FailedComments = FailedComments + failedComments, StuckPullRequests = [.. StuckPullRequests, pullRequest] }
             : this;
+
+    public ReviewStuckScan AddCi(AgentPullRequestRecord pullRequest, string diagnosis) =>
+        this with { CiStuck = [.. CiStuck, (pullRequest, diagnosis)] };
 }
 
 /// <summary>Settings of the Review capability.</summary>
@@ -72,6 +81,15 @@ public sealed record ReviewOptions(
 
     /// <summary>Jira label added when a merge request fails (workflow label FailureLabel).</summary>
     public string FailureLabel { get; init; } = "aiagent-failed";
+
+    /// <summary>
+    /// When true (default), the review agent edits the code of a pull request whose build fails with a code error.
+    /// Diagnosis, re-runs of infrastructure failures and the hand-over comment happen either way. AIAGENT_CI_FIX=off.
+    /// </summary>
+    public bool FixCiFailures { get; init; } = true;
+
+    /// <summary>CI fix attempts per pull request before the task is flagged review stuck. AIAGENT_CI_FIX_ATTEMPTS.</summary>
+    public int CiFixMaxAttempts { get; init; } = CiFailurePolicy.DefaultMaxAttempts;
 }
 
 /// <summary>Facts about a pull request that decide whether it may be merged automatically.</summary>
@@ -148,10 +166,15 @@ public static class AutoMergePolicy
 
     public static bool IsSubTaskPullRequest(PullRequestMergeInfo info) => IsSubTaskPullRequest(info.BaseBranch);
 
-    /// <summary>Returns null when the pull request may be merged, otherwise the reason it may not.</summary>
+    /// <summary>
+    /// Returns null when the pull request may be merged, otherwise the reason it may not. When GitHub review is
+    /// turned off (<paramref name="reviewEnabled"/> false), missing review comments, missing approval and
+    /// unresolved or failed review comments do not block; every other check still applies.
+    /// </summary>
     public static string? BlockReason(
         PullRequestMergeInfo info, int totalThreads, int unresolvedThreads, int failedCount,
-        IReadOnlyList<string> agentCodePaths)
+        IReadOnlyList<string> agentCodePaths, bool closerLookRequested = false,
+        bool reviewEnabled = true)
     {
         if (info.IsDraft)
         {
@@ -178,12 +201,14 @@ public static class AutoMergePolicy
             return $"builds are not green: {info.ChecksProblem}";
         }
 
-        if (totalThreads == 0 && !info.ReviewerApproved)
+        if (reviewEnabled && totalThreads == 0 && !info.ReviewerApproved)
         {
-            return "the pull request has no review comments and no reviewer approval";
+            return closerLookRequested
+                ? "the pull request needs a closer look and has no review comments and no reviewer approval"
+                : "the pull request has no review comments and no reviewer approval";
         }
 
-        if (unresolvedThreads != 0 || failedCount != 0)
+        if (reviewEnabled && (unresolvedThreads != 0 || failedCount != 0))
         {
             return "review comments are not all resolved";
         }

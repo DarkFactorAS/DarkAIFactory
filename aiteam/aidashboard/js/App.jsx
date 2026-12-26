@@ -11,6 +11,7 @@ import ProjectSelector from "./ProjectSelector.jsx";
 import FiltersSection from "./FiltersSection.jsx";
 import ModelOrbs from "./ModelOrbs.jsx";
 import CompletedTasks from "./CompletedTasks.jsx";
+import ProjectLinks from "./ProjectLinks.jsx";
 import { bumpVersion } from "./versionBump.js";
 import ActiveStatusesEditor from "./ActiveStatusesEditor.jsx";
 import StatusOrderEditor from "./StatusOrderEditor.jsx";
@@ -19,13 +20,16 @@ import CardLabelsEditor from "./CardLabelsEditor.jsx";
 import AiLabelsEditor from "./AiLabelsEditor.jsx";
 import TeamNameEditor from "./TeamNameEditor.jsx";
 import AlertThresholdsEditor from "./AlertThresholdsEditor.jsx";
+import SpeechLanguageEditor from "./SpeechLanguageEditor.jsx";
 import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
 import { pageForAuthState, pageRequiresLogin } from "./navPages.js";
 import { ShutdownProvider, ShutdownStatus } from "./systemShutdown.jsx";
+import { ToastProvider } from "./Toast.jsx";
+import AppVersion from "./AppVersion.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
-import { POLL_INTERVAL_MS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, getStatusOrder, getWaitingAlertMinutes, listAgents, listFlowSteps, mergeTask, workingCapabilitiesByKey, workingIssueKeys } from "./agentApi.js";
+import { POLL_INTERVAL_MS, PROVIDERS, agentLastError, agentsWithErrorForIssue, errorLines, getCardLabels, getStatusOrder, getWaitingAlertMinutes, listAgents, listFlowSteps, mergeTask, workingCapabilitiesByKey, workingIssueKeys } from "./agentApi.js";
 import { sparringState } from "./sparringState.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { waitingForInput as waitingForInputRule } from "./waitingForInput.js";
@@ -41,13 +45,18 @@ import { splitBacklog } from "./backlogSplit.js";
 import { createPortal } from "react-dom";
 import { detailLevelLayout, truncateTitle } from "./cardDetailLevel.js";
 import ProjectsEditor from "./ProjectsEditor.jsx";
+import BacklogTemplateBar from "./BacklogTemplateBar.jsx";
 import TaskTemplatesEditor from "./TaskTemplatesEditor.jsx";
 import RulesEditor from "./RulesEditor.jsx";
 import LlmModelsEditor from "./LlmModelsEditor.jsx";
 import FlowEditor from "./FlowEditor.jsx";
 import JiraIssuesPanel, { JiraLink, jiraProjectOf } from "./JiraIssues.jsx";
 import UsagePanel from "./UsagePanel.jsx";
+import ViewSettingsBar from "./ViewSettingsBar.jsx";
+import useViewSettings from "./useViewSettings.js";
+import { gridColumnsFor, hasVisibleLeft, hasVisibleRight } from "./viewSettings.js";
 import SideMenu from "./SideMenu.jsx";
+import LogsPage from "./LogsPage.jsx";
 import CollapsibleSection from "./CollapsibleSection.jsx";
 import { TeamNameProvider, useTeamName } from "./useTeamName.jsx";
 import { filterAgentsByProjects } from "./projectSelectionStore.js";
@@ -398,10 +407,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, detailLev
         const ordered = (list) => groupByParent(sortTasks(list, sortMode, approvalLabels.mergeRequestedLabel, statusOrder), () => false);
         const backlogPanel = backlog.length > 0 && backlogHost
           ? createPortal(
-              <section data-testid="backlog-panel" aria-labelledby="backlog-heading" className="flex flex-col gap-3">
-                <h2 id="backlog-heading" className="text-sm font-semibold">Backlog</h2>
-                <ul className="space-y-3">{ordered(backlog).map((entry) => renderCard(entry, visible))}</ul>
-              </section>,
+              <ul className="space-y-3">{ordered(backlog).map((entry) => renderCard(entry, visible))}</ul>,
               backlogHost,
             )
           : null;
@@ -451,7 +457,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
     fetchedAt: Date.now(),
     error: null,
   }));
-  const { isSelected } = useProjectSelection();
+  const { isSelected, selected } = useProjectSelection();
   const visibleAgents = useMemo(() => filterAgentsByProjects(agentState.agents, isSelected), [agentState.agents, isSelected]);
   const agentReloadRef = useRef(() => {});
   const reloadAgents = useCallback(() => agentReloadRef.current(), []);
@@ -463,6 +469,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const mainRef = useRef(null);
   const navRef = useRef(null);
   const [activePage, setActivePage] = useState(null);
+  const { visibility, toggle: toggleView, showAll: showAllViews } = useViewSettings();
   useEffect(() => {
     if (activePage !== "config") return undefined;
     let cancelled = false;
@@ -546,9 +553,11 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
             {title}
           </button>
         </h1>
-        <div className="hidden lg:flex lg:justify-end">
+        <div className="mt-1 flex justify-center lg:mt-0 lg:justify-end">
+          <AppVersion />
         </div>
       </header>
+      {activePage === null && <ViewSettingsBar visibility={visibility} onToggle={toggleView} onShowAll={showAllViews} />}
       <div data-testid="dashboard-scroll" className="min-h-0 flex-1 overflow-y-auto">
       <ErrorBoundary key={activePage ?? "home"}>
       {activePage &&pageRequiresLogin(activePage, canEditPages) ? (
@@ -574,6 +583,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           {activePage === "llmmodels" && <LlmModelsEditor />}
           {activePage === "rules" && <RulesEditor />}
           {activePage === "flow" && <FlowEditor />}
+          {activePage === "logs" && <LogsPage />}
           {activePage === "config" && (
             <div className="flex flex-col gap-6">
               <CollapsibleSection title="Team name" testId="config-section-team-name">
@@ -581,6 +591,9 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
               </CollapsibleSection>
               <CollapsibleSection title="Alerts" testId="config-section-alerts">
                 <AlertThresholdsEditor />
+              </CollapsibleSection>
+              <CollapsibleSection title="Speech" testId="config-section-speech">
+                <SpeechLanguageEditor />
               </CollapsibleSection>
               <CollapsibleSection title="Active statuses" testId="config-section-active-statuses">
                 <ActiveStatusesEditor onCancel={() => setActivePage(null)} onSaved={() => setTasksVersion(bumpVersion)} />
@@ -604,22 +617,43 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           )}
         </main>
       ) : (
-      <main ref={mainRef} className="grid min-h-full grid-cols-1 gap-6 p-6 xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]">
+      <main ref={mainRef} className={"grid min-h-full grid-cols-1 gap-6 p-6 " + gridColumnsFor(visibility)}>
+        {hasVisibleLeft(visibility) && (
         <div data-testid="left-column" className="flex min-w-0 flex-col gap-6">
-          <FiltersSection
+          {visibility.filters && <FiltersSection
             sortMode={sortMode}
             setSortMode={setSortMode}
             detailLevel={detailLevel}
             setDetailLevel={setDetailLevel}
-          />
-          <AgentSlots
+          />}
+          {visibility.agents && <AgentSlots
             agents={visibleAgents}
             nowMs={agentState.nowMs}
             error={agentState.error}
-          />
-          {/* DFAI-505: the Backlog panel is portalled here by ActiveAiTasksPanel (it owns the task data and actions). */}
-          <div ref={setBacklogHost} data-testid="backlog-host" className="contents" />
+          />}
+          {/* DFAI-654: the Backlog heading is always shown while a project is selected; the cards are portalled into backlog-host by ActiveAiTasksPanel (it owns the task data and actions). */}
+          {selected.length > 0 && visibility.backlog && (
+            <section data-testid="backlog-panel" aria-labelledby="backlog-heading" className="flex flex-col gap-3">
+              <h2 id="backlog-heading" className="text-sm font-semibold">Backlog</h2>
+              {visibility.templates && <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />}
+              <div ref={setBacklogHost} data-testid="backlog-host" className="contents" />
+            </section>
+          )}
+          {selected.length > 0 && !visibility.backlog && visibility.templates && (
+            <div data-testid="templates-panel">
+              <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />
+            </div>
+          )}
+          {/* DFAI-686: Jira issues sit below the Backlog and above the model orbs. */}
+          {visibility.jira && <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion(bumpVersion)} />}
+          {/* DFAI-676: model orbs sit below the Backlog and stick to the bottom of the window (desktop only). Fail closed: no orbs until the disabled-provider list is known. */}
+          {visibility.orbs && Array.isArray(disabledProviders.data) && PROVIDERS.some((p) => !disabledProviders.data.map((d) => String(d).trim().toLowerCase()).includes(p.toLowerCase())) && (
+            <div data-testid="model-orbs-dock" className="hidden xl:block sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950">
+              <ModelOrbs disabledProviders={disabledProviders.data} agents={agentState.agents} nowMs={agentState.nowMs} theme={resolvedTheme} orbSize={80} />
+            </div>
+          )}
         </div>
+        )}
         {/* Middle column: the New task bar sticks to the bottom of the window while this column scrolls. */}
         <div data-testid="middle-column" className="flex min-w-0 flex-col gap-6">
           <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} detailLevel={detailLevel} sortMode={sortMode} backlogHost={backlogHost} />
@@ -627,17 +661,13 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
             <NewTaskBar onCreated={() => setTasksVersion(bumpVersion)} />
           </div>
         </div>
-        <div className="space-y-6">
-          <div className="hidden xl:block">
-            {/* Fail closed: until the disabled-provider list is known, render no orbs so disabled providers are never exposed. */}
-            {Array.isArray(disabledProviders.data) && (
-              <ModelOrbs disabledProviders={disabledProviders.data} agents={agentState.agents} nowMs={agentState.nowMs} theme={resolvedTheme} />
-            )}
-          </div>
-          <UsagePanel />
-          <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion(bumpVersion)} />
-          <CompletedTasks />
+        {hasVisibleRight(visibility) && (
+        <div data-testid="right-column" className="space-y-6">
+          {visibility.usage && <UsagePanel />}
+          {visibility.completed && <CompletedTasks />}
+          {visibility.projectLinks && <ProjectLinks />}
         </div>
+        )}
       </main>
       )}
       </ErrorBoundary>
@@ -677,7 +707,9 @@ export default function App() {
       <TeamNameProvider>
         <ProjectSelectionProvider>
           <ShutdownProvider>
-            <AuthGate />
+            <ToastProvider>
+              <AuthGate />
+            </ToastProvider>
           </ShutdownProvider>
         </ProjectSelectionProvider>
       </TeamNameProvider>

@@ -1,14 +1,15 @@
+using AiDashboard;
 using System.Text.Json;
 using AiDashboard.Agents;
 using AiDashboard.Auth;
 using AiDashboard.Jira;
+using AiDashboard.Logs;
 using AiDashboard.Projects;
 using AiDashboard.Templates;
 using AiDashboard.Rules;
 using AiDashboard.Stats;
 using AiDashboard.Tasks;
 using AiDashboard.Usage;
-using AiDashboard.Speech;
 using AiTeam.Configuration;
 using AiTeam.Tasks;
 using DFCommonLib.Config;
@@ -30,6 +31,7 @@ builder.Configuration
     .AddEnvironmentVariables()
     .AddCommandLine(args);
 builder.UseDashboardHttps();
+builder.AddDashboardForwardedHeaders();
 builder.Services.AddDashboardAuthentication(builder.Configuration["DataProtection:KeysPath"]);
 builder.Services.AddSingleton<IConfigurationHelper, ConfigurationHelper<DashboardAppSettings>>();
 builder.Services.AddDashboardAccountLogin();
@@ -53,25 +55,29 @@ builder.Services.AddScoped<ICardLabelsStore, CardLabelsStore>();
 builder.Services.AddScoped<ITeamNameStore, TeamNameStore>();
 builder.Services.AddScoped<IWaitingAlertMinutesStore, WaitingAlertMinutesStore>();
 builder.Services.AddScoped<IStuckTaskMinutesStore, StuckTaskMinutesStore>();
+builder.Services.AddScoped<ICopilotReviewTimeoutMinutesStore, CopilotReviewTimeoutMinutesStore>();
+builder.Services.AddScoped<ISpeechLanguageStore, SpeechLanguageStore>();
 builder.Services.AddScoped<WorkflowLabelRepository>();
 builder.Services.AddScoped<IAgentDefinitionRepository, AgentDefinitionRepository>();
 builder.Services.AddScoped<IAgentMetricsRepository, AgentMetricsRepository>();
 builder.Services.AddScoped<ILlmModelRepository, LlmModelRepository>();
 builder.Services.AddScoped<ILlmProviderRepository, LlmProviderRepository>();
 builder.Services.AddScoped<ICompletedTaskRepository, CompletedTaskRepository>();
+builder.Services.AddScoped<ITaskPullRequestRepository, TaskPullRequestRepository>();
 builder.Services.AddScoped<IReviewCommentCountRepository, ReviewCommentCountRepository>();
 builder.Services.AddScoped<IManagerProjectRepository, ManagerProjectRepository>();
+builder.Services.AddScoped<ILogRepository, LogRepository>();
 builder.Services.AddScoped<ITaskTemplateRepository, TaskTemplateRepository>();
 builder.Services.AddScoped<ICapabilityRuleRepository, CapabilityRuleRepository>();
 builder.Services.AddScoped<AiDashboard.Shutdown.ISystemShutdownRepository, AiDashboard.Shutdown.SystemShutdownRepository>();
 builder.Services.AddHttpClient();
 builder.Services.AddScoped<ILlmUsageRepository, LlmUsageRepository>();
+builder.Services.AddScoped<IProbeRequestRepository, ProbeRequestRepository>();
 builder.Services.AddScoped<IUsageService, UsageService>();
 builder.Services.AddScoped<ICopilotQuotaSource, CopilotQuotaSource>();
-builder.Services.AddSingleton(WhisperOptions.From(builder.Configuration));
 builder.Services.AddSingleton(AutoPauseOptions.From(builder.Configuration));
+builder.Services.AddSingleton(AppVersion.FromEntryAssembly());
 builder.Services.AddHostedService<AiDashboard.Usage.ProviderAutoPauseService>();
-builder.Services.AddSingleton<IWhisperTranscriber, WhisperTranscriber>();
 builder.Services.AddScoped<ITaskStore, TaskStore>();
 builder.Services.AddScoped<IActiveAiTaskService>(services => new ActiveAiTaskService(
     services.GetRequiredService<ITaskStore>(),
@@ -95,6 +101,7 @@ builder.Services.AddScoped<IDoneTaskSource>(services => new TaskDoneSource(servi
 builder.Services.AddScoped<ICompletedDaySource>(services => new TaskDoneSource(services.GetRequiredService<ITaskStore>()));
 
 var app = builder.Build();
+app.UseDashboardForwardedHeaders();
 // Static files (the SPA shell and its assets) are public; they hold no data. They must run
 // before authorization, or the fallback policy would block them for logged-out users.
 app.UseDefaultFiles();
@@ -104,16 +111,18 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 var appSettings = app.Services.GetRequiredService<IConfigurationHelper>().Settings;
-DFLogger.LogOutput(
+DashboardLog.LogOutput(
     DFLogLevel.INFO,
     "Startup",
     $"Loading configuration for environment '{builder.Environment.EnvironmentName.ToLowerInvariant()}': " +
     $"Config/appsettings.{builder.Environment.EnvironmentName.ToLowerInvariant()}.json");
-DFLogger.LogOutput(
+DashboardLog.LogOutput(
     DFLogLevel.INFO,
     "Startup",
     $"Connecting to database '{appSettings.DatabaseConnection.Database}' " +
     $"at {appSettings.DatabaseConnection.Server}:{appSettings.DatabaseConnection.Port}.");
+var version = app.Services.GetRequiredService<AppVersion>();
+DashboardLog.LogOutput(DFLogLevel.INFO, "Startup", $"AI Dashboard version {version}.");
 
 // Load credentials server-side only; never expose them in page responses.
 _ = app.Services.GetRequiredService<IntegrationSettings>();
@@ -145,7 +154,7 @@ app.MapGet("/api/tasks/active-ai", async (
             JsonException or KeyNotFoundException ||
         ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
     {
-        DFLogger.LogOutput(DFLogLevel.ERROR, "ActiveAiTasks", ex.Message);
+        DashboardLog.LogOutput(DFLogLevel.ERROR, "ActiveAiTasks", ex.Message);
         return Results.Problem("Unable to load active AI tasks.", statusCode: StatusCodes.Status502BadGateway);
     }
 });
@@ -162,11 +171,12 @@ TaskFlowEndpoints.Map(app);
 JiraBoardEndpoints.Map(app);
 DashboardSettingsEndpoints.Map(app);
 ManagerProjectEndpoints.Map(app);
+LogEndpoints.Map(app);
 TaskTemplateEndpoints.Map(app);
 CapabilityRuleEndpoints.Map(app);
 SystemShutdownEndpoints.Map(app);
+VersionEndpoints.Map(app);
 UsageEndpoints.Map(app);
-TranscribeEndpoints.Map(app);
 
 // SPA fallback (public: the app shows its login page); unknown /api routes stay 404.
 app.MapFallback(context =>

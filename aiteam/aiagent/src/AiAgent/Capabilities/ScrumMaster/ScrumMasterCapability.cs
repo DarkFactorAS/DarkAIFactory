@@ -9,7 +9,8 @@ namespace AiAgent.Capabilities.ScrumMaster;
 /// ScrumMaster capability: moves tasks between flow steps. Per cycle and project of the agent it recovers pull requests
 /// that were opened but not recorded, then applies every automatic move defined in <c>task_flow_steps</c>
 /// (<c>auto_advance_to</c> / <c>auto_advance_when</c>): by default Backlog/To Do → Selected for Development when all
-/// blockers are done, and In Review → Done when all pull requests are merged. It never talks to Jira.
+/// blockers are done, and In Review → Done when all pull requests are merged. Once per cycle a backfill step records
+/// the merge commit SHA and base branch of merged pull requests (<see cref="MergeCommitBackfill"/>). It never talks to Jira.
 /// </summary>
 public sealed class ScrumMasterCapability(
     Func<ScrumMasterConfig> loadConfig,
@@ -18,9 +19,13 @@ public sealed class ScrumMasterCapability(
     IPullRequestMergeChecker mergeChecker,
     Func<string, Uri?> resolveRepository,
     AiAgent.Metrics.IAgentRunRecorder? recorder = null,
-    IPullRequestCleaner? pullRequestCleaner = null) : IAgentCapability
+    IPullRequestCleaner? pullRequestCleaner = null,
+    Func<string, string?>? resolveWebsite = null) : IAgentCapability
 {
     private const string Source = "ScrumMaster";
+
+    // The capability instance is long-lived, so the backfill cursor survives between cycles.
+    private readonly MergeCommitBackfill backfill = new(pullRequests, mergeChecker);
 
     public AgentCapabilityKind Kind => AgentCapabilityKind.ScrumMaster;
 
@@ -31,7 +36,7 @@ public sealed class ScrumMasterCapability(
         var recovery = new PullRequestTrackingRecovery(context.AgentId, tasks, pullRequests, resolveRepository, record);
         var closer = new PullRequestCloser(
             tasks, pullRequests,
-            (pullRequest, token) => mergeChecker.IsMergedAsync(config.GitHubToken, pullRequest, token), record);
+            (pullRequest, token) => mergeChecker.IsMergedAsync(config.GitHubToken, pullRequest, token), record, resolveWebsite);
         var unblocker = new BlockedIssueUnblocker(config, tasks, record);
         var blockedByLabels = new BlockedByLabelSync(tasks);
         var wontFix = pullRequestCleaner is null
@@ -65,6 +70,8 @@ public sealed class ScrumMasterCapability(
                 }), cancellationToken);
             }
         }
+
+        await RunStepAsync("merge commit backfill", () => backfill.RunAsync(config.GitHubToken, cancellationToken), cancellationToken);
     }
 
     private static async Task RunStepAsync(string name, Func<Task> step, CancellationToken cancellationToken)

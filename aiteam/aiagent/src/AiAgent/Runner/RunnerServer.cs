@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using AiTeam.Tasks;
 using Microsoft.Extensions.Logging;
 
 namespace AiAgent.Runner;
@@ -147,10 +148,98 @@ internal static class RunnerServer
                 slots.Release();
             }
         });
+        app.MapPost("/probe", async (CancellationToken cancellationToken) =>
+        {
+            // Takes nothing from the request: prompt, arguments, environment and directory are fixed.
+            if (!await slots.WaitAsync(0, cancellationToken))
+            {
+                return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+            }
+
+            string? directory = null;
+            try
+            {
+                var environment = new Dictionary<string, string?>();
+                foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
+                {
+                    environment[(string)entry.Key] = entry.Value as string;
+                }
+
+                environment["HOME"] = "/tmp";
+                RunnerPolicy.ApplyEnvironment(environment, "claude", null);
+                directory = Path.Combine(root, ".probe-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(directory);
+                using var timeout = new CancellationTokenSource();
+                timeout.CancelAfter(RunnerPolicy.ProbeTimeout);
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+                var stopwatch = Stopwatch.StartNew();
+                var result = await executor(
+                    "claude",
+                    RunnerPolicy.BuildClaudeProbeArguments(),
+                    directory,
+                    environment,
+                    RunnerPolicy.ProbePrompt,
+                    linked.Token);
+                var rateLimits = RunnerPolicy.ParseClaudeRateLimits(result.Output, DateTime.UtcNow);
+                var output = Combine(result);
+                RunnerUsage? usage = null;
+                var duration = stopwatch.ElapsedMilliseconds;
+                try
+                {
+                    var parsed = RunnerPolicy.ParseClaudeStreamJson(result.Output, duration);
+                    usage = parsed.Usage;
+                    duration = parsed.DurationMs;
+                    if (result.ExitCode == 0)
+                    {
+                        output = parsed.Output;
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    // No result event (for example a rate-limited run): keep the exit code, no usage.
+                }
+
+                return Results.Json(new RunnerResponse(result.ExitCode, output, usage, null, duration, rateLimits));
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                return Results.Json(new { error = "Probe timed out." }, statusCode: StatusCodes.Status504GatewayTimeout);
+            }
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                app.Logger.LogError(exception, "Runner probe failed.");
+                return Results.Json(
+                    new { error = "Probe failed. See runner logs for details." },
+                    statusCode: StatusCodes.Status500InternalServerError);
+            }
+            finally
+            {
+                if (directory is not null)
+                {
+                    try
+                    {
+                        Directory.Delete(directory, true);
+                    }
+                    catch (IOException)
+                    {
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                    }
+                }
+
+                slots.Release();
+            }
+        });
         return app;
     }
 
-    public static Task RunAsync() => Build().RunAsync();
+    public static Task RunAsync()
+    {
+        var app = Build();
+        app.Logger.LogInformation("AiAgent runner version {Version}.", AppVersion.Current.Value);
+        return app.RunAsync();
+    }
 
     /// <summary>
     /// Builds the projects that contain changed files and runs the test projects that depend on them. Returns the

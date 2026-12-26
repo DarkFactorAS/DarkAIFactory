@@ -9,8 +9,25 @@ Scaffold for the new agent (DFAI-154, stage 1). It replaces the removed legacy a
   `Repositories`, `Metrics`. `Core` and `Repositories` hold code copied from `aiteam/shared`
   (namespaces `AiAgent.Core` / `AiAgent.Repositories`); `aiteam/shared` itself is not modified.
 - `tests/AiAgent.Tests` – xUnit tests: `dotnet test aiteam/aiagent/tests/AiAgent.Tests/AiAgent.Tests.csproj`.
-- `Dockerfile` – multi-stage, shared `base` layer (.NET SDK, Node, Python, Claude Code CLI,
+- `Dockerfile` – multi-stage, shared `base` layer (.NET SDK 11 + 10.0, Node, Python, Claude Code CLI,
   Copilot CLI) with targets `orchestrator` and `runner`.
+
+## .NET SDKs in the agent image
+
+The image is based on `mcr.microsoft.com/dotnet/sdk:11.0`, so SDK 11 is the default (DFAI-683).
+It also contains the latest .NET 10.0 SDK, installed with `dotnet-install.sh --channel 10.0` into
+`/usr/share/dotnet`, including the `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` 10.0 runtimes.
+No other workloads are installed.
+
+Without a `global.json`, `dotnet` uses the highest SDK (11). Projects that target `net10.0` build fine
+with SDK 11 and run on the 10.0 runtime. To force SDK 10, a repository pins it in `global.json`:
+
+```json
+{ "sdk": { "version": "10.0.100", "rollForward": "latestFeature" } }
+```
+
+Docker caches the install layer. New 10.0 patch releases only arrive when the `sdk:11.0` base image
+changes or the image is rebuilt with `docker build --no-cache`.
 
 ## Compose
 
@@ -32,9 +49,10 @@ Scaffold for the new agent (DFAI-154, stage 1). It replaces the removed legacy a
   package access); on the `aiagent-runner` network.
 - Both: `cap_drop: ALL`, `no-new-privileges`, `init: true`, `HOME=/tmp`.
 
-Claude Code login for the runner: `./login_claude.sh` (Windows: `login_claude.cmd`).
+Claude Code login for the runner: `./login_claude.sh` (Windows: `login_claude.cmd`); on a deployed server
+without Compose: `./login_claude_docker.sh [staging|production]` (see Log in to Claude Code).
 
-Locally, configuration is read from `aiteam/config/appsettings.<Environment>.json`. When deployed, the container mounts the file that `aiagent-deploy-config.yml` generates under `$CONFIG_SERVER_PATH/aiteam/aiagent` (see Deploy), not the shared `aiteam/config` directory. The appsettings `PollIntervalSeconds` (also in `ConfigTemplates/appsettings.production.json` and `appsettings.staging.json`; JSON has no comments, so it is documented here) only controls how often the host scans for new, enabled, deleted or changed agents (including changed agent poll intervals). It is not the agent's polling interval.
+Locally, configuration is read from `aiteam/config/appsettings.<Environment>.json`. When deployed, the container mounts the file that `aiteam-deploy-config.yml` generates under `$CONFIG_SERVER_PATH/aiteam/aiagent` (see Deploy), not the shared `aiteam/config` directory. The appsettings `PollIntervalSeconds` (also in `ConfigTemplates/appsettings.production.json` and `appsettings.staging.json`; JSON has no comments, so it is documented here) only controls how often the host scans for new, enabled, deleted or changed agents (including changed agent poll intervals). It is not the agent's polling interval.
 
 ### Per-agent poll interval
 
@@ -60,11 +78,13 @@ when the schema changes. The workflow:
 3. Stops the old containers (orchestrators first, found by the `darkfactor.aiagent.*` labels), starts
    `aiagent-runner-<environment>` and waits for `/health`, then starts `aiagent-<environment>-1..N`.
 
-The containers use `--restart on-failure`: a crash (non-zero exit) restarts them, but a requested shutdown
-(exit code 0) keeps them stopped until the next deploy or a `docker start`. After a host or Docker daemon
-reboot, containers that exited cleanly stay down.
+The containers use `--restart unless-stopped`: Docker restarts them after a crash and after a host or Docker daemon
+reboot. There is no retry cap, so crash loops show up in the dashboard's 90-second heartbeat liveness and in the
+deploy verification (which fails on a non-running container or a non-zero `RestartCount`). The dashboard's Pause only
+pauses the containers in place until Resume; it never makes the process exit.
 
-The config is deployed by its own workflow, `aiagent-deploy-config.yml` (manual run per environment; a change to
+The config is deployed by `aiteam-deploy-config.yml` (AI Team - Deploy Config, which also writes the dbmigration
+and dashboard config; manual run per environment; a change to
 `ConfigTemplates/` on `master` deploys to `staging`). It writes `appsettings.<environment>.json` from
 `ConfigTemplates/` to `$CONFIG_SERVER_PATH/aiteam/aiagent`, with database settings from the environment's
 variables and secrets, like dbmigration. Run it before the first deploy to an environment; after a config change,
@@ -77,7 +97,9 @@ Only the orchestrators mount the config. Optional variables: `AIAGENT_INSTANCES`
 
 ### Log in to Claude Code
 
-Once per environment, on the server, store the runner's Claude Code login in its volume and restart the runner:
+Once per environment, on the server, store the runner's Claude Code login in its volume and restart the runner.
+`./login_claude_docker.sh [staging|production]` (plain Docker, default `staging`) stops the runner, empties the
+volume, runs `claude auth login` with the runner's image and starts the runner again. By hand:
 
 ```sh
 ENV=production   # or staging
@@ -93,23 +115,32 @@ CI: `.github/workflows/aiagent-ci-docker.yml` and `.github/workflows/aiteam-ci-d
 
 ## Logging
 
-Log lines written while an agent runs start with `[AgentName] ` (the agent's name in the database), so
-concurrent agents can be told apart. Startup lines, host-wide lines and the `--runner-server` process have no prefix.
+Every log line written through `AgentLog` starts with `[aiagent]`. Startup and host-wide lines use only that
+prefix (`[aiagent] ...`). Lines written while an agent runs use `[aiagent][AgentName] ...` (the agent's name in the
+database), so concurrent agents can be told apart.
+
+The agent logs to the console at INFO and to the `logtable` table in MySQL at WARNING (WARNING and ERROR lines only).
+If MySQL is unreachable, DarkFactor.Common.Lib catches the failed write and prints one `[EXCEPTION][DFLogger]` line
+to the console; the agent keeps running and does not retry in a loop. The `--runner-server` process does not set up the
+logger and writes nothing to `logtable`.
 
 ## Shutdown
 
-An operator can request a graceful shutdown of all containers from the dashboard. The request is a row in
-`system_shutdown`; each container registers itself in `agent_instances` at startup and, every scan cycle, writes a
-heartbeat and checks whether the latest request is newer than its own start time (database clock only). A container
-that owns no agents sees the request too. A freshly started container ignores an older request and marks it as restarted,
-so it never shuts itself down because of it.
+An operator can request a graceful shutdown of all containers from the dashboard. The request is recorded in
+`system_shutdown` (history) and as a pause in `system_pause`. Each container registers itself in `agent_instances` at
+startup and, every scan cycle, writes a heartbeat and reads the pause: the latest `system_pause` row (highest `id`)
+with `resumed_at IS NULL` is an active pause. The pause applies to every instance, including instances started
+after it (reboot or crash). A container that owns no agents sees it too.
 
-On a request the container stops picking up new work and starts no new agent loops. Runs in progress may finish within
-a grace period of 10 minutes; after that they are cancelled. The instance state moves `Running` -> `ShuttingDown` ->
-`Stopped`, and the process then exits with code 0. A crash keeps its non-zero exit code.
-
-Agents are not restarted automatically. Start them again manually with
-`docker compose -f aiteam/docker-compose.yml up -d`, `docker start <container>`, or a redeploy.
+**Shutdown no longer exits the containers.** On a pause the container stops picking up new work and starts no new agent
+loops, but keeps running, scanning and heartbeating. Runs in progress may finish within a grace period of 10 minutes;
+after that they are cancelled. The instance state is `ShuttingDown` while runs are still active and `Paused` once all
+loops have completed (also for an instance that starts during an active pause). The dashboard currently has no
+resume operation, so nothing sets `system_pause.resumed_at` and a pause stays active until `resumed_at` is set
+manually in the database. Once it is set, the containers claim agents again in the same process, without a restart.
+The process only exits on SIGTERM
+(for example `docker stop`), which writes the state `Stopped`. A crash keeps its non-zero exit code. The states are
+`Running`, `ShuttingDown`, `Paused` and `Stopped`.
 
 ## Tasks, flow and flags (database)
 
@@ -157,6 +188,9 @@ cycle and project (at most 25 tasks):
 - A task whose title, description, flags or step changed (hash in `jira_synced_hash`) is updated, and moved to the
   `jira_status` of its flow step when that is set.
 - New task comments are posted as Jira comments (`author: text`).
+- A Jira 4xx rejection (except 429) is logged once with Jira's error details, and the task is skipped until it
+  changes or the agent restarts (the memory is in-process only). Other failures (5xx, 429, network) are retried every
+  cycle. For team-managed Jira projects, set `Jira.JiraSubtaskIssueType` to `Subtask`.
 
 ### Pull request state (`agent_pull_requests.state`, DFAI-269)
 
@@ -172,6 +206,10 @@ so the issue can still be closed and merge requests still see them, but they are
 - `MarkState` only moves `Open` rows, so a terminal state is never overwritten. Recording a pull request
   (`Record`, including tracking recovery) inserts it as `Open` and keeps the state of an existing row.
 - A closed pull request that is reopened on GitHub is not tracked again (not supported).
+- The ScrumMaster merge commit backfill reads up to 20 merged `agent_pull_requests` rows without `merge_commit_sha` per
+  cycle (round-robin by id, github.com only), asks GitHub for `merge_commit_sha` and `base.ref`, and stores them in
+  `merge_commit_sha` / `merge_base_ref`. It covers all merge paths including the merge queue; failures are logged and
+  retried later.
 
 ## Planning capability
 
@@ -251,6 +289,24 @@ prompt (`Capabilities/Merge/MergeConflictPromptBuilder`) names the issue key, ba
 files, asks the LLM to resolve the markers keeping the intent of both sides and to edit only those files. `merge` has
 the same write permissions as `review` (pushes and `gh` stay denied) and is validated like it.
 
+### Runner probe
+
+`POST /probe` (no body, no parameters; anything sent is ignored) measures the Claude rate limits. It runs `claude` with
+the fixed prompt `Reply OK`, model `haiku`, `--max-turns 1` and every tool denied, in an empty temporary directory
+under the workspace root, with a 60 second timeout (504 on timeout). It returns the same JSON shape as `/run`, including
+`rateLimits` from Claude's `rate_limit_event`, also when Claude reports an error. It takes a job slot (429 when none is
+free) and costs a little Claude quota per call.
+
+### Probe request worker (`Metrics/ProbeRequestWorker`)
+
+Every orchestrator replica runs a `ProbeRequestWorker` next to the agent host. Every 5 seconds it first expires stale
+requests (`pending` or `running` for more than 5 minutes become `failed`, "No answer within 5 minutes."), then, unless
+the system is paused or shut down (the whole tick is skipped), claims the oldest `pending` Claude row of
+`llm_probe_requests` with one atomic `UPDATE ... ORDER BY requested_at, id LIMIT 1`, so only one of the replicas gets it.
+The claimer calls the runner's `/probe` and stores the rate limits under provider `claude`. The row ends as `done`,
+`busy` (runner has no free slot), or `failed` (error text of at most 300 characters; no data in the reply, or any other
+error). Database errors are logged as WARNING and never stop the loop.
+
 ### Build and test validation (Builder, Review and merge)
 
 After the LLM run in `implement`, `review` and `merge` mode, aiagent-runner works out what to validate from the files the
@@ -271,6 +327,20 @@ A failing build or test makes the runner return a non-zero exit code, and the ru
 ## Review capability (`Capabilities/Review`)
 
 Dashboard-requested merges are handled by the separate Merge capability (see "Dashboard merge requests" below); an agent needs both Review (comments, auto merge) and Merge (merge button) enabled.
+
+`manager_projects.review_enabled` (per project, default on, edited in the dashboard Projects editor; an unknown project or a failed lookup counts as on) controls whether the review
+blocks the merge. ON (default): a pull request is ready only with review threads, reviewer approval or a closer-look
+comment, with no unresolved threads and no failed fixes. OFF: the Copilot review request, comment scanning, fixing and the
+closer-look label still run, but missing threads or approval, a closer-look comment, unresolved threads and failed fixes
+never block readiness or the automatic merge, so a pull request may merge before the review arrives. Draft, merge queue,
+mergeable state, behind base, red builds, parent-task PRs, agent-code paths and the human-gated check still block.
+Auto merge versus Merge button still follows the project's `auto_merge` setting (sub-task PRs always auto-merge).
+
+`manager_projects.subtask_review_enabled` (per project, default off, editable only when `review_enabled` is on; an unknown
+project or a failed lookup counts as off) controls whether the review blocks the automatic merge of sub-task pull requests
+(base branch `aiagent/parent/<KEY>`). OFF: review comments and approval never block the merge of a sub-task PR. ON: the
+sub-task PR behaves as described above, and the Copilot review timeout (no review after N minutes in InReview skips the
+review requirement) applies only in this case. `review_enabled` now only governs main-task pull requests.
 
 Registered only when `GitHub.GitHubRepositoryToken` is set. For each open pull
 request in `agent_pull_requests` in the agent's projects, whichever agent opened it (so a Review-only agent fixes
@@ -306,11 +376,33 @@ comments until the next cycle.
   waiting alert) and is removed automatically once no given-up comment is left unresolved (fix it or resolve the
   thread on GitHub) or the pull request is merged or closed. Flags are synced once per cycle, after all pull requests
   were scanned, so a task with several pull requests is judged on all of them.
+- Red builds (CI): when a pull request has no actionable review comments left and its checks have finished, the
+  agent reads why the head is red (`ReviewGitHubClient.GetCiFailureReportAsync`): the failed check runs with their
+  annotations and output summary, the end of the GitHub Actions job log (error lines plus the last lines, timestamps
+  and colour codes removed) and failing commit statuses. `CiFailurePolicy` then decides:
+  - a check that concluded `failure` and does not also fail on the base branch is a code error: the agent clones the
+    head and makes one runner call in `review` mode with the CI output in an `<untrusted_ci_output>` block. Allowed
+    files are the pull request's changed files plus the annotated files, never `.github/` or `UserSettings/`; the
+    runner builds and tests as for a comment, and the fix is one commit (`<KEY>: Fix failing CI check(s) ...` with the
+    diagnosis) pushed to the head branch. At most `AIAGENT_CI_FIX_ATTEMPTS` (default 2) attempts per pull request,
+    counted in `agent_review_attempts` under `github_comment_id = -1`; after that the task is flagged review stuck with
+    the diagnosis until the checks are green.
+  - `cancelled`, `timed_out`, `startup_failure` or `action_required` on a GitHub Actions job: the failed jobs are
+    re-run once (only on the run's first attempt).
+  - anything else (the check also fails on the base branch, a failing external commit status, a failure that was
+    already re-run, no editable file, or `AIAGENT_CI_FIX=off`): the agent posts one pull-request comment per head
+    commit that says why the build is red and why it is not fixing it (marker `<!-- aiagent-ci-diagnosis:<sha> -->`).
+  Reading logs needs Actions: read and re-running needs Actions: write on the token; without them the agent still
+  names the failed checks and hands the build over.
 - Automatic merge (opt-in per project: `manager_projects.auto_merge`, off by default, set in the dashboard Projects settings): a ready pull request is merged when it is not a draft, GitHub
   reports `mergeable_state` `clean` (checks and branch protection are never bypassed), every check run and commit
-  status on the head is green (success/skipped/neutral), and it has at least one review thread or the reviewer
-  (`ReviewerLogin`) recommended approval (review body or PR comment containing `Approval recommended`, not older than
-  the latest non-merge commit). A branch behind its base is updated through GitHub's update-branch API (no force
+  status on the head is green (success/skipped/neutral), and, while the project's review setting is on, it has at least one
+  review thread or the reviewer (`ReviewerLogin`) recommended approval (review body or PR comment containing
+  `Approval recommended`, not older than the latest non-merge commit). A pull request without threads or approval whose
+  comments say "Needs a closer look" is marked ready (`aiagent-ready-to-merge`, shown as Force Merge on the dashboard,
+  DFAI-647) but is never merged automatically while the project's review setting is on. When the project's review setting is off, the
+  review threads, approval and closer-look comment are not required and do not block the automatic merge (see
+  "Review capability" above). A branch behind its base is updated through GitHub's update-branch API (no force
   push) and merged in a later cycle once the builds are green again. It is never merged when its head branch is a parent branch (`aiagent/parent/<KEY>`, a task with
   sub-tasks) or when it changes agent code (path prefixes from `AIAGENT_AGENT_CODE_PATHS`, comma separated, default
   `aiteam/aiagent/,aiteam/shared/,aiteam/config/,aiteam/aiteam-dbmigration/,aiteam/dbmigration/,aiteam/aiworker/,`
@@ -332,6 +424,8 @@ comments until the next cycle.
   comment with the reason (the same text as `agent_pull_requests.auto_merge_blocked`) and points to the dashboard Merge button.
   It is posted only when the reason first appears or changes, not every cycle; a Jira failure is only logged.
   Sub-task pull requests (base branch `aiagent/parent/<KEY>`) are the exception: they are merged automatically as soon as they are ready, whatever the project's auto-merge setting, human-gating or agent-code paths say; all other readiness checks (not a draft, review resolved or approved, clean, green builds, branch up to date) still apply. The final check happens when the parent task's own pull request is merged, which is never merged automatically.
+
+  **Review timeout (sub-task PRs only).** A sub-task PR whose task has been in `InReview` for longer than `GitHub.CopilotReviewTimeoutMinutes` (default 15, `0` = off; editable on the dashboard Config page and applied on the next poll without a restart) is merged (or added to the merge queue) without the review requirement when all of these hold: the project's review setting is on, there are no review threads at all, the configured reviewer (Copilot) has left no review, conversation comment or inline comment, and every other check still passes (not a draft, builds green, clean, branch up to date). Any error while checking is logged as a warning and the usual rules apply. After the merge, two comments are posted once: on the sub-task ("... was merged automatically (<method>) because the code review timed out: Copilot did not review or comment within N minutes." or the merge-queue variant) and on its parent task ("Sub-task KEY (PR #n) was merged; the code review timed out after N minutes." or the queue variant). A failed comment is logged and never undoes the merge.
 - Dashboard merge requests (`Capabilities/Merge`, `MergeCapability` and `MergeRequestHandler`; formerly part of Review): each cycle the Merge capability searches the agent's
   projects for tasks with the `MergeRequestedLabel` flag (default `aiagent-merge-requested`, set by the
   dashboard). For every open `agent_pull_requests` row of such an issue: a head branch behind its base (`aiagent/parent/<KEY>`

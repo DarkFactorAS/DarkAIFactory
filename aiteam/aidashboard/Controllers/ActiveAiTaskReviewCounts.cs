@@ -27,7 +27,7 @@ public static class ActiveAiTaskReviewCounts
         }
         catch (Exception ex)
         {
-            DFLogger.LogOutput(DFLogLevel.ERROR, "ActiveAiTasks", $"Review comment counts failed: {ex.Message}");
+            DashboardLog.LogOutput(DFLogLevel.ERROR, "ActiveAiTasks", $"Review comment counts failed: {ex.Message}");
             return tasks;
         }
 
@@ -39,7 +39,7 @@ public static class ActiveAiTaskReviewCounts
         }
         catch (Exception ex)
         {
-            DFLogger.LogOutput(DFLogLevel.WARNING, "ActiveAiTasks", $"Automatic-merge status failed: {ex.Message}");
+            DashboardLog.LogOutput(DFLogLevel.WARNING, "ActiveAiTasks", $"Automatic-merge status failed: {ex.Message}");
             blocked = new Dictionary<string, string>();
         }
 

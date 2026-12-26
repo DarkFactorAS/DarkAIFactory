@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 // Centred overlay shown while speech is being recorded. Space (or Esc) stops the session; the pulse is CSS only.
-export default function VoiceOverlay({ busy, engineLabel, seconds, interim, onStop }) {
+export default function VoiceOverlay({ engineLabel, interim, onStop }) {
   const cardRef = useRef(null);
   const stopRef = useRef(onStop);
   stopRef.current = onStop;
@@ -56,7 +56,6 @@ export default function VoiceOverlay({ busy, engineLabel, seconds, interim, onSt
   }, []);
 
   useEffect(() => {
-    if (busy) return undefined;
     const handler = (e) => {
       if (e.code === "Space" || e.key === " " || e.key === "Escape") {
         e.preventDefault();
@@ -67,7 +66,7 @@ export default function VoiceOverlay({ busy, engineLabel, seconds, interim, onSt
     };
     window.addEventListener("keydown", handler, true);
     return () => window.removeEventListener("keydown", handler, true);
-  }, [busy]);
+  }, []);
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60">
@@ -75,15 +74,12 @@ export default function VoiceOverlay({ busy, engineLabel, seconds, interim, onSt
         ref={cardRef}
         role="dialog"
         aria-modal="true"
-        aria-label={busy ? "Transcribing" : "Listening"}
+        aria-label="Listening"
         data-testid="voice-overlay"
         tabIndex={-1}
         className="flex min-w-64 max-w-md flex-col items-center gap-3 rounded-lg bg-white p-6 text-center shadow-xl outline-none dark:bg-slate-800 dark:text-slate-100"
       >
-        {busy ? (
-          <div className="text-lg font-medium">Transcribing…</div>
-        ) : (
-          <>
+        <>
             <div data-testid="voice-pulse" className="relative flex h-24 w-24 items-center justify-center">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500/40" />
               <span className="absolute inline-flex h-4/5 w-4/5 animate-ping rounded-full bg-red-500/40" />
@@ -96,7 +92,6 @@ export default function VoiceOverlay({ busy, engineLabel, seconds, interim, onSt
             </div>
             <div className="text-lg font-medium">Listening…</div>
             <div className="text-xs text-slate-500 dark:text-slate-400">{engineLabel}</div>
-            {typeof seconds === "number" && <div className="text-sm tabular-nums">{seconds}s</div>}
             {interim ? <div className="text-sm italic text-slate-600 dark:text-slate-300">{interim}</div> : null}
             <div className="text-xs text-slate-500 dark:text-slate-400">Press Space to stop</div>
             <button
@@ -107,8 +102,7 @@ export default function VoiceOverlay({ busy, engineLabel, seconds, interim, onSt
             >
               Stop
             </button>
-          </>
-        )}
+        </>
       </div>
     </div>,
     document.body,

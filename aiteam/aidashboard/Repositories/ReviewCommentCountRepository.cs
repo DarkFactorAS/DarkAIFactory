@@ -19,7 +19,9 @@ public sealed class ReviewCommentCountRepository(IDbConnectionFactory connection
     public static string BuildSql(int keyCount) =>
         "SELECT pr.jira_key, SUM(CASE WHEN ra.status = 'Resolved' THEN 1 ELSE 0 END), COUNT(*) " +
         "FROM agent_pull_requests pr JOIN agent_review_attempts ra ON ra.pull_request_id = pr.id " +
-        $"WHERE pr.jira_key IN ({string.Join(", ", Enumerable.Range(0, keyCount).Select(i => $"@k{i}"))}) " +
+        // Rows with a negative id are the review agent's CI fixes (CiFailurePolicy.CiAttemptId), not review comments.
+        "WHERE ra.github_comment_id > 0 " +
+        $"AND pr.jira_key IN ({string.Join(", ", Enumerable.Range(0, keyCount).Select(i => $"@k{i}"))}) " +
         "GROUP BY pr.jira_key";
 
     // The newest open pull request with a reason wins when an issue has several.

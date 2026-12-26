@@ -124,7 +124,7 @@ public sealed class UsageTests
     {
         public int Calls;
 
-        public Task<CopilotQuota?> GetAsync(CancellationToken cancellationToken)
+        public Task<CopilotQuota?> GetAsync(CancellationToken cancellationToken, bool forceRefresh = false)
         {
             Calls++;
             return Task.FromResult<CopilotQuota?>(null);

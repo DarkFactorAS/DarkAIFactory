@@ -262,25 +262,35 @@ export const getWaitingAlertMinutes = () => request("/api/settings/waiting-alert
 export const saveWaitingAlertMinutes = (waitingAlertMinutes) =>
   request("/api/settings/waiting-alert-minutes", { method: "PUT", body: JSON.stringify({ waitingAlertMinutes }) });
 
+export const getCopilotReviewTimeoutMinutes = () => request("/api/settings/copilot-review-timeout-minutes");
+
+export const saveCopilotReviewTimeoutMinutes = (copilotReviewTimeoutMinutes) =>
+  request("/api/settings/copilot-review-timeout-minutes", { method: "PUT", body: JSON.stringify({ copilotReviewTimeoutMinutes }) });
+
 export const getStuckTaskMinutes = () => request("/api/settings/stuck-task-minutes");
 
 export const saveStuckTaskMinutes = (stuckTaskMinutes) =>
   request("/api/settings/stuck-task-minutes", { method: "PUT", body: JSON.stringify({ stuckTaskMinutes }) });
 
+export const getSpeechLanguage = () => request("/api/settings/speech-language");
+
+export const saveSpeechLanguage = (speechLanguage) =>
+  request("/api/settings/speech-language", { method: "PUT", body: JSON.stringify({ speechLanguage }) });
+
 export const PROJECTS_CHANGED_EVENT = "aidashboard:projects-changed";
 
 export const getProjects = () => request("/api/settings/projects");
 
-export const createProject = (projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge = false) =>
+export const createProject = (projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge = false, websiteUrl = "", reviewEnabled = true, subTaskReviewEnabled = false) =>
   request("/api/settings/projects", {
     method: "POST",
-    body: JSON.stringify({ projectKey, jiraProjectKey: jiraProjectKey || null, targetRepositoryUrl, autoMerge }),
+    body: JSON.stringify({ projectKey, jiraProjectKey: jiraProjectKey || null, targetRepositoryUrl, autoMerge, websiteUrl: websiteUrl || null, reviewEnabled, subTaskReviewEnabled }),
   });
 
-export const updateProject = (id, projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge = false) =>
+export const updateProject = (id, projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge = false, websiteUrl = "", reviewEnabled = true, subTaskReviewEnabled = false) =>
   request(`/api/settings/projects/${id}`, {
     method: "PUT",
-    body: JSON.stringify({ projectKey, jiraProjectKey: jiraProjectKey || null, targetRepositoryUrl, autoMerge }),
+    body: JSON.stringify({ projectKey, jiraProjectKey: jiraProjectKey || null, targetRepositoryUrl, autoMerge, websiteUrl: websiteUrl || null, reviewEnabled, subTaskReviewEnabled }),
   });
 
 // DELETE answers 204 (no body), which the shared request() helper cannot parse.

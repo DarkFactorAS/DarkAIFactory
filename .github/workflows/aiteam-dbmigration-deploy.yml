@@ -2,7 +2,8 @@ name: AI Team DB Migration - Deploy
 
 # Database migrations affect every app sharing the aiteam database (the agent
 # workers and the dashboard), so they are deployed on their own, by hand, before
-# deploying any app that depends on the new schema.
+# deploying any app that depends on the new schema. The migration config is
+# written by aiteam-deploy-config.yml; run it first for the chosen environment.
 
 permissions:
   contents: read
@@ -34,47 +35,70 @@ concurrency:
 jobs:
   build-image:
     name: Build aiteam-dbmigration image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       actions: write
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-docker-build-image.yml@v1.10
-    with:
-      project_path: aiteam/aiteam-dbmigration
-      # Keep the legacy name: the container name is derived from project_name and
-      # the deploy only stops/removes that name, so renaming it would leave the
-      # existing dbmigrator-<environment> container running.
-      project_name: dbmigrator
-    secrets: inherit
-
-  prepare-config:
-    name: Prepare migration config directory
-    runs-on: self-hosted-${{ inputs.environment }}
-    environment: ${{ inputs.environment }}
-    env:
-      CONFIG_SERVER_PATH: ${{ vars.CONFIG_SERVER_PATH }}
+      packages: write
+    outputs:
+      docker_image_name: ${{ steps.names.outputs.docker_image_name }}
     steps:
-      - name: Create migration config directory
+      - name: Verify required secrets
+        env:
+          NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+          NUGET_USERNAME: ${{ secrets.NUGET_USERNAME || vars.NUGET_USERNAME }}
         run: |
-          if [ -z "$CONFIG_SERVER_PATH" ]; then
-            echo "CONFIG_SERVER_PATH variable is not set."
+          if [ -z "$NUGET_TOKEN" ] || [ -z "$NUGET_USERNAME" ]; then
+            echo "NUGET_TOKEN and NUGET_USERNAME must be set (organization or repository)."
             exit 1
           fi
-          mkdir -p "$CONFIG_SERVER_PATH/aiteam/dbmigration"
 
-  deploy-config:
-    needs: [build-image, prepare-config]
-    name: Generate migration config
-    permissions:
-      contents: read
-    uses: DarkFactorAS/Infrastructure/.github/workflows/infrastructure-config-deploy.yml@v1.10
-    with:
-      environment: ${{ inputs.environment }}
-      config_source_path: aiteam/aiteam-dbmigration/ConfigTemplates
-      config_destination_path: aiteam/dbmigration
-    secrets: inherit
+      - name: Set image names
+        id: names
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          # Tag with the commit so the deploy runs exactly the image built here.
+          PREFIX="ghcr.io/${REPOSITORY,,}/dbmigrator-image"
+          {
+            echo "docker_image_name=$PREFIX:$GITHUB_SHA"
+            echo "prefix=$PREFIX"
+            echo "version=${GITHUB_SHA::7}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: aiteam/aiteam-dbmigration/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.names.outputs.docker_image_name }}
+            ${{ steps.names.outputs.prefix }}:latest
+          secrets: |
+            nuget_username=${{ secrets.NUGET_USERNAME || vars.NUGET_USERNAME }}
+            nuget_token=${{ secrets.NUGET_TOKEN }}
+          build-args: APP_VERSION=${{ steps.names.outputs.version }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=dbmigration
+          cache-to: type=gha,mode=max,scope=dbmigration
 
   deploy:
-    needs: [build-image, deploy-config]
+    needs: [build-image]
     name: Run aiteam-dbmigration
     runs-on: self-hosted-${{ inputs.environment }}
     environment: ${{ inputs.environment }}
@@ -102,6 +126,11 @@ jobs:
           fi
           if [ -z "$IMAGE_NAME" ]; then
             echo "Migration image name was not provided."
+            exit 1
+          fi
+          CONFIG_FILE="$CONFIG_PATH/appsettings.$DEPLOY_ENVIRONMENT.json"
+          if [ ! -f "$CONFIG_FILE" ]; then
+            echo "$CONFIG_FILE does not exist. Run aiteam-deploy-config.yml for $DEPLOY_ENVIRONMENT first."
             exit 1
           fi
 

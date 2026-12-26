@@ -1,6 +1,6 @@
 # aiteam-dbmigration
 
-Standalone .NET 10 executable that creates/upgrades the database used by
+Standalone .NET 11 executable that creates/upgrades the database used by
 aiagent and aidashboard. Clients only read/write data; none creates
 tables or applies migrations.
 
@@ -63,6 +63,10 @@ Existing migration systems and IDs are retained; new upgrades append patches:
 | `AgentTables` | 25-26 | DFAI-506: adds the nullable `agent_definitions.sort_order` (`INT NULL`, `ADD COLUMN IF NOT EXISTS`) for the manual agent order on the dashboard Agents page; existing rows are backfilled 0, 1, 2, ... by name, id, only where `sort_order` is `NULL`; run before deploying the new dashboard |
 | `AgentTables` | 27 | DFAI-611: `system_shutdown` (`CREATE TABLE IF NOT EXISTS`; `requested_at`, `requested_by`, `state` ENUM('requested','restarted'), `restarted_at`): shutdown requests for shutdown mode; timestamps are written with the database clock (`NOW(6)`) |
 | `AgentTables` | 28 | DFAI-611: `agent_instances` (`CREATE TABLE IF NOT EXISTS`; primary key `instance`, `started_at`, `heartbeat_at`, `state` ENUM('Running','ShuttingDown','Stopped')): the running aiagent instances and their heartbeat; timestamps are written with the database clock (`NOW(6)`) |
+| `AgentTables` | 29 | DFAI-664: `system_pause` (`CREATE TABLE IF NOT EXISTS`; `id`, `paused_at`, `paused_by`, `resumed_at`, `resumed_by`): the persistent pause set by the dashboard Shutdown, separate from `system_shutdown`. An active pause is the row with the highest `id` where `resumed_at IS NULL`; timestamps are written with the database clock (`NOW(6)`) |
+| `AgentTables` | 30 | DFAI-664: `agent_instances.state` ENUM extended to `('Running','ShuttingDown','Stopped','Paused')` (`MODIFY`, re-runnable; existing rows are preserved) |
+| `AgentTables` | 31 | DFAI-732: `llm_probe_requests` (`CREATE TABLE IF NOT EXISTS`; id, provider, requested_at, requested_by, claimed_by, claimed_at, completed_at, status ENUM('pending','running','done','failed','busy'), error VARCHAR(300); index (status, requested_at)): "Measure now" Claude probe requests written by the dashboard and claimed by aiagent; times UTC; run before deploying the new aiagent and dashboard |
+| `AgentTables` | 32 | DFAI-742: adds the nullable `agent_pull_requests.merge_commit_sha` (`CHAR(40) NULL`) and `merge_base_ref` (`VARCHAR(255) NULL`) (`ADD COLUMN IF NOT EXISTS`): the merge commit and base branch of a merged pull request, filled by the aiagent ScrumMaster backfill and shown read-only in the dashboard task view; run before deploying the new aiagent and dashboard |
 | `LegacyAgentCleanup` | 8 | Removes the legacy labels `ai-manager-planned`, `ai-analyzed`, `ai-agent-picked` from `Dashboard.AiLabels`; if nothing is left, uses the `aiagent` labels from `workflow_labels` |
 | `LlmModels` | 1 | `llm_models` (`CREATE TABLE IF NOT EXISTS`; `llm_provider` ENUM('Claude','Copilot'), `name` for the dropdown, `model` value, `is_default`, `sort_order`; unique per provider and model, and per provider and name) |
 | `LlmModels` | 2 | Seed models (`INSERT IGNORE`): Claude `Default (Sonnet 5.5)` = `claude-sonnet-5-5` (default), Opus 5.5, Haiku 5.5, Fable 5.2; Copilot `Default` = empty (CLI default), GPT-5, Claude Sonnet 4.5 |
@@ -88,6 +92,10 @@ Existing migration systems and IDs are retained; new upgrades append patches:
 | `TaskTracker` | 20-24 | Adds `ScrumMaster` to the capability ENUMs (`agent_capabilities`, `agent_status`, `agent_runs`, `capability_rulesets`) and gives every agent with the Jira capability a ScrumMaster row with the same enabled state |
 | `TaskTracker` | 25-26 | `agent_task_comments.author_type` (`Agent`, `User`, `System`) and `reply_to_id` (the answered comment, `ON DELETE SET NULL`); earlier dashboard notes become `System` |
 | `TaskTemplates` | 1 | `task_templates` (`CREATE TABLE IF NOT EXISTS`; DFAI-600): global task templates shared by all projects (`id`, `name` unique ignoring case, `description` MEDIUMTEXT, `mode` ENUM('task','sparring') default `task`, `created_at`, `updated_at`) |
+| `IntegrationSettingsReviewEnabled` | 1 | DFAI-685: seeds the global setting `settings('shared','GitHub.ReviewEnabled','true')` (`ON DUPLICATE KEY UPDATE` keeps an existing value, so an existing `false` stays; `false` = review never blocks merge); `ck_settings_scope` is unchanged |
+| `IntegrationSettingsCopilotReviewTimeout` | 1 | DFAI-749: seeds the global setting `settings('shared','GitHub.CopilotReviewTimeoutMinutes','15')` (minutes a sub-task PR may wait in InReview without any Copilot review before it is merged anyway; `0` = off; `ON DUPLICATE KEY UPDATE` keeps an existing value); `ck_settings_scope` is unchanged |
+| `ManagerProjectReviewEnabled` | 2 | DFAI-727: adds `manager_projects.review_enabled` (`BOOLEAN NOT NULL DEFAULT TRUE`, `ADD COLUMN IF NOT EXISTS`); copies the global `GitHub.ReviewEnabled` setting into every project (only a stored `false`, trimmed and case-insensitive, turns review off) and retains the global row for existing consumers; runs after `IntegrationSettingsReviewEnabled` |
+| `ManagerProjectSubTaskReviewEnabled` | 1 | DFAI-756: adds `manager_projects.subtask_review_enabled` (`BOOLEAN NOT NULL DEFAULT FALSE`, `ADD COLUMN IF NOT EXISTS`); GitHub review blocks merge for sub-task PRs only when this and `review_enabled` are on; runs after `ManagerProjectReviewEnabled` |
 
 Existing databases reuse their migration history. Already applied patches are
 skipped; configured values, mappings and plans are preserved. Back up the database
@@ -105,8 +113,8 @@ is a forward-only system whose patches are all idempotent.
 
 > The retired agents are no longer deployed: the old `aiteam-deploy.yml` workflow was removed.
 > Each remaining service has its own deploy workflow: `aiteam-dbmigration-deploy.yml`,
-> `aidashboard-deploy.yml` and `aiagent-deploy.yml` (with `aidashboard-deploy-config.yml` and
-> `aiagent-deploy-config.yml` for their configuration).
+> `aidashboard-deploy.yml` and `aiagent-deploy.yml` (with `aiteam-deploy-config.yml` for all
+> their configuration).
 
 Rollout:
 

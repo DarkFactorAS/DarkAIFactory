@@ -38,7 +38,7 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
         string ReadClientOptional(string name) =>
             values.TryGetValue((client, name), out var value) ? value : string.Empty;
 
-        return new IntegrationSettings
+        var settings = new IntegrationSettings
         {
             PollIntervalSeconds = pollIntervalSeconds,
             Jira = new JiraSettings
@@ -58,7 +58,8 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
                 GitHubRepositoryToken = Read(client, "GitHub.GitHubRepositoryToken"),
                 AgentModel = values.TryGetValue((client, "GitHub.AgentModel"), out var agentModel)
                     ? agentModel
-                    : string.Empty
+                    : string.Empty,
+                CopilotReviewTimeoutMinutes = ParseCopilotReviewTimeoutMinutes(ReadOptional("GitHub.CopilotReviewTimeoutMinutes", string.Empty))
             },
             Claude = new ClaudeSettings
             {
@@ -66,6 +67,36 @@ public sealed class IntegrationSettingsRepository(IDbConnectionFactory connectio
                 AgentModel = ReadClientOptional("Claude.AgentModel")
             }
         };
+
+        RegisterSecret(settings.Jira.JiraApiToken);
+        RegisterSecret(settings.GitHub.AgentGitHubToken);
+        RegisterSecret(settings.GitHub.GitHubRepositoryToken);
+        RegisterSecret(settings.Claude.AnthropicApiKey);
+        return settings;
+    }
+
+    // Absent, non-numeric or negative values fall back to the default of 15 minutes; 0 means the timeout is off.
+    internal static int ParseCopilotReviewTimeoutMinutes(string value) =>
+        int.TryParse(value.Trim(), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var minutes) && minutes >= 0
+            ? minutes
+            : GitHubSettings.DefaultCopilotReviewTimeoutMinutes;
+
+    // Consumers may trim these values before use, so register both the raw and trimmed forms.
+    private static void RegisterSecret(string? secret)
+    {
+        if (string.IsNullOrEmpty(secret))
+        {
+            LogRedactor.RegisterSecret(secret);
+            return;
+        }
+
+        LogRedactor.RegisterSecret(secret);
+        var trimmed = secret.Trim();
+        if (!string.Equals(trimmed, secret, StringComparison.Ordinal))
+        {
+            LogRedactor.RegisterSecret(trimmed);
+        }
     }
 
     private static void ValidateClient(string client)

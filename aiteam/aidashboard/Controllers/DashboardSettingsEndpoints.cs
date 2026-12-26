@@ -89,6 +89,30 @@ public sealed class StuckTaskMinutesStore(IntegrationSettingsRepository reposito
     public void Save(int minutes) => repository.SaveDashboardStuckTaskMinutes(minutes);
 }
 
+public sealed record CopilotReviewTimeoutMinutesRequest(int? CopilotReviewTimeoutMinutes);
+
+public interface ICopilotReviewTimeoutMinutesStore
+{
+    void Save(int minutes);
+}
+
+public sealed class CopilotReviewTimeoutMinutesStore(IntegrationSettingsRepository repository) : ICopilotReviewTimeoutMinutesStore
+{
+    public void Save(int minutes) => repository.SaveCopilotReviewTimeoutMinutes(minutes);
+}
+
+public sealed record SpeechLanguageRequest(string? SpeechLanguage);
+
+public interface ISpeechLanguageStore
+{
+    void Save(string language);
+}
+
+public sealed class SpeechLanguageStore(IntegrationSettingsRepository repository) : ISpeechLanguageStore
+{
+    public void Save(string language) => repository.SaveDashboardSpeechLanguage(language);
+}
+
 // Read/write of the single setting Dashboard.AiLabels (client 'aidashboard').
 public static class DashboardSettingsEndpoints
 {
@@ -154,6 +178,38 @@ public static class DashboardSettingsEndpoints
             var store = context.RequestServices.GetRequiredService<IStuckTaskMinutesStore>();
             return PutStuckTaskMinutes(settings, store, request);
         }).RequireAuthorization();
+        app.MapGet("/api/settings/copilot-review-timeout-minutes", GetCopilotReviewTimeoutMinutes);
+        app.MapPut("/api/settings/copilot-review-timeout-minutes", async (HttpContext context, IntegrationSettings settings) =>
+        {
+            CopilotReviewTimeoutMinutesRequest? request;
+            try
+            {
+                request = await context.Request.ReadFromJsonAsync<CopilotReviewTimeoutMinutesRequest>();
+            }
+            catch (JsonException)
+            {
+                return Results.BadRequest(new { error = "copilotReviewTimeoutMinutes must be a whole number of 0 or more." });
+            }
+
+            var store = context.RequestServices.GetRequiredService<ICopilotReviewTimeoutMinutesStore>();
+            return PutCopilotReviewTimeoutMinutes(settings, store, request);
+        }).RequireAuthorization();
+        app.MapGet("/api/settings/speech-language", GetSpeechLanguage);
+        app.MapPut("/api/settings/speech-language", async (HttpContext context, IntegrationSettings settings) =>
+        {
+            SpeechLanguageRequest? request;
+            try
+            {
+                request = await context.Request.ReadFromJsonAsync<SpeechLanguageRequest>();
+            }
+            catch (JsonException)
+            {
+                return Results.BadRequest(new { error = SpeechLanguageError });
+            }
+
+            var store = context.RequestServices.GetRequiredService<ISpeechLanguageStore>();
+            return PutSpeechLanguage(settings, store, request);
+        }).RequireAuthorization();
         app.MapGet("/api/settings/team-name", GetTeamName);
         app.MapPut("/api/settings/team-name", async (HttpContext context, IntegrationSettings settings) =>
         {
@@ -193,7 +249,7 @@ public static class DashboardSettingsEndpoints
             }
             catch (Exception ex)
             {
-                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving waitingAlertMinutes failed ({ex.GetType().Name}).");
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving waitingAlertMinutes failed ({ex.GetType().Name}).");
                 return Results.Json(new { error = "Unable to save waitingAlertMinutes." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
@@ -202,6 +258,74 @@ public static class DashboardSettingsEndpoints
         }
 
         return Results.Ok(new { waitingAlertMinutes = minutes });
+    }
+
+    private static string SpeechLanguageError =>
+        $"speechLanguage must be one of: {string.Join(", ", DashboardSettings.SupportedSpeechLanguages)}.";
+
+    public static IResult GetSpeechLanguage(IntegrationSettings settings) =>
+        Results.Ok(new { speechLanguage = settings.Dashboard.SpeechLanguage });
+
+    public static IResult PutSpeechLanguage(
+        IntegrationSettings settings, ISpeechLanguageStore store, SpeechLanguageRequest? request)
+    {
+        var requested = request?.SpeechLanguage?.Trim();
+        var canonical = requested is null
+            ? null
+            : DashboardSettings.SupportedSpeechLanguages.FirstOrDefault(l =>
+                string.Equals(l, requested, StringComparison.OrdinalIgnoreCase));
+        if (canonical is null)
+        {
+            return Results.BadRequest(new { error = SpeechLanguageError });
+        }
+
+        lock (SaveLock)
+        {
+            try
+            {
+                store.Save(canonical);
+            }
+            catch (Exception ex)
+            {
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving speechLanguage failed ({ex.GetType().Name}).");
+                return Results.Json(new { error = "Unable to save speechLanguage." },
+                    statusCode: StatusCodes.Status500InternalServerError);
+            }
+
+            settings.Dashboard.SpeechLanguage = canonical;
+        }
+
+        return Results.Ok(new { speechLanguage = canonical });
+    }
+
+    public static IResult GetCopilotReviewTimeoutMinutes(IntegrationSettings settings) =>
+        Results.Ok(new { copilotReviewTimeoutMinutes = settings.GitHub.CopilotReviewTimeoutMinutes });
+
+    public static IResult PutCopilotReviewTimeoutMinutes(
+        IntegrationSettings settings, ICopilotReviewTimeoutMinutesStore store, CopilotReviewTimeoutMinutesRequest? request)
+    {
+        if (request?.CopilotReviewTimeoutMinutes is not { } minutes || minutes < 0)
+        {
+            return Results.BadRequest(new { error = "copilotReviewTimeoutMinutes must be a whole number of 0 or more." });
+        }
+
+        lock (SaveLock)
+        {
+            try
+            {
+                store.Save(minutes);
+            }
+            catch (Exception ex)
+            {
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving copilotReviewTimeoutMinutes failed ({ex.GetType().Name}).");
+                return Results.Json(new { error = "Unable to save copilotReviewTimeoutMinutes." },
+                    statusCode: StatusCodes.Status500InternalServerError);
+            }
+
+            settings.GitHub.CopilotReviewTimeoutMinutes = minutes;
+        }
+
+        return Results.Ok(new { copilotReviewTimeoutMinutes = minutes });
     }
 
     public static IResult GetStuckTaskMinutes(IntegrationSettings settings) =>
@@ -223,7 +347,7 @@ public static class DashboardSettingsEndpoints
             }
             catch (Exception ex)
             {
-                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving stuckTaskMinutes failed ({ex.GetType().Name}).");
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving stuckTaskMinutes failed ({ex.GetType().Name}).");
                 return Results.Json(new { error = "Unable to save stuckTaskMinutes." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
@@ -261,7 +385,7 @@ public static class DashboardSettingsEndpoints
             }
             catch (Exception ex)
             {
-                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving team name failed ({ex.GetType().Name}).");
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving team name failed ({ex.GetType().Name}).");
                 return Results.Json(new { error = "Unable to save the team name." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
@@ -304,7 +428,7 @@ public static class DashboardSettingsEndpoints
             }
             catch (Exception ex)
             {
-                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving card labels failed ({ex.GetType().Name}).");
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving card labels failed ({ex.GetType().Name}).");
                 return Results.Json(new { error = "Unable to save the card labels." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
@@ -359,7 +483,7 @@ public static class DashboardSettingsEndpoints
             }
             catch (Exception ex)
             {
-                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving status order failed ({ex.GetType().Name}).");
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving status order failed ({ex.GetType().Name}).");
                 return Results.Json(new { error = "Unable to save the status order." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
@@ -403,7 +527,7 @@ public static class DashboardSettingsEndpoints
             }
             catch (Exception ex)
             {
-                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving active statuses failed ({ex.GetType().Name}).");
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving active statuses failed ({ex.GetType().Name}).");
                 return Results.Json(new { error = "Unable to save the statuses." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
@@ -446,7 +570,7 @@ public static class DashboardSettingsEndpoints
             }
             catch (Exception ex)
             {
-                DFLogger.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving AI labels failed ({ex.GetType().Name}).");
+                DashboardLog.LogOutput(DFLogLevel.ERROR, "Settings", $"Saving AI labels failed ({ex.GetType().Name}).");
                 return Results.Json(new { error = "Unable to save the AI labels." },
                     statusCode: StatusCodes.Status500InternalServerError);
             }

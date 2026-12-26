@@ -12,7 +12,8 @@ internal sealed class PullRequestCloser(
     ITaskTracker jira,
     IAgentPullRequestRepository pullRequests,
     Func<AgentPullRequestRecord, CancellationToken, Task<bool>> isMerged,
-    AiAgent.Metrics.RecordRun? record = null)
+    AiAgent.Metrics.RecordRun? record = null,
+    Func<string, string?>? resolveWebsite = null)
 {
     /// <summary>Issues without a stored pull request are left untouched. Returns the keys moved to Done.</summary>
     public async Task<IReadOnlyList<string>> CloseMergedAsync(
@@ -85,6 +86,7 @@ internal sealed class PullRequestCloser(
                 await (record ?? AiAgent.Metrics.NullAgentRunRecorder.Record)(issue.Key, async run =>
                 {
                     await jira.TransitionToAsync(issue.Key, targetStep, cancellationToken);
+                    await TryPostTestLinkAsync(issue, projectKey, cancellationToken);
                     run.Succeed();
                 });
                 closed.Add(issue.Key);
@@ -104,5 +106,36 @@ internal sealed class PullRequestCloser(
         }
 
         return closed;
+    }
+
+    /// <summary>Main tasks only; a failure here is logged and never blocks the move to Done.</summary>
+    private async Task TryPostTestLinkAsync(TrackedIssue issue, string projectKey, CancellationToken cancellationToken)
+    {
+        if (issue.ParentKey != null)
+        {
+            return;
+        }
+
+        try
+        {
+            var url = resolveWebsite?.Invoke(projectKey);
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                return;
+            }
+
+            await jira.AddCommentAsync(
+                issue.Key, $"The changes can be tested at {url} after the next deploy.", cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            AgentLog.LogOutput(
+                DFLogLevel.WARNING, "ScrumMaster",
+                $"Could not post the test link comment on {issue.Key}: {exception.Message}");
+        }
     }
 }

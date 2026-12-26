@@ -81,7 +81,7 @@ public static class SolvedByProjectEndpoint
         catch (Exception ex)
         {
             // Log only the exception type; messages and URLs could carry credential material.
-            DFLogger.LogOutput(DFLogLevel.ERROR, "SolvedByProject",
+            DashboardLog.LogOutput(DFLogLevel.ERROR, "SolvedByProject",
                 $"Failed to load solved tasks ({ex.GetType().Name}).");
             return Results.Json(
                 new { error = "Unable to load solved task statistics." },

@@ -46,6 +46,8 @@ the secret (marking the file as secret does not limit which services can read it
 (a copy of the shared file plus the `AccountServer` credentials), mounted read-only at
 `/app/Config` for the `aidashboard` service only (for example from a Compose override file
 or a secret store). `DataProtection:KeysPath` is also read by aidashboard from this file.
+Optional aidashboard settings: `Http:Port` opens an extra plain-HTTP listener (must differ from `Https:Port`), and
+`ForwardedHeaders:TrustAll` (true/false) makes it honour `X-Forwarded-Proto` from any client (see the aidashboard README, HTTPS).
 
 When upgrading from per-client directories, move one selected configuration for
 each environment directly into `aiteam/config` and reconcile any differing
@@ -84,7 +86,7 @@ column. Names use the former JSON section/property notation, for example
 - `aiagent`: exactly `GitHub.GitHubRepositoryToken` and `Claude.AnthropicApiKey`
   (optional; empty uses the Claude Code CLI login). `Claude.*` names are never
   allowed on `shared`.
-- `aidashboard`: exactly `Dashboard.AiLabels`, `Dashboard.ActiveStatuses`, `Dashboard.StatusOrder` (comma-separated Jira status names in display order, empty = default order; edited via `/api/settings/status-order`), `Dashboard.CardLabels`, `Dashboard.TeamName` and `Dashboard.WaitingAlertMinutes` (integer minutes, default 60) and `Dashboard.StuckTaskMinutes` (integer minutes >= 1, default 10; threshold for flagging a task as taking a long time).
+- `aidashboard`: exactly `Dashboard.AiLabels`, `Dashboard.ActiveStatuses`, `Dashboard.StatusOrder` (comma-separated Jira status names in display order, empty = default order; edited via `/api/settings/status-order`), `Dashboard.CardLabels`, `Dashboard.TeamName` and `Dashboard.WaitingAlertMinutes` (integer minutes, default 60) and `Dashboard.StuckTaskMinutes` (integer minutes >= 1, default 10; threshold for flagging a task as taking a long time) and `Dashboard.SpeechLanguage` (BCP 47 language for the dashboard mic's Web Speech recognition; allowed `nb-NO` or `en-US`, default `nb-NO`).
   Each client reads its own rows; no fallback to another client or shared
   row is allowed. Missing rows fail explicitly.
 
@@ -136,7 +138,7 @@ WHERE client = 'shared' AND name = 'Jira.JiraBaseUrl';
 Shared settings are `Jira.JiraBaseUrl`, `Jira.JiraEmail`, `Jira.JiraApiToken`,
 `Jira.JiraStatusName` (`Selected for Development`),
 `Jira.JiraInProgressStatus` (`In Progress`), `Jira.JiraInReviewStatus` (`In Review`), `GitHub.AgentGitHubToken` (the GitHub Copilot
-credential, not a repository token). The model for each agent is the `llm_model` column of `agent_definitions`, chosen from the `llm_models`
+credential, not a repository token), `GitHub.CopilotReviewTimeoutMinutes` (default `15`; minutes a sub-task pull request may be In Review without a Copilot review or comment before the agent merges it anyway, builds permitting; `0` turns it off; editable on the dashboard Config page and read by the agent on every merge decision). The model for each agent is the `llm_model` column of `agent_definitions`, chosen from the `llm_models`
 table in the dashboard. When it is NULL the agent uses its provider's default row in `llm_models`; a default
 row with an empty model lets the CLI pick its own default. Each `llm_models` row also has a `status` (`active` or `inactive`, default `active`). Pausing is per provider (`llm_providers.paused`, Claude or Copilot): a paused provider skips new agent cycles but does not block model selection. The Claude Code CLI runs `claude -p` with its own login (`claude auth login`, stored in a Docker
 volume); `Claude.AnthropicApiKey` is an optional override.

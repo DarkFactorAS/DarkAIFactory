@@ -121,7 +121,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("AgentTables", 11),
             ("AgentTables", 12),
             ("AgentTables", 13), ("AgentTables", 14), ("AgentTables", 15), ("AgentTables", 16), ("AgentTables", 17), ("AgentTables", 18), ("AgentTables", 19),
-            ("AgentTables", 20), ("AgentTables", 21), ("AgentTables", 22), ("AgentTables", 23), ("AgentTables", 24), ("AgentTables", 25), ("AgentTables", 26), ("AgentTables", 27), ("AgentTables", 28),
+            ("AgentTables", 20), ("AgentTables", 21), ("AgentTables", 22), ("AgentTables", 23), ("AgentTables", 24), ("AgentTables", 25), ("AgentTables", 26), ("AgentTables", 27), ("AgentTables", 28), ("AgentTables", 29), ("AgentTables", 30), ("AgentTables", 31), ("AgentTables", 32),
             ("LegacyAgentCleanup", 1), ("LegacyAgentCleanup", 2), ("LegacyAgentCleanup", 3),
             ("LegacyAgentCleanup", 4), ("LegacyAgentCleanup", 5), ("LegacyAgentCleanup", 6),
             ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8),
@@ -135,7 +135,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),
             ("IntegrationSettingsStatusOrder", 1),
             ("IntegrationSettingsStuckTask", 1), ("IntegrationSettingsStuckTask", 2),
-            ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8), ("StepEnteredAt", 1), ("StepEnteredAt", 2), ("DoneTaskWaitingSince", 1), ("TaskTemplates", 1)]);
+            ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8), ("ProjectKey", 9), ("StepEnteredAt", 1), ("StepEnteredAt", 2), ("DoneTaskWaitingSince", 1), ("TaskTemplates", 1), ("ManagerProjectWebsite", 1), ("IntegrationSettingsReviewEnabled", 1), ("IntegrationSettingsSpeechLanguage", 1), ("IntegrationSettingsSpeechLanguage", 2), ("IntegrationSettingsCopilotReviewTimeout", 1), ("ManagerProjectReviewEnabled", 1), ("ManagerProjectReviewEnabled", 2), ("ManagerProjectSubTaskReviewEnabled", 1)]);
 
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
         Assert.Empty(patcher.Executed);
@@ -286,7 +286,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("AgentTables", 11),
             ("AgentTables", 12),
             ("AgentTables", 13), ("AgentTables", 14), ("AgentTables", 15), ("AgentTables", 16), ("AgentTables", 17), ("AgentTables", 18), ("AgentTables", 19),
-            ("AgentTables", 20), ("AgentTables", 21), ("AgentTables", 22), ("AgentTables", 23), ("AgentTables", 24), ("AgentTables", 25), ("AgentTables", 26), ("AgentTables", 27), ("AgentTables", 28),
+            ("AgentTables", 20), ("AgentTables", 21), ("AgentTables", 22), ("AgentTables", 23), ("AgentTables", 24), ("AgentTables", 25), ("AgentTables", 26), ("AgentTables", 27), ("AgentTables", 28), ("AgentTables", 29), ("AgentTables", 30), ("AgentTables", 31), ("AgentTables", 32),
             ("LegacyAgentCleanup", 1), ("LegacyAgentCleanup", 2), ("LegacyAgentCleanup", 3),
             ("LegacyAgentCleanup", 4), ("LegacyAgentCleanup", 5), ("LegacyAgentCleanup", 6),
             ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8),
@@ -300,7 +300,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),
             ("IntegrationSettingsStatusOrder", 1),
             ("IntegrationSettingsStuckTask", 1), ("IntegrationSettingsStuckTask", 2),
-            ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8), ("StepEnteredAt", 1), ("StepEnteredAt", 2), ("DoneTaskWaitingSince", 1), ("TaskTemplates", 1)], patcher.Executed);
+            ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8), ("ProjectKey", 9), ("StepEnteredAt", 1), ("StepEnteredAt", 2), ("DoneTaskWaitingSince", 1), ("TaskTemplates", 1), ("ManagerProjectWebsite", 1), ("IntegrationSettingsReviewEnabled", 1), ("IntegrationSettingsSpeechLanguage", 1), ("IntegrationSettingsSpeechLanguage", 2), ("IntegrationSettingsCopilotReviewTimeout", 1), ("ManagerProjectReviewEnabled", 1), ("ManagerProjectReviewEnabled", 2), ("ManagerProjectSubTaskReviewEnabled", 1)], patcher.Executed);
 
         patcher.Executed.Clear();
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
@@ -330,6 +330,74 @@ public sealed class IntegrationSettingsPatcherTests
         Assert.Contains("'Dashboard.StuckTaskMinutes'", patcher.Sql[0]);
         Assert.Contains("('aidashboard', 'Dashboard.StuckTaskMinutes', '10')", patcher.Sql[1]);
         Assert.False(IntegrationSettingsPatcher.RunStuckTaskMinutes(new SettingsPatcherStub(1)));
+    }
+
+    [Fact]
+    public void SpeechLanguage_AllowsTheNameKeepsEarlierKeysAndDefaultsToNbNo()
+    {
+        var patcher = new SettingsPatcherStub(0);
+        Assert.True(IntegrationSettingsPatcher.RunSpeechLanguage(patcher));
+        Assert.Equal("IntegrationSettingsSpeechLanguage", patcher.System);
+        Assert.Equal(2, patcher.Sql.Count);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(patcher.Sql[0], "'Dashboard.SpeechLanguage'").Count);
+        foreach (var key in new[] { "Dashboard.AiLabels", "Dashboard.ActiveStatuses", "Dashboard.CardLabels", "Dashboard.TeamName", "Dashboard.WaitingAlertMinutes", "Dashboard.StatusOrder", "Dashboard.StuckTaskMinutes" })
+        {
+            Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(patcher.Sql[0], $"'{key}'").Count);
+        }
+        Assert.Contains("('aidashboard', 'Dashboard.SpeechLanguage', 'nb-NO')", patcher.Sql[1]);
+        Assert.Contains("ON DUPLICATE KEY UPDATE `value` = `settings`.`value`", patcher.Sql[1]);
+    }
+
+    [Fact]
+    public void SpeechLanguage_ReturnsFalseWhenPatchOneFails()
+    {
+        Assert.False(IntegrationSettingsPatcher.RunSpeechLanguage(new SettingsPatcherStub(1)));
+    }
+
+    [Fact]
+    public void ReviewEnabled_SeedsTrueAndKeepsExistingValue()
+    {
+        var patcher = new SettingsPatcherStub(0);
+        Assert.True(IntegrationSettingsPatcher.RunReviewEnabled(patcher));
+        Assert.Equal("IntegrationSettingsReviewEnabled", patcher.System);
+        Assert.Single(patcher.Sql);
+        Assert.Contains("('shared', 'GitHub.ReviewEnabled', 'true')", patcher.Sql[0]);
+        Assert.Contains("ON DUPLICATE KEY UPDATE `value` = `settings`.`value`", patcher.Sql[0]);
+        Assert.DoesNotContain("ck_settings_scope", patcher.Sql[0]);
+    }
+
+    [Fact]
+    public void ReviewEnabled_ReturnsFalseWhenThePatchFails()
+    {
+        Assert.False(IntegrationSettingsPatcher.RunReviewEnabled(new SettingsPatcherStub(1)));
+    }
+
+    [Fact]
+    public void ReviewEnabled_RunningTwiceIsSafe()
+    {
+        var patcher = new SettingsPatcherStub(0);
+        Assert.True(IntegrationSettingsPatcher.RunReviewEnabled(patcher));
+        Assert.True(IntegrationSettingsPatcher.RunReviewEnabled(patcher));
+        Assert.Equal(2, patcher.Sql.Count);
+        Assert.All(patcher.Sql, sql => Assert.Contains("ON DUPLICATE KEY UPDATE `value` = `settings`.`value`", sql));
+    }
+
+    [Fact]
+    public void CopilotReviewTimeout_SeedsFifteenAndKeepsExistingValue()
+    {
+        var patcher = new SettingsPatcherStub(0);
+        Assert.True(IntegrationSettingsPatcher.RunCopilotReviewTimeout(patcher));
+        Assert.Equal("IntegrationSettingsCopilotReviewTimeout", patcher.System);
+        Assert.Single(patcher.Sql);
+        Assert.Contains("('shared', 'GitHub.CopilotReviewTimeoutMinutes', '15')", patcher.Sql[0]);
+        Assert.Contains("ON DUPLICATE KEY UPDATE `value` = `settings`.`value`", patcher.Sql[0]);
+        Assert.DoesNotContain("ck_settings_scope", patcher.Sql[0]);
+    }
+
+    [Fact]
+    public void CopilotReviewTimeout_ReturnsFalseWhenThePatchFails()
+    {
+        Assert.False(IntegrationSettingsPatcher.RunCopilotReviewTimeout(new SettingsPatcherStub(1)));
     }
 
     [Fact]
@@ -377,7 +445,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("AgentTables", 11),
             ("AgentTables", 12),
             ("AgentTables", 13), ("AgentTables", 14), ("AgentTables", 15), ("AgentTables", 16), ("AgentTables", 17), ("AgentTables", 18), ("AgentTables", 19),
-            ("AgentTables", 20), ("AgentTables", 21), ("AgentTables", 22), ("AgentTables", 23), ("AgentTables", 24), ("AgentTables", 25), ("AgentTables", 26), ("AgentTables", 27), ("AgentTables", 28),
+            ("AgentTables", 20), ("AgentTables", 21), ("AgentTables", 22), ("AgentTables", 23), ("AgentTables", 24), ("AgentTables", 25), ("AgentTables", 26), ("AgentTables", 27), ("AgentTables", 28), ("AgentTables", 29), ("AgentTables", 30), ("AgentTables", 31), ("AgentTables", 32),
             ("LegacyAgentCleanup", 1), ("LegacyAgentCleanup", 2), ("LegacyAgentCleanup", 3),
             ("LegacyAgentCleanup", 4), ("LegacyAgentCleanup", 5), ("LegacyAgentCleanup", 6),
             ("LegacyAgentCleanup", 7), ("LegacyAgentCleanup", 8),
@@ -391,7 +459,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),
             ("IntegrationSettingsStatusOrder", 1),
             ("IntegrationSettingsStuckTask", 1), ("IntegrationSettingsStuckTask", 2),
-            ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8), ("StepEnteredAt", 1), ("StepEnteredAt", 2), ("DoneTaskWaitingSince", 1), ("TaskTemplates", 1)], patcher.Executed);
+            ("ProjectKey", 1), ("ProjectKey", 2), ("ProjectKey", 3), ("ProjectKey", 4), ("ProjectKey", 5), ("ProjectKey", 6), ("ProjectKey", 7), ("ProjectKey", 8), ("ProjectKey", 9), ("StepEnteredAt", 1), ("StepEnteredAt", 2), ("DoneTaskWaitingSince", 1), ("TaskTemplates", 1), ("ManagerProjectWebsite", 1), ("IntegrationSettingsReviewEnabled", 1), ("IntegrationSettingsSpeechLanguage", 1), ("IntegrationSettingsSpeechLanguage", 2), ("IntegrationSettingsCopilotReviewTimeout", 1), ("ManagerProjectReviewEnabled", 1), ("ManagerProjectReviewEnabled", 2), ("ManagerProjectSubTaskReviewEnabled", 1)], patcher.Executed);
         patcher.Executed.Clear();
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
         Assert.Empty(patcher.Executed);

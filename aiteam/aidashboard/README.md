@@ -33,8 +33,20 @@ so sibling subtasks under the same parent are also ordered by the selected sort 
 (`data-testid="backlog-panel"`) in the left column directly below the agent slots, not in the center list, so each
 task appears in exactly one place. The panel uses the same cards, actions, detail level, project filter and sort as
 the center list; each card shows its own subtasks and subtasks are not listed separately. The panel has no height
-limit of its own (it scrolls with the column) and is not rendered when there are no Backlog tasks. The partition is
+limit of its own (it scrolls with the column). The panel heading is shown whenever at least one project is selected, even with no Backlog tasks (DFAI-654), and the panel is hidden when no project is selected. The partition is
 the pure helper `splitBacklog` in `js/backlogSplit.js` (tests: `js/backlogSplit.test.js`).
+
+**Backlog template bar (DFAI-658):** directly under the `Backlog` heading (`js/BacklogTemplateBar.jsx`) a `Templates:` label,
+template dropdown and a `Create Task` button (also for sparring templates) create a task from a template. The whole line
+sits in a section box like Filters and Agents (DFAI-659). The bar is shown only when at least one project is
+selected in Filters, the user is logged in with edit rights, and at least one task template exists. With exactly one
+selected project, `Create Task` creates the task in that project straight away; with two or more it opens a dialog to pick
+one of the selected projects (Escape, backdrop click, x and Cancel close it without creating a task; a server error is
+shown inside the dialog). The title, description and mode come from the template. `Created <KEY>` is shown next to the
+button and the AI task list refreshes. `task` templates start in the initial flow step, so they may not appear under
+Backlog; `sparring` templates start in Backlog.
+Manual check: select one project and create a task from a template; select two projects and create via the dialog
+(including Cancel); deselect all projects (bar hidden); log out (bar hidden); check light and dark themes.
 The dashboard's task view (no title, frame or gear since DFAI-376) polls this endpoint every 30 seconds
 (background refreshes keep the current list; a failed poll keeps the last list
 and shows the error).
@@ -146,7 +158,8 @@ The composer has a **Mode** dropdown (`task-chat-mode`, remembered in the browse
 (default, the comment is the answer or instruction as before) and **Tech discussion** (a conversation with the Tech lead that never
 moves the task). Known limitation: the dashboard's Send does not yet include the selected mode in its request (only `text` and
 `replyToId`), so the comment is handled as Quick task until `TaskDetail.jsx` sends `mode`. In Tech discussion mode a **Create AI tasks** button (`task-create-tasks`) appears next to Send; it calls
-`POST /api/tasks/{key}/create-tasks`, shows a notice and then reads "Tasks requested".
+`POST /api/tasks/{key}/create-tasks`, closes the dialog and shows a toast (the button then reads "Tasks requested" when the task is reopened).
+A successful **Send**, **Approve Plan** or **Create AI tasks** closes the dialog on every task type and shows a short toast (about 4 s); the board refreshes. On an error the dialog stays open with the message and the typed text.
 Task actions live in the dialog (`task-actions`, logged in, hidden while editing): the **Move to** select and the
 Start, Approve, Merge, Retry, Close and Wont Fix buttons described below, each shown only when it applies. Merge is
 also available on eligible cards as described below.
@@ -284,9 +297,22 @@ and Log out. The popover opens to the right of the menu (fixed position) and clo
 the field lives in the same "Alerts" section of the Config page (`js/AlertThresholdsEditor.jsx`,
 `data-testid="config-section-alerts"`), logged in only.
 
+`GET /api/settings/copilot-review-timeout-minutes` returns `{ "copilotReviewTimeoutMinutes": n }` (default 15). `PUT` (authenticated) takes
+`{ "copilotReviewTimeoutMinutes": n }`, rejects negative values or non-integers with 400, and `0` turns the timeout off. It writes only
+`settings[shared, GitHub.CopilotReviewTimeoutMinutes]`. The agent reads it on every merge decision, so no restart is needed; the field
+lives in the same "Alerts" section of the Config page (`js/AlertThresholdsEditor.jsx`), logged in only.
+
+`GET /api/settings/speech-language` returns `{ "speechLanguage": "nb-NO" }` (default `nb-NO`). `PUT` (authenticated) takes
+`{ "speechLanguage": "en-US" }`, accepts only `nb-NO` or `en-US` (case-insensitive, stored in canonical spelling), rejects
+anything else (including a missing or null value) with 400, and writes only `settings[aidashboard, Dashboard.SpeechLanguage]`.
+The dashboard has a "Speech" editor on the Config page (rendered from `js/App.jsx`), and the New task bar mic reads the
+setting via `getSpeechLanguage()` in `js/speech.js` to set the browser Web Speech recognition language, falling back to the
+browser locale if it cannot be loaded (see [Speech to text](#speech-to-text)).
+
 Projects (DFAI-252): the Config page has a "Projects" section (`js/ProjectsEditor.jsx`) that lists, adds, edits and
-removes `manager_projects` rows. `GET /api/settings/projects` (public) returns `[{ id, projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge }]` (`projectKey` is the identity, `jiraProjectKey` is optional and `null` when empty);
-`POST` and `PUT` also accept `autoMerge` (boolean, default false; the Auto merge checkbox of the Projects editor): the Review capability merges pull requests automatically only for projects where it is on (sub-task pull requests into a parent branch are always merged automatically once ready). `POST /api/settings/projects`, `PUT /api/settings/projects/{id}` and `DELETE /api/settings/projects/{id}` need a login (401
+removes `manager_projects` rows. `GET /api/settings/projects` (public) returns `[{ id, projectKey, jiraProjectKey, targetRepositoryUrl, autoMerge, reviewEnabled, subTaskReviewEnabled }]` (`projectKey` is the identity, `jiraProjectKey` is optional and `null` when empty);
+`POST` and `PUT` also accept `autoMerge` (boolean, default false; the Auto merge checkbox of the Projects editor): the Review capability merges pull requests automatically only for projects where it is on (sub-task pull requests into a parent branch are always merged automatically once ready).
+`POST` and `PUT` also accept `reviewEnabled` (boolean, default `true`, also when omitted; the 'GitHub review required for automerge (main task)' checkbox; applies to main-task PRs only). When it is `false` the Copilot review still runs but its comments/approval do not block the merge of main-task PRs for that project. `POST` and `PUT` also accept `subTaskReviewEnabled` (boolean, default `false`, also when omitted; the 'GitHub review blocks merge (sub task)' checkbox). It is stored as `false` whenever `reviewEnabled` is `false`. When `true`, Copilot review comments/approval block the automatic merge of sub-task PRs, and the Copilot review timeout still applies. `POST /api/settings/projects`, `PUT /api/settings/projects/{id}` and `DELETE /api/settings/projects/{id}` need a login (401
 otherwise). Both keys are trimmed and uppercased and must match `^[A-Z][A-Z0-9_]{0,254}$`; an empty `jiraProjectKey` is
 accepted (the project is then skipped by the Jira board and the Jira mirror); the URL must be an absolute
 `https://` URL without user-info, at most 2048 characters (400 otherwise). A duplicate `projectKey` returns 409
@@ -296,6 +322,14 @@ projects, tasks, ...) and is only refused with 409 while `agent_plans` rows refe
 restart is needed: aiagent reloads the table every polling cycle and the New task selector refreshes after a change.
 Manual check: logged out the Config page (and thus Projects) is not reachable; logged in, add a project and see it in the New task selector and the agent
 editor, edit its URL, try removing a project an agent uses (409 message in the alert), remove an unused one.
+
+Project editor overlay (DFAI-737): adding and editing projects happens in a modal overlay (`js/ProjectEditorDialog.jsx`,
+a native `<dialog>` like the agent editor) instead of inline in the list. Clicking Edit on a project opens the overlay
+pre-filled with that project. Logged-in users see a dashed-border "+ Add Project" tile below the list, which opens the
+same overlay in create mode. Esc, a backdrop click, the × button and Cancel close the overlay without saving. Validation
+and server errors are shown inside the overlay, which stays open so the input is not lost.
+Manual check: edit a project, cancel via Esc, backdrop click, × and Cancel (nothing saved), add a project via the
+"+ Add Project" tile, and check the overlay and tile in both the light and dark theme.
 
 Task templates (DFAI-600): global reusable task templates stored in `task_templates` (`id`, `name` unique ignoring case, `description`, `mode` `task`|`sparring`).
 `GET /api/task-templates` is public and returns `[{ id, name, description, mode }]` ordered by name. `POST /api/task-templates`,
@@ -314,13 +348,38 @@ an empty value restores all non-Done statuses; saving with an expired session op
 See the configuration guide for migrating existing credentials into the database.
 
 Task API (table `agent_tasks`, created only by dbmigration): `GET /api/agent-tasks[?step=&project=]` (newest first, at
-most 200, configured projects only), `GET /api/agent-tasks/{key}`, `POST /api/agent-tasks` (login; `projectKey`,
+most 200, configured projects only), `GET /api/agent-tasks/{key}` (also returns `pullRequests`, see below), `POST /api/agent-tasks` (login; `projectKey`,
 `title`, `description`, optional `step` and `mode` (`task`, the default, or `sparring`: created in `Backlog` with the
 sparring flags, see New task bar); returns 201 with the new key, e.g. `DFAI-13`, created in the initial step unless
 `step` is given) and `PUT`/`PATCH /api/agent-tasks/{key}` (login; `title`, `description`). Invalid input returns
 400, unknown keys 404.
 
-Dashboard columns (DFAI-263): on `xl` screens the grid is `minmax(20rem,1fr) 2fr minmax(20rem,1fr)`, so the agents column and the right column both autosize (AI tasks is in the wider middle column, Completed tasks in the right column since DFAI-304, below the Jira issues panel since DFAI-306) (at least 20rem, no fixed width).
+`GET /api/agent-tasks/{key}` includes `pullRequests`, ordered by PR number: `prNumber`, `prUrl`, `repositoryUrl`,
+`repositoryName`, `mergeCommitSha`, `commitUrl`, `state`. The dashboard reads them from `agent_pull_requests` (filled by
+the aiagent backfill) and never calls GitHub. A repository is a GitHub one only when its URL (trimmed, without a trailing
+`/` and `.git`) is `https://github.com/{owner}/{repo}`; otherwise `repositoryUrl`, `prUrl`, `mergeCommitSha` and
+`commitUrl` are null and `repositoryName` is the stored URL. `prUrl` is returned only when it starts with
+`{repositoryUrl}/pull/`. `mergeCommitSha` (lower case) and `commitUrl` (`{repositoryUrl}/commit/{sha}`) are set only for
+state `Merged`, merge base `main` and a 40-hex SHA; a PR merged into another branch keeps its PR link but has no SHA.
+The list is empty when there are none or when reading them fails (logged as a warning).
+
+Dashboard columns (DFAI-263): on `xl` screens the grid is `minmax(20rem,1fr) 2fr minmax(20rem,1fr)` when both side columns are shown, so the left column and the right column both autosize (at least 20rem, no fixed width). The template changes with the [View settings](#view-settings-dfai-778). The left column holds the filters, agent slots, Backlog, Jira issues (below Backlog since DFAI-686) and the model orbs. AI tasks is in the wider middle column, and the right column holds AI usage, Completed tasks (since DFAI-304) and the project websites.
+
+## View settings (DFAI-778)
+
+A full-width bar under the header (`data-testid="view-settings-bar"`, `js/ViewSettingsBar.jsx`) lets each user show or hide dashboard sections. It is only on the main dashboard, not on side-menu pages or the login page.
+
+- **Toggles:** nine icon toggles (`view-toggle-{id}`), each with `aria-pressed` and a `Hide X` / `Show X` label: Filters, Agents, Backlog, Templates, Jira issues, Model orbs, AI usage, Completed tasks and Project websites. The **Show all** button (`view-show-all`) makes every section visible again.
+- **Tooltips (DFAI-786):** each toggle shows a themed tooltip (`view-tooltip-{id}`, `role="tooltip"`) on hover and keyboard focus. Its text is the current action (`Hide X` / `Show X`) and follows the toggle state. The native `title` was removed so only one tooltip shows.
+- **Always visible:** the AI tasks list and the New task bar cannot be hidden.
+- **Storage:** the state is stored per browser in `localStorage` under `aidashboard.viewSettings` as JSON and is never sent to the server. All sections are visible by default; invalid JSON or invalid values fall back to visible (`js/viewSettings.js`, `js/useViewSettings.js`).
+- **Backlog:** hiding Backlog also hides the backlog cards. They are not moved to the centre list.
+- **Templates:** can be shown without the Backlog heading (`templates-panel`), when Backlog is hidden.
+- **Filters and Agents:** hidden Filters stay in effect. The Filters chevron and the Agents Full/Medium/Small/None selector are unchanged.
+- **Columns:** when all sections of the left or right column are hidden, that column is left out. On `xl` screens the grid becomes `2fr` plus the remaining side column, or a single column, so Tasks takes the space.
+
+Manual check: toggle each section off and on, reload to confirm the choice persists, and hide the whole right or left column to see Tasks widen. Hide Backlog and confirm its cards do not appear in the centre. Open a side-menu page (no bar). Check the light and dark themes, and hover and Tab through every icon to see the tooltip in both themes.
+
 
 Agent projects (DFAI-595): agents carry `allProjects` in `GET /api/agents` and `/api/agents/{id}` and in `POST`/`PUT /api/agents` bodies (omitted means false). When it is true, `projects` lists all `manager_projects` keys (resolved, sorted) and any `projects` in the request are ignored; on save the agent's `agent_projects` rows are replaced with a snapshot of all current `manager_projects` keys. The aiagent runtime supports the flag: `AgentRepository.GetProjectKeys` returns the union of the agent's `agent_projects` rows and, when `all_projects` is true, every `manager_projects` key, so projects added later are picked up on the next poll without re-saving the agent.
 
@@ -402,7 +461,9 @@ purple Merge button from the task dialog (`ai-task-merge-button`; `Force Merge` 
 "Merge requested" afterwards; hidden when the failed label is on or when not logged in). The Review capability adds the `aiagent-ready-to-merge` label only after the
 pull request has at least one review comment and all review threads are resolved, or when the reviewer's latest
 review after the last non-merge commit contains the approval phrase ("Approval recommended", configurable via
-`ApprovalPhrase`) and nothing is unresolved or failed. It removes the label when
+`ApprovalPhrase`) and nothing is unresolved or failed, or (DFAI-647) when a PR comment or review says "Needs a closer look"
+and nothing is unresolved or failed, even without review comments, so the Force Merge button appears (such a PR without
+review comments or approval is never merged automatically). It removes the label when
 unresolved or failed review work remains, and while the agent is fixing review comments.
 Manual check: set the `ai-approved` flag on an active task (`PUT /api/tasks/{key}/flags/ai-approved`) and confirm the yellow badge appears within one
 30-second poll and disappears when removed; repeat with `aiagent-needs-clarification`. For
@@ -410,7 +471,7 @@ Manual check: set the `ai-approved` flag on an active task (`PUT /api/tasks/{key
 with ⚠ when the needs-closer-look label is on), changes to "Merge requested" after it is clicked, and is hidden when the
 failed label is on or when not logged in; check light and dark themes.
 
-The Agents heading has a Full / Medium / Small / None selector (`data-testid="agent-view-selector"`, `aria-pressed` buttons). The choice is stored in localStorage (`aidashboard.agentView`, via `js/useAgentView.js`) and, when no choice is stored, defaults to Small, or to None when the viewport matches `(max-width: 1279px)` (`js/useIsNarrow.js`); the default is not written to localStorage and follows viewport changes until a view is chosen. Invalid stored values fall back to Small. Full shows name, role, capability chips, status badge, model/provider line, projects, error icon and all-time metrics. Medium shows agent cards with only the name, capability chips and status badge. Small shows no agent cards. Instead it shows an agent strip (`data-testid="agent-strip"`) with one chip per agent (`data-testid="agent-strip-agent"`), in the same order as the cards. Each chip shows the agent name; non-active chips also show a visible state label (`(idle)`, `(disabled)` or `(offline)`) and an agent with a recent error shows an `(error)` cue, so status is not conveyed by color alone. Only the active marker is screen-reader-only. A chip is blue (with `aria-current`) when the agent is working, yellow when it is disabled, grey when it is offline and light blue (`bg-blue-100`/`dark:bg-blue-900`, without `aria-current`) when it is idle; a red outline marks an agent with a recent error. The tooltip shows the status, the issue, the capabilities and the error details, and "No agents" is shown when the list is empty. None hides the agent list entirely (no `agent-card` elements and no agent strip). Metrics are fetched and polled only in the Full view. The main page has no Edit, Add agent or All/7d controls.
+The Agents heading has a Full / Medium / Small / None selector (`data-testid="agent-view-selector"`, `aria-pressed` buttons). The choice is stored in localStorage (`aidashboard.agentView`, via `js/useAgentView.js`) and, when no choice is stored, defaults to Small, or to None when the viewport matches `(max-width: 1279px)` (`js/useIsNarrow.js`); the default is not written to localStorage and follows viewport changes until a view is chosen. Invalid stored values fall back to Small. Full shows name, role, capability chips, status badge, model/provider line, projects, error icon and all-time metrics. Medium shows agent cards with only the name, capability chips and status badge. Small shows no agent cards. Instead it shows an agent strip (`data-testid="agent-strip"`) with one chip per agent (`data-testid="agent-strip-agent"`), in the same order as the cards. Each chip shows only the agent name; there is no visible state text, and an agent with a recent error shows only a `⚠` icon (`data-testid="agent-strip-error-cue"`, `aria-hidden`) with no "(error)" text. State is shown by chip colour and border, and the tooltip and the screen-reader-only description carry the state and error text. A chip is blue (with `aria-current`) when the agent is working, yellow when it is disabled, grey when it is offline and light blue (`bg-blue-100`/`dark:bg-blue-900`, without `aria-current`) when it is idle; a red border and the `⚠` icon mark an agent with a recent error. The tooltip shows the status, the issue, the capabilities and the error details, and "No agents" is shown when the list is empty. None hides the agent list entirely (no `agent-card` elements and no agent strip). Metrics are fetched and polled only in the Full view. The main page has no Edit, Add agent or All/7d controls.
 
 Manual check: switch between the four views (Full, Medium, Small, None) and reload to confirm the choice persists; a new browser profile shows Small on a wide window and None when the window is 1279px wide or narrower. In Full and Medium, status changes within one poll after updating `agent_status`, Offline appears after a stale heartbeat, and setting `agent_status.state` to Running with a fresh heartbeat highlights the card border within one poll, while a stale heartbeat or disabling the agent removes it. In Small, start an agent run and confirm its chip turns blue within one poll, with a tooltip showing the issue; make an agent's heartbeat stale and confirm its chip turns grey; disable an agent and confirm its chip turns yellow; give an agent a fresh `lastError` and confirm its chip gets a red outline.
 
@@ -432,18 +493,23 @@ the agent hides them too. Check keyboard focus on the icon, the logged-out view 
 
 ## HTTPS
 
-Outside Development, Kestrel listens with TLS only, on port 8080 (`Https:Port` to change it), so
-the Docker container and the production deploy (`--publish <port>:8080`) are reached at
-`https://<host>:<port>`. A plain `http://` request to that port gets a 307 redirect to the same
-host, port and path over `https://` (`Providers/PlainHttpRedirect.cs`), so Docker Desktop's port
-link, which always opens `http://`, lands on the HTTPS dashboard. `aiteam/docker-compose.yml`
-sets `Https__Port: 443` and publishes it as 8281 (`https://localhost:8281`). The certificate comes from
-`Kestrel:Certificates:Default` (for example the environment variables
+Outside Development, Kestrel listens with TLS on `Https:Port` (default 8080). `Http:Port` is an optional
+extra plain-HTTP listener; startup fails if it equals `Https:Port`.
+
+- Staging and production (`Config/appsettings.staging.json` and `appsettings.production.json`) set `Http:Port` 8080
+  (published by the deploy workflow as `--publish <port>:8080` and reached by the Cloudflare tunnel),
+  `Https:Port` 8443 (unpublished) and `ForwardedHeaders:TrustAll: true`.
+- `aiteam/docker-compose.yml` is unchanged: `Https__Port: 443`, published as 8281 (`https://localhost:8281`), HTTPS only.
+- Development (`dotnet run`, VS Code launch) is unchanged: plain HTTP on `ASPNETCORE_URLS` behind the Vite dev proxy.
+
+The certificate comes from `Kestrel:Certificates:Default` (for example the environment variables
 `Kestrel__Certificates__Default__Path` and `Kestrel__Certificates__Default__Password` with a
 mounted `.pfx`). Without one, the app generates a self-signed certificate at startup
 (`Providers/DashboardHttps.cs`): traffic is encrypted, but browsers show a certificate warning
-that has to be accepted once per start. Development (`dotnet run`, VS Code launch) keeps plain
-HTTP on `ASPNETCORE_URLS` behind the Vite dev proxy.
+that has to be accepted once per start.
+
+**Security note:** with `ForwardedHeaders:TrustAll`, any client that can reach the published port can send
+`X-Forwarded-Proto: https` and log in over plain HTTP. Restrict the port with a host firewall to the cloudflared host.
 
 ## Login
 
@@ -455,8 +521,8 @@ section of the appsettings (see [App configuration](../config/README.md)).
 
 - `POST /api/auth/login` (`username`, `password`, optional `rememberMe`) returns `{ username }` and sets the
   `aidashboard_auth` session cookie (HttpOnly, `SameSite=Strict`, Secure outside Development; 12 hours,
-  sliding). `rememberMe: true` makes it a 7-day sliding cookie; unchecked or missing keeps the 12-hour one. Login is accepted only when ASP.NET Core sees HTTPS outside Development (this app does not
-  process forwarded-protocol headers), so the app serves HTTPS itself there; see [HTTPS](#https). 400 for missing input or an
+  sliding). `rememberMe: true` makes it a 7-day sliding cookie; unchecked or missing keeps the 12-hour one. Login is accepted only when ASP.NET Core sees HTTPS outside Development; forwarded-protocol
+  headers are honoured only when `ForwardedHeaders:TrustAll` is true (see [HTTPS](#https)). 400 for missing input or an
   insecure request, 401 `Invalid username or password.` (same text for unknown user
   and wrong password), 502 if the account server fails, 503 if `AccountServer.Endpoint` is not set.
 - `GET /api/auth/me` returns `{ username }`, or 401 when not logged in.
@@ -499,7 +565,7 @@ default. The chevron toggle next to the heading expands and collapses them; the 
 
 The create-task form (`NewTaskBar` in `js/TaskEditor.jsx`: project, title, description) is an always-visible bar on the dashboard; the task form
 itself has no overlay, backdrop, Esc, × or Cancel flow. It starts collapsed: clicking anywhere on the collapsed bar
-(except the mic and the speech-engine select) opens the inline form and focuses Title; the chevron collapses it again.
+(except the mic) opens the inline form and focuses Title; the chevron collapses it again.
 The mic opens a centred voice overlay (`js/VoiceOverlay.jsx`) with a pulsing graphic and also opens the form; Space
 (or Esc, or the Stop button) ends the speech session. The footer row has the “⌘↵ to create” hint at the left and the
 submit button at the bottom right. After a task is created successfully the fields are cleared, the title field is
@@ -516,14 +582,15 @@ creates a sparring task to work out a technical solution with the agent that has
    button are hidden; a hint shows the sparring state from `js/sparringState.js`). A new comment removes
    `aiagent-sparring-ready`.
 3. When the Tech lead has no more questions it sets `aiagent-sparring-ready` and the dialog shows **Approve Plan**
-   (`task-approve-plan`), which calls `POST /api/tasks/{key}/approve-plan`.
+   (`task-approve-plan`), which calls `POST /api/tasks/{key}/approve-plan`. A successful Send or Approve Plan closes the
+   dialog and shows a short toast; on an error the dialog stays open with the message.
 4. Approving sets `aiagent-sparring-approved` and moves the task to `Selected`. Planning turns the discussion into
    sub-tasks that each describe the files, behaviour and acceptance criteria. They are created like an approved split:
    their plans are their descriptions, so they skip triage, never ask questions and go straight to the builder as their
    dependencies finish.
 
 Manual check: create a Sparring task, see the Tech lead's first reply, answer until the reply ends with "No more
-questions" and Approve Plan appears, comment once more (the button disappears until the next reply), approve, and see
+questions" and Approve Plan appears, comment once more (the dialog closes with a toast; reopen it, the button is gone until the next reply), approve (the dialog closes with a toast), and see
 the sub-tasks appear under the task with the first one picked up by the builder.
 
 ## Theme
@@ -559,15 +626,22 @@ The JS bundle is built with `npm install && npm run build` in `aiteam/aidashboar
 `GET /api/tasks/completed` (public read, no login) returns the most recently completed tasks that AI agents
 touched: `[{"key", "summary", "completedAt", "costUsd", "aiDurationMs", "wallClockMs", "agents": [...], "wontFix"}]`.
 A red "Wont Fix" label is shown right after the task key when the task carries the `aiagent-wontfix` flag (`wontFix: true`).
-Optional query parameter `range`: `last24Hours` (default) or `last7Days`; any other value (including the former `allTime`) returns 400.
+Optional query parameter `range`: `last24Hours` (default), `last7Days`, `last7Weeks` (56 days) or `last7Months` (220 days); the two longer windows exceed 7 weeks/months so the client can group by full calendar week (Monday start) or month. Any other value (including the former `allTime`) returns 400 with `range must be 'last24Hours', 'last7Days', 'last7Weeks' or 'last7Months'.`
 Optional `projects` is a comma-separated list of configured project keys (case-insensitive); unknown or empty keys return 400.
 When omitted, all builder projects are included. Selected projects without a builder yield no tasks.
 The view shows a vertical bar chart of tasks completed per local day for the last 7 days, with weekday letters under the bars
-(today's letter is bold, blue and underlined, its column has `aria-current="date"` and its bar label ends in "(today)")
-and a tooltip with the AI time, cost and task count of the day. Clicking a day opens a list of that day's tasks (key plus the title on the same line, capped to 20 characters with `…`, full title on hover), which can be closed
-with "×". Clicking a key opens the read-only task details dialog (`js/TaskDetail.jsx` with `readOnly`): title, description, status, Jira link
-and conversation. No Edit, Move to, Start, merge/approve, comment input or other mutating control is shown, even when logged in; it only calls GET endpoints. Esc, ×, or a backdrop click closes it.
-The "Completed tasks" section sits in the right column (below the Jira issues panel) and refreshes on the 30 s poll.
+(today's letter is bold, blue and underlined, its column has `aria-current="date"` and its bar label ends in "(today)").
+A toggle button next to the heading (its label and tooltip name the next view) cycles days → weeks → months → days (not persisted, resets to days on reload):
+the week view shows the last 7 ISO weeks (Monday start) labelled with week numbers, the month view the last 7 months labelled with the month's first letter;
+the current week/month keeps the bold blue underlined label but has no `aria-current`. Changing view closes an open pop-up and task details.
+Day view refreshes on the 30 s poll, week and month views every 5 minutes.
+Each bar has a tooltip with the AI time, cost and task count. Clicking a bar in the day, week or month view opens the master-task pop-up for that day, week or month directly (DFAI-766), with the same columns and sorting in every view. The pop-up keeps the range it was opened with across refreshes, and closing it returns focus to the bar. Bars and the header total still count all Done tasks, sub-tasks included.
+In the "All tasks" pop-up, every master key and subtask key is a link-styled button (keyboard reachable; Enter or Space opens it).
+It opens the read-only task details dialog (`js/TaskDetail.jsx` with `readOnly`: title, description, status, Jira link and conversation) on top of the pop-up.
+No Edit, Move to, Start, merge/approve, comment input or other mutating control is shown, even when logged in; it only calls GET endpoints.
+The pop-up stays open underneath: Esc, ×, or a backdrop click closes only the detail, focus returns to the pop-up and expanded subtasks stay expanded. A further Esc closes the pop-up.
+The overview itself shows no Jira link; the Jira link is in the task details.
+The "Completed tasks" section sits in the right column (below the Jira issues panel) and refreshes as described above.
 
 `GET /api/tasks/completed/detail?day=yyyy-MM-dd` (public read, no login; DFAI-522) returns the master tasks completed on that day,
 each with all of its subtasks: `[{"key", "title", "description", "costUsd", "aiDurationMs", "completedAt", "subtasks": [{"key", "title", "costUsd", "aiDurationMs"}]}]`,
@@ -575,6 +649,17 @@ ordered by completion time, newest first (`completedAt`, ISO-8601 UTC; masters w
 completion day. A master's `costUsd` and `aiDurationMs` are rolled up: the sum of its own runs and all its subtasks' values (`null` when none reported one;
 a subtask without runs has `null`). Optional `utcOffsetMinutes` (-840..840, minutes east of UTC) selects the client's local calendar day.
 An invalid or missing `day` (not `yyyy-MM-dd`) or an out-of-range `utcOffsetMinutes` returns 400 with `{"error": ...}`; failures return 500 with a generic message.
+
+Instead of `day`, the endpoint accepts a time range with the parameters `from` and `to` (DFAI-755): UTC ISO-8601 instants, `from` included and `to` excluded.
+The range may be at most 32 days. `from`/`to` cannot be combined with `day` or `utcOffsetMinutes`. The response format is the same as for `day`:
+master tasks only, newest first, with the cost and AI time of their sub-tasks summed into the master. `day` and `utcOffsetMinutes` keep working as before.
+It returns 400 with `{"error": ...}` when:
+
+- both `day` and `from`/`to` are given,
+- only one of `from` and `to` is given,
+- `to` is not after `from` (`to <= from`),
+- the range is longer than 32 days, or
+- `utcOffsetMinutes` is used together with `from`/`to`.
 
 Selection and field semantics:
 
@@ -600,11 +685,11 @@ Code: `Controllers/CompletedTasks.cs` (Done task source and endpoint), `Reposito
 Manual check (after `npm install && npm run build` and starting the dashboard):
 
 1. Complete an issue that an agent worked on: today's bar of the "Completed tasks" chart grows within 30 s; the tooltip shows the AI time, cost
-   and task count, and clicking the bar lists the task key.
+   and task count, and clicking the bar opens the pop-up listing the task key.
 2. A day with only a Copilot-agent task (no cost reported) shows "N/A" as cost in the tooltip.
 3. Check the section in the light and dark themes (theme button at the bottom of the side menu): text, dividers and card background
    remain readable in both.
-4. Click a task key in the day list (close the list with "×"): the read-only dialog opens with the task information and no Edit, Move to,
+4. Click a task key in the pop-up (opened by clicking a bar): the read-only dialog opens with the task information and no Edit, Move to,
    Start, merge/approve or comment controls (also when logged in); Esc closes it.
 
 ## Left menu (DFAI-284)
@@ -721,21 +806,31 @@ the same file aiagent builds its prompts from.
 ### System shutdown
 
 - `GET /api/system/shutdown` (public) returns `{ shutdown: { id, requestedAt, requestedBy, state, restartedAt } | null,
-  instances: [{ instance, startedAt, heartbeatAt, state }], agentsStopped }`. `instances` are the aiagent instances with a
-  heartbeat in the last 90 seconds that are not stopped; `agentsStopped` is true when the latest shutdown is `requested` and
-  no live instance started before it was requested. Times are UTC ISO strings. 500 `Unable to read the shutdown state.` on a
+  pause: { id, pausedAt, pausedBy, resumedAt, resumedBy } | null, instances: [{ instance, startedAt, heartbeatAt, state }],
+  agentsPaused }`. `instances` are the aiagent instances with a heartbeat in the last 90 seconds that are not stopped.
+  `agentsPaused` is true when the latest pause is active (`resumedAt` is null) and every live instance reports state
+  `Paused` (no live instances counts as true). Times are UTC ISO strings. 500 `Unable to read the shutdown state.` on a
   database error.
-- `POST /api/system/shutdown` (login required, no body) records a shutdown request by the logged-in user and returns 201
-  with the shutdown object; 409 `A shutdown is already in progress.` while one is `requested`; 500 `Unable to request a
-  shutdown.` on a database error. The dashboard only writes the request; it never touches Docker.
+- `POST /api/system/shutdown` (login required, no body) records a shutdown request and starts a pause (`system_pause` row) in
+  one transaction and returns 201 with the shutdown object; 409 `Agents are already paused.` while a request is `requested`
+  or a pause is active; 500 `Unable to request a shutdown.` on a database error.
+- `POST /api/system/resume` (login required, no body) ends the active pause (sets `resumed_at`/`resumed_by`) and closes the
+  pending shutdown request (`restarted`) in one transaction, and returns 200 with the pause object; 409 `Agents are not
+  paused.` when no pause is active; 500 `Unable to resume the agents.` on a database error.
 
-**Dashboard UI.** When logged in, the account menu has a **Shut down agents** button (power icon) above *Log out*. It opens a
-confirmation dialog ("Do you want to shut down the system? ...") with *Yes, shut down* and *Cancel*; an error from the server
-(for example the 409 above) is shown inside the dialog. While a shutdown is `requested` the button is disabled (title
-"Shutdown in progress") and every page shows a fixed banner "Shutdown in progress"; once all agents have stopped it reads
-"Shutdown in progress – all agents have stopped. Start the agents again to finish." When the agents are started again
-(`restarted`) a dialog "The system has been restarted." appears once per shutdown; OK stores the id in localStorage key
-`aidashboard.shutdownAcknowledged`. The state is polled every 30 seconds by `ShutdownProvider` (`js/systemShutdown.jsx`).
+A shutdown is intended as a persistent pause: the active pause is the newest `system_pause` row with `resumed_at` NULL. Pause
+and resume serialize on the named lock `aidashboard.system_shutdown.request`, and all timestamps use the database clock. The
+dashboard never touches Docker.
+
+The agent host reads `system_pause`, drains ongoing work and reports `Paused` while keeping the process running.
+Closing the pause resumes agent work.
+
+**Dashboard UI.** When logged in, the account menu has a **Pause agents** button above *Log out*. It opens a confirmation
+dialog with *Yes, pause* and *Cancel*; server errors are shown inside the dialog. While a pause is active, the pause button
+is disabled and **Resume** is available. A fixed banner reads "Draining…" until all live agents report paused, then "Paused".
+A successful resume acknowledges the associated shutdown. For an unacknowledged `restarted` shutdown, a dialog "The system
+has been restarted." appears once; OK stores the id in localStorage key `aidashboard.shutdownAcknowledged`. The state is
+polled every 30 seconds by `ShutdownProvider` (`js/systemShutdown.jsx`).
 
 Manual check: open Rules: every section is collapsed and shows its rule count; expand and collapse one (also with the
 keyboard); logged out it is read-only (no buttons), logged in it is editable; add a rule with an invalid key (error), a duplicate
@@ -749,9 +844,29 @@ The dashboard logs to the console and, via `LogToMySQL(DFLogLevel.INFO)` in `Pro
 created by aiteam-dbmigration. Manual check: start the dashboard against a migrated database and confirm that
 `SELECT * FROM logtable` returns rows (for example the startup line "Connecting to database").
 
+## Logs
+
+The Logs page (left menu, document icon) shows the `logtable` table, 50 rows per page, newest first.
+
+- Filters per column, combined with AND: `id` and level are exact matches, group and message are "contains", and
+  Created From/To are inclusive. Times are compared as stored; there is no timezone conversion.
+- `GET /api/logs`: parameters `page` (integer >= 1, default 1), `pageSize` (default 50, clamped to 1-200), `id`,
+  `loglevel` (integers), `groupname`, `message` (max 1024 characters), `createdFrom`, `createdTo`
+  (`yyyy-MM-ddTHH:mm`, `yyyy-MM-ddTHH:mm:ss` or `yyyy-MM-dd HH:mm:ss`). The response is
+  `{ items: [{ id, created, logLevel, levelName, groupName, message }], total, page, pageSize }`. It returns 400
+  `{ error }` for a non-numeric `page`, `pageSize`, `id` or `loglevel`, `page` below 1, a text filter that is too
+  long, an invalid date, or `createdFrom` later than `createdTo`.
+- `GET /api/logs/levels` returns `[{ value, name }]` for the level dropdown.
+- Both endpoints require a login (401 otherwise).
+- Like Config, the menu entry is hidden when logged out, and logging out while on Logs returns to the dashboard.
+
+Manual check: logged out, there is no Logs icon and `GET /api/logs` returns 401. Logged in, the page shows 50 rows
+and paging works. Each filter narrows the results and combined filters use AND. From later than To shows an error.
+Logging out while on Logs returns to the dashboard. Check the light and dark themes.
+
 ## Usage panel
 
-The "Usage" panel (right column, above Jira issues) polls `GET /api/usage` every minute and shows quota meters
+The "AI Usage" panel (right column, above Jira issues) polls `GET /api/usage` every minute and shows quota meters
 (logic ported from ThorDashboard's "Forbruk" tile):
 
 - **Claude**: 5-hour and weekly window. Tokens come from `agent_runs`. The runner parses Claude's `rate_limit_event`
@@ -769,11 +884,24 @@ passed) and a projection (`~N % by week end` / `~N % by month end`, hidden in th
 5-hour meter also shows the marker (how far through the window the time has passed), but no projection text and no
 pace-based colouring. When the window is estimated rather than measured, the marker may be off by up to an hour.
 
-The panel is collapsible via its header button (`aria-expanded`) and collapsed by default. It auto-expands when any
-meter is >= 80 % (on initial load or a later poll) until the user toggles it; the user's choice then wins until
-reload and is not persisted. When collapsed, a hint in the header shows the highest percent.
+The panel has two views. The compact view is the default (`usage-compact`) and shows one row per meter: label (5h, Week,
+Month), a bar in the provider's orb colour, the percent (`~` prefix for estimates) and `in <time>` to the reset. The bar and
+percent turn amber or red when a threshold is hit. Clicking the compact list or the header button (`aria-expanded`)
+switches to the full detailed view, and clicking the header again returns to compact. The state is not persisted, and
+there is no auto-expand. The colours come from `js/providerColors.js`, which is shared with `ModelOrbs`.
 
-`llm_rate_limits` is created by the `AgentTables` migration in aiteam-dbmigration.
+"↻ Measure now" button (`data-testid="usage-measure"`, right of the title, visible in both views; only shown when logged in): measures on demand instead of waiting for the next run.
+
+- Copilot is fetched live from GitHub, at most once per 30 s.
+- Claude runs a tiny Haiku probe through aiagent → runner, which costs a little quota. The dashboard polls the probe
+  every 2 s for at most 90 s, then reloads the meters. `Claude: busy, try later` means the runner was busy with other
+  work and no probe ran; `Claude: measurement failed` means the probe failed (the error is in the tooltip);
+  `Claude: no answer yet, try later` means it was still pending after 90 s.
+- API: `POST /api/usage/measure` (starts a measurement, returns `claudeProbe`) and
+  `GET /api/usage/measure/{id}` (probe status: `pending`, `running`, `done`, `busy`, `failed`).
+
+`llm_rate_limits` is created by the `AgentTables` migration in aiteam-dbmigration; `llm_probe_requests` is created by
+AgentTables 31.
 
 ### Auto-pause
 
@@ -790,24 +918,10 @@ Bars with basis `none` or unknown percent, and Copilot Unlimited, never trigger 
 
 ## Speech to text
 
-The New task bar has a microphone with a speech-engine dropdown (same as the prompt bar in ThorDashboard; dictated
-text is appended to the description; Cmd/Ctrl+Shift+M starts and stops):
+The New task bar has a microphone that uses the browser's Web Speech API (Chrome/Edge/Safari; no server setup).
+Dictated text is appended to the description; Cmd/Ctrl+Shift+M starts and stops.
 
-- **Web Speech**: the browser's speech recognition (Chrome/Edge/Safari); no server setup.
-- **whisper.cpp**: the browser records 16 kHz mono WAV and posts it to `POST /api/transcribe` (logged in only,
-  max 25 MB); `GET /api/transcribe/status` says whether it is ready.
-  - `Whisper__ServerUrl`: a running `whisper-server`, e.g. on the Docker host:
-    `whisper-server -m models/ggml-small.bin --port 8178` and `WHISPER_SERVER_URL=http://host.docker.internal:8178`
-    for Compose. Recommended in Docker (Metal on the Mac host is much faster).
-  - Without a server URL the local `whisper-cli` is run (`Whisper__Bin`, default `whisper-cli`; `Whisper__Model`,
-    default `models/ggml-small.bin` next to the executable), as in ThorDashboard (`brew install whisper-cpp`).
-  - `Whisper__Language` (default `no`) is used by whisper and mapped to the Web Speech language (`no` → `nb-NO`).
-- **Auto** (default) uses whisper.cpp when it is ready, otherwise Web Speech.
+The recognition language is the team setting `Dashboard.SpeechLanguage` (`nb-NO` or `en-US`, default `nb-NO`), chosen in
+the "Speech" section of the Config page. It falls back to the browser language if it cannot be loaded.
 
-### Global project selection
-
-`js/useProjectSelection.jsx` (`ProjectSelectionProvider`, `useProjectSelection()`) shares the project filter across the
-dashboard. It exposes `projects` (keys from the anonymous `/api/settings/projects`, so it works logged out), `selected`,
-`isSelected`, `toggle`, `setSelected`, `selectAll` and `deselectAll`. The All pill toggles: all on → all off, otherwise → all on. All projects are on by default. The switched-off projects are
-stored in `localStorage` under `aidashboard.projectSelection`; on first use `aidashboard.jiraHiddenProjects` is migrated
-(copied, the old key is left in place). The New task bar's own choice is a separate key, `aidashboard.projectKey`; it is overridden by the global selection when exactly one project is on. The logic lives in `js/projectSelectionStore.js`; run its tests with `npm test`.
+whisper.cpp support was removed (DFAI-696); the `WHISPER_SERVER_URL`, `WHISPER_LANG` and `Whisper__*` environment variables are no longer used and can be removed from deployment `.env` files.

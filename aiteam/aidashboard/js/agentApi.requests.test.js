@@ -38,8 +38,12 @@ const calls = [
   [() => api.saveTeamName("T"), "PUT", "/api/settings/team-name"],
   [() => api.getWaitingAlertMinutes(), "GET", "/api/settings/waiting-alert-minutes"],
   [() => api.saveWaitingAlertMinutes(5), "PUT", "/api/settings/waiting-alert-minutes"],
+  [() => api.getCopilotReviewTimeoutMinutes(), "GET", "/api/settings/copilot-review-timeout-minutes"],
+  [() => api.saveCopilotReviewTimeoutMinutes(0), "PUT", "/api/settings/copilot-review-timeout-minutes"],
   [() => api.getStuckTaskMinutes(), "GET", "/api/settings/stuck-task-minutes"],
   [() => api.saveStuckTaskMinutes(5), "PUT", "/api/settings/stuck-task-minutes"],
+  [() => api.getSpeechLanguage(), "GET", "/api/settings/speech-language"],
+  [() => api.saveSpeechLanguage("en-US"), "PUT", "/api/settings/speech-language"],
   [() => api.getProjects(), "GET", "/api/settings/projects"],
   [() => api.createProject("A", "", "url"), "POST", "/api/settings/projects"],
   [() => api.updateProject(2, "A", "J", "url", true), "PUT", "/api/settings/projects/2"],
@@ -88,6 +92,37 @@ test.each([
   await expect(call()).rejects.toMatchObject({ message: "conflict", status: 409 });
   fetchMock.mockResolvedValueOnce({ ok: false, status: 500, json: async () => { throw new Error("no body"); } });
   await expect(call()).rejects.toMatchObject({ message: "Request failed (500)" });
+});
+
+test("createProject and updateProject send websiteUrl or null", async () => {
+  await api.createProject("A", "", "https://x/r.git", false, "https://example.com");
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).websiteUrl).toBe("https://example.com");
+  await api.updateProject(2, "A", "", "https://x/r.git", false, "");
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).websiteUrl).toBeNull();
+  await api.createProject("A", "", "https://x/r.git");
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).websiteUrl).toBeNull();
+});
+
+test("createProject and updateProject send reviewEnabled (default true)", async () => {
+  await api.createProject("A", "", "https://x/r.git");
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).reviewEnabled).toBe(true);
+  await api.createProject("A", "", "https://x/r.git", false, "", false);
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).reviewEnabled).toBe(false);
+  await api.updateProject(2, "A", "", "https://x/r.git");
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).reviewEnabled).toBe(true);
+  await api.updateProject(2, "A", "", "https://x/r.git", true, "", false);
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).reviewEnabled).toBe(false);
+});
+
+test("createProject and updateProject send subTaskReviewEnabled (default false)", async () => {
+  await api.createProject("A", "", "https://x/r.git");
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).subTaskReviewEnabled).toBe(false);
+  await api.createProject("A", "", "https://x/r.git", false, "", true, true);
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).subTaskReviewEnabled).toBe(true);
+  await api.updateProject(2, "A", "", "https://x/r.git");
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).subTaskReviewEnabled).toBe(false);
+  await api.updateProject(2, "A", "", "https://x/r.git", false, "", true, true);
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).subTaskReviewEnabled).toBe(true);
 });
 
 test("listAgents and listAgentMetrics", async () => {

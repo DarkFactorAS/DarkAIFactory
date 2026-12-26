@@ -35,7 +35,19 @@ beforeEach(() => {
   api.importJiraIssue.mockResolvedValue({});
   api.connectJiraIssue.mockResolvedValue({});
 });
+const originalMatchMedia = window.matchMedia;
+function mockMatchMedia(matches) {
+  const listeners = new Set();
+  const mql = {
+    matches,
+    addEventListener: vi.fn((type, fn) => listeners.add(fn)),
+    removeEventListener: vi.fn((type, fn) => listeners.delete(fn)),
+  };
+  window.matchMedia = vi.fn(() => mql);
+  return { mql, listeners };
+}
 afterEach(() => {
+  window.matchMedia = originalMatchMedia;
   cleanup();
   vi.clearAllMocks();
 });
@@ -131,4 +143,52 @@ test("useJiraBaseUrl loads once and resets after failure", async () => {
   const third = renderHook(() => useJiraBaseUrl());
   await waitFor(() => expect(third.result.current).toBe("http://j"));
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+test("DFAI-692 narrow screen locks the panel collapsed even when saved expanded", () => {
+  mockMatchMedia(true);
+  render(<JiraIssuesPanel tasksVersion={0} />);
+  const toggle = screen.getByTestId("jira-issues-toggle");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(toggle.disabled).toBe(true);
+  expect(toggle.getAttribute("title")).toBe("Expand on a wider screen");
+  expect(screen.getByTestId("jira-issues-body").hidden).toBe(true);
+});
+
+test("DFAI-692 narrow screen click does nothing and never writes storage", () => {
+  mockMatchMedia(true);
+  render(<JiraIssuesPanel tasksVersion={0} />);
+  fireEvent.click(screen.getByTestId("jira-issues-toggle"));
+  expect(screen.getByTestId("jira-issues-toggle").getAttribute("aria-expanded")).toBe("false");
+  expect(screen.getByTestId("jira-issues-body").hidden).toBe(true);
+  expect(window.localStorage.getItem(JIRA_PANEL_COLLAPSED_STORAGE_KEY)).toBe("false");
+  cleanup();
+  window.localStorage.clear();
+  render(<JiraIssuesPanel tasksVersion={0} />);
+  fireEvent.click(screen.getByTestId("jira-issues-toggle"));
+  expect(window.localStorage.getItem(JIRA_PANEL_COLLAPSED_STORAGE_KEY)).toBeNull();
+});
+
+test("DFAI-692 wide screen expands and collapses and writes storage", () => {
+  mockMatchMedia(false);
+  window.localStorage.clear();
+  render(<JiraIssuesPanel tasksVersion={0} />);
+  const toggle = screen.getByTestId("jira-issues-toggle");
+  expect(toggle.disabled).toBe(false);
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByTestId("jira-issues-body").hidden).toBe(false);
+  expect(window.localStorage.getItem(JIRA_PANEL_COLLAPSED_STORAGE_KEY)).toBe("false");
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(window.localStorage.getItem(JIRA_PANEL_COLLAPSED_STORAGE_KEY)).toBe("true");
+});
+
+test("DFAI-692 going from narrow to wide shows the saved expanded state", () => {
+  const { listeners } = mockMatchMedia(true);
+  render(<JiraIssuesPanel tasksVersion={0} />);
+  expect(screen.getByTestId("jira-issues-toggle").getAttribute("aria-expanded")).toBe("false");
+  act(() => listeners.forEach((fn) => fn({ matches: false })));
+  expect(screen.getByTestId("jira-issues-toggle").getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByTestId("jira-issues-body").hidden).toBe(false);
 });

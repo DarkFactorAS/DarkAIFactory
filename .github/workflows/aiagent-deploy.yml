@@ -9,7 +9,7 @@ name: AiAgent - Deploy
 #
 # Database migrations are deployed separately by aiteam-dbmigration-deploy.yml. Run it
 # first when the schema changes. The orchestrator config is deployed separately by
-# aiagent-deploy-config.yml; run it before the first deploy and when the templates change.
+# aiteam-deploy-config.yml; run it before the first deploy and when the templates change.
 #
 # One-time server setup per environment: log the runner in to Claude Code, storing the
 # login in the aiteam_aiagent_claude_config_<environment> volume (see "Log in to Claude
@@ -96,6 +96,7 @@ jobs:
             echo "orchestrator_image=$PREFIX-image:$GITHUB_SHA"
             echo "runner_image=$PREFIX-runner-image:$GITHUB_SHA"
             echo "prefix=$PREFIX"
+            echo "version=${GITHUB_SHA::7}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Checkout repository
@@ -125,6 +126,8 @@ jobs:
           secrets: |
             nuget_username=${{ secrets.NUGET_USERNAME || vars.NUGET_USERNAME }}
             nuget_token=${{ secrets.NUGET_TOKEN }}
+          build-args: APP_VERSION=${{ steps.names.outputs.version }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=aiagent
           cache-to: type=gha,mode=max,scope=aiagent
 
@@ -141,6 +144,8 @@ jobs:
           secrets: |
             nuget_username=${{ secrets.NUGET_USERNAME || vars.NUGET_USERNAME }}
             nuget_token=${{ secrets.NUGET_TOKEN }}
+          build-args: APP_VERSION=${{ steps.names.outputs.version }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=aiagent
           cache-to: type=gha,mode=max,scope=aiagent
 
@@ -161,7 +166,7 @@ jobs:
       CONFIG_SERVER_PATH: ${{ vars.CONFIG_SERVER_PATH }}
       CONFIG_APP_NAME: ${{ needs.build-images.outputs.environment == 'staging' && 'AIAgent.Staging' || 'AIAgent.Production' }}
       AIAGENT_INSTANCES: ${{ vars.AIAGENT_INSTANCES || '3' }}
-      AIAGENT_AGENTS_PER_INSTANCE: ${{ vars.AIAGENT_AGENTS_PER_INSTANCE }}
+      AIAGENT_AGENTS_PER_INSTANCE: ${{ vars.AIAGENT_AGENTS_PER_INSTANCE || '3' }}
       AIAGENT_RUNNER_MAX_JOBS: ${{ vars.AIAGENT_RUNNER_MAX_JOBS || '3' }}
       AIAGENT_AGENT_CODE_PATHS: ${{ vars.AIAGENT_AGENT_CODE_PATHS }}
       NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
@@ -178,7 +183,7 @@ jobs:
           fi
           CONFIG_FILE="$CONFIG_PATH/appsettings.$DEPLOY_ENVIRONMENT.json"
           if [ ! -f "$CONFIG_FILE" ]; then
-            echo "$CONFIG_FILE does not exist. Run aiagent-deploy-config.yml for $DEPLOY_ENVIRONMENT first."
+            echo "$CONFIG_FILE does not exist. Run aiteam-deploy-config.yml for $DEPLOY_ENVIRONMENT first."
             exit 1
           fi
           if [ -z "$ORCHESTRATOR_IMAGE" ] || [ -z "$RUNNER_IMAGE" ]; then
@@ -259,7 +264,7 @@ jobs:
             --network-alias aiagent-runner \
             --label "darkfactor.aiagent.environment=$DEPLOY_ENVIRONMENT" \
             --label darkfactor.aiagent.role=runner \
-            --restart on-failure \
+            --restart unless-stopped \
             --init \
             --cap-drop ALL \
             --security-opt no-new-privileges:true \
@@ -312,7 +317,7 @@ jobs:
               --network "aiagent-$DEPLOY_ENVIRONMENT" \
               --label "darkfactor.aiagent.environment=$DEPLOY_ENVIRONMENT" \
               --label darkfactor.aiagent.role=orchestrator \
-              --restart on-failure \
+              --restart unless-stopped \
               --init \
               --cap-drop ALL \
               --security-opt no-new-privileges:true \
@@ -329,12 +334,18 @@ jobs:
               "$ORCHESTRATOR_IMAGE"
           done
 
-      - name: Verify orchestrators are running
+      - name: Verify runner and orchestrators are running
         run: |
+          # unless-stopped has no retry cap, so a crash loop never gives up. A non-zero
+          # RestartCount right after the start is how this step catches one. The runner is
+          # included because it could have started crash looping after its health check.
           sleep 15
           FAILED=0
+          NAMES="aiagent-runner-$DEPLOY_ENVIRONMENT"
           for INDEX in $(seq 1 "$AIAGENT_INSTANCES"); do
-            NAME="aiagent-$DEPLOY_ENVIRONMENT-$INDEX"
+            NAMES="$NAMES aiagent-$DEPLOY_ENVIRONMENT-$INDEX"
+          done
+          for NAME in $NAMES; do
             RUNNING=$(docker inspect --format '{{.State.Running}}' "$NAME")
             RESTARTS=$(docker inspect --format '{{.RestartCount}}' "$NAME")
             if [ "$RUNNING" != "true" ] || [ "$RESTARTS" != "0" ]; then
