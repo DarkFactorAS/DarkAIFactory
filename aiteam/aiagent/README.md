@@ -188,6 +188,9 @@ cycle and project (at most 25 tasks):
 - A task whose title, description, flags or step changed (hash in `jira_synced_hash`) is updated, and moved to the
   `jira_status` of its flow step when that is set.
 - New task comments are posted as Jira comments (`author: text`).
+- A Jira 4xx rejection (except 429) is logged once with Jira's error details, and the task is skipped until it
+  changes or the agent restarts (the memory is in-process only). Other failures (5xx, 429, network) are retried every
+  cycle. For team-managed Jira projects, set `Jira.JiraSubtaskIssueType` to `Subtask`.
 
 ### Pull request state (`agent_pull_requests.state`, DFAI-269)
 

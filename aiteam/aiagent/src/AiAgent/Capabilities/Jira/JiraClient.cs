@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace AiAgent.Capabilities.Jira;
 
@@ -59,9 +60,9 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
             {
                 ["name"] = parentJiraKey is null ? _configuration.TaskIssueType : _configuration.SubtaskIssueType
             },
-            ["summary"] = title,
-            ["description"] = CreateAdfDocument(description),
-            ["labels"] = new JsonArray(labels.Select(label => (JsonNode)JsonValue.Create(label)!).ToArray())
+            ["summary"] = SanitizeSummary(title),
+            ["description"] = CreateAdfDocument(TruncateDescription(description)),
+            ["labels"] = new JsonArray(SanitizeLabels(labels).Select(label => (JsonNode)JsonValue.Create(label)!).ToArray())
         };
         if (parentJiraKey is not null)
         {
@@ -70,7 +71,7 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
 
         using var response = await _httpClient.PostAsJsonAsync(
             "/rest/api/3/issue", new JsonObject { ["fields"] = fields }, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(response, "create", projectKey, cancellationToken);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
         return document.RootElement.TryGetProperty("key", out var key) &&
@@ -87,21 +88,21 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
         {
             ["fields"] = new JsonObject
             {
-                ["summary"] = title,
-                ["description"] = CreateAdfDocument(description),
-                ["labels"] = new JsonArray(labels.Select(label => (JsonNode)JsonValue.Create(label)!).ToArray())
+                ["summary"] = SanitizeSummary(title),
+                ["description"] = CreateAdfDocument(TruncateDescription(description)),
+                ["labels"] = new JsonArray(SanitizeLabels(labels).Select(label => (JsonNode)JsonValue.Create(label)!).ToArray())
             }
         };
         using var response = await _httpClient.PutAsJsonAsync(
             $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}", body, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(response, "update", issueKey, cancellationToken);
     }
 
     public async Task<IReadOnlyList<string>> GetLabelsAsync(string issueKey, CancellationToken cancellationToken)
     {
         using var response = await _httpClient.GetAsync(
             $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}?fields=labels", cancellationToken);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(response, "getLabels", issueKey, cancellationToken);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
         if (!document.RootElement.TryGetProperty("fields", out var fields) ||
@@ -136,7 +137,7 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
             $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}/comment",
             body,
             cancellationToken);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(response, "comment", issueKey, cancellationToken);
     }
 
     public async Task TransitionToAsync(string issueKey, string statusName, CancellationToken cancellationToken)
@@ -147,7 +148,7 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
         var available = new List<string>();
         using (var response = await _httpClient.GetAsync(path, cancellationToken))
         {
-            response.EnsureSuccessStatusCode();
+            await EnsureSuccessAsync(response, "transition", issueKey, cancellationToken);
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
             if (document.RootElement.TryGetProperty("transitions", out var transitions))
@@ -188,7 +189,7 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
 
         var body = new { transition = new { id = transitionId } };
         using var transitionResponse = await _httpClient.PostAsJsonAsync(path, body, cancellationToken);
-        transitionResponse.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(transitionResponse, "transition", issueKey, cancellationToken);
     }
 
     public void Dispose() => _httpClient.Dispose();
@@ -197,7 +198,7 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
     {
         using var response = await _httpClient.GetAsync(
             $"/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}?fields=status", cancellationToken);
-        response.EnsureSuccessStatusCode();
+        await EnsureSuccessAsync(response, "getStatus", issueKey, cancellationToken);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
         return document.RootElement.TryGetProperty("fields", out var fields) &&
@@ -206,12 +207,123 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
             : string.Empty;
     }
 
+    private const int MaxDetailsLength = 1024;
+
+    /// <summary>
+    /// Returns when the response succeeded; otherwise throws a <see cref="JiraRequestException"/> whose message contains
+    /// Jira's own explanation (<c>errorMessages</c> and <c>errors</c>, or the raw body), redacted and cut to 1024 characters.
+    /// </summary>
+    private static async Task EnsureSuccessAsync(
+        HttpResponseMessage response, string operation, string key, CancellationToken cancellationToken)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        string body;
+        try
+        {
+            body = await response.Content.ReadAsStringAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            body = string.Empty;
+        }
+
+        // Redact first so a secret straddling the length limit is replaced in full before truncation.
+        var details = LogRedactor.Redact(ExtractJiraMessages(body) ?? CollapseWhitespace(body));
+        if (details.Length > MaxDetailsLength)
+        {
+            details = details[..MaxDetailsLength] + "…";
+        }
+
+        throw new JiraRequestException(operation, key, response.StatusCode, details);
+    }
+
+    private static string? ExtractJiraMessages(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            var parts = new List<string>();
+            if (root.TryGetProperty("errorMessages", out var messages) && messages.ValueKind == JsonValueKind.Array)
+            {
+                parts.AddRange(messages.EnumerateArray()
+                    .Where(message => message.ValueKind == JsonValueKind.String)
+                    .Select(message => message.GetString()!));
+            }
+
+            if (root.TryGetProperty("errors", out var errors) && errors.ValueKind == JsonValueKind.Object)
+            {
+                parts.AddRange(errors.EnumerateObject()
+                    .Where(error => error.Value.ValueKind == JsonValueKind.String)
+                    .Select(error => $"{error.Name}: {error.Value.GetString()}"));
+            }
+
+            return parts.Count == 0 ? null : string.Join("; ", parts);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string CollapseWhitespace(string text) =>
+        string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
     private static string ReadString(JsonElement parent, string propertyName) =>
         parent.ValueKind == JsonValueKind.Object &&
         parent.TryGetProperty(propertyName, out var value) &&
         value.ValueKind == JsonValueKind.String
             ? value.GetString() ?? string.Empty
             : string.Empty;
+
+    private const int MaxSummaryLength = 255;
+    private const int MaxLabelLength = 255;
+    private const int MaxDescriptionLength = 32000;
+    private const string TruncationMarker = "\n\n…(truncated)";
+
+    internal static IReadOnlyList<string> SanitizeLabels(IEnumerable<string> labels)
+    {
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var label in labels)
+        {
+            var cleaned = Regex.Replace((label ?? string.Empty).Trim(), @"\s+", "-");
+            if (cleaned.Length > MaxLabelLength)
+            {
+                cleaned = cleaned[..MaxLabelLength];
+            }
+
+            if (cleaned.Length > 0 && seen.Add(cleaned))
+            {
+                result.Add(cleaned);
+            }
+        }
+
+        return result;
+    }
+
+    internal static string SanitizeSummary(string title)
+    {
+        var cleaned = title.Replace("\r\n", " ", StringComparison.Ordinal)
+            .Replace("\r", " ", StringComparison.Ordinal)
+            .Replace("\n", " ", StringComparison.Ordinal)
+            .Trim();
+        return cleaned.Length > MaxSummaryLength ? cleaned[..MaxSummaryLength] : cleaned;
+    }
+
+    internal static string TruncateDescription(string description) =>
+        description.Length <= MaxDescriptionLength
+            ? description
+            : description[..(MaxDescriptionLength - TruncationMarker.Length)] + TruncationMarker;
 
     internal static JsonObject CreateAdfDocument(string text)
     {
