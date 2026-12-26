@@ -370,6 +370,7 @@ Dashboard columns (DFAI-263): on `xl` screens the grid is `minmax(20rem,1fr) 2fr
 A full-width bar under the header (`data-testid="view-settings-bar"`, `js/ViewSettingsBar.jsx`) lets each user show or hide dashboard sections. It is only on the main dashboard, not on side-menu pages or the login page.
 
 - **Toggles:** nine icon toggles (`view-toggle-{id}`), each with `aria-pressed` and a `Hide X` / `Show X` label: Filters, Agents, Backlog, Templates, Jira issues, Model orbs, AI usage, Completed tasks and Project websites. The **Show all** button (`view-show-all`) makes every section visible again.
+- **Tooltips (DFAI-786):** each toggle shows a themed tooltip (`view-tooltip-{id}`, `role="tooltip"`) on hover and keyboard focus. Its text is the current action (`Hide X` / `Show X`) and follows the toggle state. The native `title` was removed so only one tooltip shows.
 - **Always visible:** the AI tasks list and the New task bar cannot be hidden.
 - **Storage:** the state is stored per browser in `localStorage` under `aidashboard.viewSettings` as JSON and is never sent to the server. All sections are visible by default; invalid JSON or invalid values fall back to visible (`js/viewSettings.js`, `js/useViewSettings.js`).
 - **Backlog:** hiding Backlog also hides the backlog cards. They are not moved to the centre list.
@@ -377,7 +378,7 @@ A full-width bar under the header (`data-testid="view-settings-bar"`, `js/ViewSe
 - **Filters and Agents:** hidden Filters stay in effect. The Filters chevron and the Agents Full/Medium/Small/None selector are unchanged.
 - **Columns:** when all sections of the left or right column are hidden, that column is left out. On `xl` screens the grid becomes `2fr` plus the remaining side column, or a single column, so Tasks takes the space.
 
-Manual check: toggle each section off and on, reload to confirm the choice persists, and hide the whole right or left column to see Tasks widen. Hide Backlog and confirm its cards do not appear in the centre. Open a side-menu page (no bar). Check the light and dark themes.
+Manual check: toggle each section off and on, reload to confirm the choice persists, and hide the whole right or left column to see Tasks widen. Hide Backlog and confirm its cards do not appear in the centre. Open a side-menu page (no bar). Check the light and dark themes, and hover and Tab through every icon to see the tooltip in both themes.
 
 
 Agent projects (DFAI-595): agents carry `allProjects` in `GET /api/agents` and `/api/agents/{id}` and in `POST`/`PUT /api/agents` bodies (omitted means false). When it is true, `projects` lists all `manager_projects` keys (resolved, sorted) and any `projects` in the request are ignored; on save the agent's `agent_projects` rows are replaced with a snapshot of all current `manager_projects` keys. The aiagent runtime supports the flag: `AgentRepository.GetProjectKeys` returns the union of the agent's `agent_projects` rows and, when `all_projects` is true, every `manager_projects` key, so projects added later are picked up on the next poll without re-saving the agent.

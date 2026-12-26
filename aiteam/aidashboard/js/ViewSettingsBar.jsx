@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { VIEW_SECTIONS } from "./viewSettings.js";
 
 const ICON_PROPS = {
@@ -63,7 +64,11 @@ const ICONS = {
 
 const BUTTON_CLASS = "rounded p-1.5 hover:bg-slate-200 dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-400";
 
+const TOOLTIP_CLASS =
+  "pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1 z-30 hidden w-max whitespace-nowrap rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800 shadow group-hover:block group-focus-within:block dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100";
+
 export default function ViewSettingsBar({ visibility, onToggle, onShowAll }) {
+  const baseId = useId();
   const allVisible = VIEW_SECTIONS.every(({ id }) => visibility[id]);
   return (
     <div
@@ -76,18 +81,22 @@ export default function ViewSettingsBar({ visibility, onToggle, onShowAll }) {
         const visible = !!visibility[id];
         const text = `${visible ? "Hide" : "Show"} ${label}`;
         return (
-          <button
-            key={id}
-            type="button"
-            data-testid={`view-toggle-${id}`}
-            aria-pressed={visible}
-            aria-label={text}
-            title={text}
-            onClick={() => onToggle(id)}
-            className={`${BUTTON_CLASS} ${visible ? "text-slate-700 dark:text-slate-200" : "opacity-40 text-slate-400 dark:text-slate-500"}`}
-          >
-            <svg {...ICON_PROPS}>{ICONS[id]}</svg>
-          </button>
+          <span key={id} className="group relative inline-flex">
+            <button
+              type="button"
+              data-testid={`view-toggle-${id}`}
+              aria-pressed={visible}
+              aria-label={text}
+              aria-describedby={`${baseId}-${id}`}
+              onClick={() => onToggle(id)}
+              className={`${BUTTON_CLASS} ${visible ? "text-slate-700 dark:text-slate-200" : "opacity-40 text-slate-400 dark:text-slate-500"}`}
+            >
+              <svg {...ICON_PROPS}>{ICONS[id]}</svg>
+            </button>
+            <span role="tooltip" id={`${baseId}-${id}`} data-testid={`view-tooltip-${id}`} className={TOOLTIP_CLASS}>
+              {text}
+            </span>
+          </span>
         );
       })}
       <button
