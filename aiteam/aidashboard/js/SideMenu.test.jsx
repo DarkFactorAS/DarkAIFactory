@@ -65,3 +65,31 @@ it("theme button is the last button in the nav", () => {
   const buttons = screen.getAllByRole("button");
   expect(buttons[buttons.length - 1]).toBe(screen.getByTestId("theme-cycle-button"));
 });
+
+it.each([["alice"], [null]])("view settings toggle sits directly before the account item (user %s)", (username) => {
+  auth.username = username;
+  setup({ viewSettingsVisible: true, onToggleViewSettings: () => {} });
+  const toggle = screen.getByTestId("view-settings-menu-toggle");
+  const account = screen.getByTestId("account-button");
+  expect(toggle.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(toggle.nextElementSibling.contains(account)).toBe(true);
+});
+
+it("view settings toggle calls the handler and reflects state", () => {
+  const onToggleViewSettings = vi.fn();
+  const { rerender } = setup({ viewSettingsVisible: true, onToggleViewSettings });
+  const toggle = screen.getByTestId("view-settings-menu-toggle");
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  expect(toggle.getAttribute("aria-label")).toBe("Hide view settings");
+  fireEvent.click(toggle);
+  expect(onToggleViewSettings).toHaveBeenCalledTimes(1);
+  rerender(<SideMenu activePage={null} onSelect={() => {}} viewSettingsVisible={false} onToggleViewSettings={onToggleViewSettings} />);
+  const off = screen.getByTestId("view-settings-menu-toggle");
+  expect(off.getAttribute("aria-pressed")).toBe("false");
+  expect(off.getAttribute("aria-label")).toBe("Show view settings");
+});
+
+it("renders no view settings toggle without a handler", () => {
+  setup();
+  expect(screen.queryByTestId("view-settings-menu-toggle")).toBeNull();
+});

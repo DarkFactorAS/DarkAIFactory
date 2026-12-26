@@ -22,6 +22,14 @@ function Svg({ children }) {
   );
 }
 
+function SlidersIcon() {
+  return (
+    <Svg>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M8 14v6" />
+    </Svg>
+  );
+}
+
 function LogsIcon() {
   return (
     <Svg>
@@ -144,7 +152,7 @@ export const MENU_ITEMS = [
 
 // Left navigation. Expanded shows icon + text, collapsed shows icons only. Below the lg
 // breakpoint it is always collapsed so it does not squeeze the dashboard grid.
-export default function SideMenu({ activePage, onSelect, navRef, theme, onThemeChange }) {
+export default function SideMenu({ activePage, onSelect, navRef, theme, onThemeChange, viewSettingsVisible, onToggleViewSettings }) {
   const [expanded, setExpanded] = useState(readStoredExpanded);
   const { canEdit } = useAuth();
 
@@ -187,6 +195,21 @@ export default function SideMenu({ activePage, onSelect, navRef, theme, onThemeC
           <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
         </svg>
       </button>
+      {/* Only render when the caller wires it up; otherwise it would be a dead button. */}
+      {typeof onToggleViewSettings === "function" && (
+        <button
+          type="button"
+          data-testid="view-settings-menu-toggle"
+          aria-pressed={!!viewSettingsVisible}
+          aria-label={viewSettingsVisible ? "Hide view settings" : "Show view settings"}
+          title={viewSettingsVisible ? "Hide view settings" : "Show view settings"}
+          onClick={onToggleViewSettings}
+          className={`${itemClass(false)} mb-1`}
+        >
+          <SlidersIcon />
+          <span className={labelClass}>View settings</span>
+        </button>
+      )}
       <div className="mb-1">
         <AccountMenu expanded={expanded} />
       </div>
