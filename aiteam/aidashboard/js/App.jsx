@@ -55,7 +55,12 @@ import UsagePanel from "./UsagePanel.jsx";
 import ViewSettingsBar from "./ViewSettingsBar.jsx";
 import useViewSettings from "./useViewSettings.js";
 import useViewSettingsBarVisible from "./useViewSettingsBarVisible.js";
-import { gridColumnsFor, hasVisibleLeft, hasVisibleRight } from "./viewSettings.js";
+import { gridColumnsFor, hasVisibleLeft, hasVisibleRight, isWidgetVisible } from "./viewSettings.js";
+import useWidgetLayout from "./useWidgetLayout.js";
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, pointerWithin, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import SortableWidget, { DroppableColumn } from "./SortableWidget.jsx";
+import { moveWidget } from "./widgetLayout.js";
 import SideMenu from "./SideMenu.jsx";
 import LogsPage from "./LogsPage.jsx";
 import CollapsibleSection from "./CollapsibleSection.jsx";
@@ -471,6 +476,105 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const navRef = useRef(null);
   const [activePage, setActivePage] = useState(null);
   const { visibility, toggle: toggleView, showAll: showAllViews } = useViewSettings();
+  const { layout, setLayout, reset: resetWidgetLayout } = useWidgetLayout();
+  const [dragging, setDragging] = useState(false);
+  const dndSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  // Prefer widget targets; use the column droppable only when the column has no widget to drop on.
+  const widgetCollision = (args) => {
+    const isColumn = (c) => String(c.id).startsWith("column-");
+    const columns = args.droppableContainers.filter(isColumn);
+    const widgets = args.droppableContainers.filter((c) => !isColumn(c) && c.id !== args.active.id);
+    const columnHit = pointerWithin({ ...args, droppableContainers: columns })[0] ?? closestCenter({ ...args, droppableContainers: columns })[0];
+    if (!columnHit) return closestCenter(args);
+    const name = String(columnHit.id).slice("column-".length);
+    const inColumn = widgets.filter((c) => (c.data?.current?.sortable?.containerId ?? (layout[name]?.includes(String(c.id)) ? name : null)) === name);
+    const hits = inColumn.length > 0 ? closestCenter({ ...args, droppableContainers: inColumn }) : [];
+    return hits.length > 0 ? hits : [columnHit];
+  };
+  const handleWidgetDragEnd = ({ active, over }) => {
+    setDragging(false);
+    if (!over) return;
+    const overId = String(over.id);
+    const columnMatch = /^column-(left|right)$/.exec(overId);
+    const column = columnMatch ? columnMatch[1] : over.data?.current?.sortable?.containerId ?? (layout.left.includes(overId) ? "left" : "right");
+    setLayout(moveWidget(layout, active.id, columnMatch ? null : overId, column));
+  };
+  const orbsAvailable = visibility.orbs && Array.isArray(disabledProviders.data) && PROVIDERS.some((p) => !disabledProviders.data.map((d) => String(d).trim().toLowerCase()).includes(p.toLowerCase()));
+  // Whether a widget actually renders something (mirrors the checks in renderWidget).
+  const widgetShown = (id) => {
+    if (id === "orbs") return Boolean(orbsAvailable);
+    if (id === "backlog") return selected.length > 0 && isWidgetVisible(visibility, "backlog");
+    return isWidgetVisible(visibility, id);
+  };
+  const renderWidget = (id, { isLastInColumn }) => {
+    switch (id) {
+      case "filters":
+        return visibility.filters && <FiltersSection
+          sortMode={sortMode}
+          setSortMode={setSortMode}
+          detailLevel={detailLevel}
+          setDetailLevel={setDetailLevel}
+        />;
+      case "agents":
+        return visibility.agents && <AgentSlots
+          agents={visibleAgents}
+          nowMs={agentState.nowMs}
+          error={agentState.error}
+        />;
+      case "backlog":
+        return (
+          <>
+            {/* DFAI-654: the Backlog heading is always shown while a project is selected; the cards are portalled into backlog-host by ActiveAiTasksPanel (it owns the task data and actions). */}
+            {selected.length > 0 && visibility.backlog && (
+              <section data-testid="backlog-panel" aria-labelledby="backlog-heading" className="flex flex-col gap-3">
+                <h2 id="backlog-heading" className="text-sm font-semibold">Backlog</h2>
+                {visibility.templates && <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />}
+                <div ref={setBacklogHost} data-testid="backlog-host" className="contents" />
+              </section>
+            )}
+            {selected.length > 0 && !visibility.backlog && visibility.templates && (
+              <div data-testid="templates-panel">
+                <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />
+              </div>
+            )}
+          </>
+        );
+      case "jira":
+        // DFAI-686: Jira issues sit below the Backlog and above the model orbs by default.
+        return visibility.jira && <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion(bumpVersion)} />;
+      case "orbs":
+        // DFAI-676: model orbs stick to the bottom of the window (desktop only) when last in their column. Fail closed: no orbs until the disabled-provider list is known.
+        return orbsAvailable && (
+          <div data-testid="model-orbs-dock" className={isLastInColumn ? "hidden xl:block sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950" : "hidden xl:block"}>
+            <ModelOrbs disabledProviders={disabledProviders.data} agents={agentState.agents} nowMs={agentState.nowMs} theme={resolvedTheme} orbSize={80} />
+          </div>
+        );
+      case "usage":
+        return visibility.usage && <UsagePanel />;
+      case "completed":
+        return visibility.completed && <CompletedTasks />;
+      case "projectLinks":
+        return visibility.projectLinks && <ProjectLinks />;
+      default:
+        return null;
+    }
+  };
+  const renderColumn = (ids) => {
+    const shown = ids.filter(widgetShown);
+    return shown.map((id, index) => {
+      const isLastInColumn = index === shown.length - 1;
+      // The orbs dock sticks to the window bottom only when last in its column (desktop only).
+      const className = id === "orbs" ? (isLastInColumn ? "hidden xl:flex sticky bottom-0 z-10 mt-auto" : "hidden xl:flex") : "";
+      return (
+        <SortableWidget key={id} id={id} className={className}>
+          {renderWidget(id, { isLastInColumn })}
+        </SortableWidget>
+      );
+    });
+  };
   const { visible: viewSettingsBarVisible, toggle: toggleViewSettingsBar } = useViewSettingsBarVisible();
   useEffect(() => {
     if (activePage !== "config") return undefined;
@@ -545,7 +649,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
     <>
     <ShutdownStatus />
     <div className="flex h-screen overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      <SideMenu activePage={activePage} onSelect={setActivePage} navRef={navRef} theme={theme} onThemeChange={setTheme} viewSettingsVisible={viewSettingsBarVisible} onToggleViewSettings={toggleViewSettingsBar} />
+      <SideMenu activePage={activePage} onSelect={setActivePage} navRef={navRef} theme={theme} onThemeChange={setTheme} viewSettingsVisible={viewSettingsBarVisible} onToggleViewSettings={toggleViewSettingsBar} onResetLayout={resetWidgetLayout} />
       <div className="flex min-w-0 flex-1 flex-col">
       <header ref={headerRef} className="shrink-0 bg-white text-slate-900 border-b border-slate-200 dark:bg-slate-900 dark:text-white dark:border-slate-900 px-6 py-4 shadow lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4">
         <div className="mb-2 flex justify-center lg:mb-0 lg:justify-start">
@@ -619,58 +723,37 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           )}
         </main>
       ) : (
-      <main ref={mainRef} className={"grid min-h-full grid-cols-1 gap-6 p-6 " + gridColumnsFor(visibility)}>
-        {hasVisibleLeft(visibility) && (
-        <div data-testid="left-column" className="flex min-w-0 flex-col gap-6">
-          {visibility.filters && <FiltersSection
-            sortMode={sortMode}
-            setSortMode={setSortMode}
-            detailLevel={detailLevel}
-            setDetailLevel={setDetailLevel}
-          />}
-          {visibility.agents && <AgentSlots
-            agents={visibleAgents}
-            nowMs={agentState.nowMs}
-            error={agentState.error}
-          />}
-          {/* DFAI-654: the Backlog heading is always shown while a project is selected; the cards are portalled into backlog-host by ActiveAiTasksPanel (it owns the task data and actions). */}
-          {selected.length > 0 && visibility.backlog && (
-            <section data-testid="backlog-panel" aria-labelledby="backlog-heading" className="flex flex-col gap-3">
-              <h2 id="backlog-heading" className="text-sm font-semibold">Backlog</h2>
-              {visibility.templates && <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />}
-              <div ref={setBacklogHost} data-testid="backlog-host" className="contents" />
-            </section>
-          )}
-          {selected.length > 0 && !visibility.backlog && visibility.templates && (
-            <div data-testid="templates-panel">
-              <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />
-            </div>
-          )}
-          {/* DFAI-686: Jira issues sit below the Backlog and above the model orbs. */}
-          {visibility.jira && <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion(bumpVersion)} />}
-          {/* DFAI-676: model orbs sit below the Backlog and stick to the bottom of the window (desktop only). Fail closed: no orbs until the disabled-provider list is known. */}
-          {visibility.orbs && Array.isArray(disabledProviders.data) && PROVIDERS.some((p) => !disabledProviders.data.map((d) => String(d).trim().toLowerCase()).includes(p.toLowerCase())) && (
-            <div data-testid="model-orbs-dock" className="hidden xl:block sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950">
-              <ModelOrbs disabledProviders={disabledProviders.data} agents={agentState.agents} nowMs={agentState.nowMs} theme={resolvedTheme} orbSize={80} />
-            </div>
-          )}
-        </div>
+      <DndContext
+        sensors={dndSensors}
+        collisionDetection={widgetCollision}
+        onDragStart={() => setDragging(true)}
+        onDragCancel={() => setDragging(false)}
+        onDragEnd={handleWidgetDragEnd}
+      >
+      <main ref={mainRef} className={"grid min-h-full grid-cols-1 gap-6 p-6 " + (dragging ? "xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]" : gridColumnsFor(visibility, layout))}>
+        {(dragging || hasVisibleLeft(visibility, layout)) && (
+        <DroppableColumn column="left" testId="left-column">
+          <SortableContext id="left" items={layout.left.filter(widgetShown)} strategy={verticalListSortingStrategy}>
+            {renderColumn(layout.left)}
+          </SortableContext>
+        </DroppableColumn>
         )}
-        {/* Middle column: the New task bar sticks to the bottom of the window while this column scrolls. */}
+        {/* Middle column: locked; the New task bar sticks to the bottom of the window while this column scrolls. */}
         <div data-testid="middle-column" className="flex min-w-0 flex-col gap-6">
           <ActiveAiTasksPanel labelsVersion={labelsVersion} tasksVersion={tasksVersion} agentState={agentState} detailLevel={detailLevel} sortMode={sortMode} backlogHost={backlogHost} />
           <div className="sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950">
             <NewTaskBar onCreated={() => setTasksVersion(bumpVersion)} />
           </div>
         </div>
-        {hasVisibleRight(visibility) && (
-        <div data-testid="right-column" className="space-y-6">
-          {visibility.usage && <UsagePanel />}
-          {visibility.completed && <CompletedTasks />}
-          {visibility.projectLinks && <ProjectLinks />}
-        </div>
+        {(dragging || hasVisibleRight(visibility, layout)) && (
+        <DroppableColumn column="right" testId="right-column">
+          <SortableContext id="right" items={layout.right.filter(widgetShown)} strategy={verticalListSortingStrategy}>
+            {renderColumn(layout.right)}
+          </SortableContext>
+        </DroppableColumn>
         )}
       </main>
+      </DndContext>
       )}
       </ErrorBoundary>
       </div>

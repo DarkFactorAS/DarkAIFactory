@@ -30,6 +30,14 @@ function SlidersIcon() {
   );
 }
 
+function ResetIcon() {
+  return (
+    <Svg>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v6h6M20 20v-6h-6M5.6 15a8 8 0 0 0 13.3 2.6L20 14M18.4 9A8 8 0 0 0 5.1 6.4L4 10" />
+    </Svg>
+  );
+}
+
 function LogsIcon() {
   return (
     <Svg>
@@ -152,7 +160,7 @@ export const MENU_ITEMS = [
 
 // Left navigation. Expanded shows icon + text, collapsed shows icons only. Below the lg
 // breakpoint it is always collapsed so it does not squeeze the dashboard grid.
-export default function SideMenu({ activePage, onSelect, navRef, theme, onThemeChange, viewSettingsVisible, onToggleViewSettings }) {
+export default function SideMenu({ activePage, onSelect, navRef, theme, onThemeChange, viewSettingsVisible, onToggleViewSettings, onResetLayout }) {
   const [expanded, setExpanded] = useState(readStoredExpanded);
   const { canEdit } = useAuth();
 
@@ -208,6 +216,19 @@ export default function SideMenu({ activePage, onSelect, navRef, theme, onThemeC
         >
           <SlidersIcon />
           <span className={labelClass}>View settings</span>
+        </button>
+      )}
+      {typeof onResetLayout === "function" && (
+        <button
+          type="button"
+          data-testid="widget-layout-reset"
+          aria-label="Reset widget positions"
+          title="Reset widget positions"
+          onClick={() => onResetLayout()}
+          className={`${itemClass(false)} mb-1`}
+        >
+          <ResetIcon />
+          <span className={labelClass}>Reset layout</span>
         </button>
       )}
       <div className="mb-1">

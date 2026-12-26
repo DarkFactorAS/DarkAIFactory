@@ -1,3 +1,5 @@
+import { DEFAULT_LAYOUT } from "./widgetLayout.js";
+
 export const VIEW_SETTINGS_STORAGE_KEY = "aidashboard.viewSettings";
 
 export const VIEW_SECTIONS = [
@@ -45,20 +47,29 @@ export function storeViewSettings(visibility) {
   }
 }
 
-export function hasVisibleLeft(visibility) {
+// Layout widget ids map to visibility keys; "backlog" covers both Backlog and Templates.
+export function isWidgetVisible(visibility, id) {
   const v = normalizeViewSettings(visibility);
-  return LEFT_SECTIONS.some((id) => v[id]);
+  if (id === "backlog") return v.backlog || v.templates;
+  return v[id] === true;
 }
 
-export function hasVisibleRight(visibility) {
-  const v = normalizeViewSettings(visibility);
-  return RIGHT_SECTIONS.some((id) => v[id]);
+function columnVisible(visibility, ids) {
+  return ids.some((id) => isWidgetVisible(visibility, id));
+}
+
+export function hasVisibleLeft(visibility, layout = DEFAULT_LAYOUT) {
+  return columnVisible(visibility, layout.left);
+}
+
+export function hasVisibleRight(visibility, layout = DEFAULT_LAYOUT) {
+  return columnVisible(visibility, layout.right);
 }
 
 // Full literal class names so Tailwind can detect them.
-export function gridColumnsFor(visibility) {
-  const left = hasVisibleLeft(visibility);
-  const right = hasVisibleRight(visibility);
+export function gridColumnsFor(visibility, layout = DEFAULT_LAYOUT) {
+  const left = hasVisibleLeft(visibility, layout);
+  const right = hasVisibleRight(visibility, layout);
   if (left && right) return "xl:grid-cols-[minmax(20rem,1fr)_2fr_minmax(20rem,1fr)]";
   if (right) return "xl:grid-cols-[2fr_minmax(20rem,1fr)]";
   if (left) return "xl:grid-cols-[minmax(20rem,1fr)_2fr]";
