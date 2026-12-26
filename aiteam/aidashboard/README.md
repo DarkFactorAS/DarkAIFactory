@@ -618,8 +618,11 @@ the week view shows the last 7 ISO weeks (Monday start) labelled with week numbe
 the current week/month keeps the bold blue underlined label but has no `aria-current`. Changing view closes an open pop-up and task details.
 Day view refreshes on the 30 s poll, week and month views every 5 minutes.
 Each bar has a tooltip with the AI time, cost and task count. Clicking a bar in the day, week or month view opens the master-task pop-up for that day, week or month directly (DFAI-766), with the same columns and sorting in every view. The pop-up keeps the range it was opened with across refreshes, and closing it returns focus to the bar. Bars and the header total still count all Done tasks, sub-tasks included.
-In the pop-up, clicking a key opens the read-only task details dialog (`js/TaskDetail.jsx` with `readOnly`): title, description, status, Jira link
-and conversation. No Edit, Move to, Start, merge/approve, comment input or other mutating control is shown, even when logged in; it only calls GET endpoints. Esc, ×, or a backdrop click closes it.
+In the "All tasks" pop-up, every master key and subtask key is a link-styled button (keyboard reachable; Enter or Space opens it).
+It opens the read-only task details dialog (`js/TaskDetail.jsx` with `readOnly`: title, description, status, Jira link and conversation) on top of the pop-up.
+No Edit, Move to, Start, merge/approve, comment input or other mutating control is shown, even when logged in; it only calls GET endpoints.
+The pop-up stays open underneath: Esc, ×, or a backdrop click closes only the detail, focus returns to the pop-up and expanded subtasks stay expanded. A further Esc closes the pop-up.
+The overview itself shows no Jira link; the Jira link is in the task details.
 The "Completed tasks" section sits in the right column (below the Jira issues panel) and refreshes as described above.
 
 `GET /api/tasks/completed/detail?day=yyyy-MM-dd` (public read, no login; DFAI-522) returns the master tasks completed on that day,

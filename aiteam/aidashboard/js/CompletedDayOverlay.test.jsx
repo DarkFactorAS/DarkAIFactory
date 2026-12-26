@@ -93,3 +93,62 @@ test("empty and error states", async () => {
   render(<CompletedDayOverlay from="2024-05-10T00:00:00Z" to="2024-05-11T00:00:00Z" label="10 May" onClose={() => {}} />);
   expect((await screen.findByRole("alert")).textContent).toContain("Failed to load: Request failed (500)");
 });
+
+const sample = () => ok([
+  { key: "DF-1", id: 5, title: "Master", completedAt: noon, subtasks: [{ key: "DF-2", title: "Sub" }] },
+]);
+const props = { from: "2024-05-10T00:00:00Z", to: "2024-05-11T00:00:00Z", label: "10 May" };
+
+test("task key buttons call onOpenTask and have labels", async () => {
+  fetchMock.mockResolvedValue(sample());
+  const onClose = vi.fn();
+  const onOpenTask = vi.fn();
+  render(<CompletedDayOverlay {...props} onClose={onClose} onOpenTask={onOpenTask} />);
+  await screen.findByText("Master");
+  let links = screen.getAllByTestId("completed-day-task-link");
+  expect(links.map((l) => l.getAttribute("aria-label"))).toEqual(["Open task DF-1"]);
+  expect(links[0].textContent).toBe("DF-1");
+  expect(links[0].textContent).not.toContain("id 5");
+  expect(screen.getByText("(id 5)").closest("button")).toBeNull();
+  fireEvent.click(links[0]);
+  expect(onOpenTask).toHaveBeenLastCalledWith("DF-1");
+  fireEvent.click(screen.getByTestId("completed-day-subtasks-toggle"));
+  links = screen.getAllByTestId("completed-day-task-link");
+  expect(links.map((l) => l.getAttribute("aria-label"))).toEqual(["Open task DF-1", "Open task DF-2"]);
+  fireEvent.click(links[1]);
+  expect(onOpenTask).toHaveBeenLastCalledWith("DF-2");
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByTestId("completed-day-subtask")).toBeTruthy();
+});
+
+test("suspended disables Escape and focus trap, and restores focus", async () => {
+  fetchMock.mockResolvedValue(sample());
+  const onClose = vi.fn();
+  const { rerender } = render(<CompletedDayOverlay {...props} onClose={onClose} suspended />);
+  await screen.findByText("Master");
+  expect(fireEvent.keyDown(window, { key: "Escape" })).toBe(true);
+  expect(onClose).not.toHaveBeenCalled();
+  const dialog = screen.getByRole("dialog");
+  const buttons = dialog.querySelectorAll("button");
+  buttons[buttons.length - 1].focus();
+  const before = document.activeElement;
+  expect(fireEvent.keyDown(window, { key: "Tab" })).toBe(true);
+  expect(document.activeElement).toBe(before);
+  rerender(<CompletedDayOverlay {...props} onClose={onClose} suspended={false} />);
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test("focus returns to the key button after suspension ends", async () => {
+  fetchMock.mockResolvedValue(sample());
+  const onClose = vi.fn();
+  const { rerender } = render(<CompletedDayOverlay {...props} onClose={onClose} />);
+  await screen.findByText("Master");
+  const link = screen.getByTestId("completed-day-task-link");
+  link.focus();
+  rerender(<CompletedDayOverlay {...props} onClose={onClose} suspended />);
+  document.body.focus();
+  link.blur();
+  rerender(<CompletedDayOverlay {...props} onClose={onClose} suspended={false} />);
+  expect(document.activeElement).toBe(link);
+});

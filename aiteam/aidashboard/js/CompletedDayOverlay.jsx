@@ -16,14 +16,25 @@ function formatLocalTime(iso) {
   return new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-function MasterEntry({ master }) {
+const LINK_CLASS = "rounded font-mono text-blue-600 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-blue-400";
+
+function TaskLink({ taskKey, onOpenTask, className = "" }) {
+  return (
+    <button type="button" data-testid="completed-day-task-link" aria-label={`Open task ${taskKey}`}
+      onClick={() => onOpenTask?.(taskKey)} className={`${LINK_CLASS} ${className}`}>
+      {taskKey}
+    </button>
+  );
+}
+
+function MasterEntry({ master, onOpenTask }) {
   const [open, setOpen] = useState(false);
   const count = master.subtasks.length;
   return (
     <li data-testid="completed-day-master" className="rounded border border-slate-200 p-3 dark:border-slate-700">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="font-mono text-sm font-semibold">
-          {master.key}{master.id ? <span className="ml-1 font-normal text-slate-500">(id {master.id})</span> : null}
+          <TaskLink taskKey={master.key} onOpenTask={onOpenTask} className="font-semibold" />{master.id ?<span className="ml-1 font-normal text-slate-500">(id {master.id})</span> : null}
           {master.completedAt ? (
             <time data-testid="completed-day-time" dateTime={master.completedAt} title={new Date(master.completedAt).toLocaleString()} className="ml-2 font-normal text-slate-500 dark:text-slate-400">{formatLocalTime(master.completedAt)}</time>
           ) : null}
@@ -47,7 +58,7 @@ function MasterEntry({ master }) {
               {master.subtasks.map((s) => (
                 <li key={s.key} data-testid="completed-day-subtask" className="text-sm">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span><span className="font-mono">{s.key}</span> {s.title}</span>
+                    <span><TaskLink taskKey={s.key} onOpenTask={onOpenTask} /> {s.title}</span>
                     <Metrics item={s} />
                   </div>
                 </li>
@@ -102,7 +113,10 @@ function useCompletedRange(from, to, projectsParam) {
 
 // Modal listing the master tasks completed in [from, to) (UTC ISO strings), titled by `label`. Closes on Escape and backdrop click.
 // `projects` is the chart's selected project list; when non-empty the detail request is limited to it.
-export default function CompletedDayOverlay({ from, to, label, onClose, projects }) {
+// `onOpenTask(key)` is called when a master or subtask key is clicked (opens the dashboard's read-only task detail).
+// `suspended` (default false) disables Escape and the focus trap while another view is shown on top; focus is
+// returned to the previously focused element when it becomes false again.
+export default function CompletedDayOverlay({ from, to, label, onClose, projects, onOpenTask, suspended = false }) {
   const projectsParam = projects?.length ? `&projects=${encodeURIComponent(projects.join(","))}` : "";
   const { data, loading, error } = useCompletedRange(from, to, projectsParam);
   const masters = useMemo(() => groupCompletedDay(data), [data]);
@@ -110,7 +124,23 @@ export default function CompletedDayOverlay({ from, to, label, onClose, projects
   // Keep the latest onClose in a ref so the Escape listener is registered only once.
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const suspendedRef = useRef(suspended);
+  suspendedRef.current = suspended;
   const dialogRef = useRef(null);
+  const rememberedFocusRef = useRef(null);
+  const wasSuspendedRef = useRef(suspended);
+  useEffect(() => {
+    if (suspended && !wasSuspendedRef.current) {
+      rememberedFocusRef.current = document.activeElement;
+    } else if (!suspended && wasSuspendedRef.current) {
+      const el = rememberedFocusRef.current;
+      const dialog = dialogRef.current;
+      rememberedFocusRef.current = null;
+      if (el instanceof HTMLElement && el.isConnected && dialog?.contains(el)) el.focus();
+      else dialog?.focus();
+    }
+    wasSuspendedRef.current = suspended;
+  }, [suspended]);
   useEffect(() => {
     const dialog = dialogRef.current;
     const previouslyFocused = document.activeElement;
@@ -119,6 +149,7 @@ export default function CompletedDayOverlay({ from, to, label, onClose, projects
     const focusable = () => Array.from(dialog?.querySelectorAll(
       'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? []);
     const onKey = (e) => {
+      if (suspendedRef.current) return;
       if (e.key === "Escape") { onCloseRef.current(); return; }
       if (e.key !== "Tab" || !dialog) return;
       // Contain the tab sequence inside the dialog.
@@ -158,7 +189,7 @@ export default function CompletedDayOverlay({ from, to, label, onClose, projects
         {loading ? <p>Loading...</p>
           : error ? <p role="alert" className="text-red-600 dark:text-red-400">Failed to load: {error}</p>
           : masters.length === 0 ? <p>No master tasks completed</p>
-          : <ul className="space-y-3">{masters.map((m) => <MasterEntry key={m.key} master={m} />)}</ul>}
+          : <ul className="space-y-3">{masters.map((m) => <MasterEntry key={m.key} master={m} onOpenTask={onOpenTask} />)}</ul>}
       </section>
     </div>
   );
