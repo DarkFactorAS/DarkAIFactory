@@ -13,6 +13,12 @@ vi.mock("./ModelOrbs.jsx", () => ({
     return <div data-testid="orbs">{props.disabledProviders.length}</div>;
   },
 }));
+// jsdom has no layout, so keyboard drags cannot measure; capture the DndContext props to call its handlers directly.
+const dnd = vi.hoisted(() => ({ props: null }));
+vi.mock("@dnd-kit/core", async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, DndContext: (props) => { dnd.props = props; return <actual.DndContext {...props} />; } };
+});
 vi.mock("./UsagePanel.jsx", () => ({ default: () => <div data-testid="usage" /> }));
 
 import App, { formatPercent, legendLabel } from "./App.jsx";
@@ -490,4 +496,58 @@ test("the orbs dock only gets mt-auto when last in its column (DFAI-793)", async
   const lastDock = await screen.findByTestId("model-orbs-dock");
   expect(within(screen.getByTestId("right-column")).getByTestId("model-orbs-dock")).toBe(lastDock);
   expect(lastDock.className).toContain("mt-auto");
+});
+
+// DFAI-794: drag and drop of the left and right column widgets.
+const stored = () => JSON.parse(window.localStorage.getItem(LAYOUT_KEY));
+
+test("every visible side widget has a drag handle and the middle column has none (DFAI-794)", async () => {
+  await renderDashboard();
+  await screen.findByTestId("widget-jira");
+  for (const [id, label] of [["filters", "Filters"], ["agents", "Agents"], ["usage", "AI usage"], ["completed", "Completed tasks"], ["projectLinks", "Project websites"]]) {
+    const handle = await screen.findByTestId(`widget-drag-${id}`);
+    expect(handle.getAttribute("aria-label")).toBe(`Move ${label}`);
+    expect(handle.getAttribute("title")).toBe(`Move ${label}`);
+  }
+  expect(within(screen.getByTestId("middle-column")).queryByRole("button", { name: /^Move / })).toBeNull();
+});
+
+test("the keyboard sensor picks up a widget from its handle (DFAI-794)", async () => {
+  await renderDashboard();
+  const handle = await screen.findByTestId("widget-drag-usage");
+  expect(handle.getAttribute("aria-roledescription")).toBe("sortable");
+  expect(handle.getAttribute("tabindex")).toBe("0");
+});
+
+test("dropping a widget on another widget reorders its column and saves (DFAI-794)", async () => {
+  await renderDashboard();
+  await screen.findByTestId("widget-drag-usage");
+  act(() => dnd.props.onDragEnd({ active: { id: "usage" }, over: { id: "projectLinks", data: { current: { sortable: { containerId: "right" } } } } }));
+  expect(stored()).toEqual({ left: ["filters", "agents", "backlog", "jira", "orbs"], right: ["completed", "projectLinks", "usage"] });
+});
+
+test("dropping a left widget on column-right moves it and saves (DFAI-794)", async () => {
+  await renderDashboard();
+  await screen.findByTestId("widget-drag-jira");
+  act(() => dnd.props.onDragEnd({ active: { id: "jira" }, over: { id: "column-right", data: { current: {} } } }));
+  expect(stored().left).not.toContain("jira");
+  expect(stored().right).toEqual(["usage", "completed", "projectLinks", "jira"]);
+  expect(within(screen.getByTestId("right-column")).getByTestId("widget-jira")).toBeTruthy();
+});
+
+test("a drag that ends outside any target changes nothing (DFAI-794)", async () => {
+  await renderDashboard();
+  await screen.findByTestId("widget-drag-usage");
+  act(() => dnd.props.onDragEnd({ active: { id: "usage" }, over: null }));
+  expect(window.localStorage.getItem(LAYOUT_KEY)).toBeNull();
+});
+
+test("clicking a button inside a widget does not start a drag (DFAI-794)", async () => {
+  await renderDashboard();
+  await screen.findByTestId("widget-drag-filters");
+  const button = within(screen.getByTestId("widget-filters")).getAllByRole("button").find((b) => !b.getAttribute("data-testid")?.startsWith("widget-drag-"));
+  fireEvent.pointerDown(button, { button: 0, isPrimary: true });
+  fireEvent.pointerUp(button);
+  fireEvent.click(button);
+  expect(window.localStorage.getItem(LAYOUT_KEY)).toBeNull();
 });
