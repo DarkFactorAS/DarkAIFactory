@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace AiAgent.Capabilities.Jira;
 
@@ -59,9 +60,9 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
             {
                 ["name"] = parentJiraKey is null ? _configuration.TaskIssueType : _configuration.SubtaskIssueType
             },
-            ["summary"] = title,
-            ["description"] = CreateAdfDocument(description),
-            ["labels"] = new JsonArray(labels.Select(label => (JsonNode)JsonValue.Create(label)!).ToArray())
+            ["summary"] = SanitizeSummary(title),
+            ["description"] = CreateAdfDocument(TruncateDescription(description)),
+            ["labels"] = new JsonArray(SanitizeLabels(labels).Select(label => (JsonNode)JsonValue.Create(label)!).ToArray())
         };
         if (parentJiraKey is not null)
         {
@@ -87,9 +88,9 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
         {
             ["fields"] = new JsonObject
             {
-                ["summary"] = title,
-                ["description"] = CreateAdfDocument(description),
-                ["labels"] = new JsonArray(labels.Select(label => (JsonNode)JsonValue.Create(label)!).ToArray())
+                ["summary"] = SanitizeSummary(title),
+                ["description"] = CreateAdfDocument(TruncateDescription(description)),
+                ["labels"] = new JsonArray(SanitizeLabels(labels).Select(label => (JsonNode)JsonValue.Create(label)!).ToArray())
             }
         };
         using var response = await _httpClient.PutAsJsonAsync(
@@ -282,6 +283,46 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
         value.ValueKind == JsonValueKind.String
             ? value.GetString() ?? string.Empty
             : string.Empty;
+
+    private const int MaxSummaryLength = 255;
+    private const int MaxLabelLength = 255;
+    private const int MaxDescriptionLength = 32000;
+    private const string TruncationMarker = "\n\n…(truncated)";
+
+    internal static IReadOnlyList<string> SanitizeLabels(IEnumerable<string> labels)
+    {
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var label in labels)
+        {
+            var cleaned = Regex.Replace((label ?? string.Empty).Trim(), @"\s+", "-");
+            if (cleaned.Length > MaxLabelLength)
+            {
+                cleaned = cleaned[..MaxLabelLength];
+            }
+
+            if (cleaned.Length > 0 && seen.Add(cleaned))
+            {
+                result.Add(cleaned);
+            }
+        }
+
+        return result;
+    }
+
+    internal static string SanitizeSummary(string title)
+    {
+        var cleaned = title.Replace("\r\n", " ", StringComparison.Ordinal)
+            .Replace("\r", " ", StringComparison.Ordinal)
+            .Replace("\n", " ", StringComparison.Ordinal)
+            .Trim();
+        return cleaned.Length > MaxSummaryLength ? cleaned[..MaxSummaryLength] : cleaned;
+    }
+
+    internal static string TruncateDescription(string description) =>
+        description.Length <= MaxDescriptionLength
+            ? description
+            : description[..(MaxDescriptionLength - TruncationMarker.Length)] + TruncationMarker;
 
     internal static JsonObject CreateAdfDocument(string text)
     {
