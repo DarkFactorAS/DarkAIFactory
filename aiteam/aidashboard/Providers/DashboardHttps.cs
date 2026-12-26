@@ -39,7 +39,8 @@ public static class DashboardHttps
 
         var port = builder.Configuration.GetValue(PortKey, DefaultPort);
         var httpPort = builder.Configuration.GetValue<int?>(HttpPortKey);
-        if (httpPort == port)
+        // Port 0 asks the OS for a free port, so two zeros still give two different ports.
+        if (httpPort == port && port != 0)
         {
             throw new InvalidOperationException(
                 $"{HttpPortKey} and {PortKey} must differ, but both are {port}.");

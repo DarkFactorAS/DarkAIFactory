@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Net.Sockets;
 using AiDashboard.Auth;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -29,20 +28,11 @@ public sealed class DashboardForwardedHeadersTests
         };
     }
 
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
-
     private static async Task<HttpResponseMessage> LoginOverHttpAsync(bool trustAll, bool sendForwardedProto, IPAddress? remoteAddress = null)
     {
-        var httpsPort = FreePort();
-        var httpPort = FreePort();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "production" });
-        builder.Configuration[DashboardHttps.PortKey] = httpsPort.ToString();
-        builder.Configuration[DashboardHttps.HttpPortKey] = httpPort.ToString();
+        builder.Configuration[DashboardHttps.PortKey] = "0";
+        builder.Configuration[DashboardHttps.HttpPortKey] = "0";
         if (trustAll)
         {
             builder.Configuration[DashboardForwardedHeaders.TrustAllKey] = "true";
@@ -67,6 +57,7 @@ public sealed class DashboardForwardedHeadersTests
         await app.StartAsync();
         try
         {
+            var httpPort = app.BoundPort("http");
             using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
             using var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{httpPort}/api/auth/login")
             {
