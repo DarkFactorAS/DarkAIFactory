@@ -200,6 +200,12 @@ export function NewTaskBar({ onCreated }) {
     titleRef.current?.focus();
   }, [expanded]);
 
+  const [headerHover, setHeaderHover] = useState(false);
+  // Never leave the hover outline behind when the bar collapses, whatever caused it.
+  useEffect(() => {
+    if (!expanded) setHeaderHover(false);
+  }, [expanded]);
+
   const canSubmit = !saving && title.trim() && description.trim() && projectKey;
 
   async function submit(event) {
@@ -238,12 +244,12 @@ export function NewTaskBar({ onCreated }) {
     setExpanded(true);
   };
 
-  // While expanded, a click on the header row (outside mic, chevron and voice overlay) collapses the input.
+  // While expanded, a click on the header row (outside the mic button, chevron and voice overlay) collapses the input.
   const onHeaderClick = (e) => {
     if (!expanded) return;
     // Portal content (the voice overlay and its backdrop) bubbles through React but is not inside the header DOM.
     if (!e.currentTarget.contains(e.target)) return;
-    if (e.target.closest('[data-testid="mic-control"], [data-testid="description-expand-toggle"], [role="dialog"]')) return;
+    if (e.target.closest('[data-testid="mic-button"], [data-testid="description-expand-toggle"], [role="dialog"]')) return;
     setExpanded(false);
   };
 
@@ -256,7 +262,7 @@ export function NewTaskBar({ onCreated }) {
       onClick={onBarClick}
       className={`rounded-lg border border-slate-200 bg-white p-4 shadow-md dark:border-slate-700 dark:bg-slate-800${
         canEdit && !expanded ? " cursor-pointer hover:border-sky-400" : ""
-      }`}
+      }${canEdit && expanded && headerHover ? " border-sky-400" : ""}`}
     >
       {canEdit ? (
         <form onSubmit={submit} className="flex flex-col gap-2">
@@ -264,6 +270,8 @@ export function NewTaskBar({ onCreated }) {
           <div
             data-testid="new-task-header"
             onClick={onHeaderClick}
+            onMouseEnter={() => setHeaderHover(true)}
+            onMouseLeave={() => setHeaderHover(false)}
             className={`flex items-start gap-2${expanded ? " cursor-pointer" : ""}`}
           >
             <div data-testid="mic-control" className="min-w-0 flex-1">
