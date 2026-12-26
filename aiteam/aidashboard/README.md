@@ -158,7 +158,8 @@ The composer has a **Mode** dropdown (`task-chat-mode`, remembered in the browse
 (default, the comment is the answer or instruction as before) and **Tech discussion** (a conversation with the Tech lead that never
 moves the task). Known limitation: the dashboard's Send does not yet include the selected mode in its request (only `text` and
 `replyToId`), so the comment is handled as Quick task until `TaskDetail.jsx` sends `mode`. In Tech discussion mode a **Create AI tasks** button (`task-create-tasks`) appears next to Send; it calls
-`POST /api/tasks/{key}/create-tasks`, shows a notice and then reads "Tasks requested".
+`POST /api/tasks/{key}/create-tasks`, closes the dialog and shows a toast (the button then reads "Tasks requested" when the task is reopened).
+A successful **Send**, **Approve Plan** or **Create AI tasks** closes the dialog on every task type and shows a short toast (about 4 s); the board refreshes. On an error the dialog stays open with the message and the typed text.
 Task actions live in the dialog (`task-actions`, logged in, hidden while editing): the **Move to** select and the
 Start, Approve, Merge, Retry, Close and Wont Fix buttons described below, each shown only when it applies. Merge is
 also available on eligible cards as described below.
@@ -565,14 +566,15 @@ creates a sparring task to work out a technical solution with the agent that has
    button are hidden; a hint shows the sparring state from `js/sparringState.js`). A new comment removes
    `aiagent-sparring-ready`.
 3. When the Tech lead has no more questions it sets `aiagent-sparring-ready` and the dialog shows **Approve Plan**
-   (`task-approve-plan`), which calls `POST /api/tasks/{key}/approve-plan`.
+   (`task-approve-plan`), which calls `POST /api/tasks/{key}/approve-plan`. A successful Send or Approve Plan closes the
+   dialog and shows a short toast; on an error the dialog stays open with the message.
 4. Approving sets `aiagent-sparring-approved` and moves the task to `Selected`. Planning turns the discussion into
    sub-tasks that each describe the files, behaviour and acceptance criteria. They are created like an approved split:
    their plans are their descriptions, so they skip triage, never ask questions and go straight to the builder as their
    dependencies finish.
 
 Manual check: create a Sparring task, see the Tech lead's first reply, answer until the reply ends with "No more
-questions" and Approve Plan appears, comment once more (the button disappears until the next reply), approve, and see
+questions" and Approve Plan appears, comment once more (the dialog closes with a toast; reopen it, the button is gone until the next reply), approve (the dialog closes with a toast), and see
 the sub-tasks appear under the task with the first one picked up by the builder.
 
 ## Theme
