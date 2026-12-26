@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Net.Sockets;
 using AiDashboard.Auth;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -18,19 +17,11 @@ public sealed class DashboardHttpsTests
             Task.FromResult(new DashboardLoginResult(DashboardLoginStatus.Ok, username, 1));
     }
 
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
-
     [Fact]
     public async Task Production_ServesHttpsWithSelfSignedCertificate_AndLoginSucceeds()
     {
-        var port = FreePort();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "production" });
-        builder.Configuration[DashboardHttps.PortKey] = port.ToString();
+        builder.Configuration[DashboardHttps.PortKey] = "0";
         builder.UseDashboardHttps();
         builder.Services.AddDashboardAuthentication();
         builder.Services.AddSingleton<IDashboardLogin>(new OkLogin());
@@ -41,6 +32,7 @@ public sealed class DashboardHttpsTests
         await app.StartAsync();
         try
         {
+            var port = app.BoundPort("https");
             using var handler = new HttpClientHandler
             {
                 ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
@@ -70,11 +62,9 @@ public sealed class DashboardHttpsTests
     [Fact]
     public async Task Production_WithHttpPort_ServesPlainHttpWithoutRedirect()
     {
-        var httpsPort = FreePort();
-        var httpPort = FreePort();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "production" });
-        builder.Configuration[DashboardHttps.PortKey] = httpsPort.ToString();
-        builder.Configuration[DashboardHttps.HttpPortKey] = httpPort.ToString();
+        builder.Configuration[DashboardHttps.PortKey] = "0";
+        builder.Configuration[DashboardHttps.HttpPortKey] = "0";
         builder.UseDashboardHttps();
         var app = builder.Build();
         app.MapGet("/api/health", () => Results.Ok());
@@ -82,6 +72,8 @@ public sealed class DashboardHttpsTests
         await app.StartAsync();
         try
         {
+            var httpsPort = app.BoundPort("https");
+            var httpPort = app.BoundPort("http");
             using var plain = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
             var health = await plain.GetAsync($"http://127.0.0.1:{httpPort}/api/health");
             Assert.Equal(HttpStatusCode.OK, health.StatusCode);
@@ -103,15 +95,15 @@ public sealed class DashboardHttpsTests
     [Fact]
     public async Task Production_WithoutHttpPort_OnlyHttpsListens()
     {
-        var port = FreePort();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "production" });
-        builder.Configuration[DashboardHttps.PortKey] = port.ToString();
+        builder.Configuration[DashboardHttps.PortKey] = "0";
         builder.UseDashboardHttps();
         var app = builder.Build();
         app.MapGet("/ping", () => "pong");
         await app.StartAsync();
         try
         {
+            var port = app.BoundPort("https");
             using var plain = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
             try
             {
