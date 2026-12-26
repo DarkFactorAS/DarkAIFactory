@@ -54,6 +54,7 @@ import JiraIssuesPanel, { JiraLink, jiraProjectOf } from "./JiraIssues.jsx";
 import UsagePanel from "./UsagePanel.jsx";
 import ViewSettingsBar from "./ViewSettingsBar.jsx";
 import useViewSettings from "./useViewSettings.js";
+import useViewSettingsBarVisible from "./useViewSettingsBarVisible.js";
 import { gridColumnsFor, hasVisibleLeft, hasVisibleRight } from "./viewSettings.js";
 import SideMenu from "./SideMenu.jsx";
 import LogsPage from "./LogsPage.jsx";
@@ -470,6 +471,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const navRef = useRef(null);
   const [activePage, setActivePage] = useState(null);
   const { visibility, toggle: toggleView, showAll: showAllViews } = useViewSettings();
+  const { visible: viewSettingsBarVisible, toggle: toggleViewSettingsBar } = useViewSettingsBarVisible();
   useEffect(() => {
     if (activePage !== "config") return undefined;
     let cancelled = false;
@@ -543,7 +545,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
     <>
     <ShutdownStatus />
     <div className="flex h-screen overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      <SideMenu activePage={activePage} onSelect={setActivePage} navRef={navRef} theme={theme} onThemeChange={setTheme} />
+      <SideMenu activePage={activePage} onSelect={setActivePage} navRef={navRef} theme={theme} onThemeChange={setTheme} viewSettingsVisible={viewSettingsBarVisible} onToggleViewSettings={toggleViewSettingsBar} />
       <div className="flex min-w-0 flex-1 flex-col">
       <header ref={headerRef} className="shrink-0 bg-white text-slate-900 border-b border-slate-200 dark:bg-slate-900 dark:text-white dark:border-slate-900 px-6 py-4 shadow lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4">
         <div className="mb-2 flex justify-center lg:mb-0 lg:justify-start">
@@ -557,7 +559,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           <AppVersion />
         </div>
       </header>
-      {activePage === null && <ViewSettingsBar visibility={visibility} onToggle={toggleView} onShowAll={showAllViews} />}
+      {activePage === null && viewSettingsBarVisible && <ViewSettingsBar visibility={visibility} onToggle={toggleView} onShowAll={showAllViews} />}
       <div data-testid="dashboard-scroll" className="min-h-0 flex-1 overflow-y-auto">
       <ErrorBoundary key={activePage ?? "home"}>
       {activePage &&pageRequiresLogin(activePage, canEditPages) ? (

@@ -429,3 +429,15 @@ test("invalid stored view settings show every section (DFAI-784)", async () => {
   expect(screen.getByTestId("right-column")).toBeTruthy();
   expect(mainEl().className).toContain(MAIN_BOTH);
 });
+
+test("menu item hides and shows the whole view settings bar and persists (DFAI-787)", async () => {
+  const { unmount } = await renderDashboard();
+  expect(screen.getByTestId("view-settings-bar")).toBeTruthy();
+  fireEvent.click(screen.getByTestId("view-settings-menu-toggle"));
+  expect(screen.queryByTestId("view-settings-bar")).toBeNull();
+  unmount();
+  await renderDashboard();
+  expect(screen.queryByTestId("view-settings-bar")).toBeNull();
+  fireEvent.click(screen.getByTestId("view-settings-menu-toggle"));
+  expect(screen.getByTestId("view-settings-bar")).toBeTruthy();
+});
