@@ -68,7 +68,7 @@ export default function ViewSettingsBar({ visibility, onToggle, onShowAll }) {
   return (
     <div
       data-testid="view-settings-bar"
-      role="group"
+      role="toolbar"
       aria-label="View settings"
       className="shrink-0 bg-white text-slate-900 border-b border-slate-200 dark:bg-slate-900 dark:text-white dark:border-slate-900 px-6 py-2 flex flex-wrap items-center justify-center gap-1"
     >
