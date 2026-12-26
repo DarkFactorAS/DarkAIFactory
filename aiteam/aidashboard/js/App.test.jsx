@@ -146,7 +146,7 @@ test("model orbs sit at the sticky bottom of the left column below the backlog (
   expect(within(left).getByTestId("model-orbs-dock")).toBe(dock);
   expect(within(right).queryByTestId("orbs")).toBeNull();
   expect(backlogPanel.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(left.lastElementChild).toBe(dock);
+  expect(left.lastElementChild).toBe(dock.parentElement);
   for (const cls of ["sticky", "bottom-0", "mt-auto", "hidden", "xl:block"]) expect(dock.className).toContain(cls);
   expect(orbsProps[orbsProps.length - 1].orbSize).toBe(80);
 });
@@ -440,4 +440,54 @@ test("menu item hides and shows the whole view settings bar and persists (DFAI-7
   expect(screen.queryByTestId("view-settings-bar")).toBeNull();
   fireEvent.click(screen.getByTestId("view-settings-menu-toggle"));
   expect(screen.getByTestId("view-settings-bar")).toBeTruthy();
+});
+
+// DFAI-793: columns render from the widget layout.
+const LAYOUT_KEY = "aidashboard.widgetLayout";
+
+test("a stored layout moves Jira to the right column (DFAI-793)", async () => {
+  window.localStorage.setItem(LAYOUT_KEY, JSON.stringify({
+    left: ["filters", "agents", "backlog", "orbs"],
+    right: ["usage", "jira", "completed", "projectLinks"],
+  }));
+  await renderDashboard();
+  const jira = await screen.findByTestId("widget-jira");
+  expect(within(screen.getByTestId("right-column")).getByTestId("widget-jira")).toBe(jira);
+  expect(within(screen.getByTestId("left-column")).queryByTestId("widget-jira")).toBeNull();
+  expect(jira.getAttribute("data-widget-id")).toBe("jira");
+});
+
+test("the default layout keeps the existing DOM order (DFAI-793)", async () => {
+  await renderDashboard();
+  const ids = (col) => Array.from(screen.getByTestId(col).children).map((el) => el.getAttribute("data-widget-id"));
+  expect(ids("left-column")).toEqual(["filters", "agents", "backlog", "jira", "orbs"]);
+  expect(ids("right-column")).toEqual(["usage", "completed", "projectLinks"]);
+  expect(screen.getByTestId("right-column").className).toContain("flex-col");
+});
+
+test("hiding every widget in the left column removes it (DFAI-793)", async () => {
+  await renderDashboard();
+  ["filters", "agents", "backlog", "templates", "jira", "orbs"].forEach(toggleView);
+  expect(screen.queryByTestId("left-column")).toBeNull();
+});
+
+test("the orbs dock only gets mt-auto when last in its column (DFAI-793)", async () => {
+  window.localStorage.setItem(LAYOUT_KEY, JSON.stringify({
+    left: ["filters", "agents", "backlog", "orbs", "jira"],
+    right: ["usage", "completed", "projectLinks"],
+  }));
+  await renderDashboard();
+  const dock = await screen.findByTestId("model-orbs-dock");
+  expect(dock.className).not.toContain("mt-auto");
+  expect(dock.className).not.toContain("sticky");
+  expect(dock.className).toContain("xl:block");
+  cleanup();
+  window.localStorage.setItem(LAYOUT_KEY, JSON.stringify({
+    left: ["filters", "agents", "backlog", "jira"],
+    right: ["usage", "completed", "projectLinks", "orbs"],
+  }));
+  await renderDashboard();
+  const lastDock = await screen.findByTestId("model-orbs-dock");
+  expect(within(screen.getByTestId("right-column")).getByTestId("model-orbs-dock")).toBe(lastDock);
+  expect(lastDock.className).toContain("mt-auto");
 });

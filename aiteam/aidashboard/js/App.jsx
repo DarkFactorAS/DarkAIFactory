@@ -55,7 +55,8 @@ import UsagePanel from "./UsagePanel.jsx";
 import ViewSettingsBar from "./ViewSettingsBar.jsx";
 import useViewSettings from "./useViewSettings.js";
 import useViewSettingsBarVisible from "./useViewSettingsBarVisible.js";
-import { gridColumnsFor, hasVisibleLeft, hasVisibleRight } from "./viewSettings.js";
+import { gridColumnsFor, hasVisibleLeft, hasVisibleRight, isWidgetVisible } from "./viewSettings.js";
+import useWidgetLayout from "./useWidgetLayout.js";
 import SideMenu from "./SideMenu.jsx";
 import LogsPage from "./LogsPage.jsx";
 import CollapsibleSection from "./CollapsibleSection.jsx";
@@ -471,6 +472,76 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
   const navRef = useRef(null);
   const [activePage, setActivePage] = useState(null);
   const { visibility, toggle: toggleView, showAll: showAllViews } = useViewSettings();
+  const { layout } = useWidgetLayout();
+  const orbsAvailable = visibility.orbs && Array.isArray(disabledProviders.data) && PROVIDERS.some((p) => !disabledProviders.data.map((d) => String(d).trim().toLowerCase()).includes(p.toLowerCase()));
+  // Whether a widget actually renders something (mirrors the checks in renderWidget).
+  const widgetShown = (id) => {
+    if (id === "orbs") return Boolean(orbsAvailable);
+    if (id === "backlog") return selected.length > 0 && isWidgetVisible(visibility, "backlog");
+    return isWidgetVisible(visibility, id);
+  };
+  const renderWidget = (id, { isLastInColumn }) => {
+    switch (id) {
+      case "filters":
+        return visibility.filters && <FiltersSection
+          sortMode={sortMode}
+          setSortMode={setSortMode}
+          detailLevel={detailLevel}
+          setDetailLevel={setDetailLevel}
+        />;
+      case "agents":
+        return visibility.agents && <AgentSlots
+          agents={visibleAgents}
+          nowMs={agentState.nowMs}
+          error={agentState.error}
+        />;
+      case "backlog":
+        return (
+          <>
+            {/* DFAI-654: the Backlog heading is always shown while a project is selected; the cards are portalled into backlog-host by ActiveAiTasksPanel (it owns the task data and actions). */}
+            {selected.length > 0 && visibility.backlog && (
+              <section data-testid="backlog-panel" aria-labelledby="backlog-heading" className="flex flex-col gap-3">
+                <h2 id="backlog-heading" className="text-sm font-semibold">Backlog</h2>
+                {visibility.templates && <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />}
+                <div ref={setBacklogHost} data-testid="backlog-host" className="contents" />
+              </section>
+            )}
+            {selected.length > 0 && !visibility.backlog && visibility.templates && (
+              <div data-testid="templates-panel">
+                <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />
+              </div>
+            )}
+          </>
+        );
+      case "jira":
+        // DFAI-686: Jira issues sit below the Backlog and above the model orbs by default.
+        return visibility.jira && <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion(bumpVersion)} />;
+      case "orbs":
+        // DFAI-676: model orbs stick to the bottom of the window (desktop only) when last in their column. Fail closed: no orbs until the disabled-provider list is known.
+        return orbsAvailable && (
+          <div data-testid="model-orbs-dock" className={isLastInColumn ? "hidden xl:block sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950" : "hidden xl:block"}>
+            <ModelOrbs disabledProviders={disabledProviders.data} agents={agentState.agents} nowMs={agentState.nowMs} theme={resolvedTheme} orbSize={80} />
+          </div>
+        );
+      case "usage":
+        return visibility.usage && <UsagePanel />;
+      case "completed":
+        return visibility.completed && <CompletedTasks />;
+      case "projectLinks":
+        return visibility.projectLinks && <ProjectLinks />;
+      default:
+        return null;
+    }
+  };
+  const renderColumn = (ids) => {
+    const shown = ids.filter(widgetShown);
+    return shown.map((id, index) => (
+      // "contents" keeps the widget a direct flex item of the column (sticky/mt-auto of the orbs dock).
+      <div key={id} data-testid={`widget-${id}`} data-widget-id={id} className="contents">
+        {renderWidget(id, { isLastInColumn: index === shown.length - 1 })}
+      </div>
+    ));
+  };
   const { visible: viewSettingsBarVisible, toggle: toggleViewSettingsBar } = useViewSettingsBarVisible();
   useEffect(() => {
     if (activePage !== "config") return undefined;
@@ -619,41 +690,10 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
           )}
         </main>
       ) : (
-      <main ref={mainRef} className={"grid min-h-full grid-cols-1 gap-6 p-6 " + gridColumnsFor(visibility)}>
-        {hasVisibleLeft(visibility) && (
+      <main ref={mainRef} className={"grid min-h-full grid-cols-1 gap-6 p-6 " + gridColumnsFor(visibility, layout)}>
+        {hasVisibleLeft(visibility, layout) && (
         <div data-testid="left-column" className="flex min-w-0 flex-col gap-6">
-          {visibility.filters && <FiltersSection
-            sortMode={sortMode}
-            setSortMode={setSortMode}
-            detailLevel={detailLevel}
-            setDetailLevel={setDetailLevel}
-          />}
-          {visibility.agents && <AgentSlots
-            agents={visibleAgents}
-            nowMs={agentState.nowMs}
-            error={agentState.error}
-          />}
-          {/* DFAI-654: the Backlog heading is always shown while a project is selected; the cards are portalled into backlog-host by ActiveAiTasksPanel (it owns the task data and actions). */}
-          {selected.length > 0 && visibility.backlog && (
-            <section data-testid="backlog-panel" aria-labelledby="backlog-heading" className="flex flex-col gap-3">
-              <h2 id="backlog-heading" className="text-sm font-semibold">Backlog</h2>
-              {visibility.templates && <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />}
-              <div ref={setBacklogHost} data-testid="backlog-host" className="contents" />
-            </section>
-          )}
-          {selected.length > 0 && !visibility.backlog && visibility.templates && (
-            <div data-testid="templates-panel">
-              <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />
-            </div>
-          )}
-          {/* DFAI-686: Jira issues sit below the Backlog and above the model orbs. */}
-          {visibility.jira && <JiraIssuesPanel tasksVersion={tasksVersion} onChanged={() => setTasksVersion(bumpVersion)} />}
-          {/* DFAI-676: model orbs sit below the Backlog and stick to the bottom of the window (desktop only). Fail closed: no orbs until the disabled-provider list is known. */}
-          {visibility.orbs && Array.isArray(disabledProviders.data) && PROVIDERS.some((p) => !disabledProviders.data.map((d) => String(d).trim().toLowerCase()).includes(p.toLowerCase())) && (
-            <div data-testid="model-orbs-dock" className="hidden xl:block sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950">
-              <ModelOrbs disabledProviders={disabledProviders.data} agents={agentState.agents} nowMs={agentState.nowMs} theme={resolvedTheme} orbSize={80} />
-            </div>
-          )}
+          {renderColumn(layout.left)}
         </div>
         )}
         {/* Middle column: the New task bar sticks to the bottom of the window while this column scrolls. */}
@@ -663,11 +703,9 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
             <NewTaskBar onCreated={() => setTasksVersion(bumpVersion)} />
           </div>
         </div>
-        {hasVisibleRight(visibility) && (
-        <div data-testid="right-column" className="space-y-6">
-          {visibility.usage && <UsagePanel />}
-          {visibility.completed && <CompletedTasks />}
-          {visibility.projectLinks && <ProjectLinks />}
+        {hasVisibleRight(visibility, layout) && (
+        <div data-testid="right-column" className="flex min-w-0 flex-col gap-6">
+          {renderColumn(layout.right)}
         </div>
         )}
       </main>
