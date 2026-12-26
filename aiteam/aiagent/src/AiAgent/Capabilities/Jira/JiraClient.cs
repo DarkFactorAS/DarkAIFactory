@@ -226,7 +226,7 @@ public sealed class JiraClient : IJiraMirrorClient, IDisposable
         {
             body = await response.Content.ReadAsStringAsync(cancellationToken);
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             body = string.Empty;
         }
