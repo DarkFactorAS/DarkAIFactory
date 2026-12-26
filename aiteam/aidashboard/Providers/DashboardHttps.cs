@@ -15,7 +15,8 @@ namespace AiDashboard.Auth;
 /// certificate is generated at startup, so the connection is encrypted but browsers warn once.
 /// Plain HTTP is not redirected. When <c>Http:Port</c> is set, Kestrel also opens a plain-HTTP listener on
 /// that port (used in staging and production behind the Cloudflare tunnel); it must differ from
-/// <c>Https:Port</c>, otherwise startup fails. Login over that port requires a trusted
+/// <c>Https:Port</c>, unless both are 0, in which case the OS assigns distinct ports. Otherwise startup fails.
+/// Login over that port requires a trusted
 /// <c>X-Forwarded-Proto: https</c> header from a trusted proxy, because
 /// <see cref="AuthEndpoints"/> refuses non-HTTPS login and the cookies are Secure-only. Forwarded headers
 /// are processed first in the pipeline, and only from loopback plus the addresses or CIDR networks listed in
@@ -39,7 +40,8 @@ public static class DashboardHttps
 
         var port = builder.Configuration.GetValue(PortKey, DefaultPort);
         var httpPort = builder.Configuration.GetValue<int?>(HttpPortKey);
-        if (httpPort == port)
+        // Port 0 asks the OS for a free port, so two zeros still give two different ports.
+        if (httpPort == port && port != 0)
         {
             throw new InvalidOperationException(
                 $"{HttpPortKey} and {PortKey} must differ, but both are {port}.");

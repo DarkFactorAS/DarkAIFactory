@@ -494,7 +494,8 @@ the agent hides them too. Check keyboard focus on the icon, the logged-out view 
 ## HTTPS
 
 Outside Development, Kestrel listens with TLS on `Https:Port` (default 8080). `Http:Port` is an optional
-extra plain-HTTP listener; startup fails if it equals `Https:Port`.
+extra plain-HTTP listener; startup fails if it equals `Https:Port`, unless both are 0, in which case the OS
+assigns distinct ports.
 
 - Staging and production (`Config/appsettings.staging.json` and `appsettings.production.json`) set `Http:Port` 8080
   (published by the deploy workflow as `--publish <port>:8080` and reached by the Cloudflare tunnel),
