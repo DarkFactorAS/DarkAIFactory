@@ -217,18 +217,22 @@ function CompactUsage({ providers, now, onToggle }) {
   return (
     <div
       data-testid="usage-compact"
-      role="button"
-      tabIndex={0}
       title="Show details"
       className="cursor-pointer space-y-2"
       onClick={onToggle}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          if (e.key === " ") e.preventDefault();
-          onToggle();
-        }
-      }}
     >
+      <button
+        type="button"
+        aria-expanded={false}
+        aria-controls="usage-panel-body"
+        className="text-xs text-slate-500 underline dark:text-slate-400"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggle();
+        }}
+      >
+        Show details
+      </button>
       {providers.map((u) => (
         <div key={u.provider} data-testid={`usage-compact-${u.provider}`} className="space-y-1">
           <div className="flex items-center gap-2">
