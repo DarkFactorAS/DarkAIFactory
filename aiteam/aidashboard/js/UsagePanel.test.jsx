@@ -42,7 +42,7 @@ const fiveHour = (over = {}) => ({
 function renderMeter(meter) {
   mockData = [{ provider: "Claude", meters: [meter] }];
   render(<UsagePanel />);
-  const toggle = screen.getByRole("button", { name: /usage/i });
+  const toggle = screen.getByRole("button", { name: /AI Usage/ });
   if (toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
   return screen.getByTestId("usage-meter-five_hour");
 }
@@ -98,18 +98,17 @@ it("renders nothing when no provider is returned", () => {
 it("shows only Claude when only Claude is returned", () => {
   mockData = [{ provider: "Claude", meters: [fiveHour()] }];
   render(<UsagePanel />);
-  const toggle = screen.getByRole("button", { name: /usage/i });
+  const toggle = screen.getByRole("button", { name: /AI Usage/ });
   if (toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
   expect(screen.getByText("Claude")).toBeTruthy();
   expect(screen.queryByText("Copilot")).toBeNull();
 });
 
-function renderPaused(extra, expand = true) {
+function renderPaused(extra) {
   mockData = [{ provider: "Claude", meters: [fiveHour()], ...extra }];
   render(<UsagePanel />);
-  const toggle = screen.getByRole("button", { name: /usage/i });
-  if (expand && toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
-  if (!expand && toggle.getAttribute("aria-expanded") === "true") fireEvent.click(toggle);
+  const toggle = screen.getByRole("button", { name: /AI Usage/ });
+  if (toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
 }
 
 it("shows reason, reset estimate and resume button for an auto-paused provider", () => {
@@ -142,11 +141,6 @@ it("shows paused manually without a resume button, even when also auto-paused", 
   expect(screen.getByTestId("usage-paused-Claude").textContent).toContain("paused manually");
   expect(screen.queryByTestId("usage-resume-Claude")).toBeNull();
   expect(screen.queryByTestId("usage-autopaused-Claude")).toBeNull();
-});
-
-it("shows a pause hint in the collapsed header", () => {
-  renderPaused({ autoPaused: true, autoPauseReason: "x" }, false);
-  expect(screen.getByTestId("usage-paused-hint")).toBeTruthy();
 });
 
 it("shows no pause UI without pause flags", () => {
@@ -231,3 +225,104 @@ it("shows a request error as an alert", async () => {
   fireEvent.click(screen.getByTestId("usage-measure"));
   expect((await screen.findByRole("alert")).textContent).toBe("nope");
 });
+
+// --- Compact view ---
+
+const toggleButton = () => screen.getByRole("button", { name: /AI Usage/ });
+
+function renderCompact(meters, provider = "Claude", extra = {}) {
+  mockData = [{ provider, meters: Array.isArray(meters) ? meters : [meters], ...extra }];
+  render(<UsagePanel />);
+}
+
+it("renders the compact view by default and not the full view", () => {
+  renderCompact(fiveHour());
+  expect(screen.getByTestId("usage-compact")).toBeTruthy();
+  expect(toggleButton().getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByTestId("usage-meter-five_hour")).toBeNull();
+});
+
+it("shows label, percent and time to reset in the five_hour compact row", () => {
+  renderCompact(fiveHour());
+  const row = screen.getByTestId("usage-compact-meter-five_hour");
+  expect(within(row).getByText("5h")).toBeTruthy();
+  expect(within(row).getByText("50 %")).toBeTruthy();
+  expect(within(row).getByText("in 3 h 0 min")).toBeTruthy();
+});
+
+it("prefixes estimates with ~ in the compact row", () => {
+  renderCompact(fiveHour({ basis: "estimate" }));
+  expect(within(screen.getByTestId("usage-compact-meter-five_hour")).getByText("~50 %")).toBeTruthy();
+});
+
+it("shows a dash for a null percent in the compact row", () => {
+  renderCompact(fiveHour({ percent: null, basis: "none" }));
+  expect(within(screen.getByTestId("usage-compact-meter-five_hour")).getByText("–")).toBeTruthy();
+});
+
+it("shows no reset text in the compact row without resetsAt", () => {
+  renderCompact(fiveHour({ resetsAt: null }));
+  expect(screen.getByTestId("usage-compact-meter-five_hour").textContent).not.toContain("in ");
+});
+
+it("labels weekly and monthly compact rows", () => {
+  renderCompact(fiveHour({ window: "weekly" }));
+  expect(within(screen.getByTestId("usage-compact-meter-weekly")).getByText("Week")).toBeTruthy();
+  cleanup();
+  renderCompact(fiveHour({ window: "monthly" }), "Copilot");
+  expect(within(screen.getByTestId("usage-compact-meter-monthly")).getByText("Month")).toBeTruthy();
+});
+
+it("switches to the full view on clicking the compact list and back via the header", () => {
+  renderCompact(fiveHour());
+  fireEvent.click(screen.getByTestId("usage-compact"));
+  expect(toggleButton().getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByTestId("usage-meter-five_hour")).toBeTruthy();
+  expect(screen.queryByTestId("usage-compact")).toBeNull();
+  fireEvent.click(toggleButton());
+  expect(toggleButton().getAttribute("aria-expanded")).toBe("false");
+  expect(screen.getByTestId("usage-compact")).toBeTruthy();
+});
+
+it("toggles with Enter on the compact list", () => {
+  renderCompact(fiveHour());
+  fireEvent.keyDown(screen.getByTestId("usage-compact"), { key: "Enter" });
+  expect(toggleButton().getAttribute("aria-expanded")).toBe("true");
+});
+
+it("uses the Claude orb colour in the compact view", () => {
+  renderCompact(fiveHour());
+  const row = screen.getByTestId("usage-compact-meter-five_hour");
+  const fill = within(row).getByRole("meter").firstElementChild;
+  expect(fill.style.background).toMatch(/104,\s*226,\s*170/);
+  expect(screen.getByText("Claude").style.color).toMatch(/104,\s*226,\s*170/);
+});
+
+it("uses the Copilot orb colour in the compact view", () => {
+  renderCompact(fiveHour({ window: "monthly", windowStart: null }), "Copilot");
+  const row = screen.getByTestId("usage-compact-meter-monthly");
+  expect(within(row).getByRole("meter").firstElementChild.style.background).toMatch(/120,\s*156,\s*255/);
+  expect(screen.getByText("Copilot").style.color).toMatch(/120,\s*156,\s*255/);
+});
+
+it.each([
+  [85, "bg-amber-500", "text-amber-600"],
+  [95, "bg-red-500", "text-red-600"],
+])("colours the compact five_hour fill and percent at %s %%", (percent, fill, text) => {
+  renderCompact(fiveHour({ percent }));
+  const row = screen.getByTestId("usage-compact-meter-five_hour");
+  expect(within(row).getByRole("meter").firstElementChild.className).toContain(fill);
+  expect(within(row).getByText(`${percent} %`).className).toContain(text);
+});
+
+it.each([[{ paused: true }], [{ autoPaused: true, autoPauseReason: "x" }]])(
+  "shows a paused marker in the compact view for %o without full-view details",
+  (extra) => {
+    renderCompact(fiveHour(), "Claude", extra);
+    expect(screen.getByTestId("usage-compact-paused-Claude")).toBeTruthy();
+    expect(screen.queryByTestId("usage-resume-Claude")).toBeNull();
+    expect(screen.queryByTestId("usage-pace")).toBeNull();
+    expect(screen.queryByTestId("usage-pace-marker")).toBeNull();
+    expect(screen.queryByText(/Estimates –/)).toBeNull();
+  },
+);
