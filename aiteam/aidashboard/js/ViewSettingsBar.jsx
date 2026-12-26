@@ -87,6 +87,7 @@ export default function ViewSettingsBar({ visibility, onToggle, onShowAll }) {
               data-testid={`view-toggle-${id}`}
               aria-pressed={visible}
               aria-label={text}
+              aria-describedby={`${baseId}-${id}`}
               onClick={() => onToggle(id)}
               className={`${BUTTON_CLASS} ${visible ? "text-slate-700 dark:text-slate-200" : "opacity-40 text-slate-400 dark:text-slate-500"}`}
             >
