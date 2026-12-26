@@ -1,11 +1,12 @@
 import ErrorIcon from "./ErrorIcon.jsx";
 import Orb from "./Orb.jsx";
+import { PROVIDER_RGB } from "./providerColors.js";
 import { POLL_INTERVAL_MS, PROVIDERS, agentLastError, agentsWithError, errorLines, isStale, isWorking } from "./agentApi.js";
 
 // One orb per LLM provider (same look as the Claude/Codex status orbs in ThorDashboard).
 const MODELS = [
-  { provider: "Claude", rgb: [104, 226, 170] },
-  { provider: "Copilot", rgb: [120, 156, 255] },
+  { provider: "Claude", rgb: PROVIDER_RGB.Claude },
+  { provider: "Copilot", rgb: PROVIDER_RGB.Copilot },
 ].filter((m) => PROVIDERS.includes(m.provider));
 
 const STATE_TEXT = {
