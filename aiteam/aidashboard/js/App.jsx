@@ -57,7 +57,7 @@ import useViewSettings from "./useViewSettings.js";
 import useViewSettingsBarVisible from "./useViewSettingsBarVisible.js";
 import { gridColumnsFor, hasVisibleLeft, hasVisibleRight, isWidgetVisible } from "./viewSettings.js";
 import useWidgetLayout from "./useWidgetLayout.js";
-import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, pointerWithin, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import SortableWidget, { DroppableColumn } from "./SortableWidget.jsx";
 import { moveWidget } from "./widgetLayout.js";
@@ -482,6 +482,18 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+  // Prefer widget targets; use the column droppable only when the column has no widget to drop on.
+  const widgetCollision = (args) => {
+    const isColumn = (c) => String(c.id).startsWith("column-");
+    const columns = args.droppableContainers.filter(isColumn);
+    const widgets = args.droppableContainers.filter((c) => !isColumn(c) && c.id !== args.active.id);
+    const columnHit = pointerWithin({ ...args, droppableContainers: columns })[0] ?? closestCenter({ ...args, droppableContainers: columns })[0];
+    if (!columnHit) return closestCenter(args);
+    const name = String(columnHit.id).slice("column-".length);
+    const inColumn = widgets.filter((c) => (c.data?.current?.sortable?.containerId ?? (layout[name]?.includes(String(c.id)) ? name : null)) === name);
+    const hits = inColumn.length > 0 ? closestCenter({ ...args, droppableContainers: inColumn }) : [];
+    return hits.length > 0 ? hits : [columnHit];
+  };
   const handleWidgetDragEnd = ({ active, over }) => {
     setDragging(false);
     if (!over) return;
@@ -713,7 +725,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
       ) : (
       <DndContext
         sensors={dndSensors}
-        collisionDetection={closestCenter}
+        collisionDetection={widgetCollision}
         onDragStart={() => setDragging(true)}
         onDragCancel={() => setDragging(false)}
         onDragEnd={handleWidgetDragEnd}
