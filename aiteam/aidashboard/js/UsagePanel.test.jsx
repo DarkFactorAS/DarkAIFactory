@@ -284,9 +284,13 @@ it("switches to the full view on clicking the compact list and back via the head
   expect(screen.getByTestId("usage-compact")).toBeTruthy();
 });
 
-it("toggles with Enter on the compact list", () => {
+it("opens details using the compact view's native button", () => {
   renderCompact(fiveHour());
-  fireEvent.keyDown(screen.getByTestId("usage-compact"), { key: "Enter" });
+  const details = screen.getByRole("button", { name: "Show details" });
+  expect(details.tagName).toBe("BUTTON");
+  details.focus();
+  expect(document.activeElement).toBe(details);
+  fireEvent.click(details);
   expect(toggleButton().getAttribute("aria-expanded")).toBe("true");
 });
 
