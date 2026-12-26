@@ -25,6 +25,7 @@ import { AuthProvider, useAuth } from "./auth.jsx";
 import LoginPage from "./LoginPage.jsx";
 import { pageForAuthState, pageRequiresLogin } from "./navPages.js";
 import { ShutdownProvider, ShutdownStatus } from "./systemShutdown.jsx";
+import { ToastProvider } from "./Toast.jsx";
 import AppVersion from "./AppVersion.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
@@ -692,7 +693,9 @@ export default function App() {
       <TeamNameProvider>
         <ProjectSelectionProvider>
           <ShutdownProvider>
-            <AuthGate />
+            <ToastProvider>
+              <AuthGate />
+            </ToastProvider>
           </ShutdownProvider>
         </ProjectSelectionProvider>
       </TeamNameProvider>

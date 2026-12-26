@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "./auth.jsx";
+import { useToast } from "./Toast.jsx";
 import { linkifyText } from "./linkify.jsx";
 import { request } from "./TaskEditor.jsx";
 import { sparringState } from "./sparringState.js";
@@ -343,6 +344,7 @@ function ChatMessage({ comment, repliedTo, canReply, onReply }) {
 // AI agents. Logged-in users can write comments and reply to an agent's comment; when the task waits for clarification
 export default function TaskDetail({ taskKey, reviewCounts = null, working = false, readOnly = false, autoMergeBlocked, onClose, onChanged, onOpenTask }) {
   const { canEdit: authCanEdit, openLogin } = useAuth();
+  const showToast = useToast();
   const canEdit = authCanEdit && !readOnly;
   const [task, setTask] = useState(null);
   const [config, setConfig] = useState({});
@@ -464,9 +466,9 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
       });
       setText("");
       setReplyTo(null);
-      if (result?.resumed) setNotice("Answer sent. The agent continues with the task.");
-      await Promise.all([loadConversation(), loadTask()]);
       onChanged?.();
+      showToast(result?.resumed ? "Answer sent. The agent continues with the task." : "Comment sent.");
+      onClose?.();
     } catch (e) {
       if (e.status === 401) openLogin?.();
       setSendError(e.message);
@@ -484,9 +486,9 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
     setNotice(null);
     try {
       await request(`/api/tasks/${path}/create-tasks`, { method: "POST" });
-      setNotice("Create AI tasks requested. The Tech lead creates the tasks from the discussion.");
-      await Promise.all([loadConversation(), loadTask()]);
       onChanged?.();
+      showToast("Create AI tasks requested. The Tech lead creates the tasks from the discussion.");
+      onClose?.();
     } catch (e) {
       if (e.status === 401) openLogin?.();
       setSendError(e.message);
@@ -507,9 +509,9 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
     setNotice(null);
     try {
       await request(`/api/tasks/${path}/approve-plan`, { method: "POST" });
-      setNotice("Plan approved. The Tech lead creates the sub-tasks.");
-      await Promise.all([loadConversation(), loadTask()]);
       onChanged?.();
+      showToast("Plan approved. The Tech lead creates the sub-tasks.");
+      onClose?.();
     } catch (e) {
       if (e.status === 401) openLogin?.();
       setSendError(e.message);
