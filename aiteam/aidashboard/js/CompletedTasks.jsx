@@ -49,13 +49,6 @@ function ModeIcon({ mode }) {
   );
 }
 
-// Task key shown in the overlay's monospace key span (master spans also hold id/time children, so read the first text node).
-function keyFromClick(target) {
-  const el = target instanceof Element ? target.closest("span.font-mono") : null;
-  const text = el?.firstChild?.nodeType === Node.TEXT_NODE ? el.firstChild.textContent.trim() : el?.textContent.trim();
-  return text && /^[A-Za-z][A-Za-z0-9]*-\d+$/.test(text) ? text : null;
-}
-
 const isReported = (v) => typeof v === "number" && Number.isFinite(v);
 
 function barTooltip(bucket) {
@@ -174,10 +167,12 @@ export default function CompletedTasks() {
         </div>
       )}
       {overlay && (
-        // Clicking a master or subtask key in the overlay opens the read-only task detail.
-        <div onClick={(e) => { const k = keyFromClick(e.target); if (k) setDetailKey(k); }}>
-          <CompletedDayOverlay from={overlay.from} to={overlay.to} label={overlay.label} projects={selected} onClose={closeOverlay} />
-        </div>
+        // Keys in the overlay open the read-only task detail on top; the overlay stays mounted (suspended) underneath.
+        <CompletedDayOverlay
+          from={overlay.from} to={overlay.to} label={overlay.label} projects={selected}
+          onClose={() => { closeOverlay(); setDetailKey(null); }}
+          onOpenTask={setDetailKey} suspended={!!detailKey}
+        />
       )}
       {detailKey && <TaskDetail taskKey={detailKey} readOnly onClose={() => setDetailKey(null)} onOpenTask={setDetailKey} />}
     </section>

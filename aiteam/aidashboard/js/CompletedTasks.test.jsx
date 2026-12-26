@@ -3,9 +3,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("./auth.jsx", () => ({ apiFetch: (...a) => fetch(...a) }));
-vi.mock("./CompletedDayOverlay.jsx", () => ({ default: ({ from, to, label, projects, onClose }) => <div data-testid="overlay" data-from={from} data-to={to} data-label={label} data-projects={JSON.stringify(projects)}><button onClick={onClose}>closeOverlay</button><span className="font-mono">DF-1</span></div> }));
+vi.mock("./CompletedDayOverlay.jsx", () => ({ default: ({ from, to, label, projects, onClose, onOpenTask, suspended }) => <div data-testid="overlay" data-from={from} data-to={to} data-label={label} data-projects={JSON.stringify(projects)} data-suspended={String(!!suspended)}><button onClick={onClose}>closeOverlay</button><button onClick={() => onOpenTask("DF-1")}>openTask</button></div> }));
 const selection = vi.hoisted(() => ({ value: { isSelected: () => true, selected: [] } }));
-vi.mock("./TaskDetail.jsx", () => ({ default: ({ taskKey }) => <div data-testid="task-detail">{taskKey}</div> }));
+vi.mock("./TaskDetail.jsx", () => ({ default: ({ taskKey, readOnly, onClose }) => <div data-testid="task-detail" data-key={taskKey} data-readonly={String(!!readOnly)}><button onClick={onClose}>closeDetail</button></div> }));
 vi.mock("./useProjectSelection.jsx", () => ({ useProjectSelection: () => selection.value }));
 import { bucketRange } from "./completedTasksChart.js";
 import CompletedTasks from "./CompletedTasks.jsx";
@@ -151,8 +151,8 @@ test("changing mode closes the overlay and an open task detail", async () => {
   render(<CompletedTasks />);
   await screen.findByTestId("completed-chart");
   fireEvent.click(screen.getAllByTestId("completed-day-bar").at(-1));
-  fireEvent.click(screen.getByText("DF-1"));
-  expect(screen.getByTestId("task-detail").textContent).toBe("DF-1");
+  fireEvent.click(screen.getByText("openTask"));
+  expect(screen.getByTestId("task-detail").getAttribute("data-key")).toBe("DF-1");
   fireEvent.click(toggle());
   expect(screen.queryByTestId("overlay")).toBeNull();
   expect(screen.queryByTestId("task-detail")).toBeNull();
@@ -197,4 +197,31 @@ test("day mode polls every 30 s, week mode every 5 minutes", async () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("a key in the overlay opens a read-only detail on top of the suspended overlay", async () => {
+  fetchMock.mockResolvedValue(ok([]));
+  render(<CompletedTasks />);
+  await screen.findByTestId("completed-chart");
+  fireEvent.click(screen.getAllByTestId("completed-day-bar").at(-1));
+  expect(screen.getByTestId("overlay").getAttribute("data-suspended")).toBe("false");
+  fireEvent.click(screen.getByText("openTask"));
+  const detail = screen.getByTestId("task-detail");
+  expect(detail.getAttribute("data-key")).toBe("DF-1");
+  expect(detail.getAttribute("data-readonly")).toBe("true");
+  expect(screen.getByTestId("overlay").getAttribute("data-suspended")).toBe("true");
+  fireEvent.click(screen.getByText("closeDetail"));
+  expect(screen.queryByTestId("task-detail")).toBeNull();
+  expect(screen.getByTestId("overlay").getAttribute("data-suspended")).toBe("false");
+});
+
+test("closing the overlay while the detail is open removes both", async () => {
+  fetchMock.mockResolvedValue(ok([]));
+  render(<CompletedTasks />);
+  await screen.findByTestId("completed-chart");
+  fireEvent.click(screen.getAllByTestId("completed-day-bar").at(-1));
+  fireEvent.click(screen.getByText("openTask"));
+  fireEvent.click(screen.getByText("closeOverlay"));
+  expect(screen.queryByTestId("overlay")).toBeNull();
+  expect(screen.queryByTestId("task-detail")).toBeNull();
 });
