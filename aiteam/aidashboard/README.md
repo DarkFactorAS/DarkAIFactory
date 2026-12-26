@@ -866,12 +866,13 @@ passed) and a projection (`~N % by week end` / `~N % by month end`, hidden in th
 5-hour meter also shows the marker (how far through the window the time has passed), but no projection text and no
 pace-based colouring. When the window is estimated rather than measured, the marker may be off by up to an hour.
 
-The panel is collapsible via its header button (`aria-expanded`) and collapsed by default. It auto-expands when any
-meter is >= 80 % (on initial load or a later poll) until the user toggles it; the user's choice then wins until
-reload and is not persisted. When collapsed, a hint in the header shows the highest percent.
+The panel has two views. The compact view is the default (`usage-compact`) and shows one row per meter: label (5h, Week,
+Month), a bar in the provider's orb colour, the percent (`~` prefix for estimates) and `in <time>` to the reset. The bar and
+percent turn amber or red when a threshold is hit. Clicking the compact list or the header button (`aria-expanded`)
+switches to the full detailed view, and clicking the header again returns to compact. The state is not persisted, and
+there is no auto-expand. The colours come from `js/providerColors.js`, which is shared with `ModelOrbs`.
 
-"↻ Measure now" button (`data-testid="usage-measure"`, right of the title, also visible when the panel is
-collapsed; only shown when logged in): measures on demand instead of waiting for the next run.
+"↻ Measure now" button (`data-testid="usage-measure"`, right of the title, visible in both views; only shown when logged in): measures on demand instead of waiting for the next run.
 
 - Copilot is fetched live from GitHub, at most once per 30 s.
 - Claude runs a tiny Haiku probe through aiagent → runner, which costs a little quota. The dashboard polls the probe
