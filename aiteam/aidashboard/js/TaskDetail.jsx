@@ -510,7 +510,7 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
 
   const createTasksRequested = (task?.flags ?? []).some((f) => String(f).toLowerCase() === "aiagent-create-tasks");
 
-  const canAddSubtask = canEdit && task && !editing && task.issueType !== "Sub-task" && !task.jiraKey;
+  const canAddSubtask = canEdit && task && !editing && task.issueType !== "Sub-task";
 
   function closeSubtaskForm() {
     setSubtaskOpen(false);
