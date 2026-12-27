@@ -452,3 +452,91 @@ test("send failing with 401 opens login and keeps the dialog open", async () => 
   expect(auth.openLogin).toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
 });
+
+const openSubtaskForm = () => fireEvent.click(screen.getByTestId("task-detail-add-subtask"));
+const fillSubtask = (title, description) => {
+  fireEvent.change(screen.getByLabelText("Subtask title"), { target: { value: title } });
+  fireEvent.change(screen.getByLabelText("Subtask description"), { target: { value: description } });
+};
+
+test("add subtask button shows for a local parent without subtasks", async () => {
+  await renderDetail();
+  expect(screen.getByTestId("task-detail-add-subtask").textContent).toBe("Add subtask");
+  expect(screen.getByText("Subtasks (0)")).toBeTruthy();
+  expect(screen.queryByTestId("task-detail-subtasks")).toBeNull();
+});
+
+test("add subtask button is hidden when not allowed", async () => {
+  auth.canEdit = false;
+  await renderDetail();
+  expect(screen.queryByTestId("task-detail-add-subtask")).toBeNull();
+  cleanup();
+  auth.canEdit = true;
+  await renderDetail({ readOnly: true });
+  expect(screen.queryByTestId("task-detail-add-subtask")).toBeNull();
+  cleanup();
+  task.issueType = "Sub-task";
+  await renderDetail();
+  expect(screen.queryByTestId("task-detail-add-subtask")).toBeNull();
+  cleanup();
+  task.issueType = "Task";
+  task.jiraKey = "J-1";
+  await renderDetail();
+  expect(screen.queryByTestId("task-detail-add-subtask")).toBeNull();
+});
+
+test("creating a subtask posts trimmed input, reloads and keeps the dialog open", async () => {
+  routes["POST /api/agent-tasks/DF-1/subtasks"] = () => ({ key: "DF-2" });
+  const { onClose, onChanged } = await renderDetail();
+  openSubtaskForm();
+  expect(screen.queryByTestId("task-detail-add-subtask")).toBeNull();
+  fillSubtask("  New sub  ", "  Do it  ");
+  const loadsBefore = request.mock.calls.filter(([u]) => u === "/api/agent-tasks/DF-1").length;
+  fireEvent.click(screen.getByText("Create"));
+  expect((await screen.findByTestId("toast")).textContent).toBe("Subtask created. It starts in Backlog.");
+  expect(request).toHaveBeenCalledWith("/api/agent-tasks/DF-1/subtasks", { method: "POST", body: JSON.stringify({ title: "New sub", description: "Do it" }) });
+  expect(request.mock.calls.filter(([u]) => u === "/api/agent-tasks/DF-1").length).toBe(loadsBefore + 1);
+  expect(onChanged).toHaveBeenCalledTimes(1);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("task-detail-subtask-form")).toBeNull();
+});
+
+test("create subtask is disabled for blank title or description", async () => {
+  await renderDetail();
+  openSubtaskForm();
+  const create = screen.getByText("Create");
+  expect(create.disabled).toBe(true);
+  fillSubtask("T", "   ");
+  expect(create.disabled).toBe(true);
+  fillSubtask("  ", "D");
+  expect(create.disabled).toBe(true);
+  fillSubtask("T", "D");
+  expect(create.disabled).toBe(false);
+});
+
+test("subtask error keeps the form open and 401 opens login", async () => {
+  routes["POST /api/agent-tasks/DF-1/subtasks"] = () => { throw Object.assign(new Error("bad input"), { status: 400 }); };
+  await renderDetail();
+  openSubtaskForm();
+  fillSubtask("T", "D");
+  fireEvent.click(screen.getByText("Create"));
+  expect((await screen.findByRole("alert")).textContent).toBe("bad input");
+  expect(screen.getByLabelText("Subtask title").value).toBe("T");
+  expect(auth.openLogin).not.toHaveBeenCalled();
+  routes["POST /api/agent-tasks/DF-1/subtasks"] = () => { throw Object.assign(new Error("denied"), { status: 401 }); };
+  fireEvent.click(screen.getByText("Create"));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("denied"));
+  expect(auth.openLogin).toHaveBeenCalled();
+});
+
+test("cancel closes the subtask form without a request", async () => {
+  await renderDetail();
+  openSubtaskForm();
+  fillSubtask("T", "D");
+  const before = request.mock.calls.length;
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(screen.queryByTestId("task-detail-subtask-form")).toBeNull();
+  expect(request.mock.calls.length).toBe(before);
+  openSubtaskForm();
+  expect(screen.getByLabelText("Subtask title").value).toBe("");
+});
