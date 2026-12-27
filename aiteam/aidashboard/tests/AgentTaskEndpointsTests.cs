@@ -249,6 +249,86 @@ public sealed class AgentTaskEndpointsTests
         Assert.Equal(400, Status(AgentTaskEndpoints.Edit(store, Projects, "P-1", new AgentTaskEditRequest("", "b"))));
     }
 
+    private static WorkTask NewParent(InMemoryTaskStore store)
+    {
+        AgentTaskEndpoints.Create(store, Projects, new AgentTaskRequest("P", "parent", "d"));
+        return store.Find("P-1")!;
+    }
+
+    [Fact]
+    public void CreateSubtask_creates_backlog_subtask()
+    {
+        var store = new InMemoryTaskStore();
+        var parent = NewParent(store);
+
+        var result = AgentTaskEndpoints.CreateSubtask(store, Projects, parent.Key, new AgentSubtaskRequest(" Sub ", " Text "));
+
+        Assert.Equal(201, Status(result));
+        var task = store.Find(Prop(result, "key"))!;
+        Assert.Equal(parent.Key, task.ParentKey);
+        Assert.Equal("P", task.ProjectKey);
+        Assert.Equal(TaskFlowSteps.Backlog, task.StepKey);
+        Assert.Equal(TaskIssueTypes.SubTask, task.IssueType);
+        Assert.Equal("Sub", task.Title);
+        Assert.Equal("Text", task.Description);
+    }
+
+    [Fact]
+    public void CreateSubtask_rejects_subtask_parent()
+    {
+        var store = new InMemoryTaskStore();
+        var parent = NewParent(store);
+        var sub = Prop(AgentTaskEndpoints.CreateSubtask(store, Projects, parent.Key, new AgentSubtaskRequest("a", "b")), "key");
+        var count = store.Search(new TaskQuery(["P"])).Count;
+
+        Assert.Equal(400, Status(AgentTaskEndpoints.CreateSubtask(store, Projects, sub, new AgentSubtaskRequest("a", "b"))));
+        Assert.Equal(count, store.Search(new TaskQuery(["P"])).Count);
+    }
+
+    [Fact]
+    public void CreateSubtask_rejects_jira_linked_parent()
+    {
+        var store = new InMemoryTaskStore();
+        var parent = NewParent(store);
+        store.SetJiraKey(parent.Id, "JIRA-1");
+
+        Assert.Equal(400, Status(AgentTaskEndpoints.CreateSubtask(store, Projects, parent.Key, new AgentSubtaskRequest("a", "b"))));
+    }
+
+    [Fact]
+    public void CreateSubtask_returns_404_for_unknown_invalid_or_out_of_scope_parent()
+    {
+        var store = new InMemoryTaskStore();
+        NewParent(store);
+        store.Add("ZZ-1", TaskFlowSteps.Backlog);
+        var request = new AgentSubtaskRequest("a", "b");
+
+        Assert.Equal(404, Status(AgentTaskEndpoints.CreateSubtask(store, Projects, "P-99", request)));
+        Assert.Equal(404, Status(AgentTaskEndpoints.CreateSubtask(store, Projects, "not a key", request)));
+        Assert.Equal(404, Status(AgentTaskEndpoints.CreateSubtask(store, Projects, "ZZ-1", request)));
+    }
+
+    [Fact]
+    public void CreateSubtask_rejects_invalid_fields()
+    {
+        var store = new InMemoryTaskStore();
+        var parent = NewParent(store);
+
+        Assert.Equal(400, Status(AgentTaskEndpoints.CreateSubtask(store, Projects, parent.Key, new AgentSubtaskRequest("", "b"))));
+        Assert.Equal(400, Status(AgentTaskEndpoints.CreateSubtask(store, Projects, parent.Key,
+            new AgentSubtaskRequest(new string('t', AgentTaskEndpoints.MaxTitleLength + 1), "b"))));
+        Assert.Equal(400, Status(AgentTaskEndpoints.CreateSubtask(store, Projects, parent.Key, new AgentSubtaskRequest("a", ""))));
+        Assert.Equal(400, Status(AgentTaskEndpoints.CreateSubtask(store, Projects, parent.Key, null)));
+    }
+
+    [Fact]
+    public void CreateSubtask_store_failure_returns_500()
+    {
+        var result = AgentTaskEndpoints.CreateSubtask(new FailingStore(), Projects, "P-1", new AgentSubtaskRequest("a", "b"));
+
+        Assert.Equal(500, Status(result));
+    }
+
     [Fact]
     public void Store_failure_returns_500_without_details()
     {

@@ -10,6 +10,8 @@ public sealed record AgentTaskRequest(
 
 public sealed record AgentTaskEditRequest(string? Title, string? Description);
 
+public sealed record AgentSubtaskRequest(string? Title, string? Description);
+
 /// <summary>
 /// Creates and lists tasks. A new task gets its key (PROJECT-n) and enters the flow at the initial step (or the given
 /// step); the agents pick it up from there. Jira is not involved. A sparring task (<c>mode: "sparring"</c>) starts in
@@ -32,6 +34,7 @@ public static class AgentTaskEndpoints
         app.MapPost("/api/agent-tasks", Create).RequireAuthorization();
         app.MapPut("/api/agent-tasks/{key}", Edit).RequireAuthorization();
         app.MapPatch("/api/agent-tasks/{key}", Edit).RequireAuthorization();
+        app.MapPost("/api/agent-tasks/{key}/subtasks", CreateSubtask).RequireAuthorization();
     }
 
     public static IResult List(ITaskStore store, IAgentDefinitionRepository projects, string? step = null, string? project = null,
@@ -148,6 +151,38 @@ public static class AgentTaskEndpoints
                 task = store.Find(task.Key) ?? task;
             }
 
+            return Results.Created($"/api/agent-tasks/{task.Key}", ToDto(task));
+        });
+    }
+
+    public static IResult CreateSubtask(ITaskStore store, IAgentDefinitionRepository projects, string key, AgentSubtaskRequest? request)
+    {
+        var error = ValidateEditableFields(request?.Title, request?.Description);
+        if (error is not null)
+        {
+            return Results.BadRequest(new { error });
+        }
+
+        return Guard(() =>
+        {
+            if (!TaskKeys.IsValid(key) || store.Find(key) is not { } parent || !InScope(projects, parent.ProjectKey))
+            {
+                return Results.NotFound();
+            }
+
+            if (parent.IsSubTask)
+            {
+                return Results.BadRequest(new { error = "A subtask cannot have subtasks." });
+            }
+
+            if (!string.IsNullOrWhiteSpace(parent.JiraKey))
+            {
+                return Results.BadRequest(new { error = "Subtasks can only be added to tasks in the dashboard's local store." });
+            }
+
+            // Backlog: Planning triages the new subtask first.
+            var task = store.Create(new NewWorkTask(parent.ProjectKey, request!.Title!.Trim(), request.Description!.Trim(),
+                TaskFlowSteps.Backlog, TaskIssueTypes.SubTask, parent.Key));
             return Results.Created($"/api/agent-tasks/{task.Key}", ToDto(task));
         });
     }

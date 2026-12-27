@@ -352,7 +352,9 @@ most 200, configured projects only), `GET /api/agent-tasks/{key}` (also returns 
 `title`, `description`, optional `step` and `mode` (`task`, the default, or `sparring`: created in `Backlog` with the
 sparring flags, see New task bar); returns 201 with the new key, e.g. `DFAI-13`, created in the initial step unless
 `step` is given) and `PUT`/`PATCH /api/agent-tasks/{key}` (login; `title`, `description`). Invalid input returns
-400, unknown keys 404.
+400, unknown keys 404. `POST /api/agent-tasks/{key}/subtasks` (login; `title`, `description`) creates a Sub-task in the
+parent's project in `Backlog` and returns 201 with a `Location`; an unknown or out-of-scope parent returns 404, a
+subtask or Jira-linked parent or invalid fields 400.
 
 `GET /api/agent-tasks/{key}` includes `pullRequests`, ordered by PR number: `prNumber`, `prUrl`, `repositoryUrl`,
 `repositoryName`, `mergeCommitSha`, `commitUrl`, `state`. The dashboard reads them from `agent_pull_requests` (filled by
