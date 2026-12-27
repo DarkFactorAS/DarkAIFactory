@@ -361,6 +361,12 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
   const creatingTasksRef = useRef(false);
   const [approving, setApproving] = useState(false);
   const approvingRef = useRef(false);
+  const [subtaskOpen, setSubtaskOpen] = useState(false);
+  const [subtaskTitle, setSubtaskTitle] = useState("");
+  const [subtaskDescription, setSubtaskDescription] = useState("");
+  const [subtaskSaving, setSubtaskSaving] = useState(false);
+  const [subtaskError, setSubtaskError] = useState(null);
+  const subtaskSavingRef = useRef(false);
   const chatEnd = useRef(null);
   const textArea = useRef(null);
   const dialog = useRef(null);
@@ -379,6 +385,10 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
     setText("");
     setSendError(null);
     setNotice(null);
+    setSubtaskOpen(false);
+    setSubtaskTitle("");
+    setSubtaskDescription("");
+    setSubtaskError(null);
   }, [taskKey]);
 
   const loadTask = useCallback(
@@ -500,6 +510,41 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
 
   const createTasksRequested = (task?.flags ?? []).some((f) => String(f).toLowerCase() === "aiagent-create-tasks");
 
+  const canAddSubtask = canEdit && task && !editing && task.issueType !== "Sub-task" && !task.jiraKey;
+
+  function closeSubtaskForm() {
+    setSubtaskOpen(false);
+    setSubtaskTitle("");
+    setSubtaskDescription("");
+    setSubtaskError(null);
+  }
+
+  // Creates a subtask under the local parent task. The ref guards double clicks.
+  async function createSubtask(e) {
+    e?.preventDefault();
+    if (subtaskSavingRef.current) return;
+    if (!subtaskTitle.trim() || !subtaskDescription.trim()) return;
+    subtaskSavingRef.current = true;
+    setSubtaskSaving(true);
+    setSubtaskError(null);
+    try {
+      await request(`/api/agent-tasks/${path}/subtasks`, {
+        method: "POST",
+        body: JSON.stringify({ title: subtaskTitle.trim(), description: subtaskDescription.trim() }),
+      });
+      closeSubtaskForm();
+      await loadTask();
+      onChanged?.();
+      showToast("Subtask created. It starts in Backlog.");
+    } catch (err) {
+      if (err.status === 401) openLogin?.();
+      setSubtaskError(err.message);
+    } finally {
+      subtaskSavingRef.current = false;
+      setSubtaskSaving(false);
+    }
+  }
+
   // Approves the plan of a sparring task; the Tech lead then creates the sub-tasks. The ref guards double clicks.
   async function approvePlan() {
     if (approvingRef.current) return;
@@ -595,26 +640,72 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
             )
           )}
 
-          {!editing && task?.subtasks?.length > 0 && (
+          {!editing && (task?.subtasks?.length > 0 || canAddSubtask) && (
             <div className="mt-4">
-              <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                Subtasks ({task.subtasks.length})
-              </h3>
-              <ul data-testid="task-detail-subtasks" className="space-y-1">
-                {task.subtasks.map((sub) => (
-                  <li key={sub.key}>
-                    <button type="button" data-testid="task-detail-subtask" onClick={() => onOpenTask?.(sub.key)}
-                      className="flex w-full items-center gap-2 text-left text-sm text-sky-700 hover:underline dark:text-sky-400">
-                      <span className={`min-w-0 truncate ${sub.done ? "line-through" : ""}`}>
-                        <span className="font-semibold">{sub.key}</span> {sub.summary}
-                      </span>
-                      <span className={`shrink-0 rounded px-2 py-0.5 text-xs no-underline ${subtaskStatusClass(sub)}`}>
-                        {subtaskStatusLabel(sub, config.mergeRequestedLabel)}
-                      </span>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Subtasks ({task?.subtasks?.length ?? 0})
+                </h3>
+                {canAddSubtask && !subtaskOpen && (
+                  <button type="button" data-testid="task-detail-add-subtask" onClick={() => setSubtaskOpen(true)} className="rounded border px-2 py-0.5 text-sm">
+                    Add subtask
+                  </button>
+                )}
+              </div>
+              {canAddSubtask && subtaskOpen && (
+                <form data-testid="task-detail-subtask-form" onSubmit={createSubtask} className="mb-2 space-y-2">
+                  <input
+                    type="text"
+                    aria-label="Subtask title"
+                    maxLength={255}
+                    autoFocus
+                    value={subtaskTitle}
+                    onChange={(ev) => setSubtaskTitle(ev.target.value)}
+                    className="w-full rounded border border-slate-300 dark:border-slate-600 p-2 text-sm"
+                  />
+                  <textarea
+                    aria-label="Subtask description"
+                    rows={4}
+                    value={subtaskDescription}
+                    onChange={(ev) => setSubtaskDescription(ev.target.value)}
+                    className="w-full rounded border border-slate-300 dark:border-slate-600 p-2 text-sm"
+                  />
+                  {subtaskError && (
+                    <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+                      {subtaskError}
+                    </p>
+                  )}
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={subtaskSaving || !subtaskTitle.trim() || !subtaskDescription.trim()}
+                      className="rounded bg-green-600 px-3 py-1 text-sm text-white hover:bg-green-700 disabled:opacity-50 dark:bg-green-700 dark:hover:bg-green-600"
+                    >
+                      {subtaskSaving ? "Creating..." : "Create"}
                     </button>
-                  </li>
-                ))}
-              </ul>
+                    <button type="button" onClick={closeSubtaskForm} className="rounded border px-3 py-1 text-sm">
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+              {task?.subtasks?.length > 0 && (
+                <ul data-testid="task-detail-subtasks" className="space-y-1">
+                  {task.subtasks.map((sub) => (
+                    <li key={sub.key}>
+                      <button type="button" data-testid="task-detail-subtask" onClick={() => onOpenTask?.(sub.key)}
+                        className="flex w-full items-center gap-2 text-left text-sm text-sky-700 hover:underline dark:text-sky-400">
+                        <span className={`min-w-0 truncate ${sub.done ? "line-through" : ""}`}>
+                          <span className="font-semibold">{sub.key}</span> {sub.summary}
+                        </span>
+                        <span className={`shrink-0 rounded px-2 py-0.5 text-xs no-underline ${subtaskStatusClass(sub)}`}>
+                          {subtaskStatusLabel(sub, config.mergeRequestedLabel)}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
 
