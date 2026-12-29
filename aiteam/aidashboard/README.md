@@ -354,7 +354,8 @@ sparring flags, see New task bar); returns 201 with the new key, e.g. `DFAI-13`,
 `step` is given) and `PUT`/`PATCH /api/agent-tasks/{key}` (login; `title`, `description`). Invalid input returns
 400, unknown keys 404. `POST /api/agent-tasks/{key}/subtasks` (login; `title`, `description`) creates a Sub-task in the
 parent's project in `Backlog` and returns 201 with a `Location`; an unknown or out-of-scope parent returns 404, a
-subtask or Jira-linked parent or invalid fields 400.
+subtask parent or invalid fields 400. Jira-linked parents are allowed; the Jira sync creates the new subtask as a Jira
+sub-task under the parent's issue (DFAI-800).
 
 `GET /api/agent-tasks/{key}` includes `pullRequests`, ordered by PR number: `prNumber`, `prUrl`, `repositoryUrl`,
 `repositoryName`, `mergeCommitSha`, `commitUrl`, `state`. The dashboard reads them from `agent_pull_requests` (filled by
