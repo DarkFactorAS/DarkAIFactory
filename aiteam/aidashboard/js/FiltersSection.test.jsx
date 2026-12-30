@@ -72,3 +72,10 @@ it("calls setDetailLevel when a detail button is clicked", () => {
   fireEvent.click(screen.getByTestId("ai-card-detail-level-small"));
   expect(setDetailLevel).toHaveBeenCalledWith("small");
 });
+
+it("keeps the chevron as the last child of the toggle (DFAI-809)", () => {
+  renderFilters();
+  const toggle = screen.getByTestId("filters-toggle");
+  expect(toggle.lastElementChild.tagName.toLowerCase()).toBe("svg");
+  expect(toggle.firstElementChild.textContent).toBe("Filters");
+});

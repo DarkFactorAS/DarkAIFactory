@@ -8,6 +8,7 @@ import { filterVisibleIssues, isConnectCandidate, jiraIssuesUrl, jiraProjectOf }
 
 export { jiraProjectOf };
 import { useProjectSelection } from "./useProjectSelection.jsx";
+import WidgetDragHandle from "./WidgetDragHandle.jsx";
 import useIsNarrow from "./useIsNarrow.js";
 
 export const JIRA_PANEL_COLLAPSED_STORAGE_KEY = "aidashboard.jiraIssuesCollapsed";
@@ -136,6 +137,10 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
   return (
     <section data-testid="jira-issues-panel" className="rounded-lg bg-white p-4 shadow dark:bg-slate-800">
       <div className="mb-1 flex items-center gap-1">
+        <WidgetDragHandle />
+        <h2 className="text-lg font-semibold">
+          Jira issues ({issues.length === allIssues.length ? allIssues.length : `${issues.length} of ${allIssues.length}`})
+        </h2>
         <button
           type="button"
           onClick={toggleCollapsed}
@@ -145,7 +150,7 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
           data-testid="jira-issues-toggle"
           disabled={isNarrow}
           title={isNarrow ? "Expand on a wider screen" : undefined}
-          className="rounded p-1 text-slate-600 hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-700"
+          className="ml-auto rounded p-1 text-slate-600 hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-700"
         >
           <svg
             viewBox="0 0 20 20"
@@ -160,9 +165,6 @@ export default function JiraIssuesPanel({ tasksVersion, onChanged }) {
             <path d="M5 8l5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </button>
-        <h2 className="text-lg font-semibold">
-          Jira issues ({issues.length === allIssues.length ? allIssues.length : `${issues.length} of ${allIssues.length}`})
-        </h2>
       </div>
       <div id="jira-issues-body" data-testid="jira-issues-body" hidden={effectiveCollapsed}>
       <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">

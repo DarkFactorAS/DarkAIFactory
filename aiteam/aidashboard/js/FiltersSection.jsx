@@ -1,4 +1,5 @@
 import { useState } from "react";
+import WidgetDragHandle from "./WidgetDragHandle.jsx";
 import ProjectSelector from "./ProjectSelector.jsx";
 import { CARD_DETAIL_LEVELS } from "./cardDetailLevel.js";
 import { readStoredFiltersCollapsed, storeFiltersCollapsed } from "./filtersCollapsed.js";
@@ -13,7 +14,8 @@ export default function FiltersSection({ sortMode, setSortMode, detailLevel, set
   const selectClass = "rounded border border-slate-300 bg-white px-2 py-1 text-sm dark:border-slate-600 dark:bg-slate-900";
   return (
     <section data-testid="filters-section" className="rounded-lg bg-white p-4 shadow dark:bg-slate-800">
-      <h2 className={`text-lg font-semibold ${collapsed ? "" : "mb-3"}`}>
+      <h2 className={`flex items-center gap-1 text-lg font-semibold ${collapsed ? "" : "mb-3"}`}>
+        <WidgetDragHandle />
         <button
           type="button"
           onClick={toggleCollapsed}
@@ -21,8 +23,9 @@ export default function FiltersSection({ sortMode, setSortMode, detailLevel, set
           aria-controls="filters-body"
           aria-label={collapsed ? "Expand filters" : "Collapse filters"}
           data-testid="filters-toggle"
-          className="flex items-center gap-1 rounded p-1 text-lg font-semibold text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
+          className="flex flex-1 items-center justify-between gap-1 rounded p-1 text-lg font-semibold text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
         >
+          <span className="text-slate-900 dark:text-slate-100">Filters</span>
           <svg
             viewBox="0 0 20 20"
             width="16"
@@ -35,7 +38,6 @@ export default function FiltersSection({ sortMode, setSortMode, detailLevel, set
           >
             <path d="M5 8l5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
-          <span className="text-slate-900 dark:text-slate-100">Filters</span>
         </button>
       </h2>
       <div id="filters-body" data-testid="filters-body" hidden={collapsed}>
