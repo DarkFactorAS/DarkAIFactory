@@ -576,3 +576,21 @@ test("Reset layout restores default positions and keeps visibility (DFAI-795)", 
   expect(window.localStorage.getItem("aidashboard.viewSettings")).toBe(viewSettings);
   expect(screen.queryByTestId("usage")).toBeNull();
 });
+
+test("inline drag handles precede the heading in widgets without a toggle (DFAI-808)", async () => {
+  await renderDashboard();
+  await screen.findByTestId("project-links");
+  const cases = [
+    ["agent-slots", "agents", "Agents"],
+    ["completed-tasks", "completed", /^Completed tasks/],
+    ["project-links", "projectLinks", "Project websites"],
+    ["backlog-panel", "backlog", "Backlog"],
+  ];
+  for (const [section, id, title] of cases) {
+    const scope = within(screen.getByTestId(section));
+    const handle = scope.getByTestId(`widget-drag-${id}`);
+    const heading = scope.getByRole("heading", { level: 2, name: title });
+    expect(handle.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
+  expect(within(screen.getByTestId("model-orbs-dock")).getByTestId("widget-drag-orbs")).toBeTruthy();
+});
