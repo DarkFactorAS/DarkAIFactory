@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useState } from "react";
+import WidgetDragHandle from "./WidgetDragHandle.jsx";
 import AgentMetrics from "./AgentMetrics.jsx";
 import ErrorIcon from "./ErrorIcon.jsx";
 import { useAuth } from "./auth.jsx";
@@ -196,7 +197,10 @@ export default function AgentSlots({ agents, nowMs, error }) {
 
   return (
     <section data-testid="agent-slots" className="space-y-3 rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
-      <h2 className="text-lg font-semibold">Agents</h2>
+      <div className="flex items-center gap-1">
+        <WidgetDragHandle />
+        <h2 className="text-lg font-semibold">Agents</h2>
+      </div>
       <div className="flex justify-start">
         <AgentViewSelector view={agentView} onChange={setAgentView} />
       </div>

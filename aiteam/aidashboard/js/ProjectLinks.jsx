@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import WidgetDragHandle from "./WidgetDragHandle.jsx";
 import { getProjects, PROJECTS_CHANGED_EVENT } from "./agentApi.js";
 
 function isWebUrl(value) {
@@ -43,7 +44,10 @@ export default function ProjectLinks() {
 
   return (
     <section data-testid="project-links" className="rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
-      <h2 className="mb-3 text-lg font-semibold">Project websites</h2>
+      <div className="mb-3 flex items-center gap-1">
+        <WidgetDragHandle />
+        <h2 className="text-lg font-semibold">Project websites</h2>
+      </div>
       <div className="flex flex-wrap gap-2">
         {links.map((p) => (
           <a
