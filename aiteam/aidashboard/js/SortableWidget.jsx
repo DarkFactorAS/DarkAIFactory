@@ -2,6 +2,7 @@ import { useDroppable } from "@dnd-kit/core";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { createContext, useMemo } from "react";
+import WidgetDragHandle from "./WidgetDragHandle.jsx";
 
 // Gives the drag handle (rendered inline in a widget header) access to the sortable activator.
 export const WidgetDragContext = createContext(null);
@@ -13,7 +14,9 @@ export default function SortableWidget({ id, className = "", children }) {
   const value = useMemo(() => ({ id, setActivatorNodeRef, attributes, listeners }), [id, setActivatorNodeRef, attributes, listeners]);
   return (
     <div ref={setNodeRef} style={style} data-testid={`widget-${id}`} data-widget-id={id} className={("relative flex flex-col " + className).trim()}>
-      <WidgetDragContext.Provider value={value}>{children}</WidgetDragContext.Provider>
+      <WidgetDragContext.Provider value={value}>
+        <div className="absolute left-1 top-1 z-10"><WidgetDragHandle /></div>
+        {children}</WidgetDragContext.Provider>
     </div>
   );
 }
