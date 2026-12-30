@@ -175,11 +175,6 @@ public static class AgentTaskEndpoints
                 return Results.BadRequest(new { error = "A subtask cannot have subtasks." });
             }
 
-            if (!string.IsNullOrWhiteSpace(parent.JiraKey))
-            {
-                return Results.BadRequest(new { error = "Subtasks can only be added to tasks in the dashboard's local store." });
-            }
-
             // Backlog: Planning triages the new subtask first.
             var task = store.Create(new NewWorkTask(parent.ProjectKey, request!.Title!.Trim(), request.Description!.Trim(),
                 TaskFlowSteps.Backlog, TaskIssueTypes.SubTask, parent.Key));
