@@ -286,13 +286,20 @@ public sealed class AgentTaskEndpointsTests
     }
 
     [Fact]
-    public void CreateSubtask_rejects_jira_linked_parent()
+    public void CreateSubtask_allows_jira_linked_parent()
     {
         var store = new InMemoryTaskStore();
         var parent = NewParent(store);
         store.SetJiraKey(parent.Id, "JIRA-1");
 
-        Assert.Equal(400, Status(AgentTaskEndpoints.CreateSubtask(store, Projects, parent.Key, new AgentSubtaskRequest("a", "b"))));
+        var result = AgentTaskEndpoints.CreateSubtask(store, Projects, parent.Key, new AgentSubtaskRequest("a", "b"));
+
+        Assert.Equal(201, Status(result));
+        var task = store.Find(Prop(result, "key"))!;
+        Assert.Equal(parent.Key, task.ParentKey);
+        Assert.Equal(TaskIssueTypes.SubTask, task.IssueType);
+        Assert.Equal(TaskFlowSteps.Backlog, task.StepKey);
+        Assert.True(string.IsNullOrEmpty(task.JiraKey));
     }
 
     [Fact]

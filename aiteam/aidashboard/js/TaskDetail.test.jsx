@@ -478,9 +478,20 @@ test("add subtask button is hidden when not allowed", async () => {
   task.issueType = "Sub-task";
   await renderDetail();
   expect(screen.queryByTestId("task-detail-add-subtask")).toBeNull();
-  cleanup();
-  task.issueType = "Task";
+});
+
+test("add subtask button shows for a Jira-linked parent", async () => {
   task.jiraKey = "J-1";
+  await renderDetail();
+  expect(screen.getByTestId("task-detail-add-subtask")).toBeTruthy();
+  openSubtaskForm();
+  expect(screen.getByLabelText("Subtask title")).toBeTruthy();
+  expect(screen.getByText("Create")).toBeTruthy();
+});
+
+test("add subtask button stays hidden for a Jira-linked Sub-task", async () => {
+  task.jiraKey = "J-1";
+  task.issueType = "Sub-task";
   await renderDetail();
   expect(screen.queryByTestId("task-detail-add-subtask")).toBeNull();
 });

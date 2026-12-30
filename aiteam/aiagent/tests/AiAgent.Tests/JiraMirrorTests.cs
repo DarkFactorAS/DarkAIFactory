@@ -294,6 +294,25 @@ public sealed class JiraMirrorTests
     }
 
     [Fact]
+    public async Task SubtaskOfJiraLinkedParentIsCreatedUnderParentIssue()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1");
+        store.Add("DFAI-2");
+        store.SetSubtask("DFAI-2", "DFAI-1");
+        store.SetJiraKey(store.Find("DFAI-1")!.Id, "ABC-1");
+        var mirror = new FakeMirror();
+
+        await new JiraCapability(() => Config, _ => mirror, store).RunCycleAsync(Context(), default);
+
+        var create = Assert.Single(mirror.Calls, c => c.StartsWith("create:DFAI:") && c.EndsWith(":ABC-1"));
+        Assert.Equal("create:DFAI:s::ABC-1", create);
+        var childKey = store.Find("DFAI-2")!.JiraKey;
+        Assert.NotNull(childKey);
+        Assert.Contains($"status:{childKey}:Selected for Development", mirror.Calls);
+    }
+
+    [Fact]
     public async Task AJiraFailureDoesNotChangeTheTask()
     {
         var store = new InMemoryTaskStore();
