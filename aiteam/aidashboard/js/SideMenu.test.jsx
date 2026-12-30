@@ -94,17 +94,7 @@ it("renders no view settings toggle without a handler", () => {
   expect(screen.queryByTestId("view-settings-menu-toggle")).toBeNull();
 });
 
-it("renders no reset layout button without a handler", () => {
-  setup();
+it("does not render a reset layout button (moved to Config)", () => {
+  setup({ viewSettingsVisible: true, onToggleViewSettings: () => {} });
   expect(screen.queryByTestId("widget-layout-reset")).toBeNull();
-});
-
-it("reset layout button sits below view settings and calls the handler", () => {
-  const onResetLayout = vi.fn();
-  setup({ viewSettingsVisible: true, onToggleViewSettings: () => {}, onResetLayout });
-  const reset = screen.getByTestId("widget-layout-reset");
-  expect(reset.getAttribute("aria-label")).toBe("Reset widget positions");
-  expect(screen.getByTestId("view-settings-menu-toggle").nextElementSibling).toBe(reset);
-  fireEvent.click(reset);
-  expect(onResetLayout).toHaveBeenCalledTimes(1);
 });

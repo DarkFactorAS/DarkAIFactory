@@ -61,6 +61,7 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, pointerWithin
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import SortableWidget, { DroppableColumn } from "./SortableWidget.jsx";
 import { moveWidget } from "./widgetLayout.js";
+import LayoutResetSection from "./LayoutResetSection.jsx";
 import SideMenu from "./SideMenu.jsx";
 import LogsPage from "./LogsPage.jsx";
 import CollapsibleSection from "./CollapsibleSection.jsx";
@@ -649,7 +650,7 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
     <>
     <ShutdownStatus />
     <div className="flex h-screen overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      <SideMenu activePage={activePage} onSelect={setActivePage} navRef={navRef} theme={theme} onThemeChange={setTheme} viewSettingsVisible={viewSettingsBarVisible} onToggleViewSettings={toggleViewSettingsBar} onResetLayout={resetWidgetLayout} />
+      <SideMenu activePage={activePage} onSelect={setActivePage} navRef={navRef} theme={theme} onThemeChange={setTheme} viewSettingsVisible={viewSettingsBarVisible} onToggleViewSettings={toggleViewSettingsBar} />
       <div className="flex min-w-0 flex-1 flex-col">
       <header ref={headerRef} className="shrink-0 bg-white text-slate-900 border-b border-slate-200 dark:bg-slate-900 dark:text-white dark:border-slate-900 px-6 py-4 shadow lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4">
         <div className="mb-2 flex justify-center lg:mb-0 lg:justify-start">
@@ -718,6 +719,9 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
               </CollapsibleSection>
               <CollapsibleSection title="Task templates" testId="config-section-task-templates">
                 <TaskTemplatesEditor canEdit={canEditPages} />
+              </CollapsibleSection>
+              <CollapsibleSection title="Layout" testId="config-section-layout">
+                <LayoutResetSection onReset={resetWidgetLayout} />
               </CollapsibleSection>
             </div>
           )}

@@ -562,7 +562,13 @@ test("Reset layout restores default positions and keeps visibility (DFAI-795)", 
   await renderDashboard();
   const jira = await screen.findByTestId("widget-jira");
   expect(within(screen.getByTestId("right-column")).getByTestId("widget-jira")).toBe(jira);
-  fireEvent.click(screen.getByTestId("widget-layout-reset"));
+  expect(screen.queryByTestId("widget-layout-reset")).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "Config" }));
+  const section = await screen.findByTestId("config-section-layout");
+  fireEvent.click(within(section).getByTestId("widget-layout-reset"));
+  expect(within(section).getByText("Layout reset")).toBeTruthy();
+  fireEvent.click(within(screen.getByRole("heading", { level: 1 })).getByRole("button"));
+  await screen.findByTestId("left-column");
   const ids = (col) => Array.from(screen.getByTestId(col).children).map((el) => el.getAttribute("data-widget-id"));
   expect(within(screen.getByTestId("left-column")).getByTestId("widget-jira")).toBeTruthy();
   expect(ids("left-column")).toEqual(["filters", "agents", "backlog", "jira", "orbs"]);
