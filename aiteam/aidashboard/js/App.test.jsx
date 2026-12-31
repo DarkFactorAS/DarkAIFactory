@@ -19,7 +19,10 @@ vi.mock("@dnd-kit/core", async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, DndContext: (props) => { dnd.props = props; return <actual.DndContext {...props} />; } };
 });
-vi.mock("./UsagePanel.jsx", () => ({ default: () => <div data-testid="usage" /> }));
+vi.mock("./UsagePanel.jsx", async () => {
+  const { default: WidgetDragHandle } = await import("./WidgetDragHandle.jsx");
+  return { default: () => <div data-testid="usage"><WidgetDragHandle /></div> };
+});
 
 import App, { formatPercent, legendLabel } from "./App.jsx";
 

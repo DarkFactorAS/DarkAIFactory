@@ -325,8 +325,6 @@ export default function UsagePanel() {
         <button
           type="button"
           onClick={toggleView}
-          aria-expanded={expanded}
-          aria-controls="usage-panel-body"
           className="flex flex-1 items-center gap-2 text-left"
         >
           <span>AI Usage</span>
