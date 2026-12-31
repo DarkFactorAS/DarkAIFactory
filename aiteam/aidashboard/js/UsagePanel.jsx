@@ -4,6 +4,7 @@ import { getUsageProbe, measureUsage } from "./usageApi.js";
 import useApiData from "./useApiData.js";
 import { resumeLlmProviderAutoPause } from "./llmModelApi.js";
 import { providerRgb } from "./providerColors.js";
+import WidgetDragHandle from "./WidgetDragHandle.jsx";
 
 // Quota meters for Claude (5-hour and weekly window) and Copilot (monthly premium requests), from /api/usage.
 // Same logic as the "Forbruk" tile in ThorDashboard: "measured" comes from the provider itself, "estimate" adds the
@@ -319,15 +320,13 @@ export default function UsagePanel() {
 
   return (
     <section data-testid="usage-panel" className="rounded-lg bg-white p-4 shadow dark:bg-slate-800">
-      <h2 className="mb-3 flex items-center justify-between gap-2 text-lg font-semibold">
+      <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
+        <WidgetDragHandle />
         <button
           type="button"
-          aria-expanded={expanded}
-          aria-controls="usage-panel-body"
           onClick={toggleView}
           className="flex flex-1 items-center gap-2 text-left"
         >
-          <span aria-hidden="true" className="text-xs">{expanded ? "▾" : "▸"}</span>
           <span>AI Usage</span>
           {!expanded && providers.some((u) => u.paused || u.autoPaused) && (
             <span data-testid="usage-paused-hint" title="A provider is paused" className="text-xs font-normal text-amber-600 dark:text-amber-400">
@@ -363,6 +362,17 @@ export default function UsagePanel() {
             </button>
           </span>
         )}
+        <button
+          type="button"
+          data-testid="usage-toggle"
+          onClick={toggleView}
+          aria-expanded={expanded}
+          aria-controls="usage-panel-body"
+          aria-label={expanded ? "Collapse usage details" : "Expand usage details"}
+          className="rounded p-1 text-xs text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
+        >
+          <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
+        </button>
       </h2>
       {loading && <p className="text-sm text-slate-500 dark:text-slate-400">Loading...</p>}
       {error && (

@@ -519,6 +519,13 @@ test("the keyboard sensor picks up a widget from its handle (DFAI-794)", async (
   expect(handle.getAttribute("tabindex")).toBe("0");
 });
 
+test("the usage drag handle sits inside the usage widget, not inside a toggle button (DFAI-810)", async () => {
+  await renderDashboard();
+  const handle = await screen.findByTestId("widget-drag-usage");
+  expect(screen.getByTestId("widget-usage").contains(handle)).toBe(true);
+  expect(handle.parentElement.closest("button")).toBeNull();
+});
+
 test("dropping a widget on another widget reorders its column and saves (DFAI-794)", async () => {
   await renderDashboard();
   await screen.findByTestId("widget-drag-usage");
