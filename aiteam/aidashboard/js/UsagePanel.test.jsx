@@ -42,7 +42,7 @@ const fiveHour = (over = {}) => ({
 function renderMeter(meter) {
   mockData = [{ provider: "Claude", meters: [meter] }];
   render(<UsagePanel />);
-  const toggle = screen.getByRole("button", { name: /AI Usage/ });
+  const toggle = screen.getByTestId("usage-toggle");
   if (toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
   return screen.getByTestId("usage-meter-five_hour");
 }
@@ -98,7 +98,7 @@ it("renders nothing when no provider is returned", () => {
 it("shows only Claude when only Claude is returned", () => {
   mockData = [{ provider: "Claude", meters: [fiveHour()] }];
   render(<UsagePanel />);
-  const toggle = screen.getByRole("button", { name: /AI Usage/ });
+  const toggle = screen.getByTestId("usage-toggle");
   if (toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
   expect(screen.getByText("Claude")).toBeTruthy();
   expect(screen.queryByText("Copilot")).toBeNull();
@@ -107,7 +107,7 @@ it("shows only Claude when only Claude is returned", () => {
 function renderPaused(extra) {
   mockData = [{ provider: "Claude", meters: [fiveHour()], ...extra }];
   render(<UsagePanel />);
-  const toggle = screen.getByRole("button", { name: /AI Usage/ });
+  const toggle = screen.getByTestId("usage-toggle");
   if (toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
 }
 
@@ -163,9 +163,31 @@ it("renders the measure button next to, not inside, the collapse button", () => 
   mockCanEdit = true;
   renderMeasure();
   const measure = screen.getByTestId("usage-measure");
-  const toggle = screen.getByRole("button", { name: /AI Usage/ });
+  const toggle = screen.getByTestId("usage-toggle");
   expect(toggle.contains(measure)).toBe(false);
   expect(measure.parentElement.parentElement).toBe(toggle.parentElement);
+});
+
+it("places usage-toggle last in the header, after usage-measure", () => {
+  mockCanEdit = true;
+  renderMeasure();
+  const toggle = screen.getByTestId("usage-toggle");
+  const h2 = toggle.parentElement;
+  expect(h2.lastElementChild).toBe(toggle);
+  const measure = screen.getByTestId("usage-measure");
+  expect(measure.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const title = screen.getByRole("button", { name: /AI Usage/ });
+  expect(title.getAttribute("aria-expanded")).toBeNull();
+  expect(title.getAttribute("aria-controls")).toBeNull();
+});
+
+it("toggles usage-toggle's aria-expanded when the title button is clicked", () => {
+  mockCanEdit = true;
+  renderMeasure();
+  const toggle = screen.getByTestId("usage-toggle");
+  const before = toggle.getAttribute("aria-expanded");
+  fireEvent.click(screen.getByRole("button", { name: /AI Usage/ }));
+  expect(toggle.getAttribute("aria-expanded")).not.toBe(before);
 });
 
 it("hides the measure button when canEdit is false", () => {
@@ -180,7 +202,7 @@ it("posts a measurement without toggling the panel and disables the button meanw
   renderMeasure();
   let resolve;
   mockMeasure.mockReturnValue(new Promise((r) => (resolve = r)));
-  const toggle = screen.getByRole("button", { name: /AI Usage/ });
+  const toggle = screen.getByTestId("usage-toggle");
   const before = toggle.getAttribute("aria-expanded");
   fireEvent.click(screen.getByTestId("usage-measure"));
   expect(mockMeasure).toHaveBeenCalled();
@@ -228,7 +250,7 @@ it("shows a request error as an alert", async () => {
 
 // --- Compact view ---
 
-const toggleButton = () => screen.getByRole("button", { name: /AI Usage/ });
+const toggleButton = () => screen.getByTestId("usage-toggle");
 
 function renderCompact(meters, provider = "Claude", extra = {}) {
   mockData = [{ provider, meters: Array.isArray(meters) ? meters : [meters], ...extra }];
