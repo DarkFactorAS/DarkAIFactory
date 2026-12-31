@@ -19,7 +19,10 @@ vi.mock("@dnd-kit/core", async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, DndContext: (props) => { dnd.props = props; return <actual.DndContext {...props} />; } };
 });
-vi.mock("./UsagePanel.jsx", () => ({ default: () => <div data-testid="usage" /> }));
+vi.mock("./UsagePanel.jsx", async () => {
+  const { default: WidgetDragHandle } = await import("./WidgetDragHandle.jsx");
+  return { default: () => <div data-testid="usage"><WidgetDragHandle /></div> };
+});
 
 import App, { formatPercent, legendLabel } from "./App.jsx";
 
@@ -519,6 +522,13 @@ test("the keyboard sensor picks up a widget from its handle (DFAI-794)", async (
   expect(handle.getAttribute("tabindex")).toBe("0");
 });
 
+test("the usage drag handle sits inside the usage widget, not inside a toggle button (DFAI-810)", async () => {
+  await renderDashboard();
+  const handle = await screen.findByTestId("widget-drag-usage");
+  expect(screen.getByTestId("widget-usage").contains(handle)).toBe(true);
+  expect(handle.parentElement.closest("button")).toBeNull();
+});
+
 test("dropping a widget on another widget reorders its column and saves (DFAI-794)", async () => {
   await renderDashboard();
   await screen.findByTestId("widget-drag-usage");
@@ -575,4 +585,37 @@ test("Reset layout restores default positions and keeps visibility (DFAI-795)", 
   expect(window.localStorage.getItem(LAYOUT_KEY)).toBeNull();
   expect(window.localStorage.getItem("aidashboard.viewSettings")).toBe(viewSettings);
   expect(screen.queryByTestId("usage")).toBeNull();
+});
+
+test("drag handles precede the title and are not inside the toggle (DFAI-809)", async () => {
+  await renderDashboard();
+  for (const [id, toggleId] of [["filters", "filters-toggle"], ["jira", "jira-issues-toggle"]]) {
+    const handle = await screen.findByTestId(`widget-drag-${id}`);
+    const widget = screen.getByTestId(`widget-${id}`);
+    const toggle = within(widget).getByTestId(toggleId);
+    expect(widget.contains(handle)).toBe(true);
+    expect(toggle.contains(handle)).toBe(false);
+    const title = widget.querySelector("h2");
+    const row = id === "jira" ? title.parentElement : title;
+    expect(handle.compareDocumentPosition(id === "jira" ? title : toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(row).toBeTruthy();
+  }
+});
+
+test("inline drag handles precede the heading in widgets without a toggle (DFAI-808)", async () => {
+  await renderDashboard();
+  await screen.findByTestId("project-links");
+  const cases = [
+    ["agent-slots", "agents", "Agents"],
+    ["completed-tasks", "completed", /^Completed tasks/],
+    ["project-links", "projectLinks", "Project websites"],
+    ["backlog-panel", "backlog", "Backlog"],
+  ];
+  for (const [section, id, title] of cases) {
+    const scope = within(screen.getByTestId(section));
+    const handle = scope.getByTestId(`widget-drag-${id}`);
+    const heading = scope.getByRole("heading", { level: 2, name: title });
+    expect(handle.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
+  expect(within(screen.getByTestId("model-orbs-dock")).getByTestId("widget-drag-orbs")).toBeTruthy();
 });

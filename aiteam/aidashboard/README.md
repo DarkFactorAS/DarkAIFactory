@@ -389,7 +389,7 @@ Manual check: toggle each section off and on, reload to confirm the choice persi
 
 Dashboard widgets can be moved between the left and right columns.
 
-- **Drag handle:** each movable widget has a handle (⋮⋮, `widget-drag-{id}`, label `Move {name}`). Drag it with the pointer, or use the keyboard: focus the handle, press Space to pick up, use the arrow keys to move, then Space to drop or Escape to cancel.
+- **Drag handle:** each movable widget has a handle inside its header, on the left of the title; collapse/expand chevrons sit at the far right of the header. The handle (⋮⋮, `widget-drag-{id}`, label `Move {name}`). Drag it with the pointer, or use the keyboard: focus the handle, press Space to pick up, use the arrow keys to move, then Space to drop or Escape to cancel.
 - **Columns:** widgets can be moved within and between the left and right columns. The middle column (AI tasks) is locked.
 - **Backlog and Templates** move together as one widget.
 - **Model orbs** are only sticky (pinned to the bottom of the column) when they are last in their column.

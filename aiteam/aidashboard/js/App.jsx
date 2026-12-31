@@ -2,6 +2,7 @@ import { Bar, BarChart, Cell, Legend, Pie, PieChart, ResponsiveContainer, Toolti
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useApiData from "./useApiData.js";
 import TaskCard from "./TaskCard.jsx";
+import WidgetDragHandle from "./WidgetDragHandle.jsx";
 import { useTaskCardActions, useWaitingClock } from "./useTaskCardActions.js";
 import { NewTaskBar, request } from "./TaskEditor.jsx";
 import TaskDetail, { MergeButton, NeedsCloserLookBadge, hasFlag } from "./TaskDetail.jsx";
@@ -531,14 +532,20 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
             {/* DFAI-654: the Backlog heading is always shown while a project is selected; the cards are portalled into backlog-host by ActiveAiTasksPanel (it owns the task data and actions). */}
             {selected.length > 0 && visibility.backlog && (
               <section data-testid="backlog-panel" aria-labelledby="backlog-heading" className="flex flex-col gap-3">
-                <h2 id="backlog-heading" className="text-sm font-semibold">Backlog</h2>
+                <div className="flex items-center gap-1">
+                  <WidgetDragHandle />
+                  <h2 id="backlog-heading" className="text-sm font-semibold">Backlog</h2>
+                </div>
                 {visibility.templates && <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />}
                 <div ref={setBacklogHost} data-testid="backlog-host" className="contents" />
               </section>
             )}
             {selected.length > 0 && !visibility.backlog && visibility.templates && (
               <div data-testid="templates-panel">
-                <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />
+                <div className="flex items-start gap-1">
+                  <WidgetDragHandle />
+                  <BacklogTemplateBar onCreated={() => setTasksVersion(bumpVersion)} />
+                </div>
               </div>
             )}
           </>
@@ -550,7 +557,10 @@ function Dashboard({ theme, resolvedTheme, setTheme }) {
         // DFAI-676: model orbs stick to the bottom of the window (desktop only) when last in their column. Fail closed: no orbs until the disabled-provider list is known.
         return orbsAvailable && (
           <div data-testid="model-orbs-dock" className={isLastInColumn ? "hidden xl:block sticky bottom-0 z-10 mt-auto bg-slate-50 pb-2 pt-2 dark:bg-slate-950" : "hidden xl:block"}>
-            <ModelOrbs disabledProviders={disabledProviders.data} agents={agentState.agents} nowMs={agentState.nowMs} theme={resolvedTheme} orbSize={80} />
+            <div className="flex items-start gap-1">
+              <WidgetDragHandle />
+              <ModelOrbs disabledProviders={disabledProviders.data} agents={agentState.agents} nowMs={agentState.nowMs} theme={resolvedTheme} orbSize={80} />
+            </div>
           </div>
         );
       case "usage":

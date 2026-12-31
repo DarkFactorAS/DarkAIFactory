@@ -192,3 +192,13 @@ test("DFAI-692 going from narrow to wide shows the saved expanded state", () => 
   expect(screen.getByTestId("jira-issues-toggle").getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByTestId("jira-issues-body").hidden).toBe(false);
 });
+
+test("toggle is the last element of the header row, after the title (DFAI-809)", async () => {
+  window.localStorage.clear();
+  render(<JiraIssuesPanel tasksVersion={0} />);
+  const toggle = await screen.findByTestId("jira-issues-toggle");
+  const row = toggle.parentElement;
+  expect(row.lastElementChild).toBe(toggle);
+  const h2 = row.querySelector("h2");
+  expect(h2.nextElementSibling).toBe(toggle);
+});

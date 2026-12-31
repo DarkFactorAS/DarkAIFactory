@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import WidgetDragHandle from "./WidgetDragHandle.jsx";
 import useApiData from "./useApiData.js";
 import { POLL_INTERVAL_MS } from "./agentApi.js";
 import { formatCost, formatDuration } from "./AgentMetrics.jsx";
@@ -92,14 +93,17 @@ export default function CompletedTasks() {
   return (
     <section data-testid="completed-tasks" className="rounded-lg bg-white dark:bg-slate-800 p-4 shadow">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">
-          Completed tasks
-          {buckets && !error && (
-            <span data-testid="completed-tasks-count" className="ml-2 font-normal text-slate-500 dark:text-slate-400">
-              ({total})
-            </span>
-          )}
-        </h2>
+        <div className="flex items-center gap-1">
+          <WidgetDragHandle />
+          <h2 className="text-lg font-semibold">
+            Completed tasks
+            {buckets && !error && (
+              <span data-testid="completed-tasks-count" className="ml-2 font-normal text-slate-500 dark:text-slate-400">
+                ({total})
+              </span>
+            )}
+          </h2>
+        </div>
         <button
           type="button"
           data-testid="completed-range-toggle"
