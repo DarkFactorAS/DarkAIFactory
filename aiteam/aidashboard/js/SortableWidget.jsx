@@ -7,8 +7,8 @@ import WidgetDragHandle from "./WidgetDragHandle.jsx";
 // Gives the drag handle (rendered inline in a widget header) access to the sortable activator.
 export const WidgetDragContext = createContext(null);
 
-// Widgets that render their own inline handle in the header (no absolute fallback handle).
-const INLINE_HANDLE_WIDGETS = new Set(["agents", "backlog", "orbs", "completed", "projectLinks"]);
+// Widgets that render <WidgetDragHandle /> themselves in their header (so no floating handle is added).
+const INLINE_HANDLE_WIDGETS = new Set(["filters", "jira", "agents", "backlog", "orbs", "completed", "projectLinks"]);
 
 // A widget wrapper that can be sorted within and between the left and right columns.
 export default function SortableWidget({ id, className = "", children }) {

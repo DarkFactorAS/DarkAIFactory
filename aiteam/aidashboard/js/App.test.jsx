@@ -577,6 +577,21 @@ test("Reset layout restores default positions and keeps visibility (DFAI-795)", 
   expect(screen.queryByTestId("usage")).toBeNull();
 });
 
+test("drag handles precede the title and are not inside the toggle (DFAI-809)", async () => {
+  await renderDashboard();
+  for (const [id, toggleId] of [["filters", "filters-toggle"], ["jira", "jira-issues-toggle"]]) {
+    const handle = await screen.findByTestId(`widget-drag-${id}`);
+    const widget = screen.getByTestId(`widget-${id}`);
+    const toggle = within(widget).getByTestId(toggleId);
+    expect(widget.contains(handle)).toBe(true);
+    expect(toggle.contains(handle)).toBe(false);
+    const title = widget.querySelector("h2");
+    const row = id === "jira" ? title.parentElement : title;
+    expect(handle.compareDocumentPosition(id === "jira" ? title : toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(row).toBeTruthy();
+  }
+});
+
 test("inline drag handles precede the heading in widgets without a toggle (DFAI-808)", async () => {
   await renderDashboard();
   await screen.findByTestId("project-links");
