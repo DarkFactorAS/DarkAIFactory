@@ -169,6 +169,15 @@ const extraBadges = (
     )}
     {!mergeRequestedKeys.includes(task.key) && needsCloserLookBadge(task, approvalLabels) &&<NeedsCloserLookBadge />}
     {isReviewStuck(task.labels, approvalLabels) && <ReviewStuckBadge />}
+    {(task.queuedBehind ?? []).length > 0 && (
+      <span
+        data-testid="ai-task-queued-badge"
+        title={`Queued behind ${task.queuedBehind.join(", ")}`}
+        className="rounded bg-slate-200 px-2 py-0.5 text-xs text-slate-800 dark:bg-slate-600 dark:text-slate-100"
+      >
+        Queued
+      </span>
+    )}
   </>
 );
 const statusBadge = (

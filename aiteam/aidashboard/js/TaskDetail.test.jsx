@@ -6,7 +6,7 @@ const request = vi.hoisted(() => vi.fn());
 vi.mock("./TaskEditor.jsx", () => ({ request }));
 vi.mock("./agentApi.js", async (orig) => ({
   ...(await orig()),
-  approveTask: vi.fn(), closeTask: vi.fn(), mergeTask: vi.fn(), moveTask: vi.fn(), retryTask: vi.fn(), startTask: vi.fn(), wontFixTask: vi.fn(),
+  approveTask: vi.fn(), closeTask: vi.fn(), mergeTask: vi.fn(), moveTask: vi.fn(), retryTask: vi.fn(), startTask: vi.fn(), startTaskAnyway: vi.fn(), wontFixTask: vi.fn(),
 }));
 const auth = vi.hoisted(() => ({ canEdit: true, openLogin: vi.fn() }));
 vi.mock("./auth.jsx", () => ({ useAuth: () => auth }));
@@ -34,7 +34,7 @@ beforeEach(() => {
     if (url === "/api/tasks/DF-1/conversation") return comments;
     return {};
   });
-  for (const k of ["approveTask", "closeTask", "mergeTask", "moveTask", "retryTask", "startTask", "wontFixTask"]) api[k].mockResolvedValue({});
+  for (const k of ["approveTask", "closeTask", "mergeTask", "moveTask", "retryTask", "startTask", "startTaskAnyway", "wontFixTask"]) api[k].mockResolvedValue({});
 });
 afterEach(() => {
   cleanup();
@@ -575,4 +575,43 @@ test("approve with running tasks: Cancel sends nothing, Run now sends run", asyn
   fireEvent.click(screen.getByTestId("ai-task-approve-button"));
   fireEvent.click(await screen.findByTestId("approval-run-now"));
   await waitFor(() => expect(api.approveTask).toHaveBeenCalledWith("DF-1", "run"));
+});
+
+test("queued task shows the line and Start task anyway reloads", async () => {
+  task.queuedBehind = ["A-1", "A-2"];
+  const { onChanged } = await renderDetail();
+  expect((await screen.findByTestId("task-queued-line")).textContent).toBe("Queued behind A-1, A-2");
+  api.startTaskAnyway.mockImplementationOnce(async () => { task.queuedBehind = []; return {}; });
+  fireEvent.click(screen.getByTestId("task-start-anyway"));
+  await waitFor(() => expect(api.startTaskAnyway).toHaveBeenCalledWith("DF-1"));
+  await waitFor(() => expect(screen.queryByTestId("task-queued-line")).toBeNull());
+  expect(screen.queryByTestId("task-start-anyway")).toBeNull();
+  expect(onChanged).toHaveBeenCalled();
+});
+
+test("Start task anyway shows errors", async () => {
+  task.queuedBehind = ["A-1"];
+  await renderDetail();
+  api.startTaskAnyway.mockRejectedValueOnce(new Error("nope"));
+  fireEvent.click(await screen.findByTestId("task-start-anyway"));
+  expect((await screen.findByRole("alert")).textContent).toContain("nope");
+});
+
+test("readOnly hides Start task anyway; no queue means no line", async () => {
+  task.queuedBehind = ["A-1"];
+  await renderDetail({ readOnly: true });
+  expect(await screen.findByTestId("task-queued-line")).toBeTruthy();
+  expect(screen.queryByTestId("task-start-anyway")).toBeNull();
+  cleanup();
+  task.queuedBehind = [];
+  await renderDetail();
+  expect(screen.queryByTestId("task-queued-line")).toBeNull();
+});
+
+test("manual blockers are shown without a button", async () => {
+  task.queuedBehind = [];
+  task.manualBlockers = ["A-3"];
+  await renderDetail();
+  expect((await screen.findByTestId("task-manual-blocked-line")).textContent).toBe("Still blocked by A-3 (manual)");
+  expect(screen.queryByTestId("task-start-anyway")).toBeNull();
 });

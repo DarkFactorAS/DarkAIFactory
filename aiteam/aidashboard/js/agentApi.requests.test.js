@@ -33,6 +33,7 @@ const calls = [
   [() => api.getApprovalConflicts("A-1"), "GET", "/api/tasks/A-1/approval-conflicts"],
   [() => api.mergeTask("A-1"), "POST", "/api/tasks/A-1/merge"],
   [() => api.startTask("A-1"), "POST", "/api/tasks/A-1/start"],
+  [() => api.startTaskAnyway("A-1"), "POST", "/api/tasks/A-1/start-anyway"],
   [() => api.retryTask("A-1"), "POST", "/api/tasks/A-1/retry"],
   [() => api.closeTask("A-1"), "POST", "/api/tasks/A-1/close"],
   [() => api.wontFixTask("A-1"), "POST", "/api/tasks/A-1/wontfix"],
