@@ -12,7 +12,7 @@ public sealed class TaskTrackerPatcherTests
         Assert.True(TaskTrackerPatcher.Run(patcher));
 
         Assert.Equal("TaskTracker", patcher.System);
-        Assert.Equal(Enumerable.Range(1, 29), patcher.Numbers);
+        Assert.Equal(Enumerable.Range(1, 30), patcher.Numbers);
         Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `task_flow_steps`"));
         Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `task_flags`"));
         Assert.Contains(patcher.Sql, sql => sql.Contains("CREATE TABLE IF NOT EXISTS `agent_task_flags`"));
@@ -105,6 +105,20 @@ public sealed class TaskTrackerPatcherTests
         Assert.True(TaskTrackerPatcher.Run(second));
         Assert.True(TaskTrackerPatcher.Run(second));
         Assert.Equal(patcher.Sql[28], second.Sql[28]);
+    }
+
+    [Fact]
+    public void Run_AddsIdempotentLinkOriginColumn()
+    {
+        var patcher = new RecordingPatcher(0);
+        Assert.True(TaskTrackerPatcher.Run(patcher));
+        var patch = patcher.Sql[^1];
+        Assert.Contains("ALTER TABLE `agent_task_links`", patch);
+        Assert.Contains("ADD COLUMN IF NOT EXISTS `origin` ENUM('manual','queue') NOT NULL DEFAULT 'manual'", patch);
+
+        var second = new RecordingPatcher(0);
+        Assert.True(TaskTrackerPatcher.Run(second));
+        Assert.Equal(patch, second.Sql[^1]);
     }
 
     [Fact]

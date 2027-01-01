@@ -106,7 +106,17 @@ public sealed record TaskFlowStep(
 public sealed record TaskFlag(string Key, string Name, string Description, bool IsSystem);
 
 /// <summary>A task that blocks another task, with its current flow step and category.</summary>
-public sealed record TaskBlocker(string Key, string StepKey, TaskStepCategory? Category = null);
+public sealed record TaskBlocker(
+    string Key, string StepKey, TaskStepCategory? Category = null, string Origin = TaskLinkOrigins.Manual);
+
+/// <summary>Where a blocker link came from.</summary>
+public static class TaskLinkOrigins
+{
+    public const string Manual = "manual";
+    public const string Queue = "queue";
+
+    public static bool IsValid(string? origin) => origin is Manual or Queue;
+}
 
 public sealed record WorkTask(
     long Id, string Key, string ProjectKey, string Title, string Description, string StepKey, string IssueType,
@@ -203,7 +213,14 @@ public interface ITaskStore
     long? AddSparringComment(string key, string author, string body, long? replyToId = null);
     bool ApproveSparringPlan(string key, string author, string body);
     IReadOnlyList<TaskComment> GetComments(string key, int? latest = null);
-    void Link(string blockerKey, string blockedKey);
+    /// <summary>Links a blocker to a task; returns false (and skips the insert) when that would create a cycle.</summary>
+    bool Link(string blockerKey, string blockedKey, string origin = TaskLinkOrigins.Manual);
+
+    /// <summary>Tasks of the project that are running: not Done and not in Backlog/ToDo, excluding the task, its descendants and ancestors.</summary>
+    IReadOnlyList<WorkTask> GetRunningTasks(string projectKey, string excludeKey);
+
+    /// <summary>Removes the queue-origin links to the task and returns the removed blocker keys, ordered.</summary>
+    IReadOnlyList<string> RemoveQueueLinks(string blockedKey);
 
     IReadOnlyList<TaskComment> GetUnsyncedComments(long taskId);
     IReadOnlySet<long> TasksWithUnsyncedComments(IReadOnlyCollection<string> projectKeys);
@@ -923,20 +940,147 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         return ReadComments(command);
     }
 
-    public void Link(string blockerKey, string blockedKey)
+    public bool Link(string blockerKey, string blockedKey, string origin = TaskLinkOrigins.Manual)
     {
+        if (!TaskLinkOrigins.IsValid(origin))
+        {
+            throw new ArgumentException($"Unknown link origin '{origin}'.", nameof(origin));
+        }
+
+        if (Find(blockerKey) is null || Find(blockedKey) is null)
+        {
+            throw new KeyNotFoundException($"Cannot link {blockerKey} to {blockedKey}: a task does not exist.");
+        }
+
+        if (string.Equals(blockerKey.Trim(), blockedKey.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (ReachesBlocked(blockerKey.Trim(), blockedKey.Trim()))
+        {
+            return false;
+        }
+
         using var command = connectionFactory.CreateCommand(
             """
-            INSERT IGNORE INTO `agent_task_links` (`blocker_task_id`, `blocked_task_id`)
-            SELECT b.`id`, d.`id` FROM `agent_tasks` b JOIN `agent_tasks` d
+            INSERT IGNORE INTO `agent_task_links` (`blocker_task_id`, `blocked_task_id`, `origin`)
+            SELECT b.`id`, d.`id`, @origin FROM `agent_tasks` b JOIN `agent_tasks` d
             WHERE b.`task_key` = @blocker AND d.`task_key` = @blocked AND b.`id` <> d.`id`
             """);
         command.AddParameter("@blocker", blockerKey.Trim());
         command.AddParameter("@blocked", blockedKey.Trim());
-        if (command.ExecuteNonQuery() == 0 && (Find(blockerKey) is null || Find(blockedKey) is null))
+        command.AddParameter("@origin", origin);
+        command.ExecuteNonQuery();
+        return true;
+    }
+
+    // Follows the blockers of blockerKey transitively; true when blockedKey is among them.
+    private bool ReachesBlocked(string blockerKey, string blockedKey)
+    {
+        using var command = connectionFactory.CreateCommand(
+            """
+            WITH RECURSIVE chain (`id`) AS (
+                SELECT `id` FROM `agent_tasks` WHERE `task_key` = @blocker
+                UNION
+                SELECT l.`blocker_task_id` FROM `agent_task_links` l JOIN chain c ON l.`blocked_task_id` = c.`id`
+            )
+            SELECT COUNT(*) FROM chain c JOIN `agent_tasks` t ON t.`id` = c.`id` WHERE t.`task_key` = @blocked
+            """);
+        command.AddParameter("@blocker", blockerKey);
+        command.AddParameter("@blocked", blockedKey);
+        return Convert.ToInt64(command.ExecuteScalar()) > 0;
+    }
+
+    public IReadOnlyList<WorkTask> GetRunningTasks(string projectKey, string excludeKey)
+    {
+        var exclude = Find(excludeKey);
+        var excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { excludeKey.Trim() };
+        if (exclude is not null)
         {
-            throw new KeyNotFoundException($"Cannot link {blockerKey} to {blockedKey}: a task does not exist.");
+            // Ancestors.
+            var current = exclude;
+            while (current.ParentKey is { } parentKey && excluded.Add(parentKey))
+            {
+                current = Find(parentKey);
+                if (current is null)
+                {
+                    break;
+                }
+            }
+
+            // Descendants.
+            using var command = connectionFactory.CreateCommand(
+                """
+                WITH RECURSIVE sub (`id`) AS (
+                    SELECT `id` FROM `agent_tasks` WHERE `task_key` = @key
+                    UNION
+                    SELECT t.`id` FROM `agent_tasks` t JOIN sub s ON t.`parent_task_id` = s.`id`
+                )
+                SELECT t.`task_key` FROM `agent_tasks` t JOIN sub s ON s.`id` = t.`id`
+                """);
+            command.AddParameter("@key", excludeKey.Trim());
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                excluded.Add(reader.GetString(0));
+            }
         }
+
+        using var query = connectionFactory.CreateCommand(
+            """
+            SELECT t.`task_key` FROM `agent_tasks` t
+            JOIN `task_flow_steps` s ON s.`step_key` = t.`flow_step`
+            WHERE t.`project_key` = @project AND s.`category` <> 'Done'
+              AND LOWER(s.`step_key`) NOT IN ('backlog', 'todo', 'to do')
+              AND LOWER(s.`name`) NOT IN ('backlog', 'todo', 'to do')
+            ORDER BY t.`task_key`
+            """);
+        query.AddParameter("@project", projectKey.Trim());
+        var keys = new List<string>();
+        using (var reader = query.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                keys.Add(reader.GetString(0));
+            }
+        }
+
+        return keys.Where(key => !excluded.Contains(key)).Select(key => Find(key)).OfType<WorkTask>().ToList();
+    }
+
+    public IReadOnlyList<string> RemoveQueueLinks(string blockedKey)
+    {
+        var keys = new List<string>();
+        using (var select = connectionFactory.CreateCommand(
+            """
+            SELECT b.`task_key` FROM `agent_task_links` l
+            JOIN `agent_tasks` b ON b.`id` = l.`blocker_task_id`
+            JOIN `agent_tasks` d ON d.`id` = l.`blocked_task_id`
+            WHERE d.`task_key` = @blocked AND l.`origin` = 'queue' ORDER BY b.`task_key`
+            """))
+        {
+            select.AddParameter("@blocked", blockedKey.Trim());
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+            {
+                keys.Add(reader.GetString(0));
+            }
+        }
+
+        if (keys.Count == 0)
+        {
+            return keys;
+        }
+
+        using var delete = connectionFactory.CreateCommand(
+            """
+            DELETE l FROM `agent_task_links` l JOIN `agent_tasks` d ON d.`id` = l.`blocked_task_id`
+            WHERE d.`task_key` = @blocked AND l.`origin` = 'queue'
+            """);
+        delete.AddParameter("@blocked", blockedKey.Trim());
+        delete.ExecuteNonQuery();
+        return keys;
     }
 
     public IReadOnlyList<TaskComment> GetUnsyncedComments(long taskId)
@@ -1418,7 +1562,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
         var blockers = new Dictionary<long, List<TaskBlocker>>();
         using (var command = connectionFactory.CreateCommand(
             $"""
-            SELECT l.`blocked_task_id`, b.`task_key`, COALESCE(b.`flow_step`, 'Selected'), s.`category`
+            SELECT l.`blocked_task_id`, b.`task_key`, COALESCE(b.`flow_step`, 'Selected'), s.`category`, l.`origin`
             FROM `agent_task_links` l JOIN `agent_tasks` b ON b.`id` = l.`blocker_task_id`
             LEFT JOIN `task_flow_steps` s ON s.`step_key` = b.`flow_step`
             WHERE l.`blocked_task_id` IN ({ids}) ORDER BY b.`task_key`
@@ -1440,7 +1584,8 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
 
                 list.Add(new TaskBlocker(
                     reader.GetString(1), reader.GetString(2),
-                    reader.IsDBNull(3) ? null : Enum.Parse<TaskStepCategory>(reader.GetString(3))));
+                    reader.IsDBNull(3) ? null : Enum.Parse<TaskStepCategory>(reader.GetString(3)),
+                    reader.IsDBNull(4) ? TaskLinkOrigins.Manual : reader.GetString(4)));
             }
         }
 
