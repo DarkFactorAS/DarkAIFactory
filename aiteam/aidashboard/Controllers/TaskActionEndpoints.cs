@@ -539,7 +539,11 @@ public static class TaskActionEndpoints
             var queued = queue ? QueueBehindRunning(store, task, Author(user)) : QueueResult.None;
             if (!store.ApproveSparringPlan(task.Key, Author(user), ApprovePlanCommentText))
             {
-                if (queued.Linked.Count > 0)
+                // Links are not tracked per request: when a concurrent approval already won, the queue links now
+                // belong to the winner, so only roll back when the task was not approved by someone else.
+                var winnerApproved = store.Find(task.Key)?.Flags
+                    .Contains(SparringFlags.Approved, StringComparer.OrdinalIgnoreCase) == true;
+                if (queued.Linked.Count > 0 && !winnerApproved)
                 {
                     store.RemoveQueueLinks(task.Key);
                 }
