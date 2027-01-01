@@ -383,4 +383,26 @@ public sealed class AgentTaskEndpointsTests
         public void SaveFlag(TaskFlag flag) => throw Fail();
         public bool DeleteFlag(string key) => throw Fail();
     }
+
+    [Fact]
+    public void Get_lists_open_queue_and_manual_blockers_separately()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("P-1");
+        store.Add("P-2");
+        store.Add("P-3");
+        store.Add("P-4", TaskFlowSteps.Done);
+        store.Add("P-5", TaskFlowSteps.Done);
+        store.Link("P-2", "P-1", TaskLinkOrigins.Queue);
+        store.Link("P-3", "P-1", TaskLinkOrigins.Manual);
+        store.Link("P-4", "P-1", TaskLinkOrigins.Queue);
+        store.Link("P-5", "P-1", TaskLinkOrigins.Manual);
+
+        var json = System.Text.Json.JsonSerializer.Serialize(
+            ((IValueHttpResult)AgentTaskEndpoints.Get(store, Projects, "P-1")).Value);
+
+        Assert.Contains("\"queuedBehind\":[\"P-2\"]", json);
+        Assert.Contains("\"manualBlockers\":[\"P-3\"]", json);
+        Assert.Contains("\"blockers\":[", json);
+    }
 }

@@ -89,7 +89,9 @@ public static class AgentTaskEndpoints
         {
             id = task.Id, key = task.Key, projectKey = task.ProjectKey, title = task.Title, description = task.Description,
             step = task.StepKey, issueType = task.IssueType, parentKey = task.ParentKey, flags = task.Flags,
-            blockers = task.Blockers.Select(blocker => blocker.Key), jiraKey = task.JiraKey, created = task.Created,
+            blockers = task.Blockers.Select(blocker => blocker.Key),
+            queuedBehind = ActiveAiTaskService.OpenBlockerKeys(task, TaskLinkOrigins.Queue),
+            manualBlockers = ActiveAiTaskService.OpenBlockerKeys(task, TaskLinkOrigins.Manual), jiraKey = task.JiraKey, created = task.Created,
             updated = task.Updated, waitingSince = ActiveAiTaskService.FormatWaitingSince(task.WaitingSince),
             stuck = stuckSince is not null, stuckSince = ActiveAiTaskService.FormatWaitingSince(stuckSince), subtasks,
             pullRequests = LoadPullRequests(pullRequests, string.IsNullOrWhiteSpace(task.JiraKey) ? task.Key : task.JiraKey)
