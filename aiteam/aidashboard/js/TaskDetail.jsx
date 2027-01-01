@@ -10,7 +10,7 @@ import { JiraLink } from "./JiraIssues.jsx";
 import { subtaskStatusClass, subtaskStatusLabel } from "./subtaskStatusColor.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { isReviewStuck } from "./reviewStuck.js";
-import { approveTask, closeTask, mergeTask, moveTask, retryTask, startTask, wontFixTask } from "./agentApi.js";
+import { approveTask, closeTask, mergeTask, moveTask, retryTask, startTask, startTaskAnyway, wontFixTask } from "./agentApi.js";
 
 // Flag keys that gate the buttons (from /api/tasks/config); these defaults apply until it is loaded.
 const DEFAULT_LABELS = {
@@ -43,6 +43,50 @@ export function ReviewStuckBadge() {
       className="rounded bg-red-100 px-2 py-0.5 text-xs text-red-800 dark:bg-red-900 dark:text-red-200">
       Review stuck
     </span>
+  );
+}
+
+// Shows why a task is queued (with a "Start task anyway" button) or that manual blockers still block it.
+function QueueLines({ task, readOnly, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const queuedBehind = task.queuedBehind ?? [];
+  const manualBlockers = task.manualBlockers ?? [];
+
+  const startAnyway = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await startTaskAnyway(task.key);
+      await onDone();
+    } catch (e) {
+      setError(e.message || "Start task anyway failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (queuedBehind.length === 0 && manualBlockers.length === 0) return null;
+  return (
+    <div className="mb-3 space-y-1 text-sm">
+      {queuedBehind.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span data-testid="task-queued-line">Queued behind {queuedBehind.join(", ")}</span>
+          {!readOnly && (
+            <button type="button" data-testid="task-start-anyway" disabled={busy} onClick={startAnyway}
+              className="rounded border px-2 py-0.5 text-sm disabled:opacity-50">
+              Start task anyway
+            </button>
+          )}
+        </div>
+      )}
+      {manualBlockers.length > 0 && (
+        <div data-testid="task-manual-blocked-line">Still blocked by {manualBlockers.join(", ")} (manual)</div>
+      )}
+      {error && (
+        <p role="alert" className="text-red-600 dark:text-red-400">{error}</p>
+      )}
+    </div>
   );
 }
 
@@ -617,6 +661,16 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
             <p role="alert" className="mb-2 text-sm text-red-600 dark:text-red-400">
               Unable to load the task: {error}
             </p>
+          )}
+          {task && (
+            <QueueLines
+              task={{ ...task, key: task.key ?? taskKey }}
+              readOnly={readOnly}
+              onDone={async () => {
+                await loadTask();
+                onChanged?.();
+              }}
+            />
           )}
           {editing && task ? (
             <TaskEditPanel
