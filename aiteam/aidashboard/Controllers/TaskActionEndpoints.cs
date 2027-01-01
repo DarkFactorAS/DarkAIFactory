@@ -108,6 +108,7 @@ public static class TaskActionEndpoints
         app.MapPost("/api/tasks/{key}/retry", Retry).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/wontfix", WontFix).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/close", Close).RequireAuthorization();
+        app.MapPost("/api/tasks/{key}/start-anyway", StartAnyway).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/start", Start).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/create-tasks", CreateTasks).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/approve-plan", ApprovePlan).RequireAuthorization();
@@ -428,6 +429,28 @@ public static class TaskActionEndpoints
         });
 
     // Starts a Backlog task: moves it to Selected for Development.
+    public static Task<IResult> StartAnyway(
+        ITaskStore store, IActiveAiTaskService tasks, ClaimsPrincipal user, string key,
+        CancellationToken cancellationToken) =>
+        WithTaskAsync("TaskStartAnyway", tasks, key, cancellationToken, task =>
+        {
+            var current = store.Find(task.Key);
+            if (current is null || ActiveAiTaskService.OpenBlockerKeys(current, TaskLinkOrigins.Queue).Count == 0)
+            {
+                return Results.Conflict(new { error = "The task is not queued." });
+            }
+
+            var removed = store.RemoveQueueLinks(task.Key);
+            store.AddComment(task.Key, Author(user),
+                $"Started anyway from the AI Dashboard. Removed the queue on {string.Join(", ", removed)}.",
+                TaskCommentAuthor.System);
+            return Results.Ok(new
+            {
+                key = task.Key, removed,
+                stillBlockedBy = ActiveAiTaskService.OpenBlockerKeys(current, TaskLinkOrigins.Manual)
+            });
+        });
+
     public static Task<IResult> Start(
         ITaskStore store, IActiveAiTaskService tasks, string key, CancellationToken cancellationToken) =>
         WithTaskAsync("TaskStart", tasks, key, cancellationToken, task =>

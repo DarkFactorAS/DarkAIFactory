@@ -448,4 +448,45 @@ public sealed class TaskActionEndpointsTests
         Assert.Equal(TaskFlowSteps.Done, store.Find("DFAI-1")!.StepKey);
         Assert.Equal("test-user", store.GetComments("DFAI-1").Single().Author);
     }
+
+    [Fact]
+    public async Task StartAnyway_removes_queue_links_only_and_adds_a_comment()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1");
+        store.Add("DFAI-2");
+        store.Add("DFAI-3");
+        store.Add("DFAI-4");
+        store.Link("DFAI-2", "DFAI-1", TaskLinkOrigins.Queue);
+        store.Link("DFAI-3", "DFAI-1", TaskLinkOrigins.Queue);
+        store.Link("DFAI-4", "DFAI-1", TaskLinkOrigins.Manual);
+
+        var result = await TaskActionEndpoints.StartAnyway(store, tasks, User, "DFAI-1", None);
+
+        Assert.Equal(200, Status(result));
+        var json = JsonSerializer.Serialize(((IValueHttpResult)result).Value);
+        Assert.Contains("\"removed\":[\"DFAI-2\",\"DFAI-3\"]", json);
+        Assert.Contains("\"stillBlockedBy\":[\"DFAI-4\"]", json);
+        Assert.Equal(["DFAI-4"], store.Find("DFAI-1")!.Blockers.Select(blocker => blocker.Key));
+        var comment = store.GetComments("DFAI-1").Single();
+        Assert.Equal("Started anyway from the AI Dashboard. Removed the queue on DFAI-2, DFAI-3.", comment.Body);
+        Assert.Equal(TaskCommentAuthor.System, comment.AuthorType);
+        Assert.Equal(TaskFlowSteps.Selected, store.Find("DFAI-1")!.StepKey);
+    }
+
+    [Fact]
+    public async Task StartAnyway_returns_409_when_the_task_is_not_queued()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1");
+        store.Add("DFAI-2");
+        store.Add("DFAI-3", TaskFlowSteps.Done);
+        store.Link("DFAI-2", "DFAI-1", TaskLinkOrigins.Manual);
+        store.Link("DFAI-3", "DFAI-1", TaskLinkOrigins.Queue);
+
+        Assert.Equal(409, Status(await TaskActionEndpoints.StartAnyway(store, tasks, User, "DFAI-1", None)));
+        Assert.Equal(2, store.Find("DFAI-1")!.Blockers.Count);
+        Assert.Empty(store.GetComments("DFAI-1"));
+        Assert.Equal(400, Status(await TaskActionEndpoints.StartAnyway(store, tasks, User, "bad key", None)));
+    }
 }
