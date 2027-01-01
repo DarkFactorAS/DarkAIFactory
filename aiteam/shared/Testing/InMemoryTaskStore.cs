@@ -290,8 +290,13 @@ public sealed class InMemoryTaskStore : ITaskStore
             }
         }
 
-        _links.TryAdd((blocker, blocked), origin);
-        return true;
+        if (_links.TryAdd((blocker, blocked), origin) || origin != TaskLinkOrigins.Queue)
+        {
+            return true;
+        }
+
+        // The pair already existed; a queue link only counts if the existing link is queue-origin.
+        return _links[(blocker, blocked)] == TaskLinkOrigins.Queue;
     }
 
     public IReadOnlyList<WorkTask> GetRunningTasks(string projectKey, string excludeKey)
