@@ -957,28 +957,54 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
             return false;
         }
 
-        if (ReachesBlocked(blockerKey.Trim(), blockedKey.Trim()))
+        // A named lock serializes the cycle check and the insert across all callers, so concurrent
+        // Link(A, B) and Link(B, A) cannot both pass the check. Both statements run in autocommit
+        // mode on this one connection, so each sees the latest committed links.
+        using var connection = connectionFactory.CreateConnection();
+        if (connection.State != ConnectionState.Open)
         {
-            return false;
+            connection.Open();
         }
 
-        using var command = connectionFactory.CreateCommand(
-            """
-            INSERT IGNORE INTO `agent_task_links` (`blocker_task_id`, `blocked_task_id`, `origin`)
-            SELECT b.`id`, d.`id`, @origin FROM `agent_tasks` b JOIN `agent_tasks` d
-            WHERE b.`task_key` = @blocker AND d.`task_key` = @blocked AND b.`id` <> d.`id`
-            """);
-        command.AddParameter("@blocker", blockerKey.Trim());
-        command.AddParameter("@blocked", blockedKey.Trim());
-        command.AddParameter("@origin", origin);
-        command.ExecuteNonQuery();
-        return true;
+        const string lockName = "agent_task_links_write";
+        using (var acquire = CreateTransactionCommand("SELECT GET_LOCK(@name, 30)", connection, null!, ("@name", lockName)))
+        {
+            var acquired = acquire.ExecuteScalar();
+            if (acquired is null || acquired is DBNull || Convert.ToInt64(acquired) != 1)
+            {
+                throw new TimeoutException("Timed out waiting to link tasks.");
+            }
+        }
+
+        try
+        {
+            if (ReachesBlocked(connection, blockerKey.Trim(), blockedKey.Trim()))
+            {
+                return false;
+            }
+
+            using var command = CreateTransactionCommand(
+                """
+                INSERT IGNORE INTO `agent_task_links` (`blocker_task_id`, `blocked_task_id`, `origin`)
+                SELECT b.`id`, d.`id`, @origin FROM `agent_tasks` b JOIN `agent_tasks` d
+                WHERE b.`task_key` = @blocker AND d.`task_key` = @blocked AND b.`id` <> d.`id`
+                """,
+                connection, null!,
+                ("@blocker", blockerKey.Trim()), ("@blocked", blockedKey.Trim()), ("@origin", origin));
+            command.ExecuteNonQuery();
+            return true;
+        }
+        finally
+        {
+            using var release = CreateTransactionCommand("SELECT RELEASE_LOCK(@name)", connection, null!, ("@name", lockName));
+            release.ExecuteScalar();
+        }
     }
 
     // Follows the blockers of blockerKey transitively; true when blockedKey is among them.
-    private bool ReachesBlocked(string blockerKey, string blockedKey)
+    private static bool ReachesBlocked(IDbConnection connection, string blockerKey, string blockedKey)
     {
-        using var command = connectionFactory.CreateCommand(
+        using var command = CreateTransactionCommand(
             """
             WITH RECURSIVE chain (`id`) AS (
                 SELECT `id` FROM `agent_tasks` WHERE `task_key` = @blocker
@@ -986,9 +1012,8 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 SELECT l.`blocker_task_id` FROM `agent_task_links` l JOIN chain c ON l.`blocked_task_id` = c.`id`
             )
             SELECT COUNT(*) FROM chain c JOIN `agent_tasks` t ON t.`id` = c.`id` WHERE t.`task_key` = @blocked
-            """);
-        command.AddParameter("@blocker", blockerKey);
-        command.AddParameter("@blocked", blockedKey);
+            """,
+            connection, null!, ("@blocker", blockerKey), ("@blocked", blockedKey));
         return Convert.ToInt64(command.ExecuteScalar()) > 0;
     }
 
@@ -1287,7 +1312,7 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
     }
 
     private static IDbCommand CreateTransactionCommand(
-        string sql, IDbConnection connection, IDbTransaction transaction,
+        string sql, IDbConnection connection, IDbTransaction? transaction,
         params (string Name, object Value)[] parameters)
     {
         var command = connection.CreateCommand();
