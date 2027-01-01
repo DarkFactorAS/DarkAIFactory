@@ -28,6 +28,9 @@ const calls = [
   [() => api.saveCardLabels(["a"]), "PUT", "/api/settings/card-labels"],
   [() => api.saveAiLabels(["a"]), "PUT", "/api/settings/ai-labels"],
   [() => api.approveTask("A-1"), "POST", "/api/tasks/A-1/approve"],
+  [() => api.approveTask("A-1", "queue"), "POST", "/api/tasks/A-1/approve"],
+  [() => api.approvePlan("A-1", "run"), "POST", "/api/tasks/A-1/approve-plan"],
+  [() => api.getApprovalConflicts("A-1"), "GET", "/api/tasks/A-1/approval-conflicts"],
   [() => api.mergeTask("A-1"), "POST", "/api/tasks/A-1/merge"],
   [() => api.startTask("A-1"), "POST", "/api/tasks/A-1/start"],
   [() => api.startTaskAnyway("A-1"), "POST", "/api/tasks/A-1/start-anyway"],
@@ -186,4 +189,11 @@ test("jiraIssueUrl", () => {
   expect(api.jiraIssueUrl("http://j//", "A B")).toBe("http://j/browse/A%20B");
   expect(api.jiraIssueUrl(null, "A")).toBeNull();
   expect(api.jiraIssueUrl("http://j", "")).toBeNull();
+});
+
+test("approve requests post the mode as JSON", async () => {
+  await api.approveTask("A-1", "queue");
+  await api.approvePlan("A-1");
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ mode: "queue" });
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ mode: "run" });
 });

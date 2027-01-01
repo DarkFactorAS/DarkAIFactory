@@ -232,8 +232,15 @@ export const saveCardLabels = (labels) =>
 export const saveAiLabels = (labels) =>
   request("/api/settings/ai-labels", { method: "PUT", body: JSON.stringify({ labels }) });
 
-export const approveTask = (key) =>
-  request(`/api/tasks/${encodeURIComponent(key)}/approve`, { method: "POST" });
+// Tasks of the same project that are running now (DFAI-806); { running: [{ key, title, stepName }] }.
+export const getApprovalConflicts = (key) => request(`/api/tasks/${encodeURIComponent(key)}/approval-conflicts`);
+
+// mode is 'queue' (start after the running tasks are done) or 'run' (start now).
+export const approveTask = (key, mode = "run") =>
+  request(`/api/tasks/${encodeURIComponent(key)}/approve`, { method: "POST", body: JSON.stringify({ mode }) });
+
+export const approvePlan = (key, mode = "run") =>
+  request(`/api/tasks/${encodeURIComponent(key)}/approve-plan`, { method: "POST", body: JSON.stringify({ mode }) });
 
 export const mergeTask = (key) =>
   request(`/api/tasks/${encodeURIComponent(key)}/merge`, { method: "POST" });

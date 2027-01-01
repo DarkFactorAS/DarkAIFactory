@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useApiData from "./useApiData.js";
 import TaskCard from "./TaskCard.jsx";
 import WidgetDragHandle from "./WidgetDragHandle.jsx";
+import ApprovalQueueDialog from "./ApprovalQueueDialog.jsx";
 import { useTaskCardActions, useWaitingClock } from "./useTaskCardActions.js";
 import { NewTaskBar, request } from "./TaskEditor.jsx";
 import TaskDetail, { MergeButton, NeedsCloserLookBadge, hasFlag } from "./TaskDetail.jsx";
@@ -377,6 +378,7 @@ function ActiveAiTasksPanel({ labelsVersion, tasksVersion, agentState, detailLev
   const workingCaps = useMemo(() => workingCapabilitiesByKey(agentState.agents, agentState.nowMs), [agentState.agents, agentState.nowMs]);
   return (
     <>
+    <ApprovalQueueDialog {...actions.approvalDialog} />
     <Panel
       title="Active AI tasks"
       state={state}

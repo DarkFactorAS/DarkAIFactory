@@ -552,6 +552,31 @@ test("cancel closes the subtask form without a request", async () => {
   expect(screen.getByLabelText("Subtask title").value).toBe("");
 });
 
+test("approve plan with running tasks opens the dialog; Queue posts mode queue", async () => {
+  task.flags = ["aiagent-sparring", "aiagent-sparring-ready"];
+  routes["GET /api/tasks/DF-1/approval-conflicts"] = () => ({ running: [{ key: "DF-9", title: "Other", stepName: "Build" }] });
+  let body;
+  routes["POST /api/tasks/DF-1/approve-plan"] = (opts) => { body = opts?.body; return {}; };
+  await renderDetail();
+  fireEvent.click(screen.getByTestId("task-approve-plan"));
+  fireEvent.click(await screen.findByTestId("approval-queue"));
+  await screen.findByText("Plan approved. The Tech lead creates the sub-tasks.");
+  expect(JSON.parse(body)).toEqual({ mode: "queue" });
+});
+
+test("approve with running tasks: Cancel sends nothing, Run now sends run", async () => {
+  task.step = "Backlog";
+  task.flags = ["aiagent-awaiting-approval"];
+  routes["GET /api/tasks/DF-1/approval-conflicts"] = () => ({ running: [{ key: "DF-9", title: "Other", stepName: "Build" }] });
+  await renderDetail();
+  fireEvent.click(await screen.findByTestId("ai-task-approve-button"));
+  fireEvent.click(await screen.findByTestId("approval-cancel"));
+  expect(api.approveTask).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId("ai-task-approve-button"));
+  fireEvent.click(await screen.findByTestId("approval-run-now"));
+  await waitFor(() => expect(api.approveTask).toHaveBeenCalledWith("DF-1", "run"));
+});
+
 test("queued task shows the line and Start task anyway reloads", async () => {
   task.queuedBehind = ["A-1", "A-2"];
   const { onChanged } = await renderDetail();
