@@ -10,7 +10,9 @@ import { JiraLink } from "./JiraIssues.jsx";
 import { subtaskStatusClass, subtaskStatusLabel } from "./subtaskStatusColor.js";
 import { needsCloserLookBadge } from "./needsCloserLookBadge.js";
 import { isReviewStuck } from "./reviewStuck.js";
-import { approveTask, closeTask, mergeTask, moveTask, retryTask, startTask, wontFixTask } from "./agentApi.js";
+import ApprovalQueueDialog from "./ApprovalQueueDialog.jsx";
+import useApprovalFlow from "./useApprovalFlow.js";
+import { closeTask, mergeTask, moveTask, retryTask, startTask, startTaskAnyway, wontFixTask } from "./agentApi.js";
 
 // Flag keys that gate the buttons (from /api/tasks/config); these defaults apply until it is loaded.
 const DEFAULT_LABELS = {
@@ -43,6 +45,50 @@ export function ReviewStuckBadge() {
       className="rounded bg-red-100 px-2 py-0.5 text-xs text-red-800 dark:bg-red-900 dark:text-red-200">
       Review stuck
     </span>
+  );
+}
+
+// Shows why a task is queued (with a "Start task anyway" button) or that manual blockers still block it.
+function QueueLines({ task, readOnly, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const queuedBehind = task.queuedBehind ?? [];
+  const manualBlockers = task.manualBlockers ?? [];
+
+  const startAnyway = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await startTaskAnyway(task.key);
+      await onDone();
+    } catch (e) {
+      setError(e.message || "Start task anyway failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (queuedBehind.length === 0 && manualBlockers.length === 0) return null;
+  return (
+    <div className="mb-3 space-y-1 text-sm">
+      {queuedBehind.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span data-testid="task-queued-line">Queued behind {queuedBehind.join(", ")}</span>
+          {!readOnly && (
+            <button type="button" data-testid="task-start-anyway" disabled={busy} onClick={startAnyway}
+              className="rounded border px-2 py-0.5 text-sm disabled:opacity-50">
+              Start task anyway
+            </button>
+          )}
+        </div>
+      )}
+      {manualBlockers.length > 0 && (
+        <div data-testid="task-manual-blocked-line">Still blocked by {manualBlockers.join(", ")} (manual)</div>
+      )}
+      {error && (
+        <p role="alert" className="text-red-600 dark:text-red-400">{error}</p>
+      )}
+    </div>
   );
 }
 
@@ -97,6 +143,9 @@ function TaskActions({ task, config, working, autoMergeBlocked, onDone }) {
   const flags = task.flags ?? [];
   const failed = hasFlag(flags, labels.failureLabel);
   const steps = config.steps ?? [];
+  const approval = useApprovalFlow({ onApproved: () => onDone() });
+  const approving = approval.busy !== null;
+  const anyBusy = busy !== null || approving;
 
   const run = async (name, action) => {
     setBusy(name);
@@ -150,7 +199,7 @@ function TaskActions({ task, config, working, autoMergeBlocked, onDone }) {
           <select
             id="task-detail-move"
             data-testid="ai-task-move-select"
-            disabled={busy !== null}
+            disabled={anyBusy}
             value={task.step}
             onChange={(e) => run("move", () => moveTask(task.key, e.target.value))}
             className="rounded border border-slate-300 bg-white px-1 py-0.5 text-sm dark:border-slate-600 dark:bg-slate-900"
@@ -165,40 +214,40 @@ function TaskActions({ task, config, working, autoMergeBlocked, onDone }) {
       )}
       <div className="flex flex-wrap items-center gap-2">
         {task.step === "Backlog" && (
-          <button type="button" data-testid="ai-task-start-button" disabled={busy !== null}
+          <button type="button" data-testid="ai-task-start-button" disabled={anyBusy}
             onClick={() => run("start", () => startTask(task.key))}
             className={`${buttonBase} bg-blue-600 hover:bg-blue-700 dark:bg-blue-700`}>
             {busy === "start" ? "Starting..." : "Start"}
           </button>
         )}
         {showApprove && (
-          <button type="button" data-testid="ai-task-approve-button" disabled={busy !== null}
-            onClick={() => run("approve", () => approveTask(task.key))}
+          <button type="button" data-testid="ai-task-approve-button" disabled={anyBusy}
+            onClick={() => approval.start(task, "approve")}
             className={`${buttonBase} bg-green-600 hover:bg-green-700 dark:bg-green-700`}>
-            {busy === "approve" ? "Approving..." : "Approve"}
+            {approving ? "Approving..." : "Approve"}
           </button>
         )}
         {readyToMerge && (
           <MergeButton needsCloserLook={needsCloserLook} requested={mergeAlreadyRequested} busy={busy === "merge"}
-            disabled={busy !== null} onMerge={() => run("merge", () => mergeTask(task.key))}
+            disabled={anyBusy} onMerge={() => run("merge", () => mergeTask(task.key))}
             autoMergeBlocked={task.autoMergeBlocked ?? autoMergeBlocked} />
         )}
         {failed && (
-          <button type="button" data-testid="ai-task-retry-button" disabled={busy !== null}
+          <button type="button" data-testid="ai-task-retry-button" disabled={anyBusy}
             onClick={() => run("retry", () => retryTask(task.key))}
             className={`${buttonBase} bg-red-600 hover:bg-red-700 dark:bg-red-700`}>
             {busy === "retry" ? "Retrying..." : "Retry"}
           </button>
         )}
         {failed && (
-          <button type="button" data-testid="ai-task-close-button" disabled={busy !== null}
+          <button type="button" data-testid="ai-task-close-button" disabled={anyBusy}
             onClick={() => run("close", () => closeTask(task.key))}
             className={`${buttonBase} bg-gray-600 hover:bg-gray-700 dark:bg-gray-700`}>
             {busy === "close" ? "Closing..." : "Close"}
           </button>
         )}
         {!working && (
-          <button type="button" data-testid="ai-task-wontfix-button" disabled={busy !== null}
+          <button type="button" data-testid="ai-task-wontfix-button" disabled={anyBusy}
             onClick={() => {
               if (window.confirm(`Close ${task.key} as Won't Fix? Its open pull requests will be closed and their branches deleted, except branches of fork pull requests, base/default branches, and branches used by other open pull requests, which are kept.`)) {
                 run("wontfix", () => wontFixTask(task.key));
@@ -210,9 +259,10 @@ function TaskActions({ task, config, working, autoMergeBlocked, onDone }) {
         )}
         {working && <span className="text-xs text-blue-700 dark:text-blue-300">An agent is working on this task.</span>}
       </div>
-      {error && (
+      <ApprovalQueueDialog {...approval.dialog} />
+      {(error || approval.error) && (
         <p role="alert" className="text-xs text-red-600 dark:text-red-400">
-          {error}
+          {error || approval.error.message}
         </p>
       )}
     </div>
@@ -359,8 +409,6 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
   const [mode, setMode] = useState(readStoredMode);
   const [creatingTasks, setCreatingTasks] = useState(false);
   const creatingTasksRef = useRef(false);
-  const [approving, setApproving] = useState(false);
-  const approvingRef = useRef(false);
   const [subtaskOpen, setSubtaskOpen] = useState(false);
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [subtaskDescription, setSubtaskDescription] = useState("");
@@ -545,32 +593,31 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
     }
   }
 
-  // Approves the plan of a sparring task; the Tech lead then creates the sub-tasks. The ref guards double clicks.
-  async function approvePlan() {
-    if (approvingRef.current) return;
-    approvingRef.current = true;
-    setApproving(true);
-    setSendError(null);
-    setNotice(null);
-    try {
-      await request(`/api/tasks/${path}/approve-plan`, { method: "POST" });
+  // Approves the plan of a sparring task; the Tech lead then creates the sub-tasks. The approval flow asks whether to
+  // queue or run now when other tasks of the project are running, and guards double clicks.
+  const planApproval = useApprovalFlow({
+    onApproved: () => {
       onChanged?.();
       showToast("Plan approved. The Tech lead creates the sub-tasks.");
       onClose?.();
-    } catch (e) {
+    },
+    onError: (e) => {
       if (e.status === 401) openLogin?.();
-      setSendError(e.message);
-    } finally {
-      approvingRef.current = false;
-      setApproving(false);
-    }
-  }
+    },
+  });
+  const approving = planApproval.busy !== null;
+  const approvePlan = () => {
+    setSendError(null);
+    setNotice(null);
+    planApproval.start({ key: taskKey }, "approve-plan");
+  };
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
+      <ApprovalQueueDialog {...planApproval.dialog} />
       <section
         ref={dialog}
         tabIndex={-1}
@@ -617,6 +664,16 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
             <p role="alert" className="mb-2 text-sm text-red-600 dark:text-red-400">
               Unable to load the task: {error}
             </p>
+          )}
+          {task && (
+            <QueueLines
+              task={{ ...task, key: task.key ?? taskKey }}
+              readOnly={readOnly}
+              onDone={async () => {
+                await loadTask();
+                onChanged?.();
+              }}
+            />
           )}
           {editing && task ? (
             <TaskEditPanel
@@ -844,9 +901,9 @@ export default function TaskDetail({ taskKey, reviewCounts = null, working = fal
                 </button>
               </div>
               {notice && <p role="status" className="text-xs text-green-700 dark:text-green-400">{notice}</p>}
-              {sendError && (
+              {(sendError || planApproval.error) && (
                 <p role="alert" className="text-xs text-red-600 dark:text-red-400">
-                  {sendError}
+                  {sendError || planApproval.error.message}
                 </p>
               )}
             </form>

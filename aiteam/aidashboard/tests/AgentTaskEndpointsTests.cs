@@ -368,7 +368,9 @@ public sealed class AgentTaskEndpointsTests
         public long? AddSparringComment(string key, string author, string body, long? replyToId = null) => throw Fail();
         public bool ApproveSparringPlan(string key, string author, string body) => throw Fail();
         public IReadOnlyList<TaskComment> GetComments(string key, int? latest = null) => throw Fail();
-        public void Link(string blockerKey, string blockedKey) => throw Fail();
+        public bool Link(string blockerKey, string blockedKey, string origin = TaskLinkOrigins.Manual) => throw Fail();
+        public IReadOnlyList<WorkTask> GetRunningTasks(string projectKey, string excludeKey) => throw Fail();
+        public IReadOnlyList<string> RemoveQueueLinks(string blockedKey) => throw Fail();
         public IReadOnlyList<TaskComment> GetUnsyncedComments(long taskId) => throw Fail();
         public IReadOnlySet<long> TasksWithUnsyncedComments(IReadOnlyCollection<string> projectKeys) => throw Fail();
         public void MarkCommentSynced(long commentId) => throw Fail();
@@ -380,5 +382,27 @@ public sealed class AgentTaskEndpointsTests
         public bool DeleteStep(string key) => throw Fail();
         public void SaveFlag(TaskFlag flag) => throw Fail();
         public bool DeleteFlag(string key) => throw Fail();
+    }
+
+    [Fact]
+    public void Get_lists_open_queue_and_manual_blockers_separately()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("P-1");
+        store.Add("P-2");
+        store.Add("P-3");
+        store.Add("P-4", TaskFlowSteps.Done);
+        store.Add("P-5", TaskFlowSteps.Done);
+        store.Link("P-2", "P-1", TaskLinkOrigins.Queue);
+        store.Link("P-3", "P-1", TaskLinkOrigins.Manual);
+        store.Link("P-4", "P-1", TaskLinkOrigins.Queue);
+        store.Link("P-5", "P-1", TaskLinkOrigins.Manual);
+
+        var json = System.Text.Json.JsonSerializer.Serialize(
+            ((IValueHttpResult)AgentTaskEndpoints.Get(store, Projects, "P-1")).Value);
+
+        Assert.Contains("\"queuedBehind\":[\"P-2\"]", json);
+        Assert.Contains("\"manualBlockers\":[\"P-3\"]", json);
+        Assert.Contains("\"blockers\":[", json);
     }
 }

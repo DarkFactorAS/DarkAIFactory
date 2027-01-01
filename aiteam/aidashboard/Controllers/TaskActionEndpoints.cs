@@ -11,6 +11,9 @@ public sealed record TaskEditRequest(string? Summary, string? Description);
 
 public sealed record TaskMoveRequest(string? Step);
 
+/// <summary>Optional body of approve and approve-plan: <c>mode</c> is "run" (default) or "queue".</summary>
+public sealed record TaskApprovalRequest(string? Mode);
+
 public sealed record ApprovalLabels(
     string ApprovalLabel,
     string ApprovedLabel,
@@ -98,6 +101,7 @@ public static class TaskActionEndpoints
         app.MapGet("/api/tasks/config", Config);
         app.MapGet("/api/tasks/{key}/comments", GetComments);
         app.MapGet("/api/tasks/{key}/conversation", GetConversation);
+        app.MapGet("/api/tasks/{key}/approval-conflicts", GetApprovalConflicts);
         app.MapPost("/api/tasks/{key}/comments", AddComment).RequireAuthorization();
         app.MapPut("/api/tasks/{key}", Edit).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/move", Move).RequireAuthorization();
@@ -108,6 +112,7 @@ public static class TaskActionEndpoints
         app.MapPost("/api/tasks/{key}/retry", Retry).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/wontfix", WontFix).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/close", Close).RequireAuthorization();
+        app.MapPost("/api/tasks/{key}/start-anyway", StartAnyway).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/start", Start).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/create-tasks", CreateTasks).RequireAuthorization();
         app.MapPost("/api/tasks/{key}/approve-plan", ApprovePlan).RequireAuthorization();
@@ -341,14 +346,21 @@ public static class TaskActionEndpoints
 
     public static Task<IResult> Approve(
         ITaskStore store, IActiveAiTaskService tasks, IApprovalLabelSource labelSource, string key,
-        CancellationToken cancellationToken) =>
+        CancellationToken cancellationToken, TaskApprovalRequest? request = null) =>
         WithTaskAsync("TaskApproval", tasks, key, cancellationToken, task =>
         {
+            if (!TryParseMode(request, out var queue))
+            {
+                return InvalidMode();
+            }
+
             var labels = labelSource.Get();
             if (!Has(task, labels.ApprovalLabel))
             {
                 return Results.Conflict(new { error = "The task is not awaiting approval." });
             }
+
+            var queued = queue ? QueueBehindRunning(store, task, Author(null)) : QueueResult.None;
 
             // AddFlag is idempotent but AddComment is not: only comment on the absent -> present transition.
             var commentAdded = !Has(task, labels.ApprovedLabel);
@@ -358,7 +370,11 @@ public static class TaskActionEndpoints
                 store.AddComment(task.Key, DashboardAuthor, ApproveCommentText, TaskCommentAuthor.System);
             }
 
-            return Results.Ok(new { key = task.Key, label = labels.ApprovedLabel, commentAdded });
+            return Results.Ok(new
+            {
+                key = task.Key, label = labels.ApprovedLabel, commentAdded,
+                mode = queue ? QueueMode : RunMode, queuedBehind = queued.Linked, skipped = queued.Skipped
+            });
         });
 
     // Requests the merge of a ready pull request; the agent performs the merge when it sees the flag.
@@ -428,6 +444,28 @@ public static class TaskActionEndpoints
         });
 
     // Starts a Backlog task: moves it to Selected for Development.
+    public static Task<IResult> StartAnyway(
+        ITaskStore store, IActiveAiTaskService tasks, ClaimsPrincipal user, string key,
+        CancellationToken cancellationToken) =>
+        WithTaskAsync("TaskStartAnyway", tasks, key, cancellationToken, task =>
+        {
+            var current = store.Find(task.Key);
+            if (current is null || ActiveAiTaskService.OpenBlockerKeys(current, TaskLinkOrigins.Queue).Count == 0)
+            {
+                return Results.Conflict(new { error = "The task is not queued." });
+            }
+
+            var removed = store.RemoveQueueLinks(task.Key);
+            store.AddComment(task.Key, Author(user),
+                $"Started anyway from the AI Dashboard. Removed the queue on {string.Join(", ", removed)}.",
+                TaskCommentAuthor.System);
+            return Results.Ok(new
+            {
+                key = task.Key, removed,
+                stillBlockedBy = ActiveAiTaskService.OpenBlockerKeys(current, TaskLinkOrigins.Manual)
+            });
+        });
+
     public static Task<IResult> Start(
         ITaskStore store, IActiveAiTaskService tasks, string key, CancellationToken cancellationToken) =>
         WithTaskAsync("TaskStart", tasks, key, cancellationToken, task =>
@@ -474,9 +512,15 @@ public static class TaskActionEndpoints
     /// Selected and gets the approved flag; Planning then creates the sub-tasks. A second approval is rejected.
     /// </summary>
     public static Task<IResult> ApprovePlan(
-        ITaskStore store, IActiveAiTaskService tasks, ClaimsPrincipal user, string key, CancellationToken cancellationToken) =>
+        ITaskStore store, IActiveAiTaskService tasks, ClaimsPrincipal user, string key, CancellationToken cancellationToken,
+        TaskApprovalRequest? request = null) =>
         WithTaskAsync("TaskApprovePlan", tasks, key, cancellationToken, task =>
         {
+            if (!TryParseMode(request, out var queue))
+            {
+                return InvalidMode();
+            }
+
             if (!Has(task, SparringFlags.Sparring))
             {
                 return Results.Conflict(new { error = "Only a sparring task has a plan to approve." });
@@ -492,18 +536,97 @@ public static class TaskActionEndpoints
                 return Results.Conflict(new { error = "The Tech lead still has questions." });
             }
 
+            var queued = queue ? QueueBehindRunning(store, task, Author(user)) : QueueResult.None;
             if (!store.ApproveSparringPlan(task.Key, Author(user), ApprovePlanCommentText))
             {
+                // Links are not tracked per request: when a concurrent approval already won, the queue links now
+                // belong to the winner, so only roll back when the task was not approved by someone else.
+                var winnerApproved = store.Find(task.Key)?.Flags
+                    .Contains(SparringFlags.Approved, StringComparer.OrdinalIgnoreCase) == true;
+                if (queued.Linked.Count > 0 && !winnerApproved)
+                {
+                    store.RemoveQueueLinks(task.Key);
+                }
+
                 return Results.Conflict(new { error = "The plan is already approved or has open questions." });
             }
 
-            return Results.Ok(new { key = task.Key, flag = SparringFlags.Approved, step = TaskFlowSteps.Selected });
+            return Results.Ok(new
+            {
+                key = task.Key, flag = SparringFlags.Approved, step = TaskFlowSteps.Selected,
+                mode = queue ? QueueMode : RunMode, queuedBehind = queued.Linked, skipped = queued.Skipped
+            });
         });
+
+    public const string RunMode = "run";
+    public const string QueueMode = "queue";
+
+    /// <summary>The running tasks of the task's project (read-only), so the dialog can offer to queue behind them.</summary>
+    public static Task<IResult> GetApprovalConflicts(
+        ITaskStore store, IActiveAiTaskService tasks, string key, CancellationToken cancellationToken) =>
+        WithTaskAsync("TaskApprovalConflicts", tasks, key, cancellationToken, task =>
+        {
+            var steps = store.GetSteps();
+            var running = store.GetRunningTasks(TaskKeys.ProjectOf(task.Key), task.Key).Select(other => new
+            {
+                key = other.Key,
+                title = other.Title,
+                step = other.StepKey,
+                stepName = steps.FirstOrDefault(step => step.Key == other.StepKey)?.Name ?? other.StepKey
+            });
+            return Results.Ok(new { key = task.Key, running });
+        });
+
+    private sealed record QueueResult(IReadOnlyList<string> Linked, IReadOnlyList<string> Skipped)
+    {
+        public static readonly QueueResult None = new([], []);
+    }
+
+    // Missing body or null mode means run; anything else than run or queue is rejected.
+    private static bool TryParseMode(TaskApprovalRequest? request, out bool queue)
+    {
+        queue = false;
+        var mode = request?.Mode;
+        if (mode is null || mode == RunMode)
+        {
+            return true;
+        }
+
+        queue = mode == QueueMode;
+        return queue;
+    }
+
+    private static IResult InvalidMode() => Results.BadRequest(new { error = "mode must be run or queue." });
+
+    // Recomputes the running tasks and links the task behind each one; a cycle makes Link return false (skipped).
+    private static QueueResult QueueBehindRunning(ITaskStore store, ActiveAiTask task, string author)
+    {
+        var linked = new List<string>();
+        var skipped = new List<string>();
+        foreach (var running in store.GetRunningTasks(TaskKeys.ProjectOf(task.Key), task.Key))
+        {
+            (store.Link(running.Key, task.Key, TaskLinkOrigins.Queue) ? linked : skipped).Add(running.Key);
+        }
+
+        if (linked.Count == 0 && skipped.Count == 0)
+        {
+            return QueueResult.None;
+        }
+
+        var text = $"Queued behind {string.Join(", ", linked)} until they are done.";
+        if (skipped.Count > 0)
+        {
+            text += $" Skipped (would create a cycle): {string.Join(", ", skipped)}.";
+        }
+
+        store.AddComment(task.Key, author, text, TaskCommentAuthor.System);
+        return new QueueResult(linked, skipped);
+    }
 
     private static bool Has(ActiveAiTask task, string flag) => task.Labels.Contains(flag, StringComparer.OrdinalIgnoreCase);
 
-    private static string Author(ClaimsPrincipal user) =>
-        user.Identity?.Name is { Length: > 0 } name ? name : DashboardAuthor;
+    private static string Author(ClaimsPrincipal? user) =>
+        user?.Identity?.Name is { Length: > 0 } name ? name : DashboardAuthor;
 
     /// <summary>Validates the key, resolves the task within the configured projects and runs the action.</summary>
     private static async Task<IResult> WithTaskAsync(

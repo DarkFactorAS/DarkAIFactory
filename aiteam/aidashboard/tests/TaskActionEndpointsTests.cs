@@ -310,6 +310,139 @@ public sealed class TaskActionEndpointsTests
         Assert.DoesNotContain(SparringFlags.Ready, task.Flags);
     }
 
+    private static (InMemoryTaskStore Store, IActiveAiTaskService Tasks) QueueSetup()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1", TaskFlowSteps.Selected, Labels.ApprovalLabel, SparringFlags.Sparring, SparringFlags.Ready);
+        store.Add("DFAI-2", TaskFlowSteps.InProgress);
+        store.Add("DFAI-3", TaskFlowSteps.InProgress);
+        store.Add("OTH-1", TaskFlowSteps.InProgress);
+        return (store, tasks);
+    }
+
+    private static string Json(IResult result)
+    {
+        var http = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
+        http.Response.Body = new MemoryStream();
+        result.ExecuteAsync(http).GetAwaiter().GetResult();
+        http.Response.Body.Position = 0;
+        return new StreamReader(http.Response.Body).ReadToEnd();
+    }
+
+    [Fact]
+    public async Task Approval_conflicts_lists_running_tasks_of_the_project()
+    {
+        var (store, tasks) = QueueSetup();
+
+        var result = await TaskActionEndpoints.GetApprovalConflicts(store, tasks, "DFAI-1", None);
+
+        Assert.Equal(200, Status(result));
+        using var doc = JsonDocument.Parse(Json(result));
+        Assert.Equal("DFAI-1", doc.RootElement.GetProperty("key").GetString());
+        var keys = doc.RootElement.GetProperty("running").EnumerateArray().Select(e => e.GetProperty("key").GetString()).ToList();
+        Assert.Equal(["DFAI-2", "DFAI-3"], keys);
+        Assert.Equal(400, Status(await TaskActionEndpoints.GetApprovalConflicts(store, tasks, "bad key", None)));
+        Assert.Equal(404, Status(await TaskActionEndpoints.GetApprovalConflicts(store, tasks, "DFAI-99", None)));
+    }
+
+    [Fact]
+    public async Task Approve_queue_mode_links_every_running_task_and_comments()
+    {
+        var (store, tasks) = QueueSetup();
+
+        var result = await TaskActionEndpoints.Approve(store, tasks, new FixedLabels(), "DFAI-1", None, new("queue"));
+
+        Assert.Equal(200, Status(result));
+        var json = Json(result);
+        Assert.Contains("\"mode\":\"queue\"", json);
+        Assert.Contains("\"queuedBehind\":[\"DFAI-2\",\"DFAI-3\"]", json);
+        Assert.Contains(Labels.ApprovedLabel, store.Find("DFAI-1")!.Flags);
+        Assert.Equal(["DFAI-2", "DFAI-3"], store.Find("DFAI-1")!.Blockers.Select(b => b.Key).Order());
+        Assert.Contains(store.GetComments("DFAI-1"), c => c.Body == "Queued behind DFAI-2, DFAI-3 until they are done." && c.AuthorType == TaskCommentAuthor.System);
+    }
+
+    [Fact]
+    public async Task Approve_run_mode_and_missing_body_create_no_links()
+    {
+        var (store, tasks) = QueueSetup();
+        store.Add("DFAI-4", TaskFlowSteps.Selected, Labels.ApprovalLabel);
+
+        Assert.Equal(200, Status(await TaskActionEndpoints.Approve(store, tasks, new FixedLabels(), "DFAI-1", None, new("run"))));
+        var result = await TaskActionEndpoints.Approve(store, tasks, new FixedLabels(), "DFAI-4", None, new((string?)null));
+
+        Assert.Equal(200, Status(result));
+        Assert.Contains("\"queuedBehind\":[]", Json(result));
+        Assert.Empty(store.Find("DFAI-1")!.Blockers);
+        Assert.Empty(store.Find("DFAI-4")!.Blockers);
+    }
+
+    [Fact]
+    public async Task Approve_rejects_an_invalid_mode()
+    {
+        var (store, tasks) = QueueSetup();
+
+        Assert.Equal(400, Status(await TaskActionEndpoints.Approve(store, tasks, new FixedLabels(), "DFAI-1", None, new("later"))));
+        Assert.Equal(400, Status(await TaskActionEndpoints.ApprovePlan(store, tasks, User, "DFAI-1", None, new(""))));
+        Assert.DoesNotContain(Labels.ApprovedLabel, store.Find("DFAI-1")!.Flags);
+    }
+
+    [Fact]
+    public async Task Approve_queue_mode_reports_cycle_skips_and_does_not_duplicate_links()
+    {
+        var (store, tasks) = QueueSetup();
+        Assert.True(store.Link("DFAI-1", "DFAI-3"));
+
+        var result = await TaskActionEndpoints.Approve(store, tasks, new FixedLabels(), "DFAI-1", None, new("queue"));
+        await TaskActionEndpoints.Approve(store, tasks, new FixedLabels(), "DFAI-1", None, new("queue"));
+
+        var json = Json(result);
+        Assert.Contains("\"queuedBehind\":[\"DFAI-2\"]", json);
+        Assert.Contains("\"skipped\":[\"DFAI-3\"]", json);
+        Assert.Contains(store.GetComments("DFAI-1"), c => c.Body == "Queued behind DFAI-2 until they are done. Skipped (would create a cycle): DFAI-3.");
+        Assert.Single(store.Find("DFAI-1")!.Blockers);
+    }
+
+    [Fact]
+    public async Task Approve_plan_queue_mode_links_running_tasks_and_comments()
+    {
+        var (store, tasks) = QueueSetup();
+
+        var result = await TaskActionEndpoints.ApprovePlan(store, tasks, User, "DFAI-1", None, new("queue"));
+
+        Assert.Equal(200, Status(result));
+        Assert.Contains("\"queuedBehind\":[\"DFAI-2\",\"DFAI-3\"]", Json(result));
+        Assert.Equal(2, store.Find("DFAI-1")!.Blockers.Count);
+        Assert.Contains(store.GetComments("DFAI-1"), c => c.Body == "Queued behind DFAI-2, DFAI-3 until they are done.");
+        Assert.Contains(SparringFlags.Approved, store.Find("DFAI-1")!.Flags);
+    }
+
+    [Fact]
+    public async Task Approve_plan_run_mode_creates_no_links_and_queue_without_running_tasks_acts_like_run()
+    {
+        var (store, tasks) = QueueSetup();
+        store.Add("SOLO-1", TaskFlowSteps.Backlog, SparringFlags.Sparring, SparringFlags.Ready);
+        var solo = new ActiveAiTaskService(store, new IntegrationSettings(), () => ["SOLO"]);
+
+        Assert.Equal(200, Status(await TaskActionEndpoints.ApprovePlan(store, tasks, User, "DFAI-1", None, new("run"))));
+        Assert.Empty(store.Find("DFAI-1")!.Blockers);
+        Assert.Equal(200, Status(await TaskActionEndpoints.ApprovePlan(store, solo, User, "SOLO-1", None, new("queue"))));
+        Assert.Empty(store.Find("SOLO-1")!.Blockers);
+        Assert.Single(store.GetComments("SOLO-1"));
+    }
+
+    [Fact]
+    public async Task Approve_plan_queue_mode_removes_links_when_the_approval_loses_a_race()
+    {
+        var (store, tasks) = QueueSetup();
+        var snapshot = await tasks.FindAsync("DFAI-1", None);
+        store.AddFlag("DFAI-1", SparringFlags.TechDiscussion);
+
+        var result = await TaskActionEndpoints.ApprovePlan(store, new SnapshotTasks(snapshot!), User, "DFAI-1", None, new("queue"));
+
+        Assert.Equal(409, Status(result));
+        Assert.Empty(store.Find("DFAI-1")!.Blockers);
+    }
+
     [Fact]
     public async Task Approve_plan_moves_a_ready_sparring_task_to_selected_once()
     {
@@ -447,5 +580,46 @@ public sealed class TaskActionEndpointsTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(TaskFlowSteps.Done, store.Find("DFAI-1")!.StepKey);
         Assert.Equal("test-user", store.GetComments("DFAI-1").Single().Author);
+    }
+
+    [Fact]
+    public async Task StartAnyway_removes_queue_links_only_and_adds_a_comment()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1");
+        store.Add("DFAI-2");
+        store.Add("DFAI-3");
+        store.Add("DFAI-4");
+        store.Link("DFAI-2", "DFAI-1", TaskLinkOrigins.Queue);
+        store.Link("DFAI-3", "DFAI-1", TaskLinkOrigins.Queue);
+        store.Link("DFAI-4", "DFAI-1", TaskLinkOrigins.Manual);
+
+        var result = await TaskActionEndpoints.StartAnyway(store, tasks, User, "DFAI-1", None);
+
+        Assert.Equal(200, Status(result));
+        var json = JsonSerializer.Serialize(((IValueHttpResult)result).Value);
+        Assert.Contains("\"removed\":[\"DFAI-2\",\"DFAI-3\"]", json);
+        Assert.Contains("\"stillBlockedBy\":[\"DFAI-4\"]", json);
+        Assert.Equal(["DFAI-4"], store.Find("DFAI-1")!.Blockers.Select(blocker => blocker.Key));
+        var comment = store.GetComments("DFAI-1").Single();
+        Assert.Equal("Started anyway from the AI Dashboard. Removed the queue on DFAI-2, DFAI-3.", comment.Body);
+        Assert.Equal(TaskCommentAuthor.System, comment.AuthorType);
+        Assert.Equal(TaskFlowSteps.Selected, store.Find("DFAI-1")!.StepKey);
+    }
+
+    [Fact]
+    public async Task StartAnyway_returns_409_when_the_task_is_not_queued()
+    {
+        var (store, tasks) = Setup();
+        store.Add("DFAI-1");
+        store.Add("DFAI-2");
+        store.Add("DFAI-3", TaskFlowSteps.Done);
+        store.Link("DFAI-2", "DFAI-1", TaskLinkOrigins.Manual);
+        store.Link("DFAI-3", "DFAI-1", TaskLinkOrigins.Queue);
+
+        Assert.Equal(409, Status(await TaskActionEndpoints.StartAnyway(store, tasks, User, "DFAI-1", None)));
+        Assert.Equal(2, store.Find("DFAI-1")!.Blockers.Count);
+        Assert.Empty(store.GetComments("DFAI-1"));
+        Assert.Equal(400, Status(await TaskActionEndpoints.StartAnyway(store, tasks, User, "bad key", None)));
     }
 }

@@ -5,7 +5,7 @@ public sealed class InMemoryTaskStore : ITaskStore
 {
     private readonly List<Row> _rows = [];
     private readonly List<TaskComment> _comments = [];
-    private readonly HashSet<(long Blocker, long Blocked)> _links = [];
+    private readonly Dictionary<(long Blocker, long Blocked), string> _links = [];
     private readonly Dictionary<string, long> _counters = new(StringComparer.OrdinalIgnoreCase);
     private DateTime _clock = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
     private readonly object _sparringLock = new();
@@ -258,9 +258,99 @@ public sealed class InMemoryTaskStore : ITaskStore
         return (latest is { } count ? comments.Reverse().Take(count) : comments).ToList();
     }
 
-    public void Link(string blockerKey, string blockedKey) =>
-        _links.Add(((RowOf(blockerKey) ?? throw new KeyNotFoundException(blockerKey)).Task.Id,
-            (RowOf(blockedKey) ?? throw new KeyNotFoundException(blockedKey)).Task.Id));
+    public bool Link(string blockerKey, string blockedKey, string origin = TaskLinkOrigins.Manual)
+    {
+        if (!TaskLinkOrigins.IsValid(origin))
+        {
+            throw new ArgumentException($"Unknown link origin '{origin}'.", nameof(origin));
+        }
+
+        var blocker = (RowOf(blockerKey) ?? throw new KeyNotFoundException(blockerKey)).Task.Id;
+        var blocked = (RowOf(blockedKey) ?? throw new KeyNotFoundException(blockedKey)).Task.Id;
+        if (blocker == blocked)
+        {
+            return false;
+        }
+
+        var seen = new HashSet<long> { blocker };
+        var pending = new Stack<long>([blocker]);
+        while (pending.TryPop(out var current))
+        {
+            foreach (var link in _links.Keys.Where(link => link.Blocked == current))
+            {
+                if (link.Blocker == blocked)
+                {
+                    return false;
+                }
+
+                if (seen.Add(link.Blocker))
+                {
+                    pending.Push(link.Blocker);
+                }
+            }
+        }
+
+        if (_links.TryAdd((blocker, blocked), origin) || origin != TaskLinkOrigins.Queue)
+        {
+            return true;
+        }
+
+        // The pair already existed; a queue link only counts if the existing link is queue-origin.
+        return _links[(blocker, blocked)] == TaskLinkOrigins.Queue;
+    }
+
+    public IReadOnlyList<WorkTask> GetRunningTasks(string projectKey, string excludeKey)
+    {
+        var excluded = new HashSet<long>();
+        var self = RowOf(excludeKey);
+        if (self is not null)
+        {
+            excluded.Add(self.Task.Id);
+            for (var parent = self.ParentId; parent is { } parentId && excluded.Add(parentId);)
+            {
+                parent = _rows.FirstOrDefault(row => row.Task.Id == parentId)?.ParentId;
+            }
+
+            var grew = true;
+            while (grew)
+            {
+                grew = false;
+                foreach (var row in _rows.Where(row => row.ParentId is { } p && excluded.Contains(p)))
+                {
+                    grew |= excluded.Add(row.Task.Id);
+                }
+            }
+        }
+
+        string[] idle = ["backlog", "todo", "to do"];
+        return _rows
+            .Where(row => string.Equals(row.Task.ProjectKey, projectKey.Trim(), StringComparison.OrdinalIgnoreCase)
+                && !excluded.Contains(row.Task.Id))
+            .Where(row =>
+            {
+                var step = Steps.FirstOrDefault(candidate => candidate.Key == row.Task.StepKey);
+                return step is null
+                    ? !idle.Contains(row.Task.StepKey.ToLowerInvariant())
+                    : step.Category != TaskStepCategory.Done
+                        && !idle.Contains(step.Key.ToLowerInvariant()) && !idle.Contains(step.Name.ToLowerInvariant());
+            })
+            .OrderBy(row => row.Task.Key, StringComparer.Ordinal)
+            .Select(Materialize).ToList();
+    }
+
+    public IReadOnlyList<string> RemoveQueueLinks(string blockedKey)
+    {
+        var id = RowOf(blockedKey)?.Task.Id;
+        var removed = _links.Where(link => link.Key.Blocked == id && link.Value == TaskLinkOrigins.Queue)
+            .Select(link => link.Key).ToList();
+        foreach (var link in removed)
+        {
+            _links.Remove(link);
+        }
+
+        return removed.Select(link => _rows.First(row => row.Task.Id == link.Blocker).Task.Key)
+            .OrderBy(key => key, StringComparer.Ordinal).ToList();
+    }
 
     public IReadOnlyList<TaskComment> GetUnsyncedComments(long taskId) =>
         _comments.Where(comment => comment.TaskId == taskId && !comment.JiraSynced).ToList();
@@ -391,11 +481,11 @@ public sealed class InMemoryTaskStore : ITaskStore
         ParentKey = row.ParentId is { } parentId ? _rows.First(parent => parent.Task.Id == parentId).Task.Key : null,
         Flags = row.Flags.OrderBy(flag => flag, StringComparer.Ordinal).ToList(),
         BlockerManagedFlags = row.BlockerManagedFlags.OrderBy(flag => flag, StringComparer.Ordinal).ToList(),
-        Blockers = _links.Where(link => link.Blocked == row.Task.Id)
-            .Select(link => _rows.First(blocker => blocker.Task.Id == link.Blocker).Task)
-            .Select(blocker => new TaskBlocker(
-                blocker.Key, blocker.StepKey,
-                Steps.FirstOrDefault(step => step.Key == blocker.StepKey)?.Category))
+        Blockers = _links.Where(link => link.Key.Blocked == row.Task.Id)
+            .Select(link => (Task: _rows.First(blocker => blocker.Task.Id == link.Key.Blocker).Task, Origin: link.Value))
+            .Select(link => new TaskBlocker(
+                link.Task.Key, link.Task.StepKey,
+                Steps.FirstOrDefault(step => step.Key == link.Task.StepKey)?.Category, link.Origin))
             .OrderBy(blocker => blocker.Key).ToList()
     };
 }
