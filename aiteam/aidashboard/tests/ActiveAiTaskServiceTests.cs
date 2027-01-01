@@ -313,4 +313,22 @@ public sealed class ActiveAiTaskServiceTests
         var unfilteredParent = (await service.GetActiveAsync(CancellationToken.None)).Single(task => task.Key == "DFAI-1");
         Assert.Equal(2, unfilteredParent.SubtaskTotal);
     }
+
+    [Fact]
+    public async Task QueuedBehind_lists_only_open_queue_blockers()
+    {
+        var store = new InMemoryTaskStore();
+        store.Add("DFAI-1");
+        store.Add("DFAI-2");
+        store.Add("DFAI-3");
+        store.Add("DFAI-4", TaskFlowSteps.Done);
+        store.Link("DFAI-2", "DFAI-1", TaskLinkOrigins.Queue);
+        store.Link("DFAI-3", "DFAI-1", TaskLinkOrigins.Manual);
+        store.Link("DFAI-4", "DFAI-1", TaskLinkOrigins.Queue);
+        var service = new ActiveAiTaskService(store, new IntegrationSettings(), () => ["DFAI"]);
+
+        var task = await service.FindAsync("DFAI-1", CancellationToken.None);
+
+        Assert.Equal(["DFAI-2"], task!.QueuedBehind);
+    }
 }

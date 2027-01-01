@@ -20,6 +20,9 @@ public sealed record ActiveAiTask(string Key, string Summary, string Status, str
     public string? JiraKey { get; init; }
     public string? ParentKey { get; init; }
 
+    /// <summary>Keys of the open blockers that were set by the queue (TaskLinkOrigins.Queue).</summary>
+    public IReadOnlyList<string> QueuedBehind { get; init; } = [];
+
     /// <summary>UTC ISO 8601 time since which the task waits for a human, or null. For a mastertask: the oldest
     /// waiting subtask's value, falling back to its own.</summary>
     public string? WaitingSince { get; init; }
@@ -312,6 +315,15 @@ public sealed class ActiveAiTaskService(
     private Dictionary<string, string> FlagNames() =>
         store.GetFlags().ToDictionary(flag => flag.Key, flag => flag.Name, StringComparer.Ordinal);
 
+    /// <summary>An open blocker is not in the Done category; without a category it is open unless its step is Done.</summary>
+    internal static IReadOnlyList<string> OpenBlockerKeys(WorkTask task, string origin) =>
+        task.Blockers
+            .Where(blocker => blocker.Origin == origin &&
+                (blocker.Category is { } category
+                    ? category != TaskStepCategory.Done
+                    : blocker.StepKey != "Done"))
+            .Select(blocker => blocker.Key).ToList();
+
     internal static ActiveAiTask Map(
         WorkTask task, IReadOnlyList<TaskFlowStep> steps, IReadOnlyDictionary<string, string> flagNames,
         StuckContext? stuck = null) =>
@@ -324,6 +336,7 @@ public sealed class ActiveAiTaskService(
             FlagNames = task.Flags.Select(flag => flagNames.GetValueOrDefault(flag, flag)).ToList(),
             JiraKey = task.JiraKey,
             ParentKey = task.ParentKey,
+            QueuedBehind = OpenBlockerKeys(task, TaskLinkOrigins.Queue),
             WaitingSince = FormatWaitingSince(task.WaitingSince),
             Stuck = stuck?.OwnSince(task) is not null,
             StuckSince = FormatWaitingSince(stuck?.OwnSince(task))
