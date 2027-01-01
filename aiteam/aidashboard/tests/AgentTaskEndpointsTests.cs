@@ -368,7 +368,9 @@ public sealed class AgentTaskEndpointsTests
         public long? AddSparringComment(string key, string author, string body, long? replyToId = null) => throw Fail();
         public bool ApproveSparringPlan(string key, string author, string body) => throw Fail();
         public IReadOnlyList<TaskComment> GetComments(string key, int? latest = null) => throw Fail();
-        public void Link(string blockerKey, string blockedKey) => throw Fail();
+        public bool Link(string blockerKey, string blockedKey, string origin = TaskLinkOrigins.Manual) => throw Fail();
+        public IReadOnlyList<WorkTask> GetRunningTasks(string projectKey, string excludeKey) => throw Fail();
+        public IReadOnlyList<string> RemoveQueueLinks(string blockedKey) => throw Fail();
         public IReadOnlyList<TaskComment> GetUnsyncedComments(long taskId) => throw Fail();
         public IReadOnlySet<long> TasksWithUnsyncedComments(IReadOnlyCollection<string> projectKeys) => throw Fail();
         public void MarkCommentSynced(long commentId) => throw Fail();

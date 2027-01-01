@@ -37,7 +37,14 @@ public sealed class PlanningTaskTrackerTests
         public string MoveTo(string key, string step) { Calls.Add($"move {key} {step}"); return step; }
         public IReadOnlyList<TaskComment> GetComments(string key, int? latest = null) =>
             [new TaskComment(1, 1, "a", "hello", DateTime.UtcNow, false)];
-        public void Link(string blockerKey, string blockedKey) => Calls.Add($"link {blockerKey} {blockedKey}");
+        public bool Link(string blockerKey, string blockedKey, string origin = TaskLinkOrigins.Manual)
+        {
+            Calls.Add($"link {blockerKey} {blockedKey}");
+            return true;
+        }
+
+        public IReadOnlyList<WorkTask> GetRunningTasks(string projectKey, string excludeKey) => [];
+        public IReadOnlyList<string> RemoveQueueLinks(string blockedKey) => [];
 
         public static WorkTask Make(string key, string title, string type = TaskIssueTypes.Task, string? parent = null) =>
             new(1, key, "P", title, "desc", "Backlog", type, parent, 0, null, null, null, DateTime.UtcNow, DateTime.UtcNow)

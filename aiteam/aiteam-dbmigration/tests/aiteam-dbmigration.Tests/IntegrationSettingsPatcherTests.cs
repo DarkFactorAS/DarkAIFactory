@@ -129,7 +129,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("LlmProviders", 1), ("LlmProviders", 2), ("LlmProviders", 3), ("LlmProviders", 4), ("LlmProviders", 5), ("LlmProviders", 6), ("LlmProviders", 7), ("LlmProviders", 8),
             ("CapabilityRules", 1), ("CapabilityRules", 2), ("CapabilityRules", 3), ("CapabilityRules", 4),
             ("TaskTracker", 1), ("TaskTracker", 2), ("TaskTracker", 3), ("TaskTracker", 4), ("TaskTracker", 5), ("TaskTracker", 6), ("TaskTracker", 7), ("TaskTracker", 8), ("TaskTracker", 9), ("TaskTracker", 10), ("TaskTracker", 11), ("TaskTracker", 12), ("TaskTracker", 13), ("TaskTracker", 14), ("TaskTracker", 15), ("TaskTracker", 16), ("TaskTracker", 17), ("TaskTracker", 18), ("TaskTracker", 19), ("TaskTracker", 20), ("TaskTracker", 21), ("TaskTracker", 22), ("TaskTracker", 23), ("TaskTracker", 24), ("TaskTracker", 25), ("TaskTracker", 26), ("TaskTracker", 27),
-            ("TaskTracker", 28), ("TaskTracker", 29),
+            ("TaskTracker", 28), ("TaskTracker", 29), ("TaskTracker", 30),
             ("TaskCompletion", 1), ("TaskCompletion", 2),
             ("MergeCapability", 1), ("MergeCapability", 2), ("MergeCapability", 3), ("MergeCapability", 4), ("MergeCapability", 5), ("MergeCapability", 6), ("ManagerProjectAutoMerge", 1), ("AgentAllProjects", 1), ("TaskModeFlags", 1), ("TaskModeFlags", 2), ("TaskModeFlags", 3),
             ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),
@@ -140,9 +140,9 @@ public sealed class IntegrationSettingsPatcherTests
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
         Assert.Empty(patcher.Executed);
 
-        patcher.Applied.Remove(("TaskTracker", 29));
+        patcher.Applied.Remove(("TaskTracker", 30));
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
-        Assert.Equal([("TaskTracker", 29)], patcher.Executed);
+        Assert.Equal([("TaskTracker", 30)], patcher.Executed);
         patcher.Executed.Clear();
         Assert.True(new AiDatabasePatcher(patcher).RunPatcher());
         Assert.Empty(patcher.Executed);
@@ -294,7 +294,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("LlmProviders", 1), ("LlmProviders", 2), ("LlmProviders", 3), ("LlmProviders", 4), ("LlmProviders", 5), ("LlmProviders", 6), ("LlmProviders", 7), ("LlmProviders", 8),
             ("CapabilityRules", 1), ("CapabilityRules", 2), ("CapabilityRules", 3), ("CapabilityRules", 4),
             ("TaskTracker", 1), ("TaskTracker", 2), ("TaskTracker", 3), ("TaskTracker", 4), ("TaskTracker", 5), ("TaskTracker", 6), ("TaskTracker", 7), ("TaskTracker", 8), ("TaskTracker", 9), ("TaskTracker", 10), ("TaskTracker", 11), ("TaskTracker", 12), ("TaskTracker", 13), ("TaskTracker", 14), ("TaskTracker", 15), ("TaskTracker", 16), ("TaskTracker", 17), ("TaskTracker", 18), ("TaskTracker", 19), ("TaskTracker", 20), ("TaskTracker", 21), ("TaskTracker", 22), ("TaskTracker", 23), ("TaskTracker", 24), ("TaskTracker", 25), ("TaskTracker", 26), ("TaskTracker", 27),
-            ("TaskTracker", 28), ("TaskTracker", 29),
+            ("TaskTracker", 28), ("TaskTracker", 29), ("TaskTracker", 30),
             ("TaskCompletion", 1), ("TaskCompletion", 2),
             ("MergeCapability", 1), ("MergeCapability", 2), ("MergeCapability", 3), ("MergeCapability", 4), ("MergeCapability", 5), ("MergeCapability", 6), ("ManagerProjectAutoMerge", 1), ("AgentAllProjects", 1), ("TaskModeFlags", 1), ("TaskModeFlags", 2), ("TaskModeFlags", 3),
             ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),
@@ -453,7 +453,7 @@ public sealed class IntegrationSettingsPatcherTests
             ("LlmProviders", 1), ("LlmProviders", 2), ("LlmProviders", 3), ("LlmProviders", 4), ("LlmProviders", 5), ("LlmProviders", 6), ("LlmProviders", 7), ("LlmProviders", 8),
             ("CapabilityRules", 1), ("CapabilityRules", 2), ("CapabilityRules", 3), ("CapabilityRules", 4),
             ("TaskTracker", 1), ("TaskTracker", 2), ("TaskTracker", 3), ("TaskTracker", 4), ("TaskTracker", 5), ("TaskTracker", 6), ("TaskTracker", 7), ("TaskTracker", 8), ("TaskTracker", 9), ("TaskTracker", 10), ("TaskTracker", 11), ("TaskTracker", 12), ("TaskTracker", 13), ("TaskTracker", 14), ("TaskTracker", 15), ("TaskTracker", 16), ("TaskTracker", 17), ("TaskTracker", 18), ("TaskTracker", 19), ("TaskTracker", 20), ("TaskTracker", 21), ("TaskTracker", 22), ("TaskTracker", 23), ("TaskTracker", 24), ("TaskTracker", 25), ("TaskTracker", 26), ("TaskTracker", 27),
-            ("TaskTracker", 28), ("TaskTracker", 29),
+            ("TaskTracker", 28), ("TaskTracker", 29), ("TaskTracker", 30),
             ("TaskCompletion", 1), ("TaskCompletion", 2),
             ("MergeCapability", 1), ("MergeCapability", 2), ("MergeCapability", 3), ("MergeCapability", 4), ("MergeCapability", 5), ("MergeCapability", 6), ("ManagerProjectAutoMerge", 1), ("AgentAllProjects", 1), ("TaskModeFlags", 1), ("TaskModeFlags", 2), ("TaskModeFlags", 3),
             ("IntegrationSettingsWaitingAlert", 1), ("IntegrationSettingsWaitingAlert", 2),

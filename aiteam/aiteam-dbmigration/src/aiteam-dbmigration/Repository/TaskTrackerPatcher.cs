@@ -279,6 +279,11 @@ public static class TaskTrackerPatcher
             """
             ALTER TABLE `agent_tasks`
                 ADD COLUMN IF NOT EXISTS `waiting_since` DATETIME NULL
+            """,
+            // Where a blocker link came from: a person ('manual') or the task queue ('queue'). Existing rows are manual.
+            """
+            ALTER TABLE `agent_task_links`
+                ADD COLUMN IF NOT EXISTS `origin` ENUM('manual','queue') NOT NULL DEFAULT 'manual'
             """
         ];
 
