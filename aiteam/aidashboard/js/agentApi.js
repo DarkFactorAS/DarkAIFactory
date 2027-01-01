@@ -241,6 +241,9 @@ export const mergeTask = (key) =>
 export const startTask = (key) =>
   request(`/api/tasks/${encodeURIComponent(key)}/start`, { method: "POST" });
 
+export const startTaskAnyway = (key) =>
+  request(`/api/tasks/${encodeURIComponent(key)}/start-anyway`, { method: "POST" });
+
 export const retryTask = (key) =>
   request(`/api/tasks/${encodeURIComponent(key)}/retry`, { method: "POST" });
 

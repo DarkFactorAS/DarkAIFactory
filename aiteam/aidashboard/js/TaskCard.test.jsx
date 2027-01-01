@@ -83,3 +83,22 @@ describe("TaskCard expand/collapse", () => {
     expect(onOpen).toHaveBeenCalledWith("DFAI-1");
   });
 });
+
+describe("TaskCard queued badge", () => {
+  const withQueue = (queuedBehind) => ({
+    task: { key: "DFAI-1", summary: "S", description: "d", labels: [], status: "In Progress", subtaskTotal: 0, queuedBehind },
+  });
+  it("shows the badge with tooltip when queued", () => {
+    setup("small", withQueue(["A-1", "A-2"]));
+    const badge = screen.getByTestId("ai-task-queued-badge");
+    expect(badge.textContent).toBe("Queued");
+    expect(badge.getAttribute("title")).toBe("Queued behind A-1, A-2");
+  });
+  it("shows no badge when empty or missing", () => {
+    setup("small", withQueue([]));
+    expect(screen.queryByTestId("ai-task-queued-badge")).toBeNull();
+    cleanup();
+    setup("small", withQueue(undefined));
+    expect(screen.queryByTestId("ai-task-queued-badge")).toBeNull();
+  });
+});
