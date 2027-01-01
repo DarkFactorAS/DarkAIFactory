@@ -991,8 +991,23 @@ public sealed class TaskStore(IDbConnectionFactory connectionFactory) : ITaskSto
                 """,
                 connection, null!,
                 ("@blocker", blockerKey.Trim()), ("@blocked", blockedKey.Trim()), ("@origin", origin));
-            command.ExecuteNonQuery();
-            return true;
+            if (command.ExecuteNonQuery() > 0 || origin != TaskLinkOrigins.Queue)
+            {
+                return true;
+            }
+
+            // The pair already existed; a queue link only counts if the existing link is queue-origin.
+            using var existing = CreateTransactionCommand(
+                """
+                SELECT l.`origin` FROM `agent_task_links` l
+                JOIN `agent_tasks` b ON b.`id` = l.`blocker_task_id`
+                JOIN `agent_tasks` d ON d.`id` = l.`blocked_task_id`
+                WHERE b.`task_key` = @blocker AND d.`task_key` = @blocked
+                """,
+                connection, null!,
+                ("@blocker", blockerKey.Trim()), ("@blocked", blockedKey.Trim()));
+            var existingOrigin = existing.ExecuteScalar();
+            return existingOrigin is string existingValue && existingValue == TaskLinkOrigins.Queue;
         }
         finally
         {
