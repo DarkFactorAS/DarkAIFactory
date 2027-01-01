@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import useCardAction from "./useCardAction.js";
-import { request } from "./TaskEditor.jsx";
+import useApprovalFlow from "./useApprovalFlow.js";
 import { hasFlag } from "./TaskDetail.jsx";
 import { getWaitingAlertMinutes, mergeTask } from "./agentApi.js";
 import { isSubtasksOpen } from "./subtaskExpand.js";
@@ -40,14 +40,12 @@ export function useTaskCardActions({ tasks, mergeRequestedLabel, reload }) {
       reload();
     },
   });
-  const { busyKey: approveBusy, error: approveError, run: requestApprove } = useCardAction(
-    (key) => request(`/api/tasks/${encodeURIComponent(key)}/approve-plan`, { method: "POST" }),
-    {
-      fallbackMessage: "approve failed",
-      onSuccess: () => reload(),
-    },
-  );
-  return { subtaskOverrides, toggleSubtasks, mergeRequestedKeys, mergeBusy, mergeError, requestMerge, approveBusy, approveError, requestApprove };
+  const approval = useApprovalFlow({ onApproved: () => reload() });
+  const approveBusy = approval.busy;
+  const approveError = approval.error;
+  const requestApprove = (key) => approval.start({ key }, "approve-plan");
+  const approvalDialog = approval.dialog;
+  return { subtaskOverrides, toggleSubtasks, mergeRequestedKeys, mergeBusy, mergeError, requestMerge, approveBusy, approveError, requestApprove, approvalDialog };
 }
 
 /** Waiting-for-input clock: re-renders about once a minute; the alert threshold comes from settings. */
